@@ -1,3 +1,4 @@
+import { spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import {
@@ -155,6 +156,7 @@ export class BrokerSession extends SessionCore {
 
   private input = new InputQueue();
   private q?: Query;
+  private child?: ChildProcess;
   private done: Promise<void> = Promise.resolve();
   private modelsRequested = false;
   private resolvers = new Map<string, (result: PermissionResult) => void>();
@@ -223,7 +225,13 @@ export class BrokerSession extends SessionCore {
         onUserDialog: this.onUserDialog,
         supportedDialogKinds: BROKER_DIALOGS,
         hooks: { PostToolUse: [{ matcher: "PushNotification", hooks: [this.pushHook] }] },
-        stderr: (data) => this.noteStderr(data),
+        spawnClaudeCodeProcess: (o) => {
+          const child = spawn(o.command, o.args, { cwd: o.cwd, env: o.env, signal: o.signal, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+          child.stderr!.setEncoding("utf8");
+          child.stderr!.on("data", (data: string) => this.noteStderr(data));
+          this.child = child;
+          return child;
+        },
       },
     });
     this.done = this.consume(this.q);
@@ -484,6 +492,14 @@ export class BrokerSession extends SessionCore {
     return (await this.request({ subtype: "cancel_async_message", message_uuid: messageId })).response?.cancelled === true;
   }
 
+  // What ending the process now would cut short: work a continued turn loses or starts over ("long", TaskBook.long), a tool
+  // call ("tool"), only the turn ("turn": an answer being written, a request waiting, a message not taken in), or nothing.
+  handoffWork(): "long" | "tool" | "turn" | "none" {
+    if (this.tasks.long()) return "long";
+    if (!this.busy && !this.pending.size && !this.queue.size) return "none";
+    return !this.pending.size && this.calls.size ? "tool" : "turn";
+  }
+
   // Resolves once the current turn is over and nothing waits for an answer, or after `ms`.
   async idle(ms: number): Promise<boolean> {
     const until = Date.now() + ms;
@@ -494,11 +510,17 @@ export class BrokerSession extends SessionCore {
     return true;
   }
 
-  async close(reason: string): Promise<void> {
+  // keepTurn: Claude Code ends by SIGTERM alone, its input still open and its requests unanswered, so the turn under way
+  // stays one another process can run on (CLAUDE_CODE_RESUME_INTERRUPTED_TURN). Input closed first ends the requests.
+  async close(reason: string, keepTurn = false): Promise<void> {
     if (this.closed) return;
     this.closed = true;
     this.closedReason = reason;
-    for (const id of [...this.pending.keys()]) {
+    if (keepTurn && this.child && this.child.exitCode === null && this.child.signalCode === null) {
+      this.child.kill("SIGTERM");
+      await Promise.race([this.done, new Promise((r) => setTimeout(r, CLOSE_WAIT_MS))]);
+    }
+    for (const id of keepTurn ? [] : [...this.pending.keys()]) {
       if (this.elicits.has(id)) {
         this.endElicitation(id);
         continue;

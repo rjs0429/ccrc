@@ -234,6 +234,8 @@ export abstract class SessionCore extends EventEmitter {
   readonly builder: ItemBuilder;
   readonly pending = new Map<string, PendingEntry>();
   readonly tasks = new TaskBook(() => this.emit("state"));
+  // The main conversation's tool calls that have no result yet.
+  readonly calls = new Set<string>();
   // Messages Claude Code holds until it takes them in, and the ones it has said it holds.
   readonly queue = new Map<string, QueuedMessage>();
   private held = new Set<string>();
@@ -847,11 +849,25 @@ export abstract class SessionCore extends EventEmitter {
       const queued = typeof m.queued_turn_count === "number" && m.queued_turn_count > 0;
       this.emit("turn_end", this.turnEnd(classify(m, this.facts), typeof m.duration_ms === "number" ? Date.now() - m.duration_ms : undefined, queued));
     }
+    this.noteCalls(m);
     const facts = m.type === "assistant" || m.type === "system" ? JSON.stringify(this.modelFacts()) : undefined;
     if (m.type === "assistant" && !m.parent_tool_use_id && answeringModel(m)) this.modelPicked = false;
     for (const item of this.builder.add(m, at)) this.emit("item", item);
     if (facts !== undefined && JSON.stringify(this.modelFacts()) !== facts) this.emit("state");
     if (m.type === "user" && m.isReplay === true && typeof m.uuid === "string") this.dequeue(m.uuid);
+  }
+
+  private noteCalls(m: RawMessage & Obj): void {
+    if (m.parent_tool_use_id) return;
+    if (m.type === "result") return this.calls.clear();
+    if (m.type !== "assistant" && m.type !== "user") return;
+    const content = isObj(m.message) ? m.message.content : undefined;
+    if (!Array.isArray(content)) return;
+    for (const b of content) {
+      if (!isObj(b)) continue;
+      if (m.type === "assistant" && b.type === "tool_use" && typeof b.id === "string") this.calls.add(b.id);
+      else if (m.type === "user" && b.type === "tool_result" && typeof b.tool_use_id === "string") this.calls.delete(b.tool_use_id);
+    }
   }
 
   private modelFacts(): ModelFacts {

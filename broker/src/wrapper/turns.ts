@@ -4,7 +4,8 @@ import { startTime } from "../sessions/live.ts";
 
 // The VS Code extension continues a turn cut off by a window reload, but not when Claude Code runs through a
 // wrapper; the wrapper then does it with the same Claude Code switch. A turn counts as cut off when VS Code went
-// away mid-turn and another VS Code process opens the session within the hour, at most twice in a row.
+// away mid-turn and another VS Code process opens the session within the hour, at most twice in a row. The broker
+// counts in the same notes the turns it cuts to hand a session to VS Code and the ones it continues after VS Code left.
 const MAX_AGE_MS = 60 * 60_000;
 const MAX_RERUNS = 2;
 const HOST_EXIT_WAIT_MS = 5000;
@@ -46,6 +47,28 @@ export class TurnStore {
     const prev = this.read(sessionId);
     this.write(sessionId, { cutAt: this.o.now(), host: { pid: hostPid, start: this.o.processStart(hostPid) }, reruns: prev?.reruns ?? 0 });
     this.prune();
+  }
+
+  // The broker ended its own process of the session during a turn, to hand the session to VS Code.
+  handed(sessionId: string): void {
+    const prev = this.read(sessionId);
+    this.write(sessionId, { cutAt: this.o.now(), reruns: prev?.reruns ?? 0 });
+    this.prune();
+  }
+
+  // Counts one more run of the session's cut-off turn, by whichever process runs it: false when the turn is no longer
+  // known as cut off, is over an hour old, has run MAX_RERUNS times again, or the run cannot be counted.
+  take(sessionId: string): boolean {
+    const e = this.read(sessionId);
+    if (!e?.cutAt) return false;
+    const reruns = e.reruns ?? 0;
+    if (this.o.now() - e.cutAt > MAX_AGE_MS || reruns >= MAX_RERUNS) return false;
+    try {
+      this.write(sessionId, { reruns: reruns + 1 });
+    } catch {
+      return false;
+    }
+    return true;
   }
 
   // A turn ended with VS Code still there.

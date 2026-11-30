@@ -48,17 +48,23 @@ export function ChatSection() {
   );
 }
 
-// A broker setting, so the list on every device follows it.
-export function ListSection() {
-  const saved = useApp((s) => s.options?.vscodeArchive);
+const BROKER_SWITCHES = {
+  vscodeArchive: { set: api.setVscodeArchive, attr: "vscode-archive", sessions: true },
+  continueAfterVscode: { set: api.setContinueAfterVscode, attr: "continue-after-vscode", sessions: false },
+};
+
+// A broker setting, so every device follows it; a broker without it shows no switch.
+function BrokerSwitch({ name, title, detail }: { name: keyof typeof BROKER_SWITCHES; title: string; detail: string }) {
+  const saved = useApp((s) => s.options?.[name]);
   const [wanted, setWanted] = useState<boolean>();
   const on = wanted ?? saved === true;
   if (saved === undefined) return null;
+  const { set, attr, sessions } = BROKER_SWITCHES[name];
   const turn = () => {
     const next = !on;
     setWanted(next);
-    api.setVscodeArchive(next).then(
-      () => void Promise.all([refreshOptions(), refreshSessions()]).then(() => setWanted(undefined)),
+    set(next).then(
+      () => void Promise.all([refreshOptions(), sessions && refreshSessions()]).then(() => setWanted(undefined)),
       (e: unknown) => {
         setWanted(undefined);
         showError(e, { config_unwritable: t("노트북에서 ccrc 설정 파일을 쓰지 못했습니다") });
@@ -66,19 +72,46 @@ export function ListSection() {
     );
   };
   return (
+    <button role="switch" aria-checked={on} onClick={turn} className="flex w-full items-center gap-3 rounded-xl bg-surface p-3.5 text-left" data-setting={attr}>
+      <span className="min-w-0 flex-1">
+        <span className="block text-[15px]">{title}</span>
+        <span className="block text-xs break-keep text-pretty text-muted">{detail}</span>
+      </span>
+      <Switch on={on} />
+    </button>
+  );
+}
+
+export function ListSection() {
+  const shown = useApp((s) => s.options?.vscodeArchive !== undefined);
+  if (!shown) return null;
+  return (
     <section className="space-y-2">
       <SectionTitle>{t("세션 목록")}</SectionTitle>
-      <button role="switch" aria-checked={on} onClick={turn} className="flex w-full items-center gap-3 rounded-xl bg-surface p-3.5 text-left" data-setting="vscode-archive">
-        <span className="min-w-0 flex-1">
-          <span className="block text-[15px]">{t("VS Code에서 보관한 세션도 보관으로 보기")}</span>
-          <span className="block text-xs break-keep text-pretty text-muted">
-            {t(
-              "VS Code의 Claude Code 확장에서 보관한 세션을 이 목록에서도 보관됨으로 보입니다. 확장이 한동안 쓰지 않아 자동으로 보관한 세션(기본 14일)도 들어옵니다. VS Code의 보관은 읽기만 하고 바꾸지 않습니다.",
-            )}
-          </span>
-        </span>
-        <Switch on={on} />
-      </button>
+      <BrokerSwitch
+        name="vscodeArchive"
+        title={t("VS Code에서 보관한 세션도 보관으로 보기")}
+        detail={t(
+          "VS Code의 Claude Code 확장에서 보관한 세션을 이 목록에서도 보관됨으로 보입니다. 확장이 한동안 쓰지 않아 자동으로 보관한 세션(기본 14일)도 들어옵니다. VS Code의 보관은 읽기만 하고 바꾸지 않습니다.",
+        )}
+      />
+    </section>
+  );
+}
+
+export function VscodeSection() {
+  const shown = useApp((s) => s.options?.continueAfterVscode !== undefined);
+  if (!shown) return null;
+  return (
+    <section className="space-y-2">
+      <SectionTitle>VS Code</SectionTitle>
+      <BrokerSwitch
+        name="continueAfterVscode"
+        title={t("VS Code를 닫아도 하던 턴 계속")}
+        detail={t(
+          "Claude가 일하는 중에 VS Code의 탭이나 창을 닫아도 그 턴을 이어서 돌립니다. 20초 안에 VS Code에서 다시 열면 거기서, 아니면 노트북의 ccrc가 돌립니다. 끄면 VS Code 창을 다시 불러올 때만 VS Code 설정대로 이어 갑니다. 정지를 누른 뒤 닫은 턴은 이어 가지 않습니다.",
+        )}
+      />
     </section>
   );
 }

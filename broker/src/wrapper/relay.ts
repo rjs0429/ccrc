@@ -10,7 +10,7 @@ import { LINK_VERSION, REMOTE_PREFIX, isPrivateDir, type BrokerFrame, type Hello
 import { liveProcesses } from "../sessions/live.ts";
 import { HOLD_TEXT, envLang, holderKind } from "./hold.ts";
 import { sendFilesEnv } from "./send-files.ts";
-import type { TurnStore } from "./turns.ts";
+import { CONTINUE_ENV, type TurnStore } from "./turns.ts";
 
 const NL = Buffer.from("\n");
 const CONTROL = Buffer.from('"control_');
@@ -65,7 +65,7 @@ const REMOTE_REQUESTS = new Set([
 ]);
 // Told to the broker in the hello, so it offers what this wrapper passes on. `ccrc update` compares this list between
 // the old and the new version to say when VS Code tabs opened before need the new wrapper.
-const CAPS = ["fast_mode", "thinking", "claude_push", "background_tasks", "workspace_diff", "side_question", "usage_causes", "user_dialogs", "mcp_auth", "hand_over", "claim_notice"];
+const CAPS = ["fast_mode", "thinking", "claude_push", "background_tasks", "workspace_diff", "side_question", "usage_causes", "user_dialogs", "mcp_auth", "hand_over", "claim_notice", "claim_continue"];
 // The id of the hook this wrapper adds to VS Code's initialize and answers itself.
 export const PUSH_HOOK = "ccrc_push_notification";
 // Broker requests after which VS Code is told to read the applied settings again.
@@ -89,6 +89,9 @@ const WAITING_KEEP = 100;
 const ASKED_KEEP = 100;
 const LINK_BUFFER_MAX = 16 * 1024 * 1024;
 const RELEASE_WAIT_MS = 9000;
+// VS Code ends Claude Code by closing its input and then by SIGTERM. In the middle of a turn the input stays open this
+// long for the SIGTERM: closed input fails the permission requests waiting, which a continued turn takes as their answer.
+const INPUT_HOLD_MS = 5000;
 const NOTICE_MAX = 2000;
 // Tools whose jobs live in the Claude Code process that ran them, so ending it would drop them.
 const SCHEDULING = new Set<unknown>(["CronCreate", "ScheduleWakeup"]);
@@ -115,9 +118,11 @@ export interface RelayOptions {
   claimMaxMs?: number;
   retryMs?: number[];
   // VS Code's process. When it goes away mid-turn, as on a window reload, `turns` notes the turn so the
-  // next launch of the session can continue it.
+  // next launch of the session can continue it unless `reloads` is false; a turn claim_ok says was cut is continued all the same.
   hostPid?: number;
   turns?: TurnStore;
+  reloads?: boolean;
+  inputHoldMs?: number;
   // Whether another process holds a session, and how long a resuming launch waits for it to let go; which kind of process
   // it is (as live.ts names it), for the notice of a copy started without the broker.
   heldElsewhere?: (sessionId: string) => boolean;
@@ -559,6 +564,8 @@ export class Relay extends EventEmitter {
   private gate?: Gate;
   private fork = false;
   private claimSettled = false;
+  // claim_ok said the session's last process ended during a turn, which the broker counts in `turns`.
+  private continueCut = false;
   private running = false;
   private hostLeft = false;
   private warnedDir = false;
@@ -601,7 +608,8 @@ export class Relay extends EventEmitter {
       this.leave();
       split.end();
       this.hostEnded = true;
-      this.child?.stdin?.end();
+      if (!this.running || !this.child) return void this.child?.stdin?.end();
+      setTimeout(() => this.child?.stdin?.end(), this.o.inputHoldMs ?? INPUT_HOLD_MS).unref();
     });
     this.o.hostOut.on("error", () => {
       if (!this.hostGone) this.o.log("VS Code stopped reading");
@@ -616,11 +624,11 @@ export class Relay extends EventEmitter {
       await this.gate.opened;
       this.o.log(`claim ${this.claim} took ${Date.now() - t0}ms`);
       if (!this.claimSettled) await this.awaitRelease(this.claim!);
-      const extra = this.fork || this.finished || !this.o.hostPid ? undefined : await this.continueEnv(this.claim!, this.o.hostPid);
+      const extra = this.fork || this.finished ? undefined : this.continueCut ? this.cutTurn(this.claim!) : await this.continueEnv(this.claim!, this.o.hostPid);
       if (extra) {
-        this.o.log("continuing the turn VS Code left unfinished");
+        this.o.log(this.continueCut ? "continuing the turn the broker says was cut" : "continuing the turn VS Code left unfinished");
         env = { ...env, ...extra };
-      }
+      } else if (this.continueCut) this.notice = undefined;
     }
     this.spawnChild(env);
   }
@@ -645,9 +653,19 @@ export class Relay extends EventEmitter {
   }
 
   // A note that cannot be read or updated continues nothing, and Claude Code starts all the same.
-  private async continueEnv(sessionId: string, hostPid: number): Promise<Record<string, string> | undefined> {
+  private async continueEnv(sessionId: string, hostPid?: number): Promise<Record<string, string> | undefined> {
+    if (!hostPid || this.o.reloads === false) return undefined;
     try {
       return await this.o.turns?.continueEnv(sessionId, hostPid);
+    } catch (e) {
+      this.o.log(`cannot use the note of an unfinished turn: ${e instanceof Error ? e.message : String(e)}`);
+      return undefined;
+    }
+  }
+
+  private cutTurn(sessionId: string): Record<string, string> | undefined {
+    try {
+      return this.o.turns?.take(sessionId) ? CONTINUE_ENV : undefined;
     } catch (e) {
       this.o.log(`cannot use the note of an unfinished turn: ${e instanceof Error ? e.message : String(e)}`);
       return undefined;
@@ -1199,7 +1217,7 @@ export class Relay extends EventEmitter {
             this.fork = true;
             this.sessionId = undefined;
             if (typeof f.title === "string" && f.title.trim() && f.title.length <= RENAME_TITLE_MAX) this.copyName = f.title;
-          }
+          } else if (f.continue === true) this.continueCut = true;
           if (typeof f.notice === "string" && f.notice && f.notice.length <= NOTICE_MAX) this.notice = f.notice;
         }
         this.gate?.open();

@@ -76,7 +76,8 @@ async function main(): Promise<void> {
       hostOut: process.stdout,
       log,
       hostPid: process.ppid,
-      turns: vscode.continuesAfterReload(dataDir) ? new TurnStore({ dir: path.join(paths.stateDir, "turns") }) : undefined,
+      turns: new TurnStore({ dir: path.join(paths.stateDir, "turns") }),
+      reloads: vscode.continuesAfterReload(dataDir),
     });
   } catch (e) {
     return runDirect(e instanceof Error ? e.message : String(e));

@@ -201,11 +201,11 @@ export class WrappedSession extends SessionCore {
   }
 
   // Claude Code crashed when it ended on its own during a turn, other than cleanly; VS Code closing it, or a wrapper too
-  // old to say either, ends the session as closed in VS Code.
-  exited(code: unknown, signal: unknown, hostLeft?: unknown, running?: unknown): void {
+  // old to say either, ends the session as closed in VS Code, and as left mid-turn when the broker runs the turn on (goOn).
+  exited(code: unknown, signal: unknown, hostLeft?: unknown, running?: unknown, goOn = false): void {
     const crashed = hostLeft === false && running === true && (code !== 0 || (signal !== null && signal !== undefined));
     if (crashed && !this.closed) this.crashed();
-    this.end(crashed ? "crashed" : "vscode_closed");
+    this.end(crashed ? "crashed" : goOn && hostLeft === true && running === true ? "vscode_left" : "vscode_closed");
   }
 
   // Input requests taken but not answered go back to VS Code while Claude Code still runs. A session whose tab handed it

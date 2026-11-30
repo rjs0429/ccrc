@@ -32,6 +32,7 @@ const EVENT_LABEL: Record<string, string | Placed> = {
   release: k("원격 실행 끝냄"),
   attach: k("VS Code 세션 연결"),
   handoff: k("VS Code로 넘김"),
+  continue: k("VS Code가 닫혀 이어 감"),
   upload: kc("audit", "파일 첨부"),
   reattach: k("첨부 다시 붙임"),
   file_read: k("파일 열람"),
@@ -112,6 +113,7 @@ const COPY_OF: Record<string, string> = {
   "VS Code": k("원본은 VS Code의 다른 탭"),
   Terminal: k("원본은 터미널"),
   Background: k("원본은 백그라운드 세션"),
+  ccrc: k("원본은 휴대폰에서 긴 작업 중"),
 };
 const COPY_OF_OTHER = k("원본은 다른 Claude Code 프로세스");
 
@@ -201,7 +203,10 @@ function detail(e: AuditEntry): string {
       return e.via === "inbox" ? t("다른 세션 메시지로") : typeof e.attachments === "number" ? t("첨부 {n}개", { n: e.attachments }) : "";
     case "config":
       if (e.key === "vscodeArchive") return e.value ? t("VS Code 보관 보기 켬") : t("VS Code 보관 보기 끔");
+      if (e.key === "continueAfterVscode") return e.value ? t("VS Code를 닫아도 턴 계속 켬") : t("VS Code를 닫아도 턴 계속 끔");
       return named(e.key);
+    case "handoff":
+      return e.continued ? t("하던 턴을 이어서") : "";
     case "fork":
       return [
         e.before ? t("메시지에서") : t("지금까지"),

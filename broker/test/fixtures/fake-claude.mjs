@@ -14,7 +14,8 @@
 // "/status" the same way with text only; "/help" as a command headless Claude Code cannot open, with no name; get_usage fails while the working folder holds a file named .fake-no-usage,
 // and answers the causes of usage unless asked to skip them.
 // The output style starts from .claude/settings.local.json and update_settings writes it there.
-// FAKE_REQUESTS=<file> gets a line with its arguments, environment and sign-in variables and then one per control request or user message it receives.
+// FAKE_REQUESTS=<file> gets a line with its arguments, environment and sign-in variables and then one per control request or user message it receives,
+// per answer to a permission prompt, and on SIGTERM whether its input was still open.
 // "PUSH <text>" calls PushNotification as Claude Code 2.1.301 runs it: the PreToolUse and PostToolUse hooks initialize
 // registered are asked over hook_callback, a deny becomes Claude Code's hook error, an updatedToolOutput replaces the
 // output, and without either the result says no Remote Control was there to push. "VSHOOK" asks VS Code's own hook "hook_0".
@@ -73,10 +74,11 @@ const ultracodeAvailable = !modelArg.includes("no-ultracode");
 const sid = value("--session-id") || (args.includes("--fork-session") ? undefined : value("--resume")) || randomUUID();
 const out = (m) => process.stdout.write(JSON.stringify(m) + "\n");
 const record = (m) => process.env.FAKE_REQUESTS && fs.appendFileSync(process.env.FAKE_REQUESTS, JSON.stringify(m) + "\n");
-const { CLAUDE_CODE_ENTRYPOINT, CLAUDE_AGENT_SDK_CLIENT_APP, CLAUDE_CODE_ARTIFACT, CLAUDE_CODE_SEND_FEEDBACK, ANTHROPIC_API_KEY, CLAUDE_CODE_OAUTH_TOKEN } = process.env;
+const { CLAUDE_CODE_ENTRYPOINT, CLAUDE_AGENT_SDK_CLIENT_APP, CLAUDE_CODE_ARTIFACT, CLAUDE_CODE_SEND_FEEDBACK, CLAUDE_CODE_RESUME_INTERRUPTED_TURN, ANTHROPIC_API_KEY, CLAUDE_CODE_OAUTH_TOKEN } =
+  process.env;
 record({
   args,
-  env: { CLAUDE_CODE_ENTRYPOINT, CLAUDE_AGENT_SDK_CLIENT_APP, CLAUDE_CODE_ARTIFACT, CLAUDE_CODE_SEND_FEEDBACK },
+  env: { CLAUDE_CODE_ENTRYPOINT, CLAUDE_AGENT_SDK_CLIENT_APP, CLAUDE_CODE_ARTIFACT, CLAUDE_CODE_SEND_FEEDBACK, CLAUDE_CODE_RESUME_INTERRUPTED_TURN },
   auth: { apiKey: ANTHROPIC_API_KEY ?? null, oauthToken: CLAUDE_CODE_OAUTH_TOKEN !== undefined },
 });
 let asks = 0;
@@ -170,7 +172,16 @@ process.stdin.on("data", (chunk) => {
     if (line) handle(JSON.parse(line));
   }
 });
-process.stdin.on("end", () => setTimeout(() => process.exit(Number(process.env.FAKE_EXIT_CODE ?? 0)), Number(process.env.FAKE_LINGER_MS ?? 0)));
+let inputOpen = true;
+process.stdin.on("end", () => {
+  inputOpen = false;
+  setTimeout(() => process.exit(Number(process.env.FAKE_EXIT_CODE ?? 0)), Number(process.env.FAKE_LINGER_MS ?? 0));
+});
+process.on("SIGTERM", () => {
+  record({ ended: "SIGTERM", inputOpen });
+  process.removeAllListeners("SIGTERM");
+  process.kill(process.pid, "SIGTERM");
+});
 
 function handle(m) {
   if (m.type === "user") {
@@ -503,6 +514,7 @@ function handle(m) {
     }
     const r = m.response.response;
     if (String(m.response.request_id).startsWith("dialog-")) record({ dialogAnswer: m.response.request_id, response: r ?? null });
+    if (String(m.response.request_id).startsWith("perm-")) record({ permAnswer: m.response.request_id, behavior: r?.behavior ?? null });
     out({
       type: "answered",
       request_id: m.response.request_id,

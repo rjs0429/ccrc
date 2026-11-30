@@ -52,7 +52,27 @@ test("session ids that are not plain names are ignored", async () => {
   assert.equal(await s.continueEnv("../escape", 2), undefined);
 });
 
-test("notes older than a day are removed when the broker starts, which writes none", () => {
+test("a turn the broker cut runs again in whichever process takes it, the reruns counted with VS Code's", async () => {
+  const clock = { t: 1_000_000 };
+  const s = store(new Set([2]), clock);
+  assert.equal(s.take("m"), false, "no note");
+  s.handed("m");
+  assert.equal(await s.continueEnv("m", 2), undefined, "a reload continues only a turn VS Code left");
+  assert.equal(s.take("m"), true);
+  assert.equal(s.take("m"), false, "a note is used once");
+  s.cut("m", 1);
+  assert.equal(s.take("m"), true, "VS Code's note is taken all the same, once VS Code is gone or not");
+  s.handed("m");
+  assert.equal(s.take("m"), false, "third time in a row");
+  s.completed("m");
+  s.handed("m");
+  clock.t += 60 * 60_000 + 1;
+  assert.equal(s.take("m"), false, "over an hour");
+  s.handed("../escape");
+  assert.equal(s.take("../escape"), false);
+});
+
+test("notes older than a day are removed when the broker starts", () => {
   const dir = tempDir();
   store(new Set([2]), undefined, dir).cut("old", 1);
   store(new Set([2]), undefined, dir).cut("recent", 1);
@@ -77,9 +97,11 @@ test("a note folder that cannot be written continues nothing and stops nothing",
   const dir = tempDir();
   const s = store(new Set([2]), undefined, dir);
   s.cut("f", 1);
+  s.handed("g");
   fs.chmodSync(dir, 0o500);
   try {
     assert.equal(await s.continueEnv("f", 2), undefined);
+    assert.equal(s.take("g"), false);
     assert.doesNotThrow(() => s.completed("f"));
   } finally {
     fs.chmodSync(dir, 0o700);

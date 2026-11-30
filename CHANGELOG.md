@@ -8,6 +8,19 @@ your version and the new one, and the lines under "Breaking" separately.
 
 ## [Unreleased]
 
+### Added
+
+- A turn VS Code closes in the middle of goes on: in VS Code when it opens the session again within 20 seconds, as a
+  window reload does, otherwise on the laptop in ccrc, which the phone shows. The new setting `continueAfterVscode`
+  (on by default; on the phone: Settings > Notifications and input > VS Code) turns the second part off.
+
+### Changed
+
+- Opening in VS Code a session the phone is working in no longer stops the turn: it goes on in VS Code. A tool call
+  running gets up to 15 seconds to end before it is cut and run again there, and a permission prompt waiting on the
+  phone is asked again in VS Code. While the phone's session runs a subagent or a background task, VS Code opens a copy
+  instead and says why. VS Code tabs opened before the update stop the turn as before until they are opened again.
+
 ## [0.8.5] - 2026-11-01
 
 ### Changed

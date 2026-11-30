@@ -122,7 +122,7 @@ async function serve(): Promise<void> {
       leases.setIdleMinutes(c.leaseIdleMinutes);
       passkeys.setHours(c.passkeyHours ?? DEFAULT_HOURS);
       if (changed.includes("leaseIdleMinutes") || changed.includes("passkeyHours")) hub.loginChanged();
-      if (changed.includes("brokerSessions") || changed.includes("roots") || changed.includes("vscodeArchive")) manager.emit("options_changed");
+      if (["brokerSessions", "roots", "vscodeArchive", "continueAfterVscode"].some((k) => changed.includes(k))) manager.emit("options_changed");
       if (changed.includes("vscodeArchive")) manager.emit("changed");
       updates.configChanged(changed);
     },

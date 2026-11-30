@@ -38,6 +38,9 @@ export interface Config {
   // Sessions the Claude Code extension in VS Code archived, by hand or after its days without use, count as archived in
   // ccrc's list too. Read from VS Code's state database, never written. Unset means false.
   vscodeArchive?: boolean;
+  // A turn VS Code left running, by a closed tab or window, goes on in a process of the broker when no VS Code opens the
+  // session again soon. Unset means true.
+  continueAfterVscode?: boolean;
   // Once a phone has registered a passkey, a remote login is confirmed with it when it starts and again after this many
   // hours. Unset only where a config is made in code, which means 18.
   passkeyHours?: number;
@@ -120,6 +123,7 @@ const KEYS: Record<string, { ok: (v: unknown) => boolean; expected: string; rest
   updateRepo: { ok: (v) => isText(v) && v !== "", expected: "a git URL or path" },
   updateNotify: { ok: (v) => typeof v === "boolean", expected: "true or false" },
   vscodeArchive: { ok: (v) => typeof v === "boolean", expected: "true or false" },
+  continueAfterVscode: { ok: (v) => typeof v === "boolean", expected: "true or false" },
   passkeyHours: { ok: isPositive, expected: "a number of hours above 0" },
 };
 

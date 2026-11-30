@@ -27,7 +27,7 @@ export interface Hello {
   // "background_tasks" for a call in the foreground, "workspace_diff" reads, "side_question"s with their progress and
   // cancelling, and "claude_push": it tells Claude what became of a PushNotification call as the broker's claude_push
   // frames say. "hand_over": it ends its resting Claude Code when asked; "claim_notice": it shows claim_ok's notice and
-  // names the copy it starts.
+  // names the copy it starts; "claim_continue": it continues the turn claim_ok says was cut.
   caps?: string[];
 }
 
@@ -67,8 +67,9 @@ export interface WorkingSession {
 export type BrokerFrame =
   | { t: "claim_wait"; ms: number }
   // fork: the session is still held by another process, so Claude Code starts on a copy of it, named `title` when given.
-  // notice: what VS Code shows once Claude Code has answered its initialize.
-  | { t: "claim_ok"; fork?: boolean; title?: string; notice?: string }
+  // notice: what VS Code shows once Claude Code has answered its initialize. continue: the session's last process ended in
+  // the middle of a turn, which Claude Code is to run on.
+  | { t: "claim_ok"; fork?: boolean; title?: string; notice?: string; continue?: boolean }
   // The session moves to another tab: the wrapper ends its Claude Code if it rests, after VS Code shows the notice.
   | { t: "hand_over"; id: string; notice?: string }
   | { t: "to_cli"; m: Record<string, unknown> }

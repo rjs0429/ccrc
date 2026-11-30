@@ -47,6 +47,7 @@ import {
 import { cleanTitle } from "../titles.ts";
 import { worktreeBranch, worktreeNameProblem, worktreeOf, worktreePath } from "../worktree-names.ts";
 import { HOLD_TEXT, envLang, holderKind } from "../wrapper/hold.ts";
+import { CONTINUE_ENV, TurnStore } from "../wrapper/turns.ts";
 import { ArchiveStore, transcriptIds } from "./archive-store.ts";
 import { BrokerSession, probeModels, probeUsage, probeUsageCauses, probeWindow, type StartOptions } from "./broker-session.ts";
 import { lastCommands, rememberCommands } from "./commands.ts";
@@ -86,12 +87,16 @@ const EXACT_KEEP = 500;
 const SWEEP_MS = 60_000;
 const WATCH_INTERVAL_MS = 2000;
 const REREAD_PACE = 3;
-// Handing a session to VS Code: how long the broker's running turn may go on before it is interrupted,
-// and how long to wait for any other process that still holds the session to end. A resting tab answers at once
-// whether it hands the session over.
+// Handing a session to VS Code: how long the broker's running turn may go on before it is interrupted (for a wrapper that
+// cannot continue it), how long its tool calls may run before they are cut short (for one that can), and how long to wait
+// for any other process that still holds the session to end. A resting tab answers at once whether it hands the session over.
 const HANDOFF_TURN_MS = 10_000;
+const HANDOFF_TOOL_MS = 15_000;
 const HANDOFF_OTHER_MS = 9_000;
 const HAND_OVER_ASK_MS = 3000;
+// How long a VS Code that left in the middle of a turn has to open the session again, as a window reload does, before
+// the broker runs the turn on.
+const LEFT_WAIT_MS = 20_000;
 const EARLY_LINES_MAX = 500;
 const ATTACH_READS = 2;
 const ENDED_KEEP_MS = 10 * 60_000;
@@ -120,7 +125,9 @@ const UNSUPPORTED = /^Unsupported control request subtype/;
 
 export interface ManagerTiming {
   handoffTurnMs: number;
+  handoffToolMs: number;
   handoffOtherMs: number;
+  leftWaitMs: number;
   handOverAskMs: number;
   probeRetryMs: number;
   worktreeStartMs: number;
@@ -139,12 +146,14 @@ export interface ForkRequest {
 export type Snapshot = SnapshotPart & { pending: PendingRequest[]; state: LiveState };
 
 // How a VS Code launch that resumes a session starts: on the session, or on a copy of it beside `holder` (live.ts's name
-// for the process that kept it), with what its tab is told and the copy's name.
+// for the process that kept it), with what its tab is told and the copy's name; continue: on the turn the session's last
+// process was cut in.
 interface Claim {
   fork: boolean;
   holder?: string;
   title?: string;
   notice?: string;
+  continue?: boolean;
 }
 
 function titleOf(info: SDKSessionInfo): string {
@@ -222,6 +231,10 @@ export class SessionManager extends EventEmitter {
   private claiming = new Set<string>();
   // Sessions that stopped lately, with the notes of phone messages Claude Code never took in, which no transcript keeps.
   private ended = new Map<string, { reason: string; at: number; unsent: DisplayItem[] }>();
+  // Sessions whose turn VS Code left, which the broker runs on when the timer fires (continueLater).
+  private left = new Map<string, NodeJS.Timeout>();
+  // How many times a cut-off turn has run again, counted with the wrappers.
+  turns = new TurnStore({ dir: path.join(paths.stateDir, "turns") });
   private catalog?: { at: number; list: SDKSessionInfo[] };
   private viewed: string | null = null;
   private sweeper: NodeJS.Timeout;
@@ -275,7 +288,16 @@ export class SessionManager extends EventEmitter {
     super();
     this.cfg = cfg;
     this.audit = audit;
-    this.timing = { handoffTurnMs: HANDOFF_TURN_MS, handoffOtherMs: HANDOFF_OTHER_MS, handOverAskMs: HAND_OVER_ASK_MS, probeRetryMs: PROBE_RETRY_MS, worktreeStartMs: WORKTREE_START_MS, ...timing };
+    this.timing = {
+      handoffTurnMs: HANDOFF_TURN_MS,
+      handoffToolMs: HANDOFF_TOOL_MS,
+      handoffOtherMs: HANDOFF_OTHER_MS,
+      leftWaitMs: LEFT_WAIT_MS,
+      handOverAskMs: HAND_OVER_ASK_MS,
+      probeRetryMs: PROBE_RETRY_MS,
+      worktreeStartMs: WORKTREE_START_MS,
+      ...timing,
+    };
     this.cli = new ClaudeCli({ setting: cfg.claudePath });
     this.sweeper = setInterval(() => void this.sweep().catch(() => {}), SWEEP_MS);
     this.sweeper.unref();
@@ -663,11 +685,13 @@ export class SessionManager extends EventEmitter {
     return s;
   }
 
-  async activate(sessionId: string): Promise<SessionCore> {
+  // A session whose turn VS Code left starts on that turn at once, as it would once the wait for VS Code ran out (onLeft).
+  async activate(sessionId: string, onLeft = false): Promise<SessionCore> {
     const running = this.controlled(sessionId);
     if (running) return running;
     const pending = this.starting.get(sessionId);
     if (pending) return pending;
+    const goOn = this.cancelLeft(sessionId) || onLeft;
     const p = (async (): Promise<SessionCore> => {
       const env = this.launchEnv();
       const info = await this.info(sessionId);
@@ -684,8 +708,15 @@ export class SessionManager extends EventEmitter {
       if (other) throw Error(`session is open in ${other.host}`);
       const start = this.starts.get(sessionId);
       const s = new BrokerSession(sessionId, cwd, history, titleOf(info));
+      const cont = goOn && this.takeTurn(sessionId);
+      if (onLeft && !cont) throw Error("the turn VS Code left cannot run again");
       this.adopt(s);
-      s.start({ resume: true, claudePath: cli.path, env, ...startOptions(start) });
+      if (cont) {
+        const item = s.builder.note("continued", undefined, new Date().toISOString());
+        if (item) s.emit("item", item);
+        this.audit?.log("continue", { sessionId, from: "VS Code" });
+      }
+      s.start({ resume: true, claudePath: cli.path, env: cont ? { ...env, ...CONTINUE_ENV } : env, ...startOptions(start) });
       this.logCli(s.id, cli);
       this.starts.delete(sessionId);
       if (start) this.audit?.log("start_settings", { sessionId, ...start });
@@ -1445,6 +1476,7 @@ export class SessionManager extends EventEmitter {
 
   async closeAll(): Promise<void> {
     clearInterval(this.sweeper);
+    for (const id of [...this.left.keys()]) this.cancelLeft(id);
     await Promise.all([...this.owned.values()].map((s) => s.close("shutdown")));
   }
 
@@ -1473,6 +1505,11 @@ export class SessionManager extends EventEmitter {
       const prev = this.wrapped.get(id);
       this.wrapped.set(id, s);
       prev?.end("replaced");
+      this.cancelLeft(id);
+      // Phone messages the broker's process never took in stay, as not sent, in the phone's view of the tab it handed the
+      // session to.
+      const ended = this.ended.get(id);
+      const unsent = ended?.reason === "handed_off" ? ended.unsent : [];
       this.adopt(s);
       for (const h of early) {
         guarded(lineKind(h.from, h.v), () => {
@@ -1488,7 +1525,7 @@ export class SessionManager extends EventEmitter {
         .run(id, () => loadHistory(id, cwd))
         .catch(() => [])
         .then((history) => {
-          s.seed(history);
+          s.seed(unsent.length ? [...history, ...unsent] : history);
           this.seedGauge(s);
           this.seedCache(s);
           if (this.current(s)) this.emit("attached", id);
@@ -1513,9 +1550,9 @@ export class SessionManager extends EventEmitter {
       this.claiming.add(id);
       void this.claim(id, link)
         .catch((): Claim => ({ fork: false }))
-        .then(({ fork, holder, title, notice }) => {
+        .then(({ fork, holder, title, notice, continue: cut }) => {
           try {
-            link.send({ t: "claim_ok", ...(fork ? { fork: true } : {}), ...(title ? { title } : {}), ...(notice ? { notice } : {}) });
+            link.send({ t: "claim_ok", ...(fork ? { fork: true } : {}), ...(title ? { title } : {}), ...(notice ? { notice } : {}), ...(cut ? { continue: true } : {}) });
             if (fork) {
               link.sessionId = undefined;
               copyHolder = holder ?? "";
@@ -1536,7 +1573,13 @@ export class SessionManager extends EventEmitter {
     link.on("settled", (id: unknown) => (session ? session.onSettled(id) : keep("settled", id)));
     link.on("held", (id: unknown) => (session ? session.onHeld(id) : keep("held", id)));
     link.on("rejected", (id: unknown, reason: unknown) => session?.onRejected(id, reason));
-    link.on("exit", (code: unknown, signal: unknown, hostLeft: unknown, running: unknown) => session?.exited(code, signal, hostLeft, running));
+    link.on("exit", (code: unknown, signal: unknown, hostLeft: unknown, running: unknown) => {
+      const s = session;
+      if (!s) return;
+      const goOn = hostLeft === true && running === true && !link.handedOver && this.continueAfterVscode() && this.brokerSessions().ready;
+      s.exited(code, signal, hostLeft, running, goOn);
+      if (goOn && s.closedReason === "vscode_left") this.continueLater(s.id);
+    });
     link.on("close", () => {
       this.pushLinks.delete(link);
       session?.end("vscode_closed");
@@ -1558,18 +1601,24 @@ export class SessionManager extends EventEmitter {
       }));
   }
 
-  // Lets a VS Code launch that resumes `sessionId` start: the broker's own process for it is closed once
-  // its turn is over, a VS Code tab it rests in hands it over at once (handOver), and any other process that holds it
-  // gets a moment to end. If one still holds it, VS Code starts on a copy instead, so two processes never write the
-  // same session. A wrapper that can show it gets told which happened, and names its copy.
+  // Lets a VS Code launch that resumes `sessionId` start: the broker's own process for it is handed over (handOff), a VS
+  // Code tab it rests in hands it over at once (handOver), and any other process that holds it gets a moment to end. If
+  // one still holds it, VS Code starts on a copy instead, so two processes never write the same session. A wrapper that
+  // can show it gets told which happened, and names its copy. A turn the broker cut, or was about to run on after VS Code
+  // left it (continueLater), goes on in the launch.
   private async claim(sessionId: string, link: Link): Promise<Claim> {
     await this.starting.get(sessionId)?.catch(() => {});
+    const left = this.cancelLeft(sessionId);
     const s = this.owned.get(sessionId);
+    let cut = false;
     if (s) {
-      link.send({ t: "claim_wait", ms: this.timing.handoffTurnMs + 12_000 });
-      if (!(await s.idle(this.timing.handoffTurnMs))) await s.interrupt().catch(() => {});
-      await s.close("handed_off");
-      this.audit?.log("handoff", { sessionId, to: "VS Code" });
+      const how = await this.handOff(s, link);
+      if (how === "copy") {
+        this.audit?.log("handoff", { sessionId, to: "VS Code", forked: true, heldBy: s.host, busy: true });
+        return { fork: true, holder: s.host, ...(this.notices(link) ? await this.copyNotice(sessionId, s.host, true, true) : {}) };
+      }
+      cut = how === "cut";
+      this.audit?.log("handoff", { sessionId, to: "VS Code", ...(cut ? { continued: true } : {}) });
     }
     const asked = await this.handOver(sessionId, link);
     const until = Date.now() + this.timing.handoffOtherMs;
@@ -1577,7 +1626,10 @@ export class SessionManager extends EventEmitter {
     for (;;) {
       const moved = asked?.handedOver === true;
       const holder = liveProcesses({ fresh: true }).find((l) => l.sessionId === sessionId) ?? this.openedIn(sessionId, link);
-      if (!holder && !moved) return { fork: false };
+      if (!holder && !moved) {
+        if (cut) return { fork: false, continue: true, ...(this.notices(link) ? { notice: HOLD_TEXT[this.lang()].continued } : {}) };
+        return left && this.continues(link) ? { fork: false, continue: true } : { fork: false };
+      }
       if (!holder) {
         this.audit?.log("handoff", { sessionId, to: "VS Code", moved: true, from: "VS Code" });
         return { fork: false, ...(this.notices(link) ? { notice: HOLD_TEXT[this.lang()].moved } : {}) };
@@ -1591,6 +1643,90 @@ export class SessionManager extends EventEmitter {
       told = true;
       await sleep(250);
     }
+  }
+
+  // The broker's process gives the session up: closed at once when that cuts nothing, or only an answer being written or a
+  // request waiting, which the next process writes again or asks again; when tool calls run, once they end within
+  // handoffToolMs or else cut short. "copy" keeps it running while long work runs (TaskBook.long). A wrapper that cannot
+  // continue a cut turn gets the turn interrupted after handoffTurnMs instead.
+  private async handOff(s: BrokerSession, link: Link): Promise<"done" | "cut" | "copy"> {
+    if (!this.continues(link)) {
+      link.send({ t: "claim_wait", ms: this.timing.handoffTurnMs + 12_000 });
+      if (!(await s.idle(this.timing.handoffTurnMs))) await s.interrupt().catch(() => {});
+      await s.close("handed_off");
+      return "done";
+    }
+    link.send({ t: "claim_wait", ms: this.timing.handoffToolMs + 12_000 });
+    const until = Date.now() + this.timing.handoffToolMs;
+    let work = s.handoffWork();
+    while ((work === "tool" || work === "long") && !s.closed && Date.now() < until) {
+      await sleep(200);
+      work = s.handoffWork();
+    }
+    if (work === "long" && !s.closed) return "copy";
+    if (work === "none" || s.closed) {
+      await s.close("handed_off");
+      return "done";
+    }
+    try {
+      this.turns.handed(s.id);
+    } catch {}
+    await s.close("handed_off", true);
+    return "cut";
+  }
+
+  // VS Code left in the middle of a turn of the session. Unless a VS Code process opens the session meanwhile, or a phone
+  // message starts it here first (activate), the broker runs the turn on after leftWaitMs.
+  private continueLater(sessionId: string): void {
+    this.cancelLeft(sessionId);
+    const timer = setTimeout(() => {
+      this.left.delete(sessionId);
+      void this.continueLeft(sessionId);
+    }, this.timing.leftWaitMs);
+    timer.unref();
+    this.left.set(sessionId, timer);
+  }
+
+  // Whether a continuation was waiting.
+  private cancelLeft(sessionId: string): boolean {
+    const timer = this.left.get(sessionId);
+    if (!timer) return false;
+    clearTimeout(timer);
+    this.left.delete(sessionId);
+    return true;
+  }
+
+  // A turn that cannot run here, as one that ran too often or a process that holds the session, ends as closed in VS Code.
+  private async continueLeft(sessionId: string): Promise<void> {
+    if (this.controlled(sessionId) || this.claiming.has(sessionId) || this.starting.has(sessionId)) return;
+    try {
+      await this.activate(sessionId, true);
+    } catch (e) {
+      console.error(`ccrc: continuing ${sessionId} failed: ${e instanceof Error ? e.message : String(e)}`);
+      const ended = this.ended.get(sessionId);
+      if (ended?.reason !== "vscode_left") return;
+      ended.reason = "vscode_closed";
+      await this.restate(sessionId).catch(() => {});
+    }
+  }
+
+  private takeTurn(sessionId: string): boolean {
+    try {
+      return this.turns.take(sessionId);
+    } catch {
+      return false;
+    }
+  }
+
+  continueAfterVscode(): boolean {
+    return this.cfg.continueAfterVscode !== false;
+  }
+
+  // continueAfterVscode as the remote user turned it on or off; the config file is written by the caller.
+  setContinueAfterVscode(on: boolean): void {
+    if (this.continueAfterVscode() === on) return;
+    this.cfg.continueAfterVscode = on;
+    this.emit("options_changed");
   }
 
   // The tab the session rests in, the only process holding it, ends its Claude Code for the new one when its wrapper can.
@@ -1622,12 +1758,17 @@ export class SessionManager extends EventEmitter {
     return Array.isArray(link.hello?.caps) && link.hello.caps.includes("claim_notice");
   }
 
-  private async copyNotice(sessionId: string, host: string, answering: boolean): Promise<{ title?: string; notice: string }> {
+  private continues(link: Link): boolean {
+    return Array.isArray(link.hello?.caps) && link.hello.caps.includes("claim_continue");
+  }
+
+  // long: the broker keeps the original for work it would lose (handOff).
+  private async copyNotice(sessionId: string, host: string, answering: boolean, long = false): Promise<{ title?: string; notice: string }> {
     const lang = this.lang();
     const words = HOLD_TEXT[lang];
     const info = await this.info(sessionId).catch(() => undefined);
     const title = copyTitle((info ? titleOf(info) : "") || this.controlled(sessionId)?.title || "", lang);
-    return { ...(title ? { title } : {}), notice: words.copy(words.holder[holderKind(host)], answering) };
+    return { ...(title ? { title } : {}), notice: long ? words.long : words.copy(words.holder[holderKind(host)], answering) };
   }
 
   // Closes processes nobody is looking at once they have been idle for a while.
@@ -1664,6 +1805,11 @@ export class SessionManager extends EventEmitter {
     s.on("models", (models: ModelInfo[]) => this.setModels(models));
     s.on("applied", (model: string, ultracode: boolean) => this.ultracodeModels.learn(model, ultracode));
     s.on("turn_end", (end: TurnEnd) => {
+      if (s instanceof BrokerSession && !s.closed) {
+        try {
+          this.turns.completed(s.id);
+        } catch {}
+      }
       if (this.current(s)) this.emit("turn_end", s.id, end);
     });
     s.on("host_input", (at: number) => {

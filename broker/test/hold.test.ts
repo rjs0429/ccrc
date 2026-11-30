@@ -34,7 +34,7 @@ test("the wrapper alone writes in its environment's language", () => {
 });
 
 test("the notices name the kind of process that keeps the original, in both languages", () => {
-  assert.deepEqual(["VS Code", "Terminal", "Background", "SDK", "ccrc", undefined].map(holderKind), ["vscode", "terminal", "background", "other", "other", "other"]);
+  assert.deepEqual(["VS Code", "Terminal", "Background", "SDK", "ccrc", undefined].map(holderKind), ["vscode", "terminal", "background", "other", "phone", "other"]);
   const ko = HOLD_TEXT.ko;
   assert.equal(
     ko.copy(ko.holder.terminal, false),
@@ -48,7 +48,7 @@ test("the notices name the kind of process that keeps the original, in both lang
   );
   assert.ok(en.copy(en.holder.vscode, true).startsWith("Another VS Code tab is still answering in this conversation, so it opened here as a copy."));
   for (const words of [ko, en]) {
-    assert.ok(words.moved && words.stopped);
+    assert.ok(words.moved && words.stopped && words.continued && words.long);
     assert.notEqual(words.copyPrefix(1), words.copyPrefix(2));
   }
   assert.equal(PUSH_TEXT.ko.original(ko.holder.vscode), "원본은 VS Code의 다른 탭에 그대로 있습니다");
