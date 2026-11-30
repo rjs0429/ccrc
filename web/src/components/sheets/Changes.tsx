@@ -5,7 +5,7 @@ import { clock, errorText, shortPath } from "../../labels.ts";
 import { call, composerInsert, useApp } from "../../state.ts";
 import { DiffView, PatchStats } from "../diff/DiffView.tsx";
 import type { DiffLine } from "../diff/hunks.ts";
-import { Button, Icon, Sheet } from "../ui.tsx";
+import { Button, Icon, Sheet, Skeleton, SkeletonBlock, SkeletonLine, SkeletonRows } from "../ui.tsx";
 import { Failed, SmallButton, Waiting, inOrder, useFound } from "./parts.tsx";
 import type { SheetProps } from "./types.ts";
 
@@ -158,7 +158,11 @@ function SessionChanges({ sessionId, cwd, onClose }: { sessionId: string; cwd: s
     return (
       <>
         {waiting ? (
-          <Waiting text={t("이전 대화의 변경을 불러오는 중입니다")} />
+          files.length ? (
+            <Waiting text={t("이전 대화의 변경을 불러오는 중입니다")} />
+          ) : (
+            <FileBones label={t("이전 대화의 변경을 불러오는 중입니다")} note />
+          )
         ) : (
           <div className="mb-2 px-1 text-xs text-muted">
             {partial && found === null
@@ -221,6 +225,25 @@ function SessionChanges({ sessionId, cwd, onClose }: { sessionId: string; cwd: s
 }
 
 const STATUS_LABEL: Record<GitFileChange["status"], string> = { added: k("새 파일"), removed: k("지움"), renamed: k("이름 바뀜"), copied: k("복사"), modified: "" };
+
+function FileBones({ label, note }: { label: string; note?: boolean }) {
+  return (
+    <Skeleton label={label}>
+      {note && <SkeletonLine className="mb-2 px-1 text-xs" width="70%" />}
+      <SkeletonRows
+        count={4}
+        row="flex w-full items-center gap-2 rounded-xl px-2 py-2.5"
+        title="font-mono text-[13px]"
+        trail={
+          <>
+            <SkeletonBlock className="h-3 w-10 shrink-0 rounded" />
+            <SkeletonBlock className="size-4 shrink-0 rounded" />
+          </>
+        }
+      />
+    </Skeleton>
+  );
+}
 
 function Counts({ f }: { f: GitFileChange }) {
   if (!f.added && !f.removed) return null;
@@ -329,7 +352,7 @@ function GitChangesTab({ sessionId, cwd, onClose }: { sessionId: string; cwd: st
           {t("새로고침")}
         </SmallButton>
       </div>
-      {loading && !data && <Waiting text={t("git에서 변경을 읽는 중입니다")} />}
+      {loading && !data && <FileBones label={t("git에서 변경을 읽는 중입니다")} />}
       {error && <Failed text={error} onRetry={load} />}
       {data?.state === "ok" && data.files.length === 0 && !data.more && <div className="px-1 py-2 text-sm text-muted">{t("바뀐 파일이 없습니다")}</div>}
       {data?.files.map((f) => {

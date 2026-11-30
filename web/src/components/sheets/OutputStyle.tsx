@@ -3,7 +3,7 @@ import type { OutputStyleInfo } from "../../../../broker/src/protocol.ts";
 import { k, t } from "../../i18n/index.ts";
 import { errorText } from "../../labels.ts";
 import { call } from "../../state.ts";
-import { Choice, Sheet } from "../ui.tsx";
+import { Choice, Sheet, Skeleton, SkeletonRows } from "../ui.tsx";
 import { Failed, Waiting } from "./parts.tsx";
 import type { SheetProps } from "./types.ts";
 
@@ -61,7 +61,11 @@ export function OutputStyleSheet({ sessionId, onClose }: SheetProps) {
         />
       ))}
       {info && <div className="mt-2 px-3 text-xs text-muted">{t("고른 스타일은 이 프로젝트의 .claude/settings.local.json에 저장되어 다음 세션에도 쓰입니다")}</div>}
-      {!info && !error && <Waiting text={t("출력 스타일을 불러오는 중입니다")} />}
+      {!info && !error && (
+        <Skeleton label={t("출력 스타일을 불러오는 중입니다")}>
+          <SkeletonRows count={3} row="flex min-h-11 items-center px-3 py-2.5" />
+        </Skeleton>
+      )}
       {saving && <Waiting text={t("바꾸는 중입니다")} />}
       {error && <Failed text={error} onRetry={info ? undefined : () => setRound((r) => r + 1)} />}
     </Sheet>

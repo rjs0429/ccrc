@@ -4,13 +4,13 @@ import type { Mark, SearchResponse, SearchResult, SearchSnippet } from "../../..
 import { ApiError, api } from "../api.ts";
 import { ScrollArea } from "../components/ScrollArea.tsx";
 import { ArchivedBadge, SessionActions, setArchived } from "../components/SessionActions.tsx";
-import { Icon, Spinner } from "../components/ui.tsx";
+import { Icon, Skeleton, SkeletonBlock, SkeletonCircle, SkeletonRows, Spinner, screenRows } from "../components/ui.tsx";
 import { UpdateBanner } from "../components/UpdateBanner.tsx";
 import { TitleText } from "../components/TitleText.tsx";
 import { useLongPress } from "../components/useLongPress.ts";
 import { t, tc } from "../i18n/index.ts";
 import { baseName, brokerSessionsBlocked, hostLabel, relTime, sessionTitle, shortPath } from "../labels.ts";
-import { nav, useKept } from "../nav.ts";
+import { kept, nav, useKept } from "../nav.ts";
 import { loggedOut, openAt, refreshAll, refreshSessions, useApp } from "../state.ts";
 import { toTop } from "../topTap.ts";
 import { groupFolder, placeLabel, shownBranch } from "../worktree.ts";
@@ -27,6 +27,12 @@ const QUERY_MAX = 200;
 // A list in portrait; cards in columns once the screen is wide, as in landscape.
 const CARDS = "sm:grid sm:grid-cols-2 sm:gap-2 sm:px-3 xl:grid-cols-3";
 const CARD = "border-b border-line sm:rounded-xl sm:border sm:bg-surface";
+const HEAD = "flex flex-wrap items-center gap-x-2 gap-y-2 px-safe-3 pt-2.5 pb-2 short:flex-nowrap short:py-1.5";
+const CHIPS = "flex gap-1.5 overflow-x-auto px-4 py-2.5 short:py-2";
+const CHIP = "shrink-0 rounded-full border px-3 py-1 text-[13px]";
+const SESSION_ROW = "flex w-full items-start gap-3 px-4 py-3";
+const FOLDER_ROW = "flex w-full items-center gap-3 px-4 py-3";
+const ROW_PX = 64;
 
 // The last search stays when the user opens a result and comes back.
 let lastSearch: { q: string; found?: SearchResponse } = { q: "" };
@@ -157,7 +163,7 @@ function SessionRow({ s, view, onActions }: { s: SessionSummary; view: Filter; o
     <button
       {...press}
       onClick={() => nav.open({ name: "chat", sessionId: s.id })}
-      className={`flex w-full items-start gap-3 px-4 py-3 text-left select-none [-webkit-touch-callout:none] active:bg-surface-2 ${restore ? "min-w-0 flex-1 sm:rounded-xl" : CARD}`}
+      className={`${SESSION_ROW} text-left select-none [-webkit-touch-callout:none] active:bg-surface-2 ${restore ? "min-w-0 flex-1 sm:rounded-xl" : CARD}`}
     >
       <span className={`mt-1.5 size-2.5 shrink-0 rounded-full ${st.dot}`} />
       <span className="min-w-0 flex-1">
@@ -195,6 +201,65 @@ function inView(s: SessionSummary, filter: Filter): boolean {
   if (filter === "waiting") return Boolean(s.pendingCount);
   if (filter === "unread") return Boolean(s.unread);
   return filter === "archived" ? Boolean(s.archived) : !s.archived;
+}
+
+// The list in outline, the chosen tab's rows filling the screen and no more: a list coming back scrolled waits for the
+// real rows to reach its place.
+function ListBones({ tab }: { tab: Tab }) {
+  const count = screenRows(ROW_PX);
+  return (
+    <div className="h-full overflow-hidden">
+      {tab === "sessions" ? (
+        <>
+          <div className={CHIPS}>
+            {["w-6", "w-12", "w-14", "w-14"].map((w, n) => (
+              <span key={n} className="skeleton shrink-0 rounded-full px-3 py-[5px] text-[13px]">
+                <span className={`block h-lh ${w}`} />
+              </span>
+            ))}
+          </div>
+          <div className={CARDS}>
+            <SkeletonRows count={count} row={`${SESSION_ROW} ${CARD}`} lead={<SkeletonCircle className="mt-1.5 size-2.5" />} metaClass="mt-0.5" />
+          </div>
+        </>
+      ) : (
+        <div className={`py-1 sm:pt-3 ${CARDS}`}>
+          <SkeletonRows count={count} row={`${FOLDER_ROW} ${CARD}`} lead={<SkeletonBlock className="size-5 shrink-0 rounded-md" />} trail={<SkeletonBlock className="h-3 w-12 shrink-0 rounded" />} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+// The home screen in outline while the app does not know the login yet, as Home draws it.
+export function HomeLoading() {
+  const tab = kept("home.tab");
+  return (
+    <Skeleton className="flex h-dvh flex-col">
+      <header className="screen-header pt-safe border-b border-line bg-bg">
+        <div className={HEAD}>
+          <div className="order-1 flex-1 pl-1 short:flex-none">
+            <SkeletonBlock className="h-7 w-16 rounded-lg" />
+          </div>
+          <SkeletonBlock className="order-2 h-9 w-[5.75rem] shrink-0 rounded-xl short:order-5 short:ml-auto" />
+          <SkeletonBlock className="order-3 mr-1 size-9 shrink-0 rounded-lg short:order-6" />
+          <span className="skeleton order-4 basis-full rounded-xl py-[9px] text-[16px] short:order-3 short:max-w-xl short:min-w-0 short:flex-1 short:basis-0 short:py-[7px]">
+            <span className="block h-lh" />
+          </span>
+          <div className="order-5 flex basis-full gap-1 short:order-2 short:basis-auto">
+            {[0, 1].map((n) => (
+              <span key={n} className="skeleton rounded-lg px-3 py-1.5 text-sm">
+                <span className="block h-lh w-6" />
+              </span>
+            ))}
+          </div>
+        </div>
+      </header>
+      <main className="pb-safe px-safe-0 min-h-0 flex-1">
+        <ListBones tab={isTab(tab) ? tab : "sessions"} />
+      </main>
+    </Skeleton>
+  );
 }
 
 export function Home() {
@@ -248,7 +313,7 @@ export function Home() {
   return (
     <div className="flex h-dvh flex-col">
       <header className="screen-header pt-safe border-b border-line bg-bg">
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-2 px-safe-3 pt-2.5 pb-2 short:flex-nowrap short:py-1.5">
+        <div className={HEAD}>
           <h1 className="order-1 flex-1 pl-1 text-xl font-semibold short:flex-none short:text-lg">
             <button onClick={toTop} title={t("맨 위로")} className="-my-1.5 py-1.5 pr-2 text-left">
               ccrc
@@ -313,10 +378,10 @@ export function Home() {
           return refreshAll();
         }}
       >
-        {!sessions && (
-          <div className="flex justify-center py-12 text-muted">
-            <Spinner className="size-6" />
-          </div>
+        {!sessions && !searching && (
+          <Skeleton className="h-full">
+            <ListBones tab={tab} />
+          </Skeleton>
         )}
 
         {searching && (
@@ -342,7 +407,7 @@ export function Home() {
 
         {sessions && !searching && tab === "sessions" && (
           <>
-            <div className="flex gap-1.5 overflow-x-auto px-4 py-2.5 short:py-2">
+            <div className={CHIPS}>
               {(
                 [
                   ["all", t("전체")],
@@ -355,7 +420,7 @@ export function Home() {
                 <button
                   key={f}
                   onClick={() => setFilter(f)}
-                  className={`shrink-0 rounded-full border px-3 py-1 text-[13px] ${filter === f ? "border-accent bg-accent-soft" : "border-line text-muted"}`}
+                  className={`${CHIP} ${filter === f ? "border-accent bg-accent-soft" : "border-line text-muted"}`}
                 >
                   {label}
                 </button>
@@ -396,7 +461,7 @@ export function Home() {
                   else if (!g.archived && filter === "archived") setFilter("all");
                   setTab("sessions");
                 }}
-                className={`flex w-full items-center gap-3 px-4 py-3 text-left active:bg-surface-2 ${CARD}`}
+                className={`${FOLDER_ROW} text-left active:bg-surface-2 ${CARD}`}
               >
                 <Icon.folder className="size-5 shrink-0 text-muted" />
                 <span className="min-w-0 flex-1">

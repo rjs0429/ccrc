@@ -9,9 +9,9 @@ import { openNewSession } from "../../screens/NewSession.tsx";
 import { loadDraft, saveDraft } from "../Composer.tsx";
 import { NEW_SESSION_SCOPE, reattachMessage, useAttachments } from "../composer/attachments.ts";
 import { actionable, excerpt, filesBack, filesDone, filesError, lastSeen, reattachNote, type UserMessage } from "../messageActions.ts";
-import { Button, Sheet } from "../ui.tsx";
+import { Button, Sheet, Skeleton, SkeletonLine, SkeletonText } from "../ui.tsx";
 import { newId, startOf } from "./Fork.tsx";
-import { Failed, Waiting, inOrder, useFound } from "./parts.tsx";
+import { Failed, inOrder, useFound } from "./parts.tsx";
 import type { SheetProps } from "./types.ts";
 
 type Outcome = { result?: RewindResult; error?: string };
@@ -281,7 +281,14 @@ export function RewindSheet({ sessionId, initial, onClose }: SheetProps & { init
             </button>
             {selected === m.id && (kind !== "inactive" || error) && (
               <div className="space-y-2.5 border-t border-line px-3 py-2.5">
-                {controllable && !preview && <Waiting text={t("바뀔 파일을 확인하는 중입니다")} />}
+                {controllable && !preview && (
+                  <Skeleton label={t("바뀔 파일을 확인하는 중입니다")}>
+                    <SkeletonLine className="px-1 text-sm" width="30%" />
+                    <div className="mt-1.5 rounded-lg bg-code px-2.5 py-2">
+                      <SkeletonText lines={3} className="font-mono text-[12.5px] leading-relaxed" last="48%" />
+                    </div>
+                  </Skeleton>
+                )}
                 {controllable && preview && !applied && <Preview outcome={preview} cwd={cwd} outside={outside} />}
                 {applied?.result?.canRewind && <div className="px-1 text-sm text-ok">{filesBack(applied.result, files.length)}</div>}
                 {applied?.result && !applied.result.canRewind && <Trouble text={t("파일을 되돌리지 못했습니다: {error}", { error: filesError(applied.result) })} />}

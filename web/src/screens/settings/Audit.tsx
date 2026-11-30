@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { AuditEntry, AuditPage } from "../../../../broker/src/admin-protocol.ts";
 import { request } from "../../api.ts";
-import { Spinner } from "../../components/ui.tsx";
+import { Skeleton, SkeletonBlock, SkeletonRows, Spinner } from "../../components/ui.tsx";
 import { k, kc, t, tc, type Placed } from "../../i18n/index.ts";
 import { EFFORT_LABEL, MODE_LABEL, baseName } from "../../labels.ts";
 import { placeLabel } from "../../worktree.ts";
@@ -250,7 +250,8 @@ function Entry({ e }: { e: AuditEntry }) {
   );
 }
 
-export function AuditSection() {
+// A new `round` reads the newest entries again in place.
+export function AuditSection({ round = 0 }: { round?: number }) {
   const [entries, setEntries] = useState<AuditEntry[]>();
   const [next, setNext] = useState<number>();
   const [loading, setLoading] = useState(false);
@@ -270,7 +271,7 @@ export function AuditSection() {
 
   useEffect(() => {
     void load();
-  }, []);
+  }, [round]);
 
   return (
     <section className="space-y-2">
@@ -284,11 +285,18 @@ export function AuditSection() {
           </ul>
         )}
         {entries?.length === 0 && <div className="p-4 text-center text-sm text-muted">{t("기록이 없습니다")}</div>}
-        {loading && (
-          <div className="flex justify-center p-4 text-muted">
-            <Spinner />
-          </div>
-        )}
+        {loading &&
+          (entries ? (
+            <div className="flex justify-center p-4 text-muted">
+              <Spinner />
+            </div>
+          ) : (
+            <Skeleton>
+              <div className="divide-y divide-line">
+                <SkeletonRows count={6} row="flex items-start gap-2 px-3.5 py-2.5" trail={<SkeletonBlock className="mt-1.5 h-3 w-20 shrink-0 rounded" />} metaClass="mt-0.5" />
+              </div>
+            </Skeleton>
+          ))}
         {!loading && next !== undefined && (
           <button onClick={() => void load(next)} className="w-full border-t border-line py-3 text-sm text-muted">
             {t("더 보기")}

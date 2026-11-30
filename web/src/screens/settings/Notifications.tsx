@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { PushPrefs, TurnEndMode } from "../../../../broker/src/push/types.ts";
 import { ApiError } from "../../api.ts";
-import { Button, Icon, Spinner } from "../../components/ui.tsx";
+import { Button, Icon, Skeleton, SkeletonBlock, SkeletonLine, SkeletonRows } from "../../components/ui.tsx";
 import { k, t } from "../../i18n/index.ts";
 import { relTime } from "../../labels.ts";
 import { isIos, loadDevice, pushBlock, pushErrorText, savePrefs, sendTest, turnOff, turnOn, type PushBlock, type PushDevice } from "../../push.ts";
@@ -83,7 +83,8 @@ function deviceName(device?: string): string {
   return device === "local" ? t("노트북") : (device ?? "");
 }
 
-export function NotificationsSection() {
+// A new `round` reads the device's state again in place.
+export function NotificationsSection({ round = 0 }: { round?: number }) {
   const [block] = useState(pushBlock);
   const [device, setDevice] = useState<PushDevice>();
   const [failed, setFailed] = useState(false);
@@ -99,7 +100,11 @@ export function NotificationsSection() {
     if (block) return;
     let live = true;
     loadDevice().then(
-      (d) => live && setDevice(d),
+      (d) => {
+        if (!live) return;
+        setDevice(d);
+        setFailed(false);
+      },
       (e) => {
         if (!live) return;
         setFailed(true);
@@ -109,7 +114,7 @@ export function NotificationsSection() {
     return () => {
       live = false;
     };
-  }, [block]);
+  }, [block, round]);
 
   // The work starts in the same call, so turnOn asks for permission inside the tap.
   const run = async (work: () => Promise<void>) => {
@@ -128,9 +133,15 @@ export function NotificationsSection() {
   else if (failed) body = <Note>{t("알림 상태를 확인하지 못했습니다.")}</Note>;
   else if (!device)
     body = (
-      <div className="flex justify-center py-3 text-muted">
-        <Spinner />
-      </div>
+      <Skeleton className="space-y-2">
+        <div className="rounded-xl bg-surface p-3.5">
+          <SkeletonLine width="42%" />
+          <SkeletonLine className="mt-1 text-xs" width="30%" />
+        </div>
+        <div className="divide-y divide-line rounded-xl bg-surface">
+          <SkeletonRows count={3} row="flex items-center gap-3 px-3.5 py-3" trail={<SkeletonBlock className="h-7 w-12 shrink-0 rounded-full" />} />
+        </div>
+      </Skeleton>
     );
   else if (Notification.permission === "denied")
     body = (

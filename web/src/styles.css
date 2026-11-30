@@ -30,6 +30,7 @@
   /* Inline code: a tint of the text colour, so the chip shows on the page, cards and bubbles alike. */
   --code-chip: rgb(31 30 28 / 0.08);
   --code-chip-line: rgb(31 30 28 / 0.12);
+  --shine: rgb(255 255 255 / 0.6);
   --sat: env(safe-area-inset-top, 0px);
   --sar: env(safe-area-inset-right, 0px);
   --sab: env(safe-area-inset-bottom, 0px);
@@ -54,6 +55,7 @@
     --code-bg: #24231f;
     --code-chip: rgb(236 235 230 / 0.11);
     --code-chip-line: rgb(236 235 230 / 0.14);
+    --shine: rgb(255 255 255 / 0.07);
     color-scheme: dark;
   }
 }
@@ -386,6 +388,51 @@ body {
   .hljs-attr,
   .hljs-attribute {
     color: #8db8ef;
+  }
+}
+
+/* A skeleton (ui.tsx) fades in after its delay; each piece, a shade past surface-2 so it shows on the page too, has a
+   faint band passing over it, moved by transform alone so the compositor draws it. Where motion is reduced the pieces
+   stay still and the outline shows without a fade. */
+@layer components {
+  .skeleton {
+    position: relative;
+    overflow: hidden;
+    background-color: color-mix(in srgb, var(--surface-2), var(--line));
+  }
+  .skeleton::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    transform: translateX(-100%);
+    background-image: linear-gradient(90deg, transparent, var(--shine), transparent);
+    animation: skeleton-shine 1.8s ease-in-out infinite;
+  }
+  [data-skeleton] {
+    animation: skeleton-in 0.25s ease-out 0.2s backwards;
+  }
+  [data-skeleton="now"] {
+    animation: none;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .skeleton::after {
+      content: none;
+      animation: none;
+    }
+    [data-skeleton] {
+      animation-duration: 0s;
+    }
+  }
+}
+@keyframes skeleton-shine {
+  60%,
+  100% {
+    transform: translateX(100%);
+  }
+}
+@keyframes skeleton-in {
+  from {
+    opacity: 0;
   }
 }
 

@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { SEND_FILES_CLI, type DoctorCheck, type HealthInfo, type UpdateInfo } from "../../../../broker/src/admin-protocol.ts";
 import { request } from "../../api.ts";
-import { Button, Icon, Spinner } from "../../components/ui.tsx";
+import { Button, Icon, Skeleton, SkeletonBlock, SkeletonRows, Spinner } from "../../components/ui.tsx";
 import { k, t } from "../../i18n/index.ts";
 import { brokerSessionsLabel } from "../../labels.ts";
 import { reloadApp } from "../../state.ts";
@@ -112,13 +112,14 @@ function UpdateRows({ u }: { u: UpdateInfo }) {
   );
 }
 
-export function HealthSection() {
+// A new `round` reads it again in place.
+export function HealthSection({ round = 0 }: { round?: number }) {
   const [info, setInfo] = useState<HealthInfo>();
   const [checking, setChecking] = useState(false);
 
   useEffect(() => {
     request<HealthInfo>("GET", "/api/health").then(setInfo, (e) => showError(e));
-  }, []);
+  }, [round]);
 
   useEffect(() => {
     if (!info?.running || checking) return;
@@ -143,9 +144,11 @@ export function HealthSection() {
     <section className="space-y-2">
       <SectionTitle>{t("호환성 점검")}</SectionTitle>
       {!info ? (
-        <div className="flex justify-center rounded-xl bg-surface p-4 text-muted">
-          <Spinner />
-        </div>
+        <Skeleton>
+          <div className="divide-y divide-line rounded-xl bg-surface px-3.5">
+            <SkeletonRows count={6} row="flex items-center gap-3 py-2.5" meta={null} trail={<SkeletonBlock className="h-3 w-24 shrink-0 rounded" />} />
+          </div>
+        </Skeleton>
       ) : (
         <div className="divide-y divide-line rounded-xl bg-surface px-3.5">
           <Row label={t("VS Code 확장")} value={info.extensionVersion ?? t("없음")} />
