@@ -395,7 +395,7 @@ export async function registerView(app: FastifyInstance, d: RouteDeps, v: ViewDe
       }
       await turn(k);
       try {
-        const read = await v.readFile(a, abs, MAX_BINARY_BYTES, true);
+        const read = await v.readFile({ ...a, page: (r) => inPage(r, k.page) }, abs, MAX_BINARY_BYTES, true);
         if (html) audit(req, k, abs, "ok", { via: read.via, ...(k.external ? { external: true } : {}) });
         else counted(req, k);
         if (type === "application/octet-stream") return rawHeaders(reply, path.basename(abs), type, true).send(read.data);

@@ -70,6 +70,8 @@ export interface Access {
   // Where relative links start: the folder the session started in, then the one it last worked in.
   bases: string[];
   session?: SessionCore;
+  // A page's own folder: what the broker opens itself has to lie there too, by the real path it opened.
+  page?: (real: string) => boolean;
 }
 
 export interface Read {
@@ -96,7 +98,7 @@ const readFile: ReadFile = async (a, abs, max, binary) => {
   const real = await fs.promises.realpath(abs).catch(() => abs);
   if (isSecretPath(abs) || isSecretPath(real)) throw new ReadError("denied", `read denied: ${abs}`);
   if ((a.extra.length || a.files.length) && !(await withinRoots(real, a.own)) && ((await withinRoots(real, a.extra)) || a.files.includes(real))) {
-    const d = await readDirect(abs, a.extra, max, a.files);
+    const d = await readDirect(abs, a.extra, max, a.files, a.page);
     return { data: d.data, truncated: d.truncated, via: "broker" };
   }
   const live = a.session?.readFile(abs, max, binary ? "base64" : "utf-8");
@@ -109,7 +111,7 @@ const readFile: ReadFile = async (a, abs, max, binary) => {
     if (r.absPath && isSecretPath(r.absPath)) throw new ReadError("denied", `read denied: ${abs}`);
     return { data: Buffer.from(r.contents, r.base64 ? "base64" : "utf8"), truncated: r.truncated, via: "claude" };
   }
-  const d = await readDirect(abs, a.roots, max, a.files);
+  const d = await readDirect(abs, a.roots, max, a.files, a.page);
   return { data: d.data, truncated: d.truncated, via: "broker" };
 };
 

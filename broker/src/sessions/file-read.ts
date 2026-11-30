@@ -226,18 +226,25 @@ export async function listFolder(abs: string, roots: string[], scan = FOLDER_SCA
   return { entries, more: more || found.length > FOLDER_MAX };
 }
 
-// Reads a file the broker checked itself: at most `max` bytes of a regular file inside the roots or one of `files`.
-// The file it opened is checked again by the path the kernel gives for it, as a folder on the way may have been swapped.
-export async function readDirect(abs: string, roots: string[], max: number, files: string[] = []): Promise<{ data: Buffer; size: number; truncated: boolean }> {
+// Reads a file the broker checked itself: at most `max` bytes of a regular file inside the roots or one of `files`,
+// and that `allow` takes by its real path when given. The file it opened is checked again by the path the kernel gives
+// for it, as a folder on the way may have been swapped.
+export async function readDirect(
+  abs: string,
+  roots: string[],
+  max: number,
+  files: string[] = [],
+  allow?: (real: string) => boolean,
+): Promise<{ data: Buffer; size: number; truncated: boolean }> {
   if (isSecretPath(abs)) throw new ReadError("denied", `read denied: ${abs}`);
   const real = await scopedPath(abs, roots, files);
-  if (isSecretPath(real)) throw new ReadError("denied", `read denied: ${abs}`);
+  if (isSecretPath(real) || (allow && !allow(real))) throw new ReadError("denied", `read denied: ${abs}`);
   const fh = await fs.promises.open(real, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW).catch(() => {
     throw new ReadError("not_found");
   });
   try {
     const opened = await fs.promises.readlink(`/proc/self/fd/${fh.fd}`).catch(() => "");
-    if (!opened || isSecretPath(opened) || !(await inScope(opened, roots, files))) throw new ReadError("denied", `read denied: ${abs}`);
+    if (!opened || isSecretPath(opened) || !(await inScope(opened, roots, files)) || (allow && !allow(opened))) throw new ReadError("denied", `read denied: ${abs}`);
     const st = await fh.stat();
     if (!st.isFile()) throw new ReadError("not_found");
     const want = Math.min(st.size, max);

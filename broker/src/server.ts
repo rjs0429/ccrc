@@ -16,7 +16,7 @@ import type { UpdateCheck } from "./update-check.ts";
 import type { Hub, WindowTag } from "./hub.ts";
 import type { Leases } from "./lease.ts";
 import { PASSKEY_CLOSE, type Passkeys } from "./passkeys.ts";
-import { BUILD_META, PERMISSION_MODES } from "./protocol.ts";
+import { BUILD_META, PERMISSION_MODES, VIEW_PREFIX } from "./protocol.ts";
 import type { Push } from "./push/index.ts";
 import { registerAttachments } from "./routes/attachments.ts";
 import { registerAudit } from "./routes/audit.ts";
@@ -126,6 +126,7 @@ function webBuild(webDir: string): () => string | undefined {
 }
 
 const COMPRESS_MIN = 1024;
+const FRAMED = /^(i?frame|embed|object)$/;
 const brotli = promisify(zlib.brotliCompress);
 const gzip = promisify(zlib.gzip);
 
@@ -170,6 +171,8 @@ export async function buildServer(d: ServerDeps) {
       return reply.code(403).type("text/plain").send("Forbidden");
     }
     req.device = check.device;
+    // The app frames only the pages it views; nothing else of it answers a request for a frame, cookie or not.
+    if (FRAMED.test(String(req.headers["sec-fetch-dest"] ?? "")) && !req.url.startsWith(VIEW_PREFIX)) return reply.code(403).send({ error: "framed" });
     const unsafe = req.method !== "GET" && req.method !== "HEAD";
     if ((unsafe || req.routeOptions.url === "/ws") && !sameOrigin(req)) return reply.code(403).send({ error: "bad_origin" });
   });

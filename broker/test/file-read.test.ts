@@ -101,6 +101,24 @@ test("the broker reads only regular files inside the working directories", async
   assert.equal(await code(readDirect(path.join(root, "extra/data.txt"), [proj, path.join(root, "extra")], 100)), "ok", "an additional directory");
 });
 
+test("a narrower test holds for the file the broker opened, after a folder on the way was swapped", async () => {
+  const root = tree({ "proj/page/race/a.txt": "inside", "proj/private/a.txt": "PRIVATE" });
+  const page = path.join(root, "proj/page");
+  const inPage = (real: string) => real.startsWith(`${page}/`);
+  assert.equal((await readDirect(path.join(page, "race/a.txt"), [root], 100, [], inPage)).data.toString(), "inside");
+  assert.equal(await code(readDirect(path.join(root, "proj/private/a.txt"), [root], 100, [], inPage)), "denied", "outside the page's folder");
+  let swapped = false;
+  const swapFirst = (real: string) => {
+    if (!swapped) {
+      swapped = true;
+      fs.renameSync(path.join(page, "race"), path.join(page, "race_real"));
+      fs.symlinkSync(path.join(root, "proj/private"), path.join(page, "race"));
+    }
+    return inPage(real);
+  };
+  assert.equal(await code(readDirect(path.join(page, "race/a.txt"), [root], 100, [], swapFirst)), "denied", "swapped between the check and the open");
+});
+
 test("secret files are refused even inside the working directory", async () => {
   const home = os.homedir();
   for (const p of [
