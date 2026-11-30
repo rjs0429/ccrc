@@ -396,16 +396,17 @@ export default function FileViewer({
   };
 
   // A page's links open over it, the web's in a new window; what it could not load shows under the header, and the
-  // header names the page it moved to by itself.
+  // header names the page in its folder it moved to by itself.
   const onFrame = (m: FrameMessage) => {
     if (m.ccrc === "blocked") {
-      const hosts = Array.isArray(m.hosts) ? m.hosts.filter((h): h is string => typeof h === "string" && HOST_NAME.test(h)).slice(0, 3) : [];
+      const hosts = Array.isArray(m.hosts) ? m.hosts.slice(0, 5).filter((h): h is string => typeof h === "string" && HOST_NAME.test(h)).slice(0, 3) : [];
       if (count(m.n) || count(m.out)) setBlocked({ n: count(m.n), hosts, out: count(m.out) });
       return;
     }
     if (m.ccrc === "page") {
       const p = typeof m.path === "string" && m.path.startsWith("/") && m.path.length <= 4096 ? (m.path.endsWith("/") ? `${m.path}index.html` : m.path) : undefined;
-      setMoved(p && view && p !== view.path ? p : undefined);
+      const folder = view ? dirName(view.path).replace(/\/?$/, "/") : "";
+      setMoved(p && view && p !== view.path && p.startsWith(folder) && !/\/\.\.?(\/|$)/.test(p) ? p : undefined);
       return;
     }
     if (m.ccrc === "error") {
