@@ -1,4 +1,4 @@
-import type { DialogInfo } from "./protocol.ts";
+import type { DialogInfo, PeerHoldCause } from "./protocol.ts";
 
 // The dialogs Claude Code asks a host to draw (request_user_dialog), as VS Code draws them. The usage credits consent
 // is a billing choice for the account, so it is shown remotely but answered only where the session runs.
@@ -82,5 +82,59 @@ export function dialogInfo(kind: string, payload: unknown): DialogInfo | undefin
     const currency = text(p.currency, 8);
     return { kind, enabled: p.overagesEnabled, ...(model ? { model } : {}), ...(balance !== undefined ? { balanceCents: balance } : {}), ...(currency ? { currency } : {}) };
   }
+  return undefined;
+}
+
+// A message from another session that Claude Code holds outside the conversation (system/peer_message_hold). A person
+// answers it with the control request decide_held_peer_message; it is not a request_user_dialog.
+export const PEER_HOLD = "peer_message_hold";
+export const PEER_CHOICES = ["deliver", "deliver_always", "drop"] as const;
+const HOLD_ID = /^[A-Za-z0-9-]{1,64}$/;
+const PEER_CAUSES = new Set<string>(["explicit-setting", "managed-setting", "repo-setting", "invalid-setting", "bypass-default", "mode-mismatch", "no-mode-asserted"]);
+const PREVIEW_MAX = 4000;
+
+export interface PeerHold {
+  holdId: string;
+  info: Extract<DialogInfo, { kind: "peer_message_hold" }>;
+  // What "always deliver" names, as the frame offered it: the sender's narrowest scope and this session's kind.
+  scope?: "mine" | "anyone";
+  madeIn?: "prompting" | "bypass";
+}
+
+// A held frame as the phone shows it; undefined for any other state, a frame without a hold id, and a hold that lasts
+// only until the session's permission mode is known.
+export function peerHold(frame: unknown): PeerHold | undefined {
+  const f = obj(frame);
+  if (f.state !== "held" || typeof f.hold_id !== "string" || !HOLD_ID.test(f.hold_id) || f.cause === "mode-unknown") return undefined;
+  const cause = typeof f.cause === "string" && PEER_CAUSES.has(f.cause) ? (f.cause as PeerHoldCause) : undefined;
+  const canDeliver = f.can_deliver === true;
+  const madeIn = f.session_class === "prompting" || f.session_class === "bypass" ? f.session_class : undefined;
+  const scope = canDeliver && madeIn && (f.always_scope === "mine" || f.always_scope === "anyone") ? f.always_scope : undefined;
+  const fromName = typeof f.from_name === "string" ? f.from_name.trim().slice(0, NAME_MAX) : "";
+  const p = obj(f.preview);
+  const preview = typeof p.text === "string" ? { text: p.text.slice(0, PREVIEW_MAX), whole: p.is_whole === true && p.text.length <= PREVIEW_MAX } : undefined;
+  return {
+    holdId: f.hold_id,
+    ...(scope ? { scope, madeIn } : {}),
+    info: {
+      kind: PEER_HOLD,
+      from: typeof f.from === "string" ? f.from.trim().slice(0, NAME_MAX) : "",
+      ...(fromName ? { fromName } : {}),
+      ...(cause ? { cause } : {}),
+      canDeliver,
+      ...(scope ? { always: scope } : {}),
+      ...(madeIn === "bypass" ? { bypass: true } : {}),
+      ...(preview ? { preview } : {}),
+    },
+  };
+}
+
+// The decide_held_peer_message request for a choice made on the phone; undefined for a choice the hold does not offer.
+export function peerDecision(hold: PeerHold, choice: unknown): Record<string, unknown> | undefined {
+  const base = { subtype: "decide_held_peer_message", hold_id: hold.holdId };
+  if (choice === "drop") return { ...base, decision: "drop" };
+  if (!hold.info.canDeliver) return undefined;
+  if (choice === "deliver") return { ...base, decision: "deliver" };
+  if (choice === "deliver_always" && hold.scope && hold.madeIn) return { ...base, decision: "deliver", always: { scope: hold.scope, made_in: hold.madeIn } };
   return undefined;
 }

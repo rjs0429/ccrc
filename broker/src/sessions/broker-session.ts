@@ -176,6 +176,7 @@ export class BrokerSession extends SessionCore {
 
   constructor(id: string, cwd: string, history: DisplayItem[] = [], title?: string) {
     super(id, cwd, history, title);
+    this.decidesHeld = true;
   }
 
   start(opts: StartOptions): void {
@@ -233,6 +234,8 @@ export class BrokerSession extends SessionCore {
         this.adoptCommands(r.commands);
         this.adoptStyles(r.output_style, r.available_output_styles);
         this.adoptFast(r.fast_mode_state, r.fast_mode_disabled_reason, true);
+        // The phone answers held messages from other sessions, so Claude Code shows their words and keeps them until answered.
+        void this.request({ subtype: "set_peer_delivery", shows_held_messages: true }).catch(() => {});
         if (opts.later) await this.applyLater(opts.later).catch(() => {});
         ready();
         if (opts.ultracode || opts.later?.ultracode) await this.confirmUltracode();
@@ -482,6 +485,12 @@ export class BrokerSession extends SessionCore {
       return true;
     }
     return (await this.request({ subtype: "cancel_async_message", message_uuid: messageId })).response?.cancelled === true;
+  }
+
+  protected async decideHeld(request: Record<string, unknown>): Promise<string | undefined> {
+    this.ensureOpen();
+    const outcome = (await this.request(request)).response?.outcome;
+    return typeof outcome === "string" ? outcome : undefined;
   }
 
   // Resolves once the current turn is over and nothing waits for an answer, or after `ms`.

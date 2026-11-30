@@ -1734,3 +1734,49 @@ test("a tab under a wrapper that cannot hand over is never asked", async () => {
   await new Promise((r) => setTimeout(r, 50));
   assert.equal(s.restsIn({ pid: 5152, sessionId: SID, cwd: "/tmp/project", host: "VS Code", status: "idle", procStart: "1" }), false);
 });
+
+const peerFrame = (state: string, extra: Msg = {}) => ({
+  type: "system",
+  subtype: "peer_message_hold",
+  state,
+  hold_id: "hold-7",
+  message_uuid: "msg-7",
+  lane: "socket",
+  from: "uds:/tmp/peer.sock",
+  ...(state === "held" ? { cause: "mode-mismatch", can_deliver: true, always_scope: "mine", session_class: "prompting" } : {}),
+  ...extra,
+});
+
+test("a message another session sent waits remotely through a wrapper that passes the answers on, until Claude Code lets it go", async () => {
+  const { s, wrapper, next } = await session({ caps: ["peer_hold"] });
+  let outcome = "not-decidable";
+  wrapper.autoReply((r) => (r.subtype === "decide_held_peer_message" ? { outcome, always_deliver: { session: null, account: false } } : {}));
+  const added = next("pending_add");
+  wrapper.out(peerFrame("held"));
+  const [request] = (await added) as [PendingRequest];
+  assert.equal(request.id, "peer-hold-7");
+  assert.equal(request.localOnly, undefined);
+  assert.deepEqual(request.dialog, { kind: "peer_message_hold", from: "uds:/tmp/peer.sock", cause: "mode-mismatch", canDeliver: true, always: "mine" });
+  await s.answer(request.id, { kind: "dialog", choice: "deliver" });
+  assert.equal(s.pending.size, 1, "a hold Claude Code could not decide stays");
+  outcome = "delivered";
+  await s.answer(request.id, { kind: "dialog", choice: "deliver_always" });
+  assert.equal(s.pending.size, 0);
+  const sentReq = wrapper.frames.filter((f) => f.t === "to_cli" && ((f.m as Msg).request as Msg)?.subtype === "decide_held_peer_message").map((f) => (f.m as Msg).request);
+  assert.deepEqual(sentReq.at(-1), { subtype: "decide_held_peer_message", hold_id: "hold-7", decision: "deliver", always: { scope: "mine", made_in: "prompting" } });
+
+  const again = next("pending_add");
+  wrapper.out(peerFrame("held"));
+  await again;
+  const removed = next("pending_remove");
+  wrapper.out(peerFrame("dropped", { outcome: "expired" }));
+  await removed;
+  assert.equal(s.pending.size, 0);
+});
+
+test("a wrapper that does not pass held message answers shows none of them", async () => {
+  const { s, wrapper } = await session({ caps: ["fast_mode", "thinking"] });
+  wrapper.out(peerFrame("held"));
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(s.pending.size, 0);
+});

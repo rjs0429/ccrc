@@ -4,7 +4,7 @@ import { EventEmitter } from "node:events";
 import net from "node:net";
 import path from "node:path";
 import type { Readable, Writable } from "node:stream";
-import { DIALOG_CHOICES, dialogAnswer } from "../dialogs.ts";
+import { DIALOG_CHOICES, PEER_CHOICES, dialogAnswer, peerDecision, peerHold, type PeerHold } from "../dialogs.ts";
 import { LineSplitter, parseLine } from "../link/lines.ts";
 import { LINK_VERSION, REMOTE_PREFIX, isPrivateDir, type BrokerFrame, type Hello, type Party, type WrapperFrame } from "../link/protocol.ts";
 import { liveProcesses } from "../sessions/live.ts";
@@ -32,6 +32,8 @@ const TASK_EVENT = Buffer.from('"subtype":"task_');
 const COMMANDS = Buffer.from('"subtype":"commands_changed"');
 const CRON = Buffer.from('"CronCreate"');
 const WAKEUP = Buffer.from('"ScheduleWakeup"');
+const PEER_HOLD_LINE = Buffer.from('"subtype":"peer_message_hold"');
+const HOLDS_MAX = 100;
 // The broker sees the conversation, these requests from Claude Code (can_use_tool, and an elicitation the
 // broker took, may be answered remotely), the answer to VS Code's initialize, the applied part of its get_settings answers, and these
 // settings changes from VS Code; other control traffic between VS Code and Claude Code stays between them.
@@ -62,10 +64,11 @@ const REMOTE_REQUESTS = new Set([
   "side_question",
   "mcp_authenticate",
   "mcp_oauth_callback_url",
+  "decide_held_peer_message",
 ]);
 // Told to the broker in the hello, so it offers what this wrapper passes on. `ccrc update` compares this list between
 // the old and the new version to say when VS Code tabs opened before need the new wrapper.
-const CAPS = ["fast_mode", "thinking", "claude_push", "background_tasks", "workspace_diff", "side_question", "usage_causes", "user_dialogs", "mcp_auth", "hand_over", "claim_notice"];
+const CAPS = ["fast_mode", "thinking", "claude_push", "background_tasks", "workspace_diff", "side_question", "usage_causes", "user_dialogs", "mcp_auth", "hand_over", "claim_notice", "peer_hold"];
 // The id of the hook this wrapper adds to VS Code's initialize and answers itself.
 export const PUSH_HOOK = "ccrc_push_notification";
 // Broker requests after which VS Code is told to read the applied settings again.
@@ -357,6 +360,22 @@ export function backgroundCount(m: Record<string, unknown>): number {
   return m.tasks.filter((t) => t === null || typeof t !== "object" || (t as Record<string, unknown>).ambient !== true).length;
 }
 
+// decide_held_peer_message names a message Claude Code holds now and one of the answers that message offers, as the
+// broker builds them (peerDecision).
+export function allowedHeldDecision(req: Record<string, unknown>, holds: ReadonlyMap<string, PeerHold>): boolean {
+  const hold = typeof req.hold_id === "string" ? holds.get(req.hold_id) : undefined;
+  return Boolean(hold) && PEER_CHOICES.some((c) => sameValue(peerDecision(hold!, c), req));
+}
+
+function sameValue(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  const x = plainObj(a);
+  const y = plainObj(b);
+  if (x !== a || y !== b) return false;
+  const keys = Object.keys(x);
+  return keys.length === Object.keys(y).length && keys.every((k) => Object.hasOwn(y, k) && sameValue(x[k], y[k]));
+}
+
 // get_workspace_diff takes nothing; Claude Code reads the changes under its own read rules.
 export function allowedWorkspaceDiff(req: Record<string, unknown>): boolean {
   return Object.keys(req).every((k) => k === "subtype");
@@ -553,6 +572,10 @@ export class Relay extends EventEmitter {
   private waiting = new Map<string, { line: Buffer; remote: boolean }>();
   // The calls running in the foreground, which the broker may move to the background.
   private foreground = new Map<string, string>();
+  // Messages from other sessions Claude Code holds, which the broker may deliver or drop as each one offers, and the
+  // latest frame of each, told again to a broker that connects.
+  private holds = new Map<string, PeerHold>();
+  private holdLines = new Map<string, Buffer>();
   private seq = 0;
   private sessionId?: string;
   private claim?: string;
@@ -846,6 +869,7 @@ export class Relay extends EventEmitter {
     }
     if (line.includes(TASKS) || line.includes(CRON) || line.includes(WAKEUP)) this.noteJobs(line, msg);
     if (line.includes(STATUS)) this.noteStatus(line, msg);
+    if (line.includes(PEER_HOLD_LINE)) this.noteHold(line, msg);
     if (this.waiting.size && (line.includes(LIFECYCLE) || line.includes(REPLAY))) this.noteTakenIn(line, msg);
     if (!shared) return;
     this.noteState(line, msg);
@@ -947,6 +971,24 @@ export class Relay extends EventEmitter {
     }
   }
 
+  private noteHold(line: Buffer, parsed?: Record<string, unknown>): void {
+    const m = parsed ?? parseLine(line);
+    if (m?.type !== "system" || m.subtype !== "peer_message_hold" || typeof m.hold_id !== "string") return;
+    const hold = peerHold(m);
+    if (!hold && m.state === "held") return;
+    this.holds.delete(m.hold_id);
+    this.holdLines.delete(m.hold_id);
+    if (hold) {
+      this.holds.set(m.hold_id, hold);
+      this.holdLines.set(m.hold_id, line);
+    }
+    if (this.holds.size > HOLDS_MAX) {
+      const oldest = this.holds.keys().next().value!;
+      this.holds.delete(oldest);
+      this.holdLines.delete(oldest);
+    }
+  }
+
   private noteStatus(line: Buffer, parsed?: Record<string, unknown>): void {
     const m = parsed ?? parseLine(line);
     if (m?.type === "system" && m.subtype === "status") this.cliStatus = typeof m.status === "string" ? m.status : null;
@@ -1011,6 +1053,7 @@ export class Relay extends EventEmitter {
       if (req.subtype === "side_question" && !allowedSideQuestion(req)) return reject("invalid request", m.request_id);
       if (req.subtype === "mcp_authenticate" && !allowedMcpAuthenticate(req)) return reject("invalid request", m.request_id);
       if (req.subtype === "mcp_oauth_callback_url" && !allowedMcpCallback(req)) return reject("invalid request", m.request_id);
+      if (req.subtype === "decide_held_peer_message" && !allowedHeldDecision(req, this.holds)) return reject("invalid request", m.request_id);
       if (req.subtype === "side_question") ask(this.sideAsked, m.request_id);
       // Only a message the broker sent may be taken back; VS Code shows a cancelled message of its own as sent.
       if (req.subtype === "cancel_async_message" && !this.cancellable(req)) return reject("message not allowed", m.request_id);
@@ -1161,6 +1204,7 @@ export class Relay extends EventEmitter {
       if (this.child?.pid) this.send({ t: "spawned", cpid: this.child.pid });
       for (const s of [...this.state.values()].sort((a, b) => a.seq - b.seq)) this.copy(s.t, s.line);
       for (const { line } of this.open.values()) this.copy("out", line);
+      for (const line of this.holdLines.values()) this.copy("out", line);
       for (const { line } of this.waiting.values()) this.copy("in", line);
       if (claiming) this.gate!.wait(this.o.claimAckMs ?? 3000);
     });

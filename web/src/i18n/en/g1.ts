@@ -556,4 +556,18 @@ export const g1: Record<string, string> = {
   "놓으면 새로고침": "Release to refresh",
   "새로고침 중…": "Refreshing…",
   "맨 위로": "Back to top",
+  "다른 세션에서 온 메시지": "Message from another session",
+  "두 세션 중 한쪽만 권한 확인을 건너뜁니다.": "One of the two sessions bypasses permission prompts and the other does not.",
+  "이 세션은 권한 확인을 건너뛰는데, 보낸 세션은 자기 권한 모드를 밝히지 않았습니다.":
+    "This session bypasses permission prompts, and the sender did not state its permission mode.",
+  "이 세션은 권한 확인을 건너뛰어 다른 세션 메시지를 기본으로 보류합니다.": "This session bypasses permission prompts, so it holds messages from other sessions by default.",
+  "설정 crossSessionInbound가 hold입니다.": "Your crossSessionInbound setting is hold.",
+  "이 프로젝트의 설정이 crossSessionInbound를 hold로 둡니다.": "This project's settings set crossSessionInbound to hold.",
+  "조직 설정이 crossSessionInbound를 hold로 둡니다.": "Your organization set crossSessionInbound to hold.",
+  "설정 crossSessionInbound의 값을 알 수 없습니다.": "The crossSessionInbound setting has a value Claude Code does not recognize.",
+  "알 수 없는 세션": "an unidentified session",
+  "{from} (자칭 @{name})": "{from} (calls itself @{name})",
+  "{sender}에서 온 메시지를 보류했습니다. Claude는 아직 보지 못했습니다.": "Held a message from {sender}. Claude has not seen it.",
+  "설정이 보류하게 하므로 여기서는 버리기만 할 수 있습니다.": "A setting holds it, so it can only be dropped here.",
+  "Claude의 대기열에 자리가 나면 전달됩니다.": "It will be delivered when Claude's queue has room.",
 };

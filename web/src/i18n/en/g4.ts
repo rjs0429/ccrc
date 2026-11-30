@@ -232,4 +232,11 @@ export const g4: Record<string, string> = {
   백그라운드: "Background",
   "결과 그림 {n}": "Result image {n}",
   "결과 그림": "Result image",
+  "일부만 보입니다. 전달하면 Claude는 전체를 받습니다.": "Only part of it shows here. Delivered, Claude gets all of it.",
+  "이 세션은 권한 확인 없이 명령을 실행합니다. 항상 전달하면 Claude가 내가 읽기 전에 메시지대로 움직일 수 있습니다.":
+    "This session runs commands without asking. With Always deliver, Claude may act on messages before you have read them.",
+  전달: "Deliver",
+  "이 대화에서는 내 세션 메시지를 항상 전달": "Always deliver messages from my sessions in this conversation",
+  "이 대화에서는 모든 메시지를 항상 전달": "Always deliver every message in this conversation",
+  버리기: "Drop",
 };

@@ -1,4 +1,5 @@
 import path from "node:path";
+import { PEER_HOLD } from "../dialogs.ts";
 import type { Hub } from "../hub.ts";
 import type { Lang } from "../lang.ts";
 import type { DisplayItem, LiveState, PendingRequest, ServerMsg } from "../protocol.ts";
@@ -280,8 +281,8 @@ export class Notifier {
   }
 
   // VS Code sessions wait the device's delay so an answer at the laptop comes first; requests of broker-run
-  // sessions and MCP input requests, which only the phone answers, go out almost at once. A request the
-  // user is looking at is notified once they look away.
+  // sessions, MCP input requests and held messages from other sessions, which only the phone answers, go out almost at
+  // once. A request the user is looking at is notified once they look away.
   private async onPending(sessionId: string, request: PendingRequest): Promise<void> {
     if (!this.d.subscriptions().length) return;
     const key = `${sessionId} ${request.id}`;
@@ -297,8 +298,9 @@ export class Notifier {
       const tool = (request.kind === "permission" || request.kind === "elicitation") && sub.prefs.details ? request.toolName : undefined;
       this.deliver(sub, sessionId, this.requestPayload(sessionId, request, title, sub.prefs.lang, tool), "high", request.id);
     };
+    const phoneOnly = request.kind === "elicitation" || (request.kind === "dialog" && request.toolName === PEER_HOLD);
     for (const sub of this.d.subscriptions()) {
-      const wait = attached && request.kind !== "elicitation" ? sub.prefs.vscodeDelaySec * this.d.timing.secondMs : this.d.timing.ownedMs;
+      const wait = attached && !phoneOnly ? sub.prefs.vscodeDelaySec * this.d.timing.secondMs : this.d.timing.ownedMs;
       this.arm(key, wait, () => notify(sub.endpoint));
     }
   }

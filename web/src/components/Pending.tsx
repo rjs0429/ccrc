@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { fieldProblem, type FieldProblem } from "../../../broker/src/elicit.ts";
 import type { Answer, DialogInfo, ElicitField, ElicitInfo, ElicitValue, PendingRequest } from "../../../broker/src/protocol.ts";
 import { k, t, tc } from "../i18n/index.ts";
-import { allowAlwaysLabel, creditsText, dialogLabel, modelLabel, refusalText } from "../labels.ts";
+import { allowAlwaysLabel, creditsText, dialogLabel, modelLabel, peerHoldText, refusalText } from "../labels.ts";
 import { useApp } from "../state.ts";
 import { Switch } from "../screens/settings/common.tsx";
 import { LineMarks, Markdown } from "./Markdown.tsx";
@@ -307,12 +307,48 @@ function AutoFallbackCard({ info, reply }: { info: Dialog<"auto_mode_server_fall
   );
 }
 
+// The sender's words are untrusted: they show as plain text, and Claude reads them only once delivered.
+function PeerHoldCard({ info, reply }: { info: Dialog<"peer_message_hold">; reply: Reply }) {
+  const ready = useSettled();
+  const choose = (choice: string) => reply({ kind: "dialog", choice });
+  return (
+    <Card title={t("확인 요청")} sub={t("다른 세션에서 온 메시지")} data-dialog={info.kind}>
+      <div className="text-[15px]">{peerHoldText(info)}</div>
+      {info.preview && (
+        <div className="space-y-1 rounded-xl bg-surface-2 px-3 py-2.5" data-dialog-text>
+          <div className="selectable max-h-60 overflow-y-auto whitespace-pre-wrap break-words text-sm">{info.preview.text}</div>
+          {!info.preview.whole && <div className="text-xs text-muted">{t("일부만 보입니다. 전달하면 Claude는 전체를 받습니다.")}</div>}
+        </div>
+      )}
+      {info.always && info.bypass && (
+        <div className="text-xs text-muted">{t("이 세션은 권한 확인 없이 명령을 실행합니다. 항상 전달하면 Claude가 내가 읽기 전에 메시지대로 움직일 수 있습니다.")}</div>
+      )}
+      <div className="grid gap-2">
+        {info.canDeliver && (
+          <Button kind="primary" disabled={!ready} onClick={() => choose("deliver")}>
+            {t("전달")}
+          </Button>
+        )}
+        {info.always && (
+          <Button disabled={!ready} onClick={() => choose("deliver_always")}>
+            {info.always === "mine" ? t("이 대화에서는 내 세션 메시지를 항상 전달") : t("이 대화에서는 모든 메시지를 항상 전달")}
+          </Button>
+        )}
+        <Button kind="danger" disabled={!ready} onClick={() => choose("drop")}>
+          {t("버리기")}
+        </Button>
+      </div>
+    </Card>
+  );
+}
+
 // Dialogs the phone does not answer: the usage credits consent, and any dialog of a VS Code session whose wrapper is too
 // old to pass an answer on, or of a kind the phone does not know.
 function DialogCard({ request, reply }: { request: PendingRequest; reply: Reply }) {
   const info = request.dialog;
   if (!request.localOnly && info?.kind === "refusal_fallback_prompt") return <RefusalCard info={info} reply={reply} />;
   if (!request.localOnly && info?.kind === "auto_mode_server_fallback") return <AutoFallbackCard info={info} reply={reply} />;
+  if (!request.localOnly && info?.kind === "peer_message_hold") return <PeerHoldCard info={info} reply={reply} />;
   return (
     <Card title={t("확인 요청")} sub={dialogLabel(request.toolName)} data-dialog={request.toolName}>
       {info?.kind === "fable_overage_consent_prompt" && <div className="text-[15px]">{creditsText(info)}</div>}
