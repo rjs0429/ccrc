@@ -76,6 +76,15 @@ your version and the new one, and the lines under "Breaking" separately.
 - On iPhone, a swipe back from a conversation a notification opened could land on a blank page or an older screen
   instead of the session list. From the first tap in the app, the swipe goes to the list; an older page of the app it
   still reaches before that shows the list too.
+- On iPhone (iOS 27), scrolling up a long conversation while its earlier part loaded could throw the list far up into
+  that part, and an app reopened from the background could slip from the bottom back to where it stood before. The
+  part now goes in only once the list has stood still, and when iOS puts back a place the app had set, the list goes
+  back to what you were reading or to the bottom, unless you have moved it yourself.
+- With the keyboard up, scrolling a conversation could move the composer behind the keyboard. The conversation now
+  fills the area above the keyboard, header and composer included, as a new session does. Where that area is very
+  short (landscape), the message field shows two lines at a time so that the composer's buttons stay in view.
+- The service log's line for a conversation that moved by itself also tells the page's scroll and the visible area, and
+  whether the list went back; a field that stays out of view with the keyboard up gets a line too.
 
 ## [0.8.5] - 2026-11-01
 

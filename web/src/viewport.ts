@@ -1,3 +1,5 @@
+import { note } from "./trail.ts";
+
 // Mirrors the visual viewport into CSS variables; on iOS the keyboard shrinks only the visual viewport.
 const KEYBOARD_MIN_PX = 120;
 // The tiny variant's 15rem, for a visible area the keyboard leaves that short.
@@ -19,6 +21,7 @@ export function trackViewport(): void {
     const key = `${height} ${top} ${keyboard} ${tiny} ${zoomed}`;
     if (key === last) return;
     last = key;
+    if (keyboard !== root.hasAttribute("data-keyboard")) note(keyboard ? "keyboard" : "keyboard-down", vv.height);
     root.style.setProperty("--vv-height", height);
     root.style.setProperty("--vv-top", top);
     root.toggleAttribute("data-keyboard", keyboard);

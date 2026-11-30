@@ -638,7 +638,7 @@ export function Composer({
       }}
       onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
       onKeyDown={onKeyDown}
-      className="block max-h-42 w-full resize-none bg-transparent text-[16px] leading-relaxed outline-none placeholder:text-muted short:max-h-20 short:leading-snug"
+      className="block max-h-42 w-full resize-none bg-transparent text-[16px] leading-relaxed outline-none placeholder:text-muted short:max-h-20 short:leading-snug tiny:max-h-11"
     />
   );
 

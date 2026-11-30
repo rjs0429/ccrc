@@ -500,6 +500,16 @@ export function listMoved(report: ListMoved): void {
   if (send({ t: "diag", what: "list_moved", ...report })) diagAt = now;
 }
 
+// The same for the field typed into going out of view with the keyboard up.
+export type FieldHidden = Omit<Extract<ClientMsg, { t: "diag"; what: "field_hidden" }>, "t" | "what">;
+let fieldAt = -Infinity;
+
+export function fieldHidden(report: FieldHidden): void {
+  const now = performance.now();
+  if (!caps.has("diag") || now - fieldAt < DIAG_EVERY_MS) return;
+  if (send({ t: "diag", what: "field_hidden", ...report })) fieldAt = now;
+}
+
 // The broker keeps a message's id this long; one unheard of for longer goes back to its composer.
 const SEND_KEEP_MS = 10 * 60_000;
 const sentHooks = new Set<(o: Outgoing) => void>();
@@ -929,6 +939,8 @@ export function joinParked(sessionId: string): boolean {
   updateChat(sessionId, (c) => (c.snaps === p.snaps && c.loading === p.part ? { loading: undefined, ...joined(c, p.part, p.page) } : undefined));
   return true;
 }
+
+export const parkedFor = (sessionId: string): boolean => parked?.sessionId === sessionId;
 
 // Drops the part loadMore kept out; it loads again when the list nears it.
 export function dropParked(sessionId: string): void {

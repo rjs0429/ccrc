@@ -28,11 +28,32 @@ const tail = (m: Record<string, unknown>) => {
   return `${flags ? `, ${flags}` : ""}; before: ${trail.length ? trail.join(", ") : "nothing"}`;
 };
 
+// The page's own scroll and the visible area's top and height.
+const page = (v: unknown) => {
+  if (!Array.isArray(v) || v.length !== 3) return "";
+  const [scroll, top, height] = v.map(num);
+  return scroll === undefined || top === undefined || height === undefined ? "" : `, page ${scroll}px, visible ${top}+${height}px`;
+};
+
+// How often the page put the list back where it had put it, and whether the list stood there a while after.
+const back = (m: Record<string, unknown>) => {
+  const n = num(m.back);
+  if (n === undefined || n < 0) return "";
+  const then = typeof m.kept === "boolean" ? (m.kept ? ", then in place" : ", then away") : "";
+  return `${n === 0 ? ", not put back" : `, put back ${n} time${n > 1 ? "s" : ""}`}${then}`;
+};
+
 // The line for a page's report that its conversation list moved more than a screen by itself, or (from older pages)
-// went to its bottom so; undefined for any other report.
+// went to its bottom so, or that the field typed into went out of view with the keyboard up; undefined for any other.
 export function phoneNoteLine(m: Record<string, unknown>): string | undefined {
   if (typeof m.why !== "string" || !WORD.test(m.why)) return undefined;
   const view = num(m.view);
+  if (m.what === "field_hidden") {
+    const off = num(m.off);
+    const shown = page(m.page);
+    if (view === undefined || off === undefined || !shown) return undefined;
+    return `ccrc: the phone's field went out of view with the keyboard up (${m.why}): ${Math.abs(off)}px ${off < 0 ? "above" : "below"} the visible area${shown}, view ${view}px${tail(m)}`;
+  }
   const height = pair(m.height);
   const items = pair(m.items);
   if (view === undefined || !height || !items) return undefined;
@@ -42,7 +63,7 @@ export function phoneNoteLine(m: Record<string, unknown>): string | undefined {
     if (moved === undefined || !top) return undefined;
     return (
       `ccrc: the phone's conversation moved by itself (${m.why}): ${Math.abs(moved)}px toward its ${moved < 0 ? "start" : "end"}, ` +
-      `top ${top[0]}->${top[1]}px, height ${height[0]}->${height[1]}px, items ${items[0]}->${items[1]}, view ${view}px${tail(m)}`
+      `top ${top[0]}->${top[1]}px, height ${height[0]}->${height[1]}px, items ${items[0]}->${items[1]}, view ${view}px${page(m.page)}${back(m)}${tail(m)}`
     );
   }
   const gap = num(m.gap);
