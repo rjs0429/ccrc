@@ -334,8 +334,9 @@ test("a screen pushed with no tap over another page is pushed again as the user'
   assert.equal(st(b).outside, true);
   const key = b.entries[b.index].key;
   tapNow(b, false);
+  b.fire("touchend", { isTrusted: true, type: "touchend" });
   await idle();
-  assert.equal(b.entries[b.index].key, key);
+  assert.equal(b.entries[b.index].key, key, "a made-up tap or the end of a touch that scrolled mends nothing");
   tapNow(b);
   await idle();
   assert.equal(b.index, 2);

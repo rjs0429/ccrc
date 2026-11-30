@@ -58,8 +58,9 @@ function control(stage: HTMLElement, track: HTMLElement, live: () => Live) {
   let carry: number | null = null;
   let mode: Mode | null = null;
   let moved = false;
-  // The gesture has been a pinch: what one finger goes on with only pans.
-  let pinched = false;
+  // The drag set off down more than sideways and has not been a pinch: only such a drag lifts a picture zoomed in past
+  // the top of its room.
+  let steep = false;
   const pts = new Map<number, { x: number; y: number }>();
   let from = { x: 0, y: 0, view: ONE, shift: 0 };
   // q: the point of the picture, from its centre at 1x, under the fingers' centre c.
@@ -190,7 +191,7 @@ function control(stage: HTMLElement, track: HTMLElement, live: () => Live) {
       trail = [{ t: e.timeStamp, x: e.clientX, y: e.clientY }];
       twice = tap !== null && e.timeStamp - tap.t < TAP_MS && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < TAP_PX;
       moved = false;
-      pinched = false;
+      steep = false;
       mode = e.pointerType !== "mouse" && e.clientX < EDGE_PX ? "off" : view.s > 1.001 ? "pan" : "wait";
     } else {
       twice = false;
@@ -210,7 +211,7 @@ function control(stage: HTMLElement, track: HTMLElement, live: () => Live) {
       }
       pinchStart();
       mode = "pinch";
-      pinched = true;
+      steep = false;
     }
     const img = picture();
     if (img) img.style.willChange = "transform";
@@ -240,6 +241,7 @@ function control(stage: HTMLElement, track: HTMLElement, live: () => Live) {
       twice = false;
       tap = null;
       capture(e.pointerId);
+      steep = dy > Math.abs(dx);
       if (mode === "wait") mode = Math.abs(dx) >= Math.abs(dy) ? "swipe" : dy > 0 && live().onClose ? "drop" : "off";
       from = { ...from, x: p.x, y: p.y };
       return;
@@ -248,7 +250,7 @@ function control(stage: HTMLElement, track: HTMLElement, live: () => Live) {
       // Pulled down past the top of the room it has, a picture zoomed in lifts to close as one at 1x does.
       const l = limits(view.s);
       const y = from.view.y + dy;
-      const pull = live().onClose && !pinched && y > l.y1 ? y - l.y1 : 0;
+      const pull = live().onClose && steep && y > l.y1 ? y - l.y1 : 0;
       const pulled = lift.y;
       view = { s: view.s, x: rubber(from.view.x + dx, l.x0, l.x1), y: pull ? l.y1 : rubber(y, l.y0, l.y1) };
       lift = { x: 0, y: pull };

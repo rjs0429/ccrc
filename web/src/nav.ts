@@ -450,7 +450,8 @@ function noteStart(): void {
 }
 
 // Came back over a later start of the app on another page, as one a notification opened over what the phone had kept of
-// it: the entry after this one is that page's home. Answers the entries of other pages before this one, -1 otherwise.
+// it: the entry after this one is that page's home. Answers how many entries the history holds before this one, -1
+// otherwise.
 function overLater(): number {
   const list = steps()?.entries?.() ?? [];
   const i = list.findIndex((e) => e.key === steps()?.currentEntry?.key);
@@ -555,7 +556,8 @@ export function startNav(): void {
     homeOver(before);
     show();
   });
-  for (const type of ["pointerup", "touchend", "mousedown", "click"]) window.addEventListener(type, onActive, true);
+  // A tap or a key, as the browser counts them for the user's activation; a touch that scrolls ends in pointercancel.
+  for (const type of ["pointerup", "mousedown", "click"]) window.addEventListener(type, onActive, true);
   window.addEventListener(
     "keydown",
     (e) => {
