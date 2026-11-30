@@ -10,17 +10,6 @@ your version and the new one, and the lines under "Breaking" separately.
 
 ### Added
 
-- A message from another session that Claude Code holds back now asks on the phone, with a notification that goes out
-  at once, VS Code session or not, since only the phone can answer it. The card says who sent it (the sender's address
-  and the name it gives itself), why Claude Code holds it and, in broker sessions, its words as plain text. It offers
-  Deliver, always deliver such messages in this conversation (from your own sessions or from any, as Claude Code
-  offers), and Drop; when a setting makes Claude Code hold it, only Drop. Broker sessions ask Claude Code to show the
-  words and keep the message until it is answered. VS Code sessions need this version's wrapper (`peer_hold` in the
-  hello's `caps`; reopen tabs opened before), which passes on only an answer the held message offers; the card there
-  shows no words.
-- The compatibility check warns while the VS Code wrapper is on and the Remote-SSH extension is installed: VS Code can
-  pass the wrapper's path on to remote windows, where it does not exist and Claude Code does not start. The README's
-  VS Code section says how to empty the setting in each remote's settings; ccrc does not change them.
 - HTML files open as pages in the file viewer, from a link in a conversation, a link in another file or a page Claude
   sent: with their styles, pictures and scripts, in a sandboxed frame that reaches nothing of the app (see "HTML
   pages" in the security model). Links inside a page open over it, as in Markdown: another page drawn, Markdown at its
@@ -35,34 +24,32 @@ your version and the new one, and the lines under "Breaking" separately.
 - A link to a folder, in a conversation or in a file, opens the folder's `index.html`, or else lists the folder:
   folders first, with size and time changed, hidden and secret entries left out, 1,000 at most. An entry opens over
   the list.
+- A message from another session that Claude Code holds back now asks on the phone, with a notification that goes out
+  at once, VS Code session or not, since only the phone can answer it. The card says who sent it (the sender's address
+  and the name it gives itself), why Claude Code holds it and, in broker sessions, its words as plain text. It offers
+  Deliver, always deliver such messages in this conversation (from your own sessions or from any, as Claude Code
+  offers), and Drop; when a setting makes Claude Code hold it, only Drop. Broker sessions ask Claude Code to show the
+  words and keep the message until it is answered. VS Code sessions need this version's wrapper (`peer_hold` in the
+  hello's `caps`; reopen tabs opened before), which passes on only an answer the held message offers; the card there
+  shows no words.
+- A turn VS Code closes in the middle of goes on: in VS Code when it opens the session again within 20 seconds, as a
+  window reload does, otherwise on the laptop in ccrc, which the phone shows. The new setting `continueAfterVscode`
+  (on by default; on the phone: Settings > Notifications and input > VS Code) turns the second part off.
 - The config key `fileRoots` (default `[]`, set on the machine only): folders whose files the viewer opens from every
   session, besides each session's own folders, such as an outputs folder kept next to the code. `/`, the home folder
   and a folder holding it are refused, and secret files stay refused in them. The phone lists them in Account and
   security; `ccrc status` and `ccrc setup` show them. A config without the key means none, so nothing is migrated.
-- A turn VS Code closes in the middle of goes on: in VS Code when it opens the session again within 20 seconds, as a
-  window reload does, otherwise on the laptop in ccrc, which the phone shows. The new setting `continueAfterVscode`
-  (on by default; on the phone: Settings > Notifications and input > VS Code) turns the second part off.
+- The compatibility check warns while the VS Code wrapper is on and the Remote-SSH extension is installed: VS Code can
+  pass the wrapper's path on to remote windows, where it does not exist and Claude Code does not start. The README's
+  VS Code section says how to empty the setting in each remote's settings; ccrc does not change them.
 
 ### Changed
 
-- Fast mode is no longer offered on Opus 4.8, which ended it on 2026-11-30: a Fast request there fails instead of
-  falling back, even while Claude Code still lists it. When Claude Code's list does not say, Opus 5 models offer it.
-- A model missing from Claude Code's list shows a readable name for a one-number version or a dated name too
-  (`claude-opus-5` as Opus 5).
-- Claude Agent SDK 0.3.332. Tested with the Claude Code VS Code extension and CLI 2.1.332.
-- A page Claude sent also opens the files beside it and below it (its folder), unless that folder is or holds the home
-  folder, or is, lies in or holds Claude Code's folder or one of ccrc's, and so do the links followed from it.
 - Opening in VS Code a session the phone is working in no longer stops the turn: it goes on in VS Code. No tool call
   is cut: one running gets up to 15 seconds to end, and the next one starts in VS Code. A permission prompt waiting on
   the phone is asked again in VS Code, and the phone cannot send to the session until VS Code has it. While the phone's
   session runs a subagent, a background task or a call that did not end in time, VS Code opens a copy instead and says
   why. VS Code tabs opened before the update stop the turn as before until they are opened again.
-- A photo zoomed in also closes with a drag down, as at 1x, once its top has come down as far as it goes (or when it has
-  no room to move down): the backdrop fades as it follows the finger, and let go far enough or flicked it closes. Until
-  then a drag pans it as before.
-- A swipe forward to the ⋯ menu, a photo (at the picture it showed), a Claude Code setting's sheet, the language sheet,
-  the passkey registration sheet or a session's actions on the list opens it again, as it does for the conversation's
-  sheets.
 - While the app waits for a list, a sheet's contents or a settings section, it draws their outline in faint blocks with
   a soft light passing over them, in place of a spinning icon: the first screen of the app, the session list, the
   usage, Context, changes, rewind, agents, MCP and output style sheets, and the settings sections. Nothing is drawn
@@ -76,14 +63,24 @@ your version and the new one, and the lines under "Breaking" separately.
   second after it came if its pictures are slow), so it does not flash blank white before its styles. As before, a
   conversation asked for again keeps its messages on screen, and a page loaded again with its web pictures shows a
   spinner.
+- A photo zoomed in also closes with a drag down, as at 1x, once its top has come down as far as it goes (or when it has
+  no room to move down): the backdrop fades as it follows the finger, and let go far enough or flicked it closes. Until
+  then a drag pans it as before.
+- A swipe forward to the ⋯ menu, a photo (at the picture it showed), a Claude Code setting's sheet, the language sheet,
+  the passkey registration sheet or a session's actions on the list opens it again, as it does for the conversation's
+  sheets.
 - Settings pulled down to refresh keep showing their notifications, passkeys, activity and compatibility check until
   the new state comes.
+- A page Claude sent also opens the files beside it and below it (its folder), unless that folder is or holds the home
+  folder, or is, lies in or holds Claude Code's folder or one of ccrc's, and so do the links followed from it.
+- Fast mode is no longer offered on Opus 4.8, which ended it on 2026-11-30: a Fast request there fails instead of
+  falling back, even while Claude Code still lists it. When Claude Code's list does not say, Opus 5 models offer it.
+- A model missing from Claude Code's list shows a readable name for a one-number version or a dated name too
+  (`claude-opus-5` as Opus 5).
+- Claude Agent SDK 0.3.332. Tested with the Claude Code VS Code extension and CLI 2.1.332.
 
 ### Fixed
 
-- On iPhone, a swipe back from a conversation a notification opened could land on a blank page or an older screen
-  instead of the session list. From the first tap in the app, the swipe goes to the list; an older page of the app it
-  still reaches before that shows the list too.
 - On iPhone (iOS 27), scrolling up a long conversation while its earlier part loaded could throw the list far up into
   that part, and an app reopened from the background could slip from the bottom back to where it stood before. The
   part now goes in only once the list has stood still, and when iOS puts back a place the app had set, the list goes
@@ -91,6 +88,9 @@ your version and the new one, and the lines under "Breaking" separately.
 - With the keyboard up, scrolling a conversation could move the composer behind the keyboard. The conversation now
   fills the area above the keyboard, header and composer included, as a new session does. Where that area is very
   short (landscape), the message field shows two lines at a time so that the composer's buttons stay in view.
+- On iPhone, a swipe back from a conversation a notification opened could land on a blank page or an older screen
+  instead of the session list. From the first tap in the app, the swipe goes to the list; an older page of the app it
+  still reaches before that shows the list too.
 - The service log's line for a conversation that moved by itself also tells the page's scroll and the visible area, and
   whether the list went back; a field that stays out of view with the keyboard up gets a line too.
 
