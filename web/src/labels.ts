@@ -90,7 +90,7 @@ export function modelLabel(models: ModelOption[], model?: string): string {
   if (known) return known.label;
   const base = baseModel(models, model);
   if (base) return `${base.label} (1M)`;
-  const m = model.match(/^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?(?:\[1m\])?$/);
+  const m = model.match(/^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?=$|[-@[])/);
   return m ? `${m[1][0].toUpperCase()}${m[1].slice(1)} ${m[2]}${m[3] ? `.${m[3]}` : ""}${model.endsWith(LONG_CONTEXT) ? " (1M)" : ""}` : model;
 }
 

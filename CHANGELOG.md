@@ -10,13 +10,14 @@ your version and the new one, and the lines under "Breaking" separately.
 
 ### Added
 
-- A message from another session that Claude Code holds back now asks on the phone, with a notification as other
-  requests have. The card says who sent it (the sender's address and the name it gives itself), why Claude Code holds
-  it and, in broker sessions, its words as plain text. It offers Deliver, always deliver such messages in this
-  conversation (from your own sessions or from any, as Claude Code offers), and Drop; when a setting makes Claude Code
-  hold it, only Drop. Broker sessions ask Claude Code to show the words and keep the message until it is answered. VS
-  Code sessions need this version's wrapper (`peer_hold` in the hello's `caps`; reopen tabs opened before), which
-  passes on only an answer the held message offers; the card there shows no words.
+- A message from another session that Claude Code holds back now asks on the phone, with a notification that goes out
+  at once, VS Code session or not, since only the phone can answer it. The card says who sent it (the sender's address
+  and the name it gives itself), why Claude Code holds it and, in broker sessions, its words as plain text. It offers
+  Deliver, always deliver such messages in this conversation (from your own sessions or from any, as Claude Code
+  offers), and Drop; when a setting makes Claude Code hold it, only Drop. Broker sessions ask Claude Code to show the
+  words and keep the message until it is answered. VS Code sessions need this version's wrapper (`peer_hold` in the
+  hello's `caps`; reopen tabs opened before), which passes on only an answer the held message offers; the card there
+  shows no words.
 - The compatibility check warns while the VS Code wrapper is on and the Remote-SSH extension is installed: VS Code can
   pass the wrapper's path on to remote windows, where it does not exist and Claude Code does not start. The README's
   VS Code section says how to empty the setting in each remote's settings; ccrc does not change them.

@@ -71,6 +71,9 @@ test("a model the list does not name is called by its family and version", () =>
   assert.equal(modelLabel([], "claude-haiku-5-5"), "Haiku 5.5");
   assert.equal(modelLabel([], "claude-haiku-4-5-20251001"), "Haiku 4.5");
   assert.equal(modelLabel([], "claude-sonnet-4-20250514"), "Sonnet 4");
+  assert.equal(modelLabel([], "claude-opus-4-8@20260101"), "Opus 4.8");
+  assert.equal(modelLabel([], "claude-opus-4-8-v1:0"), "Opus 4.8");
+  assert.equal(modelLabel([], "claude-opus-5-20260101[1m]"), "Opus 5 (1M)");
   assert.equal(modelLabel([], "opus"), "opus");
   assert.equal(modelLabel([], "my-gateway-model"), "my-gateway-model");
 });

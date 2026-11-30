@@ -170,6 +170,18 @@ test("an MCP input request on a VS Code session, which only the phone answers, i
   notifier.close();
 });
 
+test("a held message from another session on a VS Code session, which only the phone answers, is notified at once", async () => {
+  const { manager, notifier, bodies } = setup({ vscodeDelaySec: 30 });
+  manager.state({ state: "attached", busy: true });
+  manager.ask("r1", "dialog", "peer_message_hold");
+  await sleep(30);
+  assert.deepEqual(bodies(), ["다른 세션에서 온 메시지를 보류했습니다"]);
+  manager.ask("r2", "dialog", "refusal_fallback_prompt");
+  await sleep(30);
+  assert.equal(bodies().length, 1, "another dialog still waits the delay");
+  notifier.close();
+});
+
 test("a VS Code session's kind is known even when its first event is the request", async () => {
   const { manager, sent, notifier } = setup({ vscodeDelaySec: 30 });
   manager.sessions = [];

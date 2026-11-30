@@ -1763,6 +1763,27 @@ test("a held message from another session is answered remotely only while held, 
   assert.ok(!t.host.has((m) => m.type === "control_response"), "VS Code sees none of the answers");
 });
 
+test("a reconnecting broker hears again of the messages still held, and may answer them", async () => {
+  const t = await setup();
+  await t.broker.frames.wait((f) => f.t === "hello", "hello");
+  const hold = (state: string) => frameOut((m) => m.subtype === "peer_message_hold" && m.state === state);
+  t.user("PEERHOLD mismatch");
+  const first = await t.broker.frames.wait(hold("held"), "first hold");
+  t.user("PEERHOLD mismatch");
+  const second = await t.broker.frames.wait(frameOut((m) => m.subtype === "peer_message_hold" && m.state === "held" && m.hold_id !== (first.m as Msg).hold_id), "second hold");
+  const [a, b] = [(first.m as Msg).hold_id as string, (second.m as Msg).hold_id as string];
+  t.broker.send({ t: "to_cli", m: { type: "control_request", request_id: "ccrc-peer-a", request: { subtype: "decide_held_peer_message", hold_id: a, decision: "drop" } } });
+  await t.broker.frames.wait(hold("dropped"), "first dropped");
+  t.broker.frames = new Inbox();
+  t.broker.dropConnections();
+  await t.broker.frames.wait((f) => f.t === "hello", "hello again");
+  await t.broker.frames.wait(frameOut((m) => m.subtype === "peer_message_hold" && m.hold_id === b && m.state === "held"), "the one still held is told again");
+  assert.ok(!t.broker.frames.items.some((f) => f.t === "out" && (f.m as Msg).hold_id === a), "not the one dropped");
+  t.broker.send({ t: "to_cli", m: { type: "control_request", request_id: "ccrc-peer-b", request: { subtype: "decide_held_peer_message", hold_id: b, decision: "deliver" } } });
+  const done = await t.broker.frames.wait((f) => f.t === "reply" && ((f.m as Msg).response as Msg).request_id === "ccrc-peer-b", "answered");
+  assert.equal((((done.m as Msg).response as Msg).response as Msg).outcome, "delivered");
+});
+
 test("the held message check matches the answers the broker builds", () => {
   const frame = { state: "held", hold_id: "h-1", from: "uds:/tmp/a.sock", cause: "mode-mismatch", can_deliver: true, always_scope: "anyone", session_class: "bypass" };
   const holds = new Map([["h-1", peerHold(frame)!]]);

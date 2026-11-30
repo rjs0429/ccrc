@@ -572,8 +572,10 @@ export class Relay extends EventEmitter {
   private waiting = new Map<string, { line: Buffer; remote: boolean }>();
   // The calls running in the foreground, which the broker may move to the background.
   private foreground = new Map<string, string>();
-  // Messages from other sessions Claude Code holds, which the broker may deliver or drop as each one offers.
+  // Messages from other sessions Claude Code holds, which the broker may deliver or drop as each one offers, and the
+  // latest frame of each, told again to a broker that connects.
   private holds = new Map<string, PeerHold>();
+  private holdLines = new Map<string, Buffer>();
   private seq = 0;
   private sessionId?: string;
   private claim?: string;
@@ -975,8 +977,16 @@ export class Relay extends EventEmitter {
     const hold = peerHold(m);
     if (!hold && m.state === "held") return;
     this.holds.delete(m.hold_id);
-    if (hold) this.holds.set(m.hold_id, hold);
-    if (this.holds.size > HOLDS_MAX) this.holds.delete(this.holds.keys().next().value!);
+    this.holdLines.delete(m.hold_id);
+    if (hold) {
+      this.holds.set(m.hold_id, hold);
+      this.holdLines.set(m.hold_id, line);
+    }
+    if (this.holds.size > HOLDS_MAX) {
+      const oldest = this.holds.keys().next().value!;
+      this.holds.delete(oldest);
+      this.holdLines.delete(oldest);
+    }
   }
 
   private noteStatus(line: Buffer, parsed?: Record<string, unknown>): void {
@@ -1194,6 +1204,7 @@ export class Relay extends EventEmitter {
       if (this.child?.pid) this.send({ t: "spawned", cpid: this.child.pid });
       for (const s of [...this.state.values()].sort((a, b) => a.seq - b.seq)) this.copy(s.t, s.line);
       for (const { line } of this.open.values()) this.copy("out", line);
+      for (const line of this.holdLines.values()) this.copy("out", line);
       for (const { line } of this.waiting.values()) this.copy("in", line);
       if (claiming) this.gate!.wait(this.o.claimAckMs ?? 3000);
     });
