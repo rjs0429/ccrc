@@ -587,6 +587,8 @@ Report vulnerabilities as described in [SECURITY.md](SECURITY.md).
   conversation as it was until it is opened again.
 - A turn that goes on in the broker or in a reloaded window after VS Code closed in the middle of a tool call runs that
   call again from its start, as VS Code does after a reload: a command cut half way, such as a migration, runs twice.
+- A tool call held back while a session moves from the phone to VS Code never starts on the phone; the turn in VS Code
+  makes the call again, so your own PreToolUse hooks run twice for it.
 - Reopening a conversation that ended in plan mode does not bring plan mode back.
 - With `claudeCode.useTerminal` on, VS Code does not use the wrapper, and those sessions take text from the phone only
   as messages from another session (see [Sessions open elsewhere](#sessions-open-elsewhere)).
