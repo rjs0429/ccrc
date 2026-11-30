@@ -317,12 +317,17 @@ test("a page reads in its own folder and below, within the session's; one in a f
   }
 });
 
-test("a page in Claude Code's or ccrc's folder, or in one holding them, by path or real path, reads itself only", async () => {
+test("a page in, below or above Claude Code's or ccrc's folder, by path or real path, reads itself only", async () => {
   const root = tree({
     "data/x.html": PAGE,
     "data/notes.txt": "n",
     "data/claude/y.html": PAGE,
     "data/claude/projects/p/s.jsonl": "{}",
+    "data/claude/projects/p/z.html": PAGE,
+    "var/ccrc/logs/g.txt": "g",
+    "opt/share/ccrc/current/f.html": PAGE,
+    "opt/share/ccrc-old/h.txt": "h",
+    "data/claude-x/i.txt": "i",
     "data/site/page.html": PAGE,
     "data/site/a.css": "a",
     "opt/share/index.html": PAGE,
@@ -337,8 +342,9 @@ test("a page in Claude Code's or ccrc's folder, or in one holding them, by path 
   Object.assign(process.env, env);
   try {
     const wide = (rel: string) => wideFolder(path.join(root, rel));
-    assert.deepEqual(await Promise.all(["data", "data/claude", "alias", "opt", "opt/share", "opt/share/ccrc", "etc", "etc/ccrc", "var/ccrc", "."].map(wide)), Array(10).fill(true));
-    assert.deepEqual(await Promise.all(["data/site", "data/claude/projects", "opt/share/ccrc/current", "alias/site"].map(wide)), [false, false, false, false]);
+    const inAndAbove = ["data", "data/claude", "data/claude/projects", "data/claude/projects/p", "alias", "alias/claude/projects", "opt", "opt/share", "opt/share/ccrc", "opt/share/ccrc/current", "etc", "etc/ccrc", "var/ccrc", "var/ccrc/logs", "."];
+    assert.deepEqual(await Promise.all(inAndAbove.map(wide)), Array(inAndAbove.length).fill(true));
+    assert.deepEqual(await Promise.all(["data/site", "alias/site", "opt/share/ccrc-old", "data/claude-x"].map(wide)), [false, false, false, false]);
     assert.equal(await wideFolder(path.join(os.homedir(), ".claude")), true, "Claude Code's default folder as well");
 
     const { mint, get } = await server({ start: root });
@@ -349,6 +355,8 @@ test("a page in Claude Code's or ccrc's folder, or in one holding them, by path 
     };
     assert.deepEqual(await reads("data/x.html", ["data/notes.txt", "data/claude/projects/p/s.jsonl", "data/site/a.css"]), [200, 403, 403, 403]);
     assert.deepEqual(await reads("data/claude/y.html", ["data/claude/projects/p/s.jsonl"]), [200, 403]);
+    assert.deepEqual(await reads("data/claude/projects/p/z.html", ["data/claude/projects/p/s.jsonl"]), [200, 403]);
+    assert.deepEqual(await reads("opt/share/ccrc/current/f.html", ["opt/share/ccrc/current/c.txt"]), [200, 403]);
     assert.deepEqual(await reads("alias/x.html", ["alias/notes.txt", "alias/claude/projects/p/s.jsonl"]), [200, 403, 403]);
     assert.deepEqual(await reads("opt/share/index.html", ["opt/share/b.css", "opt/share/ccrc/current/c.txt"]), [200, 403, 403]);
     assert.deepEqual(await reads("data/site/page.html", ["data/site/a.css"]), [200, 200], "a folder beside them reads as before");

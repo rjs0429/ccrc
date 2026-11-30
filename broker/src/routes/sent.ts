@@ -55,14 +55,15 @@ export interface SentServer {
 // Folders a page never reads whole: Claude Code's, which holds every session's transcript, and ccrc's own.
 const keptFolders = (): string[] => [path.join(paths.home, ".claude"), paths.claudeConfigDir, paths.configDir, paths.stateDir, paths.dataDir];
 
-// Whether a folder is /, the home folder, one of keptFolders or one holding any of them, by its path or its real path.
+// Whether a folder is /, the home folder or one holding it, or one of keptFolders or one in or holding any of them, by
+// its path or its real path.
 export async function wideFolder(folder: string): Promise<boolean> {
   const real = await fs.promises.realpath(folder).catch(() => folder);
   const home = await fs.promises.realpath(paths.home).catch(() => paths.home);
   if (fileRootProblem(folder) || fileRootProblem(real, home)) return true;
   const kept = await Promise.all(keptFolders().map(async (k) => [path.resolve(k), await fs.promises.realpath(k).catch(() => path.resolve(k))]));
   const mine = [path.resolve(folder), real];
-  return kept.flat().some((k) => mine.some((f) => k === f || inside(k, f)));
+  return kept.flat().some((k) => mine.some((f) => k === f || inside(k, f) || inside(f, k)));
 }
 
 // The files Claude sent with SendUserFile, found by the call that sent them, never by a path the phone gives. They open
