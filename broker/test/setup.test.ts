@@ -9,7 +9,7 @@ import { SetupUsageError, runSetup, type Ctx, type SetupOptions, type Where } fr
 import { realRunner, withDefaults, type Choice, type Prompt, type RunResult, type Runner } from "../src/setup/io.ts";
 import { parseSetupArgs, rootRefusal } from "../src/setup/cli.ts";
 import { dropInFile, ensureOomPolicy, unitMatches, unitProgram, unitText } from "../src/setup/service.ts";
-import { STEPS } from "../src/setup/steps.ts";
+import { FILE_ROOTS_HINT, STEPS } from "../src/setup/steps.ts";
 import { gitSshKeygenProblem, sshKeygenFix, sshKeygenInstall, sshKeygenTooOld } from "../src/ssh-keygen.ts";
 import { phones, reachesBroker, type TsNode } from "../src/setup/tailscale.ts";
 import { runUninstall, safeToRemove } from "../src/setup/uninstall.ts";
@@ -570,6 +570,18 @@ test("config: apiKey asks for the key and keeps it out of what setup prints", as
   assert.equal(fs.statSync(m.at.apiKeyFile).mode & 0o777, 0o600);
   assert.ok(!ctx.lines.join("\n").includes(key));
   assert.match(ctx.lines.join("\n"), /brokerSessions apiKey/);
+  assert.deepEqual(config.fileRoots, [], "no file roots until they are set on the machine");
+  assert.ok(ctx.lines.includes(FILE_ROOTS_HINT), "and setup says how");
+});
+
+test("config shows the file roots it keeps and does not ask for them", async () => {
+  const m = machine(readyWorld());
+  fs.mkdirSync(m.at.configDir, { recursive: true });
+  fs.writeFileSync(m.at.configFile, JSON.stringify({ schemaVersion: 1, roots: [], brokerSessions: "off", claudePath: "vscode", fileRoots: ["~/work/outputs"] }));
+  const ctx = ctxOf(m, { only: ["config"], yes: true });
+  assert.deepEqual(outcomes(await runSetup([...STEPS], ctx)), { config: "ok" });
+  assert.match(ctx.lines.join("\n"), /fileRoots ~\/work\/outputs/);
+  assert.deepEqual(readJson(m.at.configFile).fileRoots, ["~/work/outputs"]);
 });
 
 test("config without a terminal takes the defaults it can and leaves the API key for later", async () => {

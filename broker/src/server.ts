@@ -16,7 +16,7 @@ import type { UpdateCheck } from "./update-check.ts";
 import type { Hub, WindowTag } from "./hub.ts";
 import type { Leases } from "./lease.ts";
 import { PASSKEY_CLOSE, type Passkeys } from "./passkeys.ts";
-import { BUILD_META, PERMISSION_MODES } from "./protocol.ts";
+import { BUILD_META, PERMISSION_MODES, VIEW_PREFIX } from "./protocol.ts";
 import type { Push } from "./push/index.ts";
 import { registerAttachments } from "./routes/attachments.ts";
 import { registerAudit } from "./routes/audit.ts";
@@ -40,12 +40,14 @@ declare module "fastify" {
 
 const COOKIE = "ccrc";
 const COOKIE_MAX_AGE_SEC = 30 * 24 * 3600;
-const CSP = [
+export const CSP = [
   "default-src 'self'",
   "script-src 'self'",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
   "connect-src 'self' wss:",
+  // The viewer's frame shows only this origin's pages, wherever a page in it tries to go.
+  "frame-src 'self'",
   "frame-ancestors 'none'",
   "base-uri 'none'",
   "object-src 'none'",
@@ -75,9 +77,9 @@ export interface ServerDeps {
 }
 
 
-// A file ticket in a URL opens the file without the login cookie until it expires, so request logs hide it.
+// A file ticket or view key in a URL opens files without the login cookie until it expires, so request logs hide it.
 export function loggedUrl(url: string): string {
-  return url.replace(/^(\/api\/file-ticket\/)[^/?#]+/, "$1[redacted]");
+  return url.replace(/^(\/api\/(?:file-ticket|view)\/)[^/?#]+/, "$1[redacted]");
 }
 
 // Browsers send Origin on POST and WebSocket requests; it must name this host. Hosts are compared
@@ -124,6 +126,7 @@ function webBuild(webDir: string): () => string | undefined {
 }
 
 const COMPRESS_MIN = 1024;
+const FRAMED = /^(i?frame|embed|object)$/;
 const brotli = promisify(zlib.brotliCompress);
 const gzip = promisify(zlib.gzip);
 
@@ -168,6 +171,8 @@ export async function buildServer(d: ServerDeps) {
       return reply.code(403).type("text/plain").send("Forbidden");
     }
     req.device = check.device;
+    // The app frames only the pages it views; nothing else of it answers a request for a frame, cookie or not.
+    if (FRAMED.test(String(req.headers["sec-fetch-dest"] ?? "")) && !req.url.startsWith(VIEW_PREFIX)) return reply.code(403).send({ error: "framed" });
     const unsafe = req.method !== "GET" && req.method !== "HEAD";
     if ((unsafe || req.routeOptions.url === "/ws") && !sameOrigin(req)) return reply.code(403).send({ error: "bad_origin" });
   });
@@ -278,6 +283,7 @@ export async function buildServer(d: ServerDeps) {
     folders: await d.manager.folders(),
     brokerSessions: d.manager.brokerSessions(),
     vscodeArchive: d.manager.vscodeArchiveOn(),
+    fileRoots: d.manager.fileRoots(),
   }));
 
   // The one config key the phone sets: whether sessions VS Code archived count as archived in the list.

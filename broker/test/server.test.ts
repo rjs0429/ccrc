@@ -29,6 +29,7 @@ async function setup(log?: { stream: NodeJS.WritableStream }, o: { allowLocal?: 
     brokerSessions: () => ({ mode: "off", ready: false }),
     vscodeArchiveOn: () => vscodeArchive,
     setVscodeArchive: (on: boolean) => (vscodeArchive = on),
+    fileRoots: () => ["/opt/notes"],
   } as unknown as SessionManager;
   const hub = { attach() {} } as unknown as Hub;
   const app = await buildServer({
@@ -108,6 +109,24 @@ test("state-changing requests need a matching Origin", async () => {
   assert.equal((await app.inject({ method: "POST", url: "/api/login", headers: { origin: "https://evil.example" }, payload })).statusCode, 403);
 });
 
+test("only viewed pages answer a request for a frame", async () => {
+  const { app, store } = await setup();
+  await setCredentials(store, "owner", "correct horse battery");
+  const login = await app.inject({ method: "POST", url: "/api/login", headers: ORIGIN, payload: { id: "owner", password: "correct horse battery" } });
+  const cookie = cookieOf(login);
+  for (const dest of ["iframe", "frame", "embed", "object"]) {
+    for (const url of ["/api/me", "/api/sessions", "/", "/index.html"]) {
+      const res = await app.inject({ method: "GET", url, headers: { cookie, "sec-fetch-dest": dest } });
+      assert.equal(res.statusCode, 403, `${dest} ${url}`);
+      assert.deepEqual(res.json(), { error: "framed" });
+    }
+  }
+  assert.equal((await app.inject({ method: "GET", url: "/api/sessions", headers: { cookie, "sec-fetch-dest": "empty" } })).statusCode, 200);
+  const view = await app.inject({ method: "GET", url: `/api/view/${"A".repeat(43)}/x.html`, headers: { "sec-fetch-dest": "iframe" } });
+  assert.equal(view.statusCode, 401, "a view key's own answer");
+  assert.ok(!view.body.includes("framed"));
+});
+
 test("unknown tailnet machines are refused before anything else", async () => {
   const { app } = await setup();
   const res = await app.inject({ method: "GET", url: "/api/me", headers: { "x-forwarded-for": "100.64.0.3" } });
@@ -132,6 +151,7 @@ test("options say how broker sessions sign in", async () => {
   const login = await app.inject({ method: "POST", url: "/api/login", headers: ORIGIN, payload: { id: "owner", password: "correct horse battery" } });
   const res = await app.inject({ method: "GET", url: "/api/options", headers: { cookie: cookieOf(login) } });
   assert.deepEqual(res.json().brokerSessions, { mode: "off", ready: false });
+  assert.deepEqual(res.json().fileRoots, ["/opt/notes"], "and which folders every session's files may open from");
 });
 
 test("the phone turns the VS Code archive on and off in config.json, and nothing else", async (t) => {

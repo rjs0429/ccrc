@@ -12,6 +12,7 @@ import { loggedOut, meAgain, refreshAll, toast, useApp, type SettingsPage, type 
 import { AuditSection } from "./settings/Audit.tsx";
 import { ClaudeSettingsSection, reloadClaudeSettings } from "./settings/ClaudeSettings.tsx";
 import { CopySection } from "./settings/Copy.tsx";
+import { FileRootsSection } from "./settings/FileRoots.tsx";
 import { HealthSection, ReloadSection } from "./settings/Health.tsx";
 import { LanguageRow } from "./settings/Language.tsx";
 import { NotificationsSection } from "./settings/Notifications.tsx";
@@ -92,6 +93,7 @@ export function Settings({ page, part }: { page?: SettingsPage; part?: SettingsP
               <PasskeySection key={`p${round}`} />
               <PasswordSection />
               <CopySection key={`c${round}`} />
+              <FileRootsSection />
               <AuditSection key={`a${round}`} />
             </>
           )}

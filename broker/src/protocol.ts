@@ -743,11 +743,28 @@ export interface UploadInfo {
   size: number;
 }
 
-export type FileKind = "markdown" | "text" | "json" | "csv" | "tsv" | "image" | "pdf" | "binary";
+export type FileKind = "markdown" | "text" | "json" | "csv" | "tsv" | "html" | "image" | "pdf" | "binary" | "folder";
+
+// One entry of a folder a link points to; mtime in ms.
+export interface FolderEntry {
+  name: string;
+  dir: boolean;
+  size: number;
+  mtime: number;
+}
+
+// The most entries a folder shows, and the HTML page's view address: POST .../file/view gives
+// /api/view/<key>/<absolute path>, which serves the page and what it loads without the login cookie.
+export const FOLDER_MAX = 1000;
+export const VIEW_PREFIX = "/api/view/";
+// What a page in the viewer's frame may do besides showing itself: run its scripts. It opens no window or dialog and
+// starts no download; its links leave through the app.
+export const VIEW_SANDBOX = "allow-scripts";
 
 // A file a link in the conversation points to (GET /api/sessions/:id/file); its bytes are at .../file/raw?path=.
 // fallback: found by dropping leading ../ ("parent") or by the end of its path ("suffix").
 // via: read by the session's Claude Code process or by ccrc itself.
+// A folder (kind "folder") comes with its entries, folders first, and more when it holds more than FOLDER_MAX.
 export interface FileView {
   path: string;
   name: string;
@@ -762,6 +779,8 @@ export interface FileView {
   heading?: string;
   // A file Claude sent: whether it changed after it was sent.
   sent?: { changed: boolean };
+  entries?: FolderEntry[];
+  more?: boolean;
 }
 
 // dialog: a confirmation Claude Code asks for outside a tool call (dialog says which and what it shows).

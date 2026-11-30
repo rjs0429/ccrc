@@ -26,8 +26,10 @@ as a patch version with a GitHub security advisory.
 
 In scope: the broker, the phone web app, the VS Code wrapper, `install.sh`, `ccrc setup`, `ccrc update` and
 `ccrc uninstall`. For example: getting past the device allowlist, the login or its passkey confirmation, reading files
-outside a session's folders or secret files, switching a session to `bypassPermissions` remotely, or another local
-user reaching the wrapper socket.
+outside a session's folders and `fileRoots` or secret files, an HTML page in the file viewer reaching the app's cookie,
+storage or API, reading outside its own folder or opening a window, switching a session to `bypassPermissions`
+remotely, or another local user reaching the wrapper socket. A page sending out what it can read in its own folder
+(through WebRTC, or a web link it fills in that you tap) is a known limit, described under "HTML pages" in the README.
 
 Out of scope: Claude Code, the Claude Agent SDK and the VS Code extension (report those to Anthropic, see
 <https://code.claude.com/docs/en/legal-and-compliance>), Tailscale, and attacks that need someone who is already

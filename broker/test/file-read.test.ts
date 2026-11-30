@@ -73,7 +73,9 @@ test("a link Claude wrote against the wrong base is found by dropping ../, then 
   });
   assert.equal(await resolveLink("other/notes/todo.md", [cwd], [cwd], listing(files)), undefined, "two files end the same way");
   assert.equal(await resolveLink("util.ts", [cwd], [cwd], listing(files)), undefined, "one segment is not enough");
-  assert.equal(await resolveLink("src/lib", [cwd], [cwd], listing(files)), undefined, "a folder is not a file");
+  assert.deepEqual(await resolveLink("src/lib/", [cwd], [cwd], listing(files)), { abs: path.join(cwd, "src/lib") }, "a folder");
+  assert.deepEqual(await resolveLink("../src/lib", [cwd], [cwd], listing(files)), { abs: path.join(cwd, "src/lib"), fallback: "parent" });
+  assert.equal(await resolveLink("/elsewhere/src/lib", [cwd], [cwd], listing(files)), undefined, "the end of a path finds files only");
 });
 
 test("relative links try the start folder before the latest one", async () => {
@@ -97,6 +99,24 @@ test("the broker reads only regular files inside the working directories", async
   assert.equal(await code(readDirect(path.join(proj, "missing.txt"), [proj], 100)), "not_found");
   assert.equal(await code(readDirect(proj, [root], 100)), "not_found", "a folder");
   assert.equal(await code(readDirect(path.join(root, "extra/data.txt"), [proj, path.join(root, "extra")], 100)), "ok", "an additional directory");
+});
+
+test("a narrower test holds for the file the broker opened, after a folder on the way was swapped", async () => {
+  const root = tree({ "proj/page/race/a.txt": "inside", "proj/private/a.txt": "PRIVATE" });
+  const page = path.join(root, "proj/page");
+  const inPage = (real: string) => real.startsWith(`${page}/`);
+  assert.equal((await readDirect(path.join(page, "race/a.txt"), [root], 100, [], inPage)).data.toString(), "inside");
+  assert.equal(await code(readDirect(path.join(root, "proj/private/a.txt"), [root], 100, [], inPage)), "denied", "outside the page's folder");
+  let swapped = false;
+  const swapFirst = (real: string) => {
+    if (!swapped) {
+      swapped = true;
+      fs.renameSync(path.join(page, "race"), path.join(page, "race_real"));
+      fs.symlinkSync(path.join(root, "proj/private"), path.join(page, "race"));
+    }
+    return inPage(real);
+  };
+  assert.equal(await code(readDirect(path.join(page, "race/a.txt"), [root], 100, [], swapFirst)), "denied", "swapped between the check and the open");
 });
 
 test("secret files are refused even inside the working directory", async () => {
@@ -145,7 +165,7 @@ test("secret files are refused even inside the working directory", async () => {
 });
 
 test("file kinds, served types and binary text", () => {
-  assert.deepEqual(["a.md", "a.png", "a.PDF", "a.json", "a.csv", "a.tsv", "a.ts", "Makefile", "a.zip", "a.svg", "a.html"].map(kindOf), [
+  assert.deepEqual(["a.md", "a.png", "a.PDF", "a.json", "a.csv", "a.tsv", "a.ts", "Makefile", "a.zip", "a.svg", "a.html", "b.HTM", "a.xhtml"].map(kindOf), [
     "markdown",
     "image",
     "pdf",
@@ -156,6 +176,8 @@ test("file kinds, served types and binary text", () => {
     "text",
     "binary",
     "image",
+    "html",
+    "html",
     "text",
   ]);
   assert.deepEqual(["a.png", "a.pdf", "a.svg", "a.html", "a.xml", "a.md"].map(servedType), [

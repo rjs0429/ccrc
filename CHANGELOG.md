@@ -21,6 +21,23 @@ your version and the new one, and the lines under "Breaking" separately.
 - The compatibility check warns while the VS Code wrapper is on and the Remote-SSH extension is installed: VS Code can
   pass the wrapper's path on to remote windows, where it does not exist and Claude Code does not start. The README's
   VS Code section says how to empty the setting in each remote's settings; ccrc does not change them.
+- HTML files open as pages in the file viewer, from a link in a conversation, a link in another file or a page Claude
+  sent: with their styles, pictures and scripts, in a sandboxed frame that reaches nothing of the app (see "HTML
+  pages" in the security model). Links inside a page open over it, as in Markdown: another page drawn, Markdown at its
+  heading, a picture, a folder; back returns to the page before, and the swipe back works from the left edge.
+  `#links` scroll inside the page (`:target` and `hashchange` work), and web links open in a new window. View and Raw
+  switch as for Markdown, and "Open in browser" shows the page full screen, where it can be zoomed. A page reads only
+  its own folder and below, and a line under the header says how many files it asked for from elsewhere. Pictures,
+  scripts, styles and fonts from the web stay blocked: a line says how many, and "Load" lets them in for that page
+  only. A page runs its scripts but opens no window or dialog and starts no download; what a page can still send out
+  is described under "HTML pages" in the security model.
+- A link to a folder, in a conversation or in a file, opens the folder's `index.html`, or else lists the folder:
+  folders first, with size and time changed, hidden and secret entries left out, 1,000 at most. An entry opens over
+  the list.
+- The config key `fileRoots` (default `[]`, set on the machine only): folders whose files the viewer opens from every
+  session, besides each session's own folders, such as an outputs folder kept next to the code. `/`, the home folder
+  and a folder holding it are refused, and secret files stay refused in them. The phone lists them in Account and
+  security; `ccrc status` and `ccrc setup` show them. A config without the key means none, so nothing is migrated.
 
 ### Changed
 
@@ -29,6 +46,8 @@ your version and the new one, and the lines under "Breaking" separately.
 - A model missing from Claude Code's list shows a readable name for a one-number version or a dated name too
   (`claude-opus-5` as Opus 5).
 - Claude Agent SDK 0.3.332. Tested with the Claude Code VS Code extension and CLI 2.1.332.
+- A page Claude sent also opens the files beside it and below it (its folder), unless that folder holds the home
+  folder, and so do the links followed from it.
 
 ## [0.8.5] - 2026-11-01
 

@@ -8,6 +8,8 @@ import { FileImages, FileLinks } from "../fileLinks.ts";
 import { Markdown } from "../Markdown.tsx";
 import { Icon, Spinner } from "../ui.tsx";
 import { Zoomable } from "../Zoomable.tsx";
+import { FolderList } from "./FolderList.tsx";
+import { HtmlFrame, useViewUrl, type FrameMessage, type ViewDoc } from "./HtmlFrame.tsx";
 import { PREVIEW_MAX_BYTES, SENT_ERROR_TEXT, sentUrl } from "./sent.ts";
 import { htmlLines, languageOf, parseTable, slug } from "./text.ts";
 
@@ -17,7 +19,22 @@ export interface FileTarget {
   base?: string;
   // A file Claude sent, read by its call instead of a path; href is then its name.
   sent?: SentRef;
+  // The file Claude sent that this link was followed from: its folder opens too.
+  within?: SentRef;
 }
+
+const withinParam = (r: SentRef): string => [r.call, r.n, ...(r.agent ? [r.agent] : [])].join(".");
+
+// An absolute path as a link the broker reads back as that path, # and % in names included.
+const pathHref = (p: string): string => p.replace(/%/g, "%25").replace(/#/g, "%23");
+
+// A page may ask to open a link only right after a tap in it, where the browser tells.
+const tapped = (): boolean => (navigator as Navigator & { userActivation?: { isActive: boolean } }).userActivation?.isActive ?? true;
+
+// What a page says it blocked shows only as host names and counts.
+const HOST_NAME = /^(?=.{1,253}(:|$))([a-z0-9-]{1,63}\.)*[a-z0-9-]{1,63}(:\d{1,5})?$|^\[[0-9a-f:.]{2,45}\](:\d{1,5})?$/;
+const COUNT_MAX = 999;
+const count = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.min(Math.floor(v), COUNT_MAX) : 0);
 
 type Loaded = { view: FileView } | { error: string; path?: string };
 
@@ -27,6 +44,7 @@ const ERROR_TEXT: Record<string, string> = {
   too_large: k("파일이 너무 커서(10MB 초과) 열 수 없습니다."),
   invalid: k("파일 링크가 아닙니다."),
   unknown_session: k("세션을 찾을 수 없습니다."),
+  offline: k("노트북에 연결되어 있어야 보입니다."),
 };
 
 const FALLBACK_TEXT: Record<string, string> = {
@@ -37,6 +55,16 @@ const FALLBACK_TEXT: Record<string, string> = {
 function loadErrorText(error: string, sent: boolean): string {
   if (sent && Object.hasOwn(SENT_ERROR_TEXT, error)) return `${t(SENT_ERROR_TEXT[error])}.`;
   return Object.hasOwn(ERROR_TEXT, error) ? t(ERROR_TEXT[error]) : t("파일을 읽지 못했습니다.");
+}
+
+function LoadError({ error, sent = false, where }: { error: string; sent?: boolean; where: string }) {
+  return (
+    <div className="selectable m-4 rounded-xl bg-surface-2 px-3 py-3 text-sm" data-load-error={error}>
+      <div className="text-danger">{loadErrorText(error, sent)}</div>
+      {error === "denied" && !sent && <div className="mt-1 text-xs text-muted">{t("세션 폴더 밖의 폴더는 노트북의 ccrc 설정 fileRoots에 넣으면 열립니다. 비밀 파일은 열지 않습니다.")}</div>}
+      <div className="mt-1 font-mono text-xs break-all text-muted">{where}</div>
+    </div>
+  );
 }
 
 function dirName(p: string): string {
@@ -77,7 +105,7 @@ interface Ticket {
 // A cookie-free URL for the file, for pages the app opens outside itself (PDF, downloads): the
 // home-screen app does not share its login with the browser it opens them in. Renewed before it expires.
 // `file`: the ticket request's body, which names the file by its path or, for a file Claude sent, by its call.
-function useTicket(sessionId: string, file: { path: string } | { sent: SentRef } | undefined): [Ticket | undefined, () => void] {
+function useTicket(sessionId: string, file: { path: string; within?: SentRef } | { sent: SentRef } | undefined): [Ticket | undefined, () => void] {
   const [ticket, setTicket] = useState<Ticket>();
   const renew = useRef<() => void>(() => {});
   const key = file ? JSON.stringify(file) : "";
@@ -201,10 +229,24 @@ interface BodyProps {
   // A picture dragged down at 1x closes the file, and what dim holds fades as it goes.
   onDrop: () => void;
   dim?: readonly RefObject<HTMLElement | null>[];
+  // An HTML page's view URL, or why there is none, and what its frame says.
+  page: { url?: string; error?: string };
+  onFrame: (m: FrameMessage) => void;
+  cwd: string;
 }
 
-function Body({ view, raw, big, url, openUrl, onOpen, onLink, image, onDrop, dim }: BodyProps) {
+function Body({ view, raw, big, url, openUrl, onOpen, onLink, image, onDrop, dim, page, onFrame, cwd }: BodyProps) {
   const text = view.text ?? "";
+  if (view.kind === "folder") return <FolderList view={view} onOpen={(p) => onLink(pathHref(p))} />;
+  if (view.kind === "html" && !raw) {
+    if (page.error) return <LoadError error={page.error} where={shown(view.path, cwd)} />;
+    if (page.url) return <HtmlFrame key={page.url} url={page.url} title={view.name} onMessage={onFrame} />;
+    return (
+      <div className="flex justify-center py-10 text-muted">
+        <Spinner className="size-6" />
+      </div>
+    );
+  }
   if (big) {
     return (
       <div className="flex flex-col items-center gap-2 px-4 py-10 text-center text-sm text-muted" data-sent-big>
@@ -297,11 +339,19 @@ export default function FileViewer({
   const current = stack[stack.length - 1];
   const dismiss = useLayer(onClose);
 
+  const [external, setExternal] = useState(false);
+  const [blocked, setBlocked] = useState<{ n: number; hosts: string[]; out: number }>();
+  // The page the frame shows when the page moved there itself, and why the frame got no page.
+  const [moved, setMoved] = useState<string>();
+  const [frameError, setFrameError] = useState<string>();
+
   useEffect(() => {
     let live = true;
     setLoaded(undefined);
     setRaw(false);
-    const q = new URLSearchParams({ href: current.href, ...(current.base ? { base: current.base } : {}) });
+    setExternal(false);
+    setBlocked(undefined);
+    const q = new URLSearchParams({ href: current.href, ...(current.base ? { base: current.base } : {}), ...(current.within ? { within: withinParam(current.within) } : {}) });
     request<FileView>("GET", current.sent ? sentUrl(sessionId, current.sent) : `/api/sessions/${encodeURIComponent(sessionId)}/file?${q}`)
       .then((view) => {
         if (!live) return;
@@ -312,7 +362,7 @@ export default function FileViewer({
       .catch((e: unknown) => {
         if (!live) return;
         const body = e instanceof ApiError ? e.body : {};
-        const error = typeof body.error === "string" ? body.error : "failed";
+        const error = !(e instanceof ApiError) ? "offline" : typeof body.error === "string" ? body.error : "failed";
         setLoaded({ error, path: typeof body.path === "string" ? body.path : undefined });
         if (current.sent) onError?.(error);
       });
@@ -338,15 +388,63 @@ export default function FileViewer({
     found?.scrollIntoView({ block: "start" });
   };
 
+  // A link from a file Claude sent, or from one opened from it, reads in that file's folder too.
+  const within = current.sent ?? current.within;
   const onLink = (href: string) => {
     if (href.startsWith("#")) return scrollToHeading(decodeURIComponent(href.slice(1)));
-    if (view) setStack((s) => [...s, { href, base: dirName(view.path) }]);
+    if (view) setStack((s) => [...s, { href, base: view.kind === "folder" ? view.path : dirName(view.path), ...(within ? { within } : {}) }]);
   };
 
-  const rawUrl = (p: string) => `/api/sessions/${encodeURIComponent(sessionId)}/file/raw?path=${encodeURIComponent(p)}`;
+  // A page's links open over it, the web's in a new window; what it could not load shows under the header, and the
+  // header names the page in its folder it moved to by itself.
+  const onFrame = (m: FrameMessage) => {
+    if (m.ccrc === "blocked") {
+      const hosts = Array.isArray(m.hosts) ? m.hosts.slice(0, 5).filter((h): h is string => typeof h === "string" && HOST_NAME.test(h)).slice(0, 3) : [];
+      if (count(m.n) || count(m.out)) setBlocked({ n: count(m.n), hosts, out: count(m.out) });
+      return;
+    }
+    if (m.ccrc === "page") {
+      const p = typeof m.path === "string" && m.path.startsWith("/") && m.path.length <= 4096 ? (m.path.endsWith("/") ? `${m.path}index.html` : m.path) : undefined;
+      const folder = view ? dirName(view.path).replace(/\/?$/, "/") : "";
+      setMoved(p && view && p !== view.path && p.startsWith(folder) && !/\/\.\.?(\/|$)/.test(p) ? p : undefined);
+      return;
+    }
+    if (m.ccrc === "error") {
+      const code = typeof m.code === "string" ? m.code : "failed";
+      // A view that ran out while the page was away is asked for again, once.
+      if (code === "unauthorized" && !renewed.current) {
+        renewed.current = true;
+        viewed.again();
+      } else setFrameError(code);
+      return;
+    }
+    if (!tapped()) return;
+    if (typeof m.web === "string" && /^(https?|mailto|tel):/i.test(m.web)) window.open(m.web, "_blank", "noopener");
+    else if (typeof m.path === "string" && m.path.startsWith("/") && m.path.length <= 4096 && !m.path.includes("\0")) {
+      onLink(pathHref(m.path) + (typeof m.hash === "string" && m.hash.startsWith("#") ? m.hash : ""));
+    }
+  };
+
+  const rawUrl = (p: string) => `/api/sessions/${encodeURIComponent(sessionId)}/file/raw?path=${encodeURIComponent(p)}${within ? `&within=${withinParam(within)}` : ""}`;
   const sent = current.sent;
   const url = view ? (sent ? sentUrl(sessionId, sent, true) : rawUrl(view.path)) : "";
-  const [ticket, renewTicket] = useTicket(sessionId, view && (sent ? { sent } : { path: view.path }));
+  const [ticket, renewTicket] = useTicket(sessionId, view && view.kind !== "folder" ? (sent ? { sent } : { path: view.path, ...(current.within ? { within: current.within } : {}) }) : undefined);
+  const tooLarge = view?.kind === "html" && view.size > PREVIEW_MAX_BYTES;
+  const doc: ViewDoc | undefined =
+    view?.kind === "html" && !tooLarge ? { ...(sent ? { sent } : { path: view.path, ...(current.within ? { within: current.within } : {}) }), ...(external ? { external: true } : {}) } : undefined;
+  const viewed = useViewUrl(sessionId, doc);
+  const renewed = useRef(false);
+  useEffect(() => {
+    setMoved(undefined);
+    setFrameError(undefined);
+  }, [viewed.url]);
+  useEffect(() => {
+    renewed.current = false;
+  }, [current]);
+  const page = {
+    error: tooLarge ? "too_large" : (viewed.error ?? frameError),
+    url: viewed.url && (view?.heading ? `${viewed.url}#${encodeURIComponent(view.heading)}` : viewed.url),
+  };
   const big = Boolean(sent) && view !== undefined && (view.kind === "image" || view.kind === "pdf") && view.size > PREVIEW_MAX_BYTES;
   const outside = ticket?.url ?? url;
   // Without a live ticket (not yet issued, or run out while the app slept) a tap gets one; the next tap opens it.
@@ -359,9 +457,11 @@ export default function FileViewer({
     const p = view && imagePath(src, dirName(view.path));
     return p ? rawUrl(p) : src;
   };
-  const toggles = view && view.text !== undefined && (view.kind === "markdown" || view.kind === "json" || view.kind === "csv" || view.kind === "tsv");
-  const title = view?.name ?? current.href.split(/[?#]/)[0].split("/").pop() ?? current.href;
+  const toggles = view && view.text !== undefined && (view.kind === "markdown" || view.kind === "json" || view.kind === "csv" || view.kind === "tsv" || view.kind === "html");
   const picture = view?.kind === "image" && !big;
+  const framed = view?.kind === "html" && !raw;
+  const showing = framed && moved ? moved : view?.path;
+  const title = (framed && moved ? moved.split("/").pop() : view?.name) ?? current.href.split(/[?#]/)[0].split("/").pop() ?? current.href;
 
   return (
     <div className="fixed inset-0 z-50 flex flex-col" role="dialog" aria-label={t("파일 보기")}>
@@ -378,9 +478,9 @@ export default function FileViewer({
           ) : null}
           <div className="min-w-0 flex-1 px-1">
             <div className="truncate text-[15px] font-semibold">{title}</div>
-            {view && (
-              <div className="line-clamp-2 font-mono text-[11.5px] break-all text-muted" title={view.path}>
-                {shown(view.path, cwd)}
+            {view && showing && (
+              <div className="line-clamp-2 font-mono text-[11.5px] break-all text-muted" title={showing}>
+                {shown(showing, cwd)}
               </div>
             )}
           </div>
@@ -390,25 +490,51 @@ export default function FileViewer({
         </div>
         {view && (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-safe-3 pb-2 text-xs text-muted short:pb-1.5">
-            <span>{sizeText(view.size)}</span>
+            <span>
+              {view.kind !== "folder" ? sizeText(view.size) : view.more ? t("항목 {n}개+", { n: view.entries?.length ?? 0 }) : t("항목 {n}개", { n: view.entries?.length ?? 0 })}
+            </span>
             {toggles && (
               <span className="flex overflow-hidden rounded-lg border border-line">
                 <button onClick={() => setRaw(false)} className={`px-2.5 py-1 ${!raw ? "bg-accent-soft text-fg" : ""}`}>
-                  {view.kind === "markdown" ? t("보기") : view.kind === "json" ? t("정리") : t("표")}
+                  {view.kind === "markdown" || view.kind === "html" ? t("보기") : view.kind === "json" ? t("정리") : t("표")}
                 </button>
                 <button onClick={() => setRaw(true)} className={`px-2.5 py-1 ${raw ? "bg-accent-soft text-fg" : ""}`}>
                   {t("원문")}
                 </button>
               </span>
             )}
-            <a
-              href={ticket ? `${ticket.url}?download=1` : sent ? sentUrl(sessionId, sent, true, true) : `${url}&download=1`}
-              onClick={onOutside}
-              download={view.name}
-              className="ml-auto font-medium text-accent"
-            >
-              {t("내려받기")}
-            </a>
+            {view.kind === "html" && viewed.url && (
+              <a href={viewed.url} target="_blank" rel="noopener" className="ml-auto font-medium text-accent" data-open-browser>
+                {t("브라우저로 열기")} ↗
+              </a>
+            )}
+            {view.kind !== "folder" && (
+              <a
+                href={ticket ? `${ticket.url}?download=1` : sent ? sentUrl(sessionId, sent, true, true) : `${url}&download=1`}
+                onClick={onOutside}
+                download={view.name}
+                className={`font-medium text-accent ${view.kind === "html" && viewed.url ? "" : "ml-auto"}`}
+              >
+                {t("내려받기")}
+              </a>
+            )}
+          </div>
+        )}
+        {framed && blocked && blocked.n > 0 && !external && (
+          <div className="flex items-start gap-3 border-t border-line bg-surface-2 px-safe-3 py-1.5 text-xs" data-blocked>
+            <span className="min-w-0 flex-1 text-muted short:truncate">
+              <span className="text-fg">{t("외부 자료 {n}개를 막았습니다", { n: blocked.n })}</span>
+              {blocked.hosts.length > 0 && ` · ${blocked.hosts.join(", ")}`}
+              <span className="block short:hidden">{t("불러오면 그 사이트의 스크립트도 이 페이지처럼 페이지 폴더의 파일을 읽습니다.")}</span>
+            </span>
+            <button onClick={() => setExternal(true)} className="shrink-0 py-0.5 font-medium text-accent">
+              {t("불러오기")}
+            </button>
+          </div>
+        )}
+        {framed && blocked && blocked.out > 0 && (
+          <div className="truncate border-t border-line bg-surface-2 px-safe-3 py-1.5 text-xs text-muted" data-outside>
+            {t("페이지 폴더 밖의 자료 {n}개는 읽지 않았습니다", { n: blocked.out })}
           </div>
         )}
         {view?.fallback && <div className="border-t border-line bg-surface-2 px-safe-3 py-1.5 text-xs text-warn">{t(FALLBACK_TEXT[view.fallback])}</div>}
@@ -417,22 +543,20 @@ export default function FileViewer({
             {t("보낸 뒤 바뀐 파일입니다. 지금의 내용이 보입니다.")}
           </div>
         )}
-        {view?.truncated && (
+        {view?.truncated && !framed && (
           <div className="border-t border-line bg-surface-2 px-safe-3 py-1.5 text-xs text-warn">{t("파일이 커서 앞 1MB만 보입니다. 전체는 내려받아 보세요.")}</div>
         )}
       </header>
-      <div ref={scroller} className={picture ? "relative min-h-0 flex-1" : "pb-safe flex-1 overflow-auto overscroll-contain px-safe-0"}>
+      <div
+        ref={scroller}
+        className={picture ? "relative min-h-0 flex-1" : framed ? "flex min-h-0 flex-1 flex-col" : "pb-safe flex-1 overflow-auto overscroll-contain px-safe-0"}
+      >
         {!loaded && (
           <div className="flex justify-center py-10 text-muted">
             <Spinner className="size-6" />
           </div>
         )}
-        {loaded && "error" in loaded && (
-          <div className="selectable m-4 rounded-xl bg-surface-2 px-3 py-3 text-sm">
-            <div className="text-danger">{loadErrorText(loaded.error, Boolean(sent))}</div>
-            <div className="mt-1 font-mono text-xs break-all text-muted">{loaded.path ? shown(loaded.path, cwd) : current.href}</div>
-          </div>
-        )}
+        {loaded && "error" in loaded && <LoadError error={loaded.error} sent={Boolean(sent)} where={loaded.path ? shown(loaded.path, cwd) : current.href} />}
         {view && (
           <Body
             view={view}
@@ -445,6 +569,9 @@ export default function FileViewer({
             image={image}
             onDrop={stack.length > 1 ? dismissTop : dismiss}
             dim={stack.length > 1 ? undefined : [backdrop, header]}
+            page={page}
+            onFrame={onFrame}
+            cwd={cwd}
           />
         )}
       </div>

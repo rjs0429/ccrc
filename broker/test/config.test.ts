@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { applyConfig, watchConfig } from "../src/config-watch.ts";
-import { ConfigError, ConfigTooNewError, SCHEMA_VERSION, jsonErrorAt, loadConfig, readConfig, setConfigKey, type Config } from "../src/config.ts";
+import { ConfigError, ConfigTooNewError, SCHEMA_VERSION, fileRootPath, fileRootProblem, fileRootUnused, jsonErrorAt, loadConfig, readConfig, setConfigKey, type Config } from "../src/config.ts";
 import { migrateConfigFile } from "../src/migrate.ts";
 import { tempDir } from "./helpers.ts";
 
@@ -94,7 +95,7 @@ test("broken JSON is reported with its line and column", () => {
   assert.equal(jsonErrorAt('{"a":1,}'), 7);
 });
 
-const base = (): Config => ({ ...OLD, schemaVersion: 1, brokerSessions: "subscription", updateCheck: true, updateChannel: "stable", updateNotify: true, vscodeArchive: false, passkeyHours: 18 });
+const base = (): Config => ({ ...OLD, schemaVersion: 1, brokerSessions: "subscription", updateCheck: true, updateChannel: "stable", updateNotify: true, vscodeArchive: false, passkeyHours: 18, fileRoots: [] });
 
 test("live keys change in place and the ones that need a restart are named", () => {
   const current = base();
@@ -139,6 +140,40 @@ test("vscodeArchive is off unless set, takes true or false, and changes without 
   const current = base();
   assert.deepEqual(applyConfig(current, { ...base(), vscodeArchive: true }), { applied: ["vscodeArchive"], restart: [] });
   assert.equal(current.vscodeArchive, true);
+});
+
+test("fileRoots takes absolute folders or ~/..., never / nor the home folder or one holding it, and changes without a restart", () => {
+  const home = "/home/user";
+  assert.deepEqual(readConfig(file({ ...OLD, schemaVersion: 1 })).config.fileRoots, []);
+  assert.deepEqual(readConfig(file({ ...OLD, schemaVersion: 1, fileRoots: ["/opt/notes", "~/work/agents"] })).config.fileRoots, ["/opt/notes", "~/work/agents"]);
+  for (const bad of [["/"], ["~"], ["~/"], [os.homedir()], [`${os.homedir()}/`], [path.dirname(os.homedir())], ["work/agents"], "~/a", [3]]) {
+    assert.throws(() => readConfig(file({ ...OLD, schemaVersion: 1, fileRoots: bad })), /"fileRoots" must be a list of absolute folders/, JSON.stringify(bad));
+  }
+  assert.equal(fileRootPath("~/work/agents/", home), "/home/user/work/agents");
+  assert.equal(fileRootPath("relative", home), undefined);
+  assert.deepEqual(["/", "/home", "/home/user", "/home/user/", "/home/user/x", "/home/username", "/opt"].map((p) => fileRootProblem(p, home) ?? "ok"), [
+    "the home folder or a folder holding it",
+    "the home folder or a folder holding it",
+    "the home folder or a folder holding it",
+    "the home folder or a folder holding it",
+    "ok",
+    "ok",
+    "ok",
+  ]);
+  const current = base();
+  assert.deepEqual(applyConfig(current, { ...base(), fileRoots: ["/opt/notes"] }), { applied: ["fileRoots"], restart: [] });
+  assert.deepEqual(current.fileRoots, ["/opt/notes"]);
+});
+
+test("a fileRoots entry whose real folder holds the home folder is not used, and says why", () => {
+  const home = fs.realpathSync(tempDir());
+  const elsewhere = fs.realpathSync(tempDir());
+  fs.mkdirSync(path.join(home, "out"));
+  fs.symlinkSync(home, path.join(elsewhere, "home-link"));
+  assert.equal(fileRootUnused(path.join(home, "out"), home), undefined);
+  assert.equal(fileRootUnused(path.join(elsewhere, "missing"), home), undefined, "a folder not there yet stays listed");
+  assert.equal(fileRootUnused(path.join(elsewhere, "home-link"), home), "its real folder holds the home folder");
+  assert.equal(fileRootUnused("relative", home), "not an absolute path");
 });
 
 test("setting one key leaves the others as the file has them", () => {

@@ -7,7 +7,7 @@ import { readApiKey } from "../api-key.ts";
 import type { Audit } from "../audit.ts";
 import { ClaudeCli, type CliChoice } from "../claude-cli.ts";
 import { claudeSettingsFile } from "../claude-settings.ts";
-import { brokerSessionsOf, paths, writeFileAtomic, type Config } from "../config.ts";
+import { brokerSessionsOf, fileRootPath, fileRootUnused, paths, writeFileAtomic, type Config } from "../config.ts";
 import { isLang, type Lang } from "../lang.ts";
 import { guarded, lineKind } from "../link/guard.ts";
 import type { Hello, WorkingSession } from "../link/protocol.ts";
@@ -1049,6 +1049,11 @@ export class SessionManager extends EventEmitter {
     return this.cfg.vscodeArchive === true;
   }
 
+  // fileRoots as folders, without an entry whose real folder holds the whole home folder.
+  fileRoots(): string[] {
+    return [...new Set((this.cfg.fileRoots ?? []).filter((r) => !fileRootUnused(r)).map((r) => fileRootPath(r)!))];
+  }
+
   // vscodeArchive as the remote user turned it on or off; the config file is written by the caller.
   setVscodeArchive(on: boolean): void {
     if (Boolean(this.cfg.vscodeArchive) === on) return;
@@ -1340,12 +1345,16 @@ export class SessionManager extends EventEmitter {
   }
 
   // What reading a linked file needs: the folder the session started in, the one it last worked in,
-  // and its running Claude Code process if there is one.
-  async fileAccess(sessionId: string): Promise<{ start: string; latest?: string; session?: SessionCore }> {
-    const s = this.controlled(sessionId);
+  // its running Claude Code process if there is one, and the file roots every session may read.
+  async fileAccess(sessionId: string): Promise<{ start: string; latest?: string; session?: SessionCore; fileRoots: string[] }> {
     const start = await this.cwdOf(sessionId);
     const latest = await lastCwd(sessionId, start);
-    return { start, latest: latest !== start ? latest : undefined, session: s && !s.closed ? s : undefined };
+    return { start, latest: latest !== start ? latest : undefined, session: this.liveSession(sessionId), fileRoots: this.fileRoots() };
+  }
+
+  liveSession(sessionId: string): SessionCore | undefined {
+    const s = this.controlled(sessionId);
+    return s && !s.closed ? s : undefined;
   }
 
   // The transcript of a known session, where the images of its messages are read from.

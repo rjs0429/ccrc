@@ -1,13 +1,15 @@
+import fs from "node:fs";
+import path from "node:path";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import { fileRootProblem, paths } from "../config.ts";
 import { SENT_MAX_BYTES, type FileView, type SentFile, type SentRef } from "../protocol.ts";
-import { MAX_TEXT_BYTES, kindOf, looksBinary, servedType } from "../sessions/file-read.ts";
+import { LOGGED_PATH_MAX, MAX_TEXT_BYTES, isSecretPath, kindOf, looksBinary, servedType } from "../sessions/file-read.ts";
 import { SentError, openSent, type OpenedSent } from "../sessions/sent-files.ts";
 import { rawHeaders } from "./raw.ts";
 import type { RouteDeps } from "./types.ts";
 
 const ID = /^[A-Za-z0-9_-]{1,128}$/;
 const INDEX = /^\d{1,2}$/;
-const LOGGED_PATH_MAX = 1024;
 const STATUS: Record<string, number> = { unknown_session: 404, not_found: 404, not_sent: 404, gone: 404, denied: 403, too_large: 413, failed: 502 };
 // The browser may keep a thumbnail but asks again each time, so a signed-out device gets nothing from its cache.
 const KEPT = "private, no-cache";
@@ -37,8 +39,24 @@ async function readText(o: OpenedSent): Promise<{ text: string; truncated: boole
   return { text: data.subarray(0, got).toString("utf8"), truncated: o.size > got };
 }
 
+// What a file Claude sent adds to where its page and links may read: its folder, unless that holds the whole home
+// folder, and the file itself.
+export interface SentScope {
+  path: string;
+  folders: string[];
+  files: string[];
+}
+
 export interface SentServer {
   raw(req: FastifyRequest, reply: FastifyReply, sessionId: string, ref: SentRef, download: boolean, extra?: Record<string, unknown>): Promise<unknown>;
+  scope(sessionId: string, ref: SentRef): Promise<SentScope | undefined>;
+}
+
+// Whether a folder is /, the home folder or one holding it, by its path or its real path.
+export async function wideFolder(folder: string): Promise<boolean> {
+  const real = await fs.promises.realpath(folder).catch(() => folder);
+  const home = await fs.promises.realpath(paths.home).catch(() => paths.home);
+  return Boolean(fileRootProblem(folder) || fileRootProblem(real, home));
 }
 
 // The files Claude sent with SendUserFile, found by the call that sent them, never by a path the phone gives. They open
@@ -137,5 +155,16 @@ export async function registerSent(app: FastifyInstance, d: RouteDeps): Promise<
     },
   );
 
-  return { raw };
+  const scope: SentServer["scope"] = async (sessionId, ref) => {
+    const found = await find(sessionId, ref);
+    if ("error" in found || found.file.error !== undefined || !path.isAbsolute(found.file.path) || isSecretPath(found.file.path)) return undefined;
+    const file = path.resolve(found.file.path);
+    const real = await fs.promises.realpath(file).catch(() => undefined);
+    if (!real || isSecretPath(real)) return undefined;
+    const folders: string[] = [];
+    for (const f of new Set([path.dirname(file), path.dirname(real)])) if (!(await wideFolder(f))) folders.push(f);
+    return { path: file, folders, files: [real] };
+  };
+
+  return { raw, scope };
 }

@@ -392,6 +392,10 @@ export const g1: Record<string, string> = {
   "다른 주소용": "For another address",
   "노트북에서 연 화면에서는 패스키를 등록하지 않습니다. 휴대폰의 ccrc에서 등록하세요.": "Passkeys aren't registered from the screen opened on the laptop. Register one in ccrc on the phone.",
   "이 브라우저는 패스키를 지원하지 않습니다.": "This browser doesn't support passkeys.",
+  "파일을 열 수 있는 폴더": "Folders the viewer can open",
+  "더한 폴더가 없습니다": "No folders added",
+  "파일 보기는 세션 폴더와 Claude Code의 추가 폴더에 더해 이 폴더들의 파일도 엽니다. 비밀 파일은 어디서든 열지 않습니다. 노트북에서 ccrc config set fileRoots 로 바꿉니다.":
+    "Besides the session's folders and Claude Code's additional directories, the file viewer opens the files in these folders. Secret files never open, wherever they are. Change them on the laptop with ccrc config set fileRoots.",
   "패스키 등록": "Register passkey",
   "이 기기에 패스키 등록": "Register a passkey on this device",
   "패스키를 잃었다면 노트북 터미널에서 {command} 으로 풉니다.": "If you lose your passkey, clear passkeys with {command} in a terminal on the laptop.",

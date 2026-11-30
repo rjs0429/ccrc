@@ -1,0 +1,134 @@
+import { useEffect, useRef, useState } from "react";
+import { VIEW_SANDBOX, type SentRef } from "../../../../broker/src/protocol.ts";
+import { ApiError, request } from "../../api.ts";
+import { Spinner } from "../ui.tsx";
+
+// The page to view: by its path, or a file Claude sent by its call. `within`: the file Claude sent that a link to the
+// page was followed from, whose folder it may also read in.
+export type ViewDoc = ({ path: string } | { sent: SentRef }) & { within?: SentRef; external?: boolean };
+
+export type FrameMessage =
+  | { ccrc: "link"; path?: unknown; hash?: unknown; web?: unknown }
+  | { ccrc: "blocked"; n?: unknown; hosts?: unknown; out?: unknown }
+  | { ccrc: "page"; path?: unknown }
+  | { ccrc: "error"; code?: unknown };
+
+const KINDS = new Set(["link", "blocked", "page", "error"]);
+const RENEW_MS = 4 * 60_000;
+const RETRY_MS = 15_000;
+
+// The page's view URL, which needs no cookie. Kept alive while the viewer shows it, renewed when the app comes back and
+// given up when the viewer leaves it; one that ran out is replaced, which loads the page again, and one the laptop could
+// not be reached for is asked for again. error: the broker's code, or "offline". again: a new URL for the same page.
+export function useViewUrl(sessionId: string, doc: ViewDoc | undefined): { url?: string; error?: string; again: () => void } {
+  const [state, setState] = useState<{ url?: string; error?: string }>({});
+  const again = useRef<() => void>(() => {});
+  const body = doc ? JSON.stringify(doc) : "";
+  useEffect(() => {
+    setState({});
+    again.current = () => {};
+    if (!body) return;
+    let live = true;
+    let key: string | undefined;
+    let timer: number | undefined;
+    let offline = false;
+    const route = `/api/sessions/${encodeURIComponent(sessionId)}/file/view`;
+    const later = (fn: () => void, ms: number) => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(fn, ms);
+    };
+    const revoke = (k: string) => void request("POST", route, { revoke: k }).catch(() => {});
+    const mint = () => {
+      window.clearTimeout(timer);
+      offline = false;
+      request<{ url: string; key: string }>("POST", route, JSON.parse(body)).then(
+        (r) => {
+          if (!live) return revoke(r.key);
+          key = r.key;
+          setState({ url: r.url });
+          later(renew, RENEW_MS);
+        },
+        (e: unknown) => {
+          if (!live) return;
+          offline = !(e instanceof ApiError);
+          setState({ error: e instanceof ApiError ? (typeof e.body.error === "string" ? e.body.error : "failed") : "offline" });
+          if (offline) later(mint, RETRY_MS);
+        },
+      );
+    };
+    const renew = () => {
+      window.clearTimeout(timer);
+      if (!live || !key) return;
+      request("POST", route, { renew: key }).then(
+        () => later(renew, RENEW_MS),
+        (e: unknown) => {
+          if (!live) return;
+          if (e instanceof ApiError && e.status === 404) {
+            key = undefined;
+            mint();
+          } else later(renew, RENEW_MS);
+        },
+      );
+    };
+    const onVisible = () => {
+      if (document.visibilityState !== "visible") return;
+      if (key) renew();
+      else if (offline) mint();
+    };
+    again.current = () => {
+      if (!live) return;
+      if (key) revoke(key);
+      key = undefined;
+      mint();
+    };
+    mint();
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+      if (key) revoke(key);
+    };
+  }, [sessionId, body]);
+  return { ...state, again: () => again.current() };
+}
+
+// An HTML page in a sandboxed frame of its own origin ("null"), shown once it says it has come (or has loaded); only
+// its own messages are taken. A touch inside the frame never reaches the app, so a strip along the left edge keeps the
+// swipe back. Give each URL a frame of its own (key).
+export function HtmlFrame({ url, title, onMessage }: { url: string; title: string; onMessage: (m: FrameMessage) => void }) {
+  const frame = useRef<HTMLIFrameElement>(null);
+  const handler = useRef(onMessage);
+  handler.current = onMessage;
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    const on = (e: MessageEvent) => {
+      if (!frame.current || e.source !== frame.current.contentWindow) return;
+      const m = e.data as Partial<FrameMessage> | null;
+      if (!m || typeof m !== "object" || !KINDS.has(String(m.ccrc))) return;
+      if (m.ccrc === "page" || m.ccrc === "error") setReady(true);
+      handler.current(m as FrameMessage);
+    };
+    window.addEventListener("message", on);
+    return () => window.removeEventListener("message", on);
+  }, []);
+  return (
+    <div className={`pb-safe relative flex min-h-0 flex-1 flex-col px-safe-0 ${ready ? "bg-white" : ""}`} data-html-view>
+      <iframe
+        ref={frame}
+        src={url}
+        title={title}
+        sandbox={VIEW_SANDBOX}
+        referrerPolicy="no-referrer"
+        onLoad={() => setReady(true)}
+        className={`min-h-0 w-full flex-1 border-0 bg-white [color-scheme:light] ${ready ? "" : "opacity-0"}`}
+      />
+      {!ready && (
+        <div className="absolute inset-0 flex justify-center py-10 text-muted" aria-busy="true" data-page-loading>
+          <Spinner className="size-6" />
+        </div>
+      )}
+      <div className="absolute inset-y-0 left-0 w-4" aria-hidden data-edge />
+    </div>
+  );
+}

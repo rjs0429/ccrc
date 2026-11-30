@@ -403,6 +403,7 @@ column, and unknown keys are only warned about. A running broker takes in change
 | `updateNotify` | `true` | Send one push notification per new release to subscribed phones |
 | `vscodeArchive` | `false` | Sessions VS Code's Claude Code extension archived count as archived in ccrc's list too (see [VS Code](#vs-code)). The phone switches it too |
 | `passkeyHours` | `18` | Once a phone has registered a passkey, a remote login is confirmed with one when it starts and again after this many hours. Logins on the machine itself are never asked |
+| `fileRoots` | `[]` | Folders (and below) whose files the phone's file viewer opens from every session, besides each session's own folders and Claude Code's `additionalDirectories`: an outputs folder, say. Absolute paths or `~/...`, never `/`, the home folder or a folder holding it. Set on the machine only (`ccrc config set fileRoots '["~/work/outputs"]'`); the phone's settings (Account and security) list them |
 
 Other settings (notifications, Enter to send, Thinking shown expanded, the app's language, the phone's copy of recent
 conversations, Claude Code's own settings) are changed in the phone's settings screen.
@@ -488,11 +489,32 @@ does the file.
 - **No remote bypass.** The phone cannot switch any session to `bypassPermissions`: the broker refuses it, and the
   wrapper refuses any request or answer that would. The wrapper accepts only an allowlist of control requests from
   the broker.
-- **Files.** The file viewer reads within a session's folders only and answers "denied" for anything else, whether it
-  exists or not. Secret files (`.env*`, key files, `.ssh`, `.gnupg`, cloud and package-manager credentials, Claude
-  Code's settings and credentials, ccrc's own folders, `/proc`) are blocked for every session, also for files Claude
-  sends to the phone, for `@` suggestions and for the lines of the changes sheet's git view, which also shows the
-  lines of files inside the session's folders only.
+- **Files.** The file viewer reads within a session's folders (the one it started in and Claude Code's
+  `additionalDirectories`) and the folders in `fileRoots`, and answers "denied" for anything else, whether it exists
+  or not. While a session runs, its Claude Code reads the files in the session's folders under its own read rules;
+  the broker reads those only `fileRoots` or the folder of a file Claude sent holds, and checks again the file it
+  opened. A link to a folder opens its `index.html`, or else lists it (hidden
+  and secret entries left out, 1,000 at most). Secret files (`.env*`, key files, `.ssh`, `.gnupg`, cloud and
+  package-manager credentials, Claude Code's settings and credentials, ccrc's own folders, `/proc`) are blocked for
+  every session, also for files Claude sends to the phone, for `@` suggestions and for the lines of the changes
+  sheet's git view, which also shows the lines of files inside the session's folders only.
+- **HTML pages.** A page opens in a sandboxed frame whose origin is opaque, so it reaches no cookie, storage or screen
+  of the app and cannot move the app elsewhere (Safari still lets it step the app back through its history, as the
+  back gesture does); it runs its scripts but opens no window or dialog and starts no download. It is served from
+  `/api/view/<key>/<path>`, which needs no cookie: a key the phone asks for, good only for the device and login that
+  asked, while the phone renews it and two hours at most, and given up when the viewer leaves the page. A page reads
+  only its own folder and below, within the session's folders, `fileRoots` and the folder of a file Claude sent; a
+  page whose folder is `/`, the home folder or one holding it reads only itself. What it asks for from elsewhere is
+  not read, and a line under the header says how many. Its links leave it only through the app, which opens a linked
+  file with a key of that file's own. The page's Content Security Policy lets it load only what lies under its own
+  key, so it cannot reach the API, another key or another site, nor submit a form; the app's own policy
+  (`frame-src 'self'`) keeps the frame from moving to another site, and the broker answers a frame with viewed pages
+  only. "Open in browser" shows the page the same way, in a frame of a page that runs nothing. Pictures, scripts, styles, fonts and media from the web
+  stay blocked until "Load" is tapped for that page, which is never remembered; then their sites see the page's
+  requests and their scripts read what the page can. **What a page can read, it can send out, even before "Load"**:
+  its scripts reach the web through what no Content Security Policy covers (WebRTC, for one), and a web link it fills
+  in goes out on a tap. So the page's folder, not the blocking, bounds what a page you open can expose: open a page
+  you do not trust only from a folder that holds nothing private.
 - **Sessions open elsewhere.** The phone's text reaches a session open in another program only through that session's
   own inbox socket, which has to be yours, in a folder only you can open, and is checked before each message. It goes
   as a message from another session, with the peer token Claude Code publishes for its sessions, so Claude Code's rules
@@ -537,6 +559,9 @@ does the file.
 - **Tailscale** keeps its own connection to its coordination server; the phone's traffic to the broker stays on the
   tailnet.
 - **The phone** keeps a copy of the end of the conversations it showed last (see "The phone's copy" above).
+- **HTML pages in the viewer** load no pictures, scripts, styles or fonts from the web until you tap "Load" on one;
+  then the phone fetches them from the sites the page names. A page's own scripts can still send what it reads in its
+  folder through WebRTC, or through a web link you tap (see "HTML pages" above).
 - **Installing and updating** fetch from GitHub, nodejs.org and the npm registry.
 
 Report vulnerabilities as described in [SECURITY.md](SECURITY.md).
