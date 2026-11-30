@@ -7,7 +7,7 @@ import { readApiKey } from "../api-key.ts";
 import type { Audit } from "../audit.ts";
 import { ClaudeCli, type CliChoice } from "../claude-cli.ts";
 import { claudeSettingsFile } from "../claude-settings.ts";
-import { brokerSessionsOf, fileRootPath, fileRootProblem, paths, writeFileAtomic, type Config } from "../config.ts";
+import { brokerSessionsOf, fileRootPath, fileRootUnused, paths, writeFileAtomic, type Config } from "../config.ts";
 import { isLang, type Lang } from "../lang.ts";
 import { guarded, lineKind } from "../link/guard.ts";
 import type { Hello, WorkingSession } from "../link/protocol.ts";
@@ -1051,14 +1051,7 @@ export class SessionManager extends EventEmitter {
 
   // fileRoots as folders, without an entry whose real folder holds the whole home folder.
   fileRoots(): string[] {
-    const roots = (this.cfg.fileRoots ?? []).map((r) => fileRootPath(r)).filter((r): r is string => r !== undefined);
-    return [...new Set(roots)].filter((r) => {
-      try {
-        return !fileRootProblem(fs.realpathSync(r), fs.realpathSync(paths.home));
-      } catch {
-        return !fileRootProblem(r);
-      }
-    });
+    return [...new Set((this.cfg.fileRoots ?? []).filter((r) => !fileRootUnused(r)).map((r) => fileRootPath(r)!))];
   }
 
   // vscodeArchive as the remote user turned it on or off; the config file is written by the caller.

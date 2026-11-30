@@ -18,6 +18,10 @@ const NAME_ORDER = new Intl.Collator(undefined, { numeric: true });
 
 export type ReadErrorCode = "invalid" | "not_found" | "denied" | "too_large" | "failed";
 
+export const READ_STATUS: Record<ReadErrorCode, number> = { invalid: 400, not_found: 404, denied: 403, too_large: 413, failed: 502 };
+// The most of a path an audit line keeps.
+export const LOGGED_PATH_MAX = 1024;
+
 export class ReadError extends Error {
   readonly code: ReadErrorCode;
 
@@ -167,9 +171,14 @@ export async function scopedPath(abs: string, roots: string[], files: string[] =
   } catch {
     throw new ReadError("not_found");
   }
-  if (await withinRoots(real, roots, folder)) return real;
-  for (const f of files) if ((await fs.promises.realpath(f).catch(() => undefined)) === real) return real;
+  if (await inScope(real, roots, files, folder)) return real;
   throw new ReadError("denied", `read denied: ${abs}`);
+}
+
+async function inScope(real: string, roots: string[], files: string[], folder = false): Promise<boolean> {
+  if (await withinRoots(real, roots, folder)) return true;
+  for (const f of files) if ((await fs.promises.realpath(f).catch(() => undefined)) === real) return true;
+  return false;
 }
 
 // Whether a real path lies inside one of the roots (or is one, for a folder).
@@ -181,12 +190,15 @@ export async function withinRoots(real: string, roots: string[], orRoot = false)
   return false;
 }
 
+// Whether a path as written lies in one of the roots (or is one) or is one of `files`, links left as they are.
+export const lexicallyWithin = (p: string, roots: string[], files: string[] = []): boolean => roots.some((r) => inside(p, r) || p === r) || files.includes(p);
+
 // A folder whose every file would be secret is itself refused.
-export const isSecretFolder = (p: string): boolean => isSecretPath(p) || isSecretPath(path.join(p, "_"));
+const isSecretFolder = (p: string): boolean => isSecretPath(p) || isSecretPath(path.join(p, "_"));
 
 // The entries of a folder inside the roots, folders first and then by name, without hidden or secret ones; the first
 // FOLDER_MAX of those found among the first `scan` names.
-export async function listFolder(abs: string, roots: string[], scan = FOLDER_SCAN): Promise<{ path: string; entries: FolderEntry[]; more: boolean }> {
+export async function listFolder(abs: string, roots: string[], scan = FOLDER_SCAN): Promise<{ entries: FolderEntry[]; more: boolean }> {
   if (isSecretFolder(abs)) throw new ReadError("denied", `read denied: ${abs}`);
   const real = await scopedPath(abs, roots, [], true);
   if (isSecretFolder(real)) throw new ReadError("denied", `read denied: ${abs}`);
@@ -211,10 +223,11 @@ export async function listFolder(abs: string, roots: string[], scan = FOLDER_SCA
       return { ...e, size: st?.isFile() ? st.size : 0, mtime: st ? Math.round(st.mtimeMs) : 0 };
     }),
   );
-  return { path: abs, entries, more: more || found.length > FOLDER_MAX };
+  return { entries, more: more || found.length > FOLDER_MAX };
 }
 
 // Reads a file the broker checked itself: at most `max` bytes of a regular file inside the roots or one of `files`.
+// The file it opened is checked again by the path the kernel gives for it, as a folder on the way may have been swapped.
 export async function readDirect(abs: string, roots: string[], max: number, files: string[] = []): Promise<{ data: Buffer; size: number; truncated: boolean }> {
   if (isSecretPath(abs)) throw new ReadError("denied", `read denied: ${abs}`);
   const real = await scopedPath(abs, roots, files);
@@ -223,6 +236,8 @@ export async function readDirect(abs: string, roots: string[], max: number, file
     throw new ReadError("not_found");
   });
   try {
+    const opened = await fs.promises.readlink(`/proc/self/fd/${fh.fd}`).catch(() => "");
+    if (!opened || isSecretPath(opened) || !(await inScope(opened, roots, files))) throw new ReadError("denied", `read denied: ${abs}`);
     const st = await fh.stat();
     if (!st.isFile()) throw new ReadError("not_found");
     const want = Math.min(st.size, max);

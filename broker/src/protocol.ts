@@ -757,6 +757,9 @@ export interface FolderEntry {
 // /api/view/<key>/<absolute path>, which serves the page and what it loads without the login cookie.
 export const FOLDER_MAX = 1000;
 export const VIEW_PREFIX = "/api/view/";
+// What a page in the viewer's frame may do besides showing itself: run its scripts. It opens no window or dialog and
+// starts no download; its links leave through the app.
+export const VIEW_SANDBOX = "allow-scripts";
 
 // A file a link in the conversation points to (GET /api/sessions/:id/file); its bytes are at .../file/raw?path=.
 // fallback: found by dropping leading ../ ("parent") or by the end of its path ("suffix").

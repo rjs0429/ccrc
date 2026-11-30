@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { applyConfig, watchConfig } from "../src/config-watch.ts";
-import { ConfigError, ConfigTooNewError, SCHEMA_VERSION, fileRootPath, fileRootProblem, jsonErrorAt, loadConfig, readConfig, setConfigKey, type Config } from "../src/config.ts";
+import { ConfigError, ConfigTooNewError, SCHEMA_VERSION, fileRootPath, fileRootProblem, fileRootUnused, jsonErrorAt, loadConfig, readConfig, setConfigKey, type Config } from "../src/config.ts";
 import { migrateConfigFile } from "../src/migrate.ts";
 import { tempDir } from "./helpers.ts";
 
@@ -163,6 +163,17 @@ test("fileRoots takes absolute folders or ~/..., never / nor the home folder or 
   const current = base();
   assert.deepEqual(applyConfig(current, { ...base(), fileRoots: ["/opt/notes"] }), { applied: ["fileRoots"], restart: [] });
   assert.deepEqual(current.fileRoots, ["/opt/notes"]);
+});
+
+test("a fileRoots entry whose real folder holds the home folder is not used, and says why", () => {
+  const home = fs.realpathSync(tempDir());
+  const elsewhere = fs.realpathSync(tempDir());
+  fs.mkdirSync(path.join(home, "out"));
+  fs.symlinkSync(home, path.join(elsewhere, "home-link"));
+  assert.equal(fileRootUnused(path.join(home, "out"), home), undefined);
+  assert.equal(fileRootUnused(path.join(elsewhere, "missing"), home), undefined, "a folder not there yet stays listed");
+  assert.equal(fileRootUnused(path.join(elsewhere, "home-link"), home), "its real folder holds the home folder");
+  assert.equal(fileRootUnused("relative", home), "not an absolute path");
 });
 
 test("setting one key leaves the others as the file has them", () => {

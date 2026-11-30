@@ -6,11 +6,11 @@ import os from "node:os";
 import path from "node:path";
 import Fastify, { type FastifyReply, type FastifyRequest } from "fastify";
 import type { Audit } from "../src/audit.ts";
-import type { FileView, SentFile } from "../src/protocol.ts";
+import { VIEW_SANDBOX, type FileView, type SentFile } from "../src/protocol.ts";
 import { registerFiles } from "../src/routes/files.ts";
 import type { RouteDeps } from "../src/routes/types.ts";
-import { LINK_SCRIPT, viewCsp, viewPath, withLinkScript } from "../src/routes/view.ts";
-import { loggedUrl } from "../src/server.ts";
+import { LINK_SCRIPT, errorPage, viewCsp, viewPath, withLinkScript } from "../src/routes/view.ts";
+import { CSP, loggedUrl } from "../src/server.ts";
 import type { SessionCore } from "../src/sessions/core.ts";
 import { listFolder, viewType } from "../src/sessions/file-read.ts";
 import { SessionManager } from "../src/sessions/manager.ts";
@@ -59,8 +59,11 @@ test("the page's policy names its own key, and external lets in web pictures, sc
   const csp = viewCsp("https://laptop.example.ts.net:8443", key, false);
   assert.equal(
     csp,
-    `sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads; default-src ${own} 'unsafe-inline' 'unsafe-eval' data: blob:; frame-ancestors https://laptop.example.ts.net:8443; base-uri 'none'; form-action 'none'`,
+    `sandbox allow-scripts; default-src ${own} 'unsafe-inline' 'unsafe-eval' data: blob:; frame-ancestors https://laptop.example.ts.net:8443; base-uri 'none'; form-action 'none'`,
   );
+  assert.equal(VIEW_SANDBOX, "allow-scripts", "no windows, dialogs or downloads from a page");
+  assert.match(viewCsp("https://h", key, false, false), /^sandbox; /, "a file in a window of its own runs nothing");
+  assert.match(CSP, /(^|; )frame-src 'self'(;|$)/, "the app's frame shows only its own origin's pages");
   assert.ok(!csp.includes("https:;") && !/ https: /.test(csp));
   const ext = viewCsp("https://laptop.example.ts.net:8443", key, true);
   for (const d of ["script-src", "style-src", "img-src", "font-src", "media-src"]) assert.ok(ext.includes(`; ${d} ${own} 'unsafe-inline' 'unsafe-eval' data: blob: https:`), d);
@@ -68,10 +71,13 @@ test("the page's policy names its own key, and external lets in web pictures, sc
   assert.notEqual(viewCsp("https://h", "a".repeat(43), false), viewCsp("https://h", "b".repeat(43), false));
 });
 
+const SCOPE = { folders: ["/home/u/r"], files: ["/home/u/r/a.html"] };
+const tagOf = (scope = SCOPE) => `<script>${LINK_SCRIPT}(${JSON.stringify(scope)})</script>`;
+
 test("the link script goes in after <head>, else after the doctype, else first, after a BOM, and the charset is named", () => {
-  const tag = `<script>${LINK_SCRIPT}</script>`;
+  const tag = tagOf();
   const put = (s: string | Buffer) => {
-    const r = withLinkScript(Buffer.isBuffer(s) ? s : Buffer.from(s));
+    const r = withLinkScript(Buffer.isBuffer(s) ? s : Buffer.from(s), SCOPE);
     return { text: r.body.toString("latin1"), charset: r.charset };
   };
   assert.equal(put('<html><head lang="ko"><title>x</title></head>').text, `<html><head lang="ko">${tag}<title>x</title></head>`);
@@ -84,10 +90,26 @@ test("the link script goes in after <head>, else after the doctype, else first, 
   assert.equal(put('<head><meta http-equiv="Content-Type" content="text/html; charset=Shift_JIS">').charset, "shift_jis");
   assert.equal(put("<head>").charset, "utf-8");
   const korean = Buffer.from("<head><title>보고서</title>");
-  assert.ok(withLinkScript(korean).body.includes(Buffer.from("<title>보고서</title>")), "the page's bytes stay as they were");
+  assert.ok(withLinkScript(korean, SCOPE).body.includes(Buffer.from("<title>보고서</title>")), "the page's bytes stay as they were");
   const utf16 = Buffer.from([0xff, 0xfe, 0x3c, 0x00]);
-  assert.deepEqual(withLinkScript(utf16), { body: utf16 });
+  assert.deepEqual(withLinkScript(utf16, SCOPE), { body: utf16 });
   assert.ok(!LINK_SCRIPT.includes("</script"));
+  const odd = withLinkScript(Buffer.from("<head>"), { folders: ["/home/u/보고서</script>"], files: [] }).body;
+  assert.ok(odd.every((b) => b < 0x80), "the scope goes in as ASCII");
+  assert.ok(!odd.toString("latin1").includes("</script>\"") && odd.toString("latin1").includes("\\u003c/script>"));
+  assert.equal(put(`<p>${"x".repeat(70 * 1024)}<head>`).text.indexOf("<script>"), 0, "only the first bytes are searched");
+});
+
+test("a crafted page gets its link script at once, whatever its size", () => {
+  for (const mb of [1, 10]) {
+    for (const unit of ["<head ", "<!doctype ", "<meta "]) {
+      const page = Buffer.from(unit.repeat(Math.floor((mb * 1_000_000) / unit.length)));
+      const t0 = performance.now();
+      withLinkScript(page, SCOPE);
+      const ms = performance.now() - t0;
+      assert.ok(ms < 50, `${mb}MB of ${JSON.stringify(unit)}: ${ms.toFixed(1)}ms`);
+    }
+  }
 });
 
 test("a view path is decoded segment by segment; dot segments, encoded slashes, NUL and empty segments are refused", () => {
@@ -186,17 +208,19 @@ test("a view key opens one session's page and what it loads, without the cookie,
   assert.equal(page.statusCode, 200);
   assert.equal(page.headers["content-type"], "text/html; charset=utf-8");
   assert.equal(page.headers["cache-control"], "no-store");
-  assert.equal(page.headers["access-control-allow-origin"], "*");
+  assert.equal(page.headers["access-control-allow-origin"], undefined, "only a request from the page's opaque origin may read");
   assert.equal(page.headers["cross-origin-resource-policy"], undefined);
   assert.equal(page.headers["x-dns-prefetch-control"], "off");
   assert.equal(page.headers["content-security-policy"], viewCsp("https://laptop.example.ts.net:8443", key, false));
-  assert.ok(page.body.startsWith(`<!doctype html><html><head><script>${LINK_SCRIPT}</script><meta charset="utf-8">`));
-  const at = (rel: string) => get(`/api/view/${key}${proj}/report/${rel}`);
+  const scope = { folders: [path.join(proj, "report")], files: [path.join(proj, "report/index.html")] };
+  assert.ok(page.body.startsWith(`<!doctype html><html><head>${tagOf(scope)}<meta charset="utf-8">`));
+  const at = (rel: string, headers: Record<string, string> = {}) => get(`/api/view/${key}${proj}/report/${rel}`, headers);
   const css = await at("style.css");
   assert.deepEqual([css.statusCode, css.headers["content-type"], css.body], [200, "text/css", "body{color:red}"]);
   assert.match(String(css.headers["content-security-policy"]), /^sandbox /);
   assert.equal((await at("img/p.png")).headers["content-type"], "image/png");
-  assert.equal((await at("data.json")).headers["access-control-allow-origin"], "*");
+  assert.equal((await at("data.json", { origin: "null" })).headers["access-control-allow-origin"], "*");
+  assert.equal((await at("data.json", { origin: "https://example.com" })).headers["access-control-allow-origin"], undefined);
   assert.equal((await at("notes.md")).headers["content-type"], "text/plain; charset=utf-8");
   const zip = await at("a.zip");
   assert.deepEqual([zip.headers["content-type"], String(zip.headers["content-disposition"]).split(";")[0]], ["application/octet-stream", "attachment"]);
@@ -258,8 +282,94 @@ test("a folder in a view URL opens its index.html; without the slash it moves to
   assert.deepEqual([folder.statusCode, folder.headers["content-type"]], [200, "text/html; charset=utf-8"]);
   const bare = await get(`/api/view/${key}${proj}/site`);
   assert.deepEqual([bare.statusCode, bare.headers.location], [302, "site/"]);
-  assert.equal((await get(`/api/view/${key}${proj}/plain/`)).statusCode, 404);
+  assert.equal((await get(`/api/view/${key}${proj}/plain/`)).statusCode, 403, "a folder beside the page's");
   assert.equal((await get(`/api/view/${key}/etc/`)).statusCode, 403);
+  const odd = path.join(proj, "odd");
+  for (const f of ["한글/index.html", "q?x/index.html", "\\\\h:9\\x/index.html", "plain/a.txt", "index.html"]) {
+    fs.mkdirSync(path.dirname(path.join(odd, f)), { recursive: true });
+    fs.writeFileSync(path.join(odd, f), PAGE);
+  }
+  const at = keyOf(((await mint({ path: path.join(odd, "index.html") })).json() as { url: string }).url);
+  assert.equal((await get(`/api/view/${at}${odd}/plain/`)).statusCode, 404, "a folder below the page's without index.html");
+  for (const name of ["한글", "q?x", "\\\\h:9\\x"]) {
+    const r = await get(`/api/view/${at}${odd}/${encodeURIComponent(name)}`);
+    assert.deepEqual([r.statusCode, r.headers.location], [302, `${encodeURIComponent(name)}/`], name);
+  }
+});
+
+test("a page reads in its own folder and below, within the session's; one in a folder holding home reads itself only", async () => {
+  const realHome = process.env.HOME;
+  process.env.HOME = tree({ "home.html": PAGE, ".bash_history": "h", "notes.txt": "n", "work/r/page.html": PAGE, "work/r/sub/a.css": "a", "work/top.css": "t", "work/side/b.css": "b" });
+  const home = os.homedir();
+  try {
+    const { mint, get } = await server({ start: home });
+    const key = keyOf(((await mint({ path: path.join(home, "work/r/page.html") })).json() as { url: string }).url);
+    const at = (p: string) => get(`/api/view/${key}${home}/${p}`).then((r) => r.statusCode);
+    assert.deepEqual(await Promise.all(["work/r/page.html", "work/r/sub/a.css", "work/top.css", "work/side/b.css", "notes.txt", "work/r/missing.css", "work/missing.css"].map(at)), [200, 200, 403, 403, 403, 404, 403]);
+    const top = keyOf(((await mint({ path: path.join(home, "home.html") })).json() as { url: string }).url);
+    const fromHome = (p: string) => get(`/api/view/${top}${home}/${p}`).then((r) => r.statusCode);
+    assert.deepEqual(await Promise.all(["home.html", ".bash_history", "notes.txt", "work/r/page.html"].map(fromHome)), [200, 403, 403, 403]);
+    const page = await get(`/api/view/${top}${home}/home.html`);
+    assert.ok(page.body.includes(tagOf({ folders: [], files: [path.join(home, "home.html")] })), "the frame learns its page reads only itself");
+  } finally {
+    process.env.HOME = realHome;
+  }
+});
+
+test("a page's folder is the one it was when the key was made, even when a link on its path is swapped later", async () => {
+  const agents = tree({ "a/page.html": PAGE, "a/x.css": "a", "b/secret.txt": "s" });
+  fs.symlinkSync(path.join(agents, "a"), path.join(agents, "link"));
+  const { mint, get } = await server({ start: tree({}), fileRoots: [agents] });
+  const { url } = (await mint({ path: path.join(agents, "link/page.html") })).json() as { url: string };
+  assert.equal((await get(url.replace("page.html", "x.css"))).statusCode, 200);
+  fs.unlinkSync(path.join(agents, "link"));
+  fs.symlinkSync(path.join(agents, "b"), path.join(agents, "link"));
+  assert.equal((await get(url.replace("page.html", "secret.txt"))).statusCode, 403);
+});
+
+test("a document the browser asks for in a window comes in a frame of an app page that runs nothing; a refused one says why", async () => {
+  const proj = tree({ "r/index.html": PAGE, "r/pic.svg": "<svg/>" });
+  const { mint, get } = await server({ start: proj });
+  const { url } = (await mint({ path: path.join(proj, "r/index.html") })).json() as { url: string };
+  const key = keyOf(url);
+  const origin = "https://laptop.example.ts.net:8443";
+  const win = await get(url, { "sec-fetch-dest": "document" });
+  assert.equal(win.statusCode, 200);
+  assert.equal(win.headers["content-security-policy"], `default-src 'none'; style-src 'unsafe-inline'; frame-src ${origin}/api/view/${key}/; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`);
+  assert.ok(win.body.includes(`<iframe src="${url}" name="ccrc-window" sandbox="allow-scripts"`), win.body);
+  assert.ok(!/<script/i.test(win.body));
+  const inner = await get(url, { "sec-fetch-dest": "iframe" });
+  assert.ok(inner.body.includes(LINK_SCRIPT) && inner.headers["content-security-policy"] === viewCsp(origin, key, false));
+  assert.match(String((await get(url.replace("index.html", "pic.svg"), { "sec-fetch-dest": "document" })).headers["content-security-policy"]), /^sandbox; /);
+
+  for (const [p, status, code] of [[url.replace("index.html", "nope.html"), 404, "not_found"], [`/api/view/${key}/etc/hostname`, 403, "denied"], [`/api/view/${"x".repeat(43)}${proj}/r/index.html`, 401, "unauthorized"]] as const) {
+    const frame = await get(p, { "sec-fetch-dest": "iframe" });
+    assert.equal(frame.statusCode, status);
+    assert.equal(frame.headers["content-type"], "text/html; charset=utf-8");
+    assert.equal(frame.headers["content-security-policy"], errorPage(origin, code).csp);
+    assert.ok(frame.body.includes(`parent.postMessage({ccrc:"error",code:"${code}"},"*")`), code);
+    assert.deepEqual((await get(p, { "sec-fetch-dest": "image" })).json(), { error: code }, "a load is answered in JSON");
+  }
+  assert.match(errorPage(origin, "denied").csp, new RegExp(`frame-ancestors ${origin}$`));
+});
+
+test("one key's files are read a few at a time", async () => {
+  const proj = tree({ "r/index.html": PAGE, ...Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`r/p${i}.png`, "\x89PNG"])) });
+  let now = 0;
+  let most = 0;
+  const core = {
+    readFile: async () => {
+      most = Math.max(most, ++now);
+      await new Promise((r) => setTimeout(r, 20));
+      now--;
+      return { contents: Buffer.from("\x89PNG").toString("base64"), base64: true, truncated: false };
+    },
+  };
+  const { mint, get } = await server({ start: proj, core: core as unknown as SessionCore });
+  const { url } = (await mint({ path: path.join(proj, "r/index.html") })).json() as { url: string };
+  const codes = await Promise.all(Array.from({ length: 12 }, (_, i) => get(url.replace("index.html", `p${i}.png`)).then((r) => r.statusCode)));
+  assert.deepEqual(codes, Array(12).fill(200));
+  assert.equal(most, 4);
 });
 
 test("minting asks for the login, an HTML page in scope and a known session; a key lasts while used, two hours at most", async (t) => {
@@ -283,12 +393,15 @@ test("minting asks for the login, an HTML page in scope and a known session; a k
   const ext = (await mint({ path: path.join(proj, "a.html"), external: true })).json() as { url: string; key: string };
   assert.notEqual(first.key, ext.key);
   assert.match(String((await get(ext.url)).headers["content-security-policy"]), /img-src [^;]* https:/);
-  t.mock.timers.setTime(now + 9 * 60_000);
-  assert.equal((await get(first.url)).statusCode, 200, "used within ten minutes");
-  t.mock.timers.setTime(now + 18 * 60_000);
-  assert.equal((await get(first.url)).statusCode, 200, "ten minutes from its last use");
-  assert.equal((await get(ext.url)).statusCode, 401, "unused for ten minutes");
   const renew = (key: string, headers: Record<string, string> = {}) => mint({ renew: key }, "s1", headers);
+  t.mock.timers.setTime(now + 9 * 60_000);
+  assert.equal((await get(first.url)).statusCode, 200, "within ten minutes");
+  assert.equal((await get(ext.url)).statusCode, 200);
+  assert.equal((await renew(first.key)).statusCode, 200);
+  t.mock.timers.setTime(now + 18 * 60_000);
+  assert.equal((await get(first.url)).statusCode, 200, "ten minutes from its last renewal");
+  assert.equal((await renew(first.key)).statusCode, 200);
+  assert.equal((await get(ext.url)).statusCode, 401, "not renewed for ten minutes, though its page loaded meanwhile");
   assert.equal((await renew(ext.key)).statusCode, 404, "an expired key is not renewed");
   for (let m = 25; m < 120; m += 8) {
     t.mock.timers.setTime(now + m * 60_000);
@@ -300,7 +413,7 @@ test("minting asks for the login, an HTML page in scope and a known session; a k
   assert.equal((await get(first.url)).statusCode, 401, "two hours at most");
   assert.equal((await renew(first.key)).statusCode, 404);
   t.mock.timers.setTime(now + 122 * 60_000);
-  const next = (await mint({ path: path.join(proj, "a.html") })).json() as { url: string };
+  const next = (await mint({ path: path.join(proj, "a.html") })).json() as { url: string; key: string };
   lease.current = { tokenHash: "lease-2" };
   assert.equal((await get(next.url)).statusCode, 401, "a new login ends it");
   lease.current = { tokenHash: "lease-1" };
@@ -308,6 +421,10 @@ test("minting asks for the login, an HTML page in scope and a known session; a k
   assert.equal((await get(next.url)).json().error, "passkey_required");
   s.due = false;
   assert.equal((await get(next.url)).statusCode, 200);
+  assert.deepEqual((await mint({ revoke: next.key }, "s1", { "x-device": "laptop" })).json(), { ok: true });
+  assert.equal((await get(next.url)).statusCode, 200, "only its own device gives it up");
+  await mint({ revoke: next.key });
+  assert.equal((await get(next.url)).statusCode, 401, "given up when the viewer leaves the page");
   t.mock.timers.reset();
 });
 
@@ -358,6 +475,9 @@ test("a folder link opens its index.html or lists it; a folder outside is refuse
   assert.equal((await q("./")).json().kind, "folder", "the session folder itself");
   assert.equal((await q(path.join(outside, "x"))).statusCode, 403);
   assert.equal((await q(`${outside}/nope/`)).statusCode, 403);
+  const page = (await q("docs/index.html#2")).json() as FileView;
+  assert.deepEqual([page.kind, page.heading, page.line], ["html", "2", undefined], "a page's #2 is an id");
+  assert.deepEqual([(await q("list/b.txt#2")).json().line, (await q("docs/index.html:3")).json().line], [2, 3], "lines elsewhere, and :3 in a page");
 });
 
 test("the manager's file roots expand ~, follow links and leave out an entry whose real folder holds the home folder", (t) => {

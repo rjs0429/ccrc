@@ -12,6 +12,7 @@ import {
   applyMigrations,
   brokerSessionsOf,
   checkConfig,
+  fileRootUnused,
   loadConfig,
   newConfig,
   paths,
@@ -94,6 +95,7 @@ async function serve(): Promise<void> {
   for (const r of retagTranscripts()) console.log(`ccrc: ${r.file} now lists in VS Code (original in ${r.backup})`);
   const manager = new SessionManager(config, audit);
   manager.pruneArchived();
+  logUnusedFileRoots(config.fileRoots ?? []);
   const uploads = new Uploads(path.join(paths.stateDir, "uploads"));
   const hub = new Hub(manager, leases, audit, uploads, new RemoteActivity(path.join(paths.stateDir, "remote-activity.json")));
   const push = new Push(paths.configDir);
@@ -123,6 +125,7 @@ async function serve(): Promise<void> {
       passkeys.setHours(c.passkeyHours ?? DEFAULT_HOURS);
       if (changed.includes("leaseIdleMinutes") || changed.includes("passkeyHours")) hub.loginChanged();
       if (["brokerSessions", "roots", "vscodeArchive", "fileRoots"].some((k) => changed.includes(k))) manager.emit("options_changed");
+      if (changed.includes("fileRoots")) logUnusedFileRoots(c.fileRoots ?? []);
       if (changed.includes("vscodeArchive")) manager.emit("changed");
       updates.configChanged(changed);
     },
@@ -231,8 +234,17 @@ function status(): void {
   console.log(`login:       ${user ? `${user.id} (set ${user.changedAt})` : "not set; run: ccrc passwd"}`);
   console.log(`remote use:  ${lease ? `${lease.device}, last active ${new Date(lease.lastSeen).toLocaleString()}` : "none"}`);
   console.log(`passkeys:    ${passkeysText(config.passkeyHours ?? DEFAULT_HOURS)}`);
-  console.log(`file roots:  ${(config.fileRoots ?? []).join(", ") || "(none; each session's own folders only)"}`);
+  console.log(`file roots:  ${fileRootsText(config.fileRoots ?? []) || "(none; each session's own folders only)"}`);
   if (lockout.lockedUntil > Date.now()) console.log(`locked until ${new Date(lockout.lockedUntil).toLocaleString()}`);
+}
+
+// The fileRoots entries, each the broker leaves out saying why.
+function fileRootsText(entries: string[]): string {
+  return entries.map((e) => (fileRootUnused(e) ? `${e} (not used: ${fileRootUnused(e)})` : e)).join(", ");
+}
+
+function logUnusedFileRoots(entries: string[]): void {
+  for (const e of entries) if (fileRootUnused(e)) console.log(`ccrc: fileRoots entry ${e} not used: ${fileRootUnused(e)}`);
 }
 
 function passkeysText(hours: number): string {

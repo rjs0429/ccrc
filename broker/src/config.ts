@@ -84,6 +84,17 @@ export function fileRootProblem(entry: string, home = paths.home): string | unde
   return p === "/" || rel === "" || !rel.startsWith("..") ? "the home folder or a folder holding it" : undefined;
 }
 
+// Why the broker leaves out an entry: as written or as the folder it really is (links followed), it is not a file root.
+export function fileRootUnused(entry: string, home = paths.home): string | undefined {
+  const p = fileRootPath(entry, home);
+  if (!p) return "not an absolute path";
+  try {
+    return fileRootProblem(fs.realpathSync(p), fs.realpathSync(home)) && "its real folder holds the home folder";
+  } catch {
+    return fileRootProblem(p, home);
+  }
+}
+
 // What a config file starts as when there is none.
 export function newConfig(): Config {
   return { schemaVersion: SCHEMA_VERSION, ...defaults(), brokerSessions: "off" };

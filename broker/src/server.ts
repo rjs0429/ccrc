@@ -40,12 +40,14 @@ declare module "fastify" {
 
 const COOKIE = "ccrc";
 const COOKIE_MAX_AGE_SEC = 30 * 24 * 3600;
-const CSP = [
+export const CSP = [
   "default-src 'self'",
   "script-src 'self'",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
   "connect-src 'self' wss:",
+  // The viewer's frame shows only this origin's pages, wherever a page in it tries to go.
+  "frame-src 'self'",
   "frame-ancestors 'none'",
   "base-uri 'none'",
   "object-src 'none'",

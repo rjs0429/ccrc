@@ -14,9 +14,12 @@ your version and the new one, and the lines under "Breaking" separately.
   sent: with their styles, pictures and scripts, in a sandboxed frame that reaches nothing of the app (see "HTML
   pages" in the security model). Links inside a page open over it, as in Markdown: another page drawn, Markdown at its
   heading, a picture, a folder; back returns to the page before, and the swipe back works from the left edge.
-  `#links` scroll inside the page, and web links open in a new window. View and Raw switch as for Markdown, and
-  "Open in browser" shows the page full screen, where it can be zoomed. Pictures, scripts, styles and fonts from the
-  web stay blocked: a line under the header says how many, and "Load" lets them in for that page only.
+  `#links` scroll inside the page (`:target` and `hashchange` work), and web links open in a new window. View and Raw
+  switch as for Markdown, and "Open in browser" shows the page full screen, where it can be zoomed. A page reads only
+  its own folder and below, and a line under the header says how many files it asked for from elsewhere. Pictures,
+  scripts, styles and fonts from the web stay blocked: a line says how many, and "Load" lets them in for that page
+  only. A page runs its scripts but opens no window or dialog and starts no download; what a page can still send out
+  is described under "HTML pages" in the security model.
 - A link to a folder, in a conversation or in a file, opens the folder's `index.html`, or else lists the folder:
   folders first, with size and time changed, hidden and secret entries left out, 1,000 at most. An entry opens over
   the list.

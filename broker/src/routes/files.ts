@@ -7,13 +7,15 @@ import { isLang } from "../lang.ts";
 import type { ExportArgs, FileView, SentRef } from "../protocol.ts";
 import type { SessionCore } from "../sessions/core.ts";
 import {
+  LOGGED_PATH_MAX,
   MAX_BINARY_BYTES,
   MAX_TEXT_BYTES,
+  READ_STATUS as STATUS,
   ReadError,
   additionalDirectories,
-  inside,
   isSecretPath,
   kindOf,
+  lexicallyWithin,
   listFolder,
   looksBinary,
   parseLink,
@@ -23,15 +25,12 @@ import {
   scopedPath,
   servedType,
   withinRoots,
-  type ReadErrorCode,
 } from "../sessions/file-read.ts";
 import { rawHeaders } from "./raw.ts";
 import { registerSent, sentRef, type SentScope } from "./sent.ts";
 import { registerView } from "./view.ts";
 import type { RouteDeps } from "./types.ts";
 
-const STATUS: Record<ReadErrorCode, number> = { invalid: 400, not_found: 404, denied: 403, too_large: 413, failed: 502 };
-const LOGGED_PATH_MAX = 1024;
 const OLD_WRAPPER = "rejected by the wrapper: request not allowed";
 const TICKET_MS = 60_000;
 const TICKETS_MAX = 64;
@@ -120,7 +119,15 @@ async function tooLarge(a: Access, abs: string): Promise<ReadError> {
   return new ReadError("too_large");
 }
 
-const lexicallyIn = (a: Access, p: string) => a.roots.some((r) => inside(p, r) || p === r) || a.files.includes(p);
+const lexicallyIn = (a: Access, p: string) => lexicallyWithin(p, a.roots, a.files);
+
+const safeDecode = (s: string): string => {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return s;
+  }
+};
 
 // `within` names a file Claude sent as "<call>.<n>[.<agent>]": a link followed from it also reads in its folder.
 function withinRef(v: unknown): SentRef | undefined {
@@ -218,6 +225,11 @@ export async function registerFiles(app: FastifyInstance, d: RouteDeps): Promise
           kind = "binary";
           text = undefined;
         }
+        // A page takes what follows # as an id, even where it reads as a line.
+        const at = href.indexOf("#");
+        const id = kind === "html" && target.line !== undefined && at >= 0 ? safeDecode(href.slice(at + 1)) : undefined;
+        const lines = id === undefined ? { line: target.line, endLine: target.endLine } : {};
+        const heading = id ?? target.heading;
         const view: FileView = {
           path: abs,
           name: path.basename(abs),
@@ -226,9 +238,9 @@ export async function registerFiles(app: FastifyInstance, d: RouteDeps): Promise
           ...(text !== undefined ? { text, truncated: r.truncated } : {}),
           ...(found.fallback ? { fallback: found.fallback } : {}),
           via: r.via,
-          ...(target.line ? { line: target.line } : {}),
-          ...(target.endLine ? { endLine: target.endLine } : {}),
-          ...(target.heading ? { heading: target.heading } : {}),
+          ...(lines.line ? { line: lines.line } : {}),
+          ...(lines.endLine ? { endLine: lines.endLine } : {}),
+          ...(heading ? { heading } : {}),
         };
         log(abs, text !== undefined && r.truncated ? "truncated" : "ok", r.via);
         return view;
