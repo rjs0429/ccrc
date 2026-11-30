@@ -77,6 +77,9 @@ export const g2: Record<string, string> = {
   "context 조회": "context query",
   "정상 종료": "Clean exit",
   "원격 세션 CLI": "Remote session CLI",
+  "Remote-SSH 창": "Remote-SSH windows",
+  'Remote-SSH 창에도 이 래퍼 경로가 들어갈 수 있습니다. 원격마다 원격 설정에 "claudeCode.claudeProcessWrapper": "" 를 넣으세요':
+    'Remote-SSH windows may get this wrapper path too. In each remote\'s settings, set "claudeCode.claudeProcessWrapper": ""',
   "전역 설치": "Global install",
   "설정 경로": "Configured path",
   "SDK 내장": "Bundled with the SDK",

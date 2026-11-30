@@ -25,8 +25,8 @@ started by the broker itself.
 
 | Part | Version |
 |---|---|
-| Claude Code VS Code extension and CLI | 2.1.301 (2.1.300 or later for files Claude sends to the phone) |
-| Claude Agent SDK (`@anthropic-ai/claude-agent-sdk`) | 0.3.296 |
+| Claude Code VS Code extension and CLI | 2.1.332 (2.1.300 or later for files Claude sends to the phone) |
+| Claude Agent SDK (`@anthropic-ai/claude-agent-sdk`) | 0.3.332 |
 | Node.js | 22.18 or newer |
 | OS | Linux with systemd (Ubuntu 24.04, systemd 255), x86_64 or aarch64 |
 | Tailscale | 1.104.1 |
@@ -251,6 +251,10 @@ broker is down, and the wrapper reconnects when it comes back.
   before. Tabs opened with an older wrapper still get the push, and Claude reads Claude Code's own answer.
 - To turn ccrc off for VS Code, remove the setting, or add `CCRC_WRAPPER=off` to
   `claudeCode.environmentVariables`.
+- VS Code can pass this setting on to Remote-SSH windows, where the wrapper's path does not exist and Claude Code
+  does not start (file not found). ccrc does not change remote settings: in each remote window, run "Preferences: Open
+  Remote Settings (JSON)" and add `"claudeCode.claudeProcessWrapper": ""`. Claude Code there then runs without ccrc.
+  The compatibility check warns about this while the wrapper is on and the Remote-SSH extension is installed.
 - With `vscodeArchive` on (on the phone: Settings > Notifications and input > Session list), the sessions the extension
   archived, by hand or after `claudeCode.archiveInactiveSessions` days without use (14 by default), count as archived in
   ccrc's list as well, with an "Archived in VS Code" badge. ccrc reads the extension's list from VS Code's state
@@ -552,6 +556,10 @@ Report vulnerabilities as described in [SECURITY.md](SECURITY.md).
   auto mode's billing notice are answered there through the wrapper of ccrc 0.8 or later; the usage credits consent
   is a billing choice and is answered in VS Code only. VS Code closes the refusal dialog itself unless its own
   experiment for it is on, and then the phone's card goes too.
+- A message from another session that Claude Code holds back (it asks whether to deliver it) shows on the phone as a
+  card to deliver it, always deliver such messages in that conversation, or drop it. In VS Code sessions this needs
+  the wrapper of ccrc 0.8.6 or later, and the card does not show the message's words: VS Code does not ask Claude
+  Code for them, and itself only says that a message is held.
 - Signing in to an MCP server from the phone opens the sign-in page on the phone; its last page is Claude Code's
   redirect to the machine's `localhost`, which the phone cannot open, so its address is pasted back in the MCP sheet.
 - Side questions from the phone, "Run in background" on cards and in the agent map, the changes sheet's git view as
@@ -566,7 +574,8 @@ Report vulnerabilities as described in [SECURITY.md](SECURITY.md).
 - The app's language covers its own screens: what Claude, Claude Code and your sessions write (answers, tool output,
   Claude Code's messages, session names) shows as written. English notifications give a usage limit's reset time as in
   the US (4:00 PM), since the broker knows the phone's language but not its region.
-- Linux with systemd only; no macOS, WSL or VS Code Remote-SSH. VS Code's settings are looked for in `~/.config/Code`
+- Linux with systemd only; no macOS, WSL or VS Code Remote-SSH (remote windows need the wrapper setting emptied, see
+  [VS Code](#vs-code)). VS Code's settings are looked for in `~/.config/Code`
   and its extensions in `~/.vscode/extensions`, as Microsoft's build keeps them: not Insiders, VSCodium or Code - OSS
   (Arch's `code` package; use `visual-studio-code-bin` there). With another build, setup skips the `vscode` step.
 - One user per machine and one remote login at a time.

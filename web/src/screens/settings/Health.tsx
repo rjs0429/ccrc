@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { SEND_FILES_CLI, type DoctorCheck, type HealthInfo, type UpdateInfo } from "../../../../broker/src/admin-protocol.ts";
+import { REMOTE_SSH_DETAIL, SEND_FILES_CLI, type DoctorCheck, type HealthInfo, type UpdateInfo } from "../../../../broker/src/admin-protocol.ts";
 import { request } from "../../api.ts";
 import { Button, Icon, Spinner } from "../../components/ui.tsx";
 import { k, t } from "../../i18n/index.ts";
@@ -18,6 +18,7 @@ const CHECK_LABEL: Record<string, string> = {
   context: k("context 조회"),
   exit: k("정상 종료"),
   broker_cli: k("원격 세션 CLI"),
+  remote_ssh: k("Remote-SSH 창"),
 };
 
 const CLI_SOURCE: Record<string, string> = {
@@ -38,6 +39,7 @@ const DETAIL: Record<string, string> = {
   "no answer": k("응답 없음"),
   "no version": k("버전을 알 수 없음"),
   "timed out": k("시간 초과"),
+  [REMOTE_SSH_DETAIL]: k('Remote-SSH 창에도 이 래퍼 경로가 들어갈 수 있습니다. 원격마다 원격 설정에 "claudeCode.claudeProcessWrapper": "" 를 넣으세요'),
 };
 
 function detailText(c: DoctorCheck): string {

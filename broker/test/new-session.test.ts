@@ -304,6 +304,17 @@ test("which models offer Fast mode and Thinking off comes from Claude Code's lis
     { value: "sonnet", resolved: "claude-sonnet-5-5", label: "Sonnet" },
   ];
   assert.deepEqual(await offers(), { default: [true, false], sonnet: [undefined, false] }, "a list kept without Fast mode gets it by name");
+  set([
+    row("default", { resolvedModel: "claude-opus-4-8", supportsFastMode: true }),
+    row("claude-opus-4-8", { supportsFastMode: true }),
+    row("claude-fable-5-2", { supportsFastMode: true, supportsThinkingOff: false }),
+    row("claude-opus-5-5", { supportsFastMode: true }),
+  ]);
+  assert.deepEqual(
+    await offers(),
+    { default: [undefined, true], "claude-opus-4-8": [undefined, true], "claude-fable-5-2": [true, false], "claude-opus-5-5": [true, false] },
+    "Fast mode on Opus 4.8 has ended, whatever the list says",
+  );
 });
 
 test("the kept list ignores what is not a model name and keeps the latest answer", () => {

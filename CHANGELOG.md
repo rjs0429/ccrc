@@ -8,6 +8,27 @@ your version and the new one, and the lines under "Breaking" separately.
 
 ## [Unreleased]
 
+### Added
+
+- A message from another session that Claude Code holds back now asks on the phone, with a notification as other
+  requests have. The card says who sent it (the sender's address and the name it gives itself), why Claude Code holds
+  it and, in broker sessions, its words as plain text. It offers Deliver, always deliver such messages in this
+  conversation (from your own sessions or from any, as Claude Code offers), and Drop; when a setting makes Claude Code
+  hold it, only Drop. Broker sessions ask Claude Code to show the words and keep the message until it is answered. VS
+  Code sessions need this version's wrapper (`peer_hold` in the hello's `caps`; reopen tabs opened before), which
+  passes on only an answer the held message offers; the card there shows no words.
+- The compatibility check warns while the VS Code wrapper is on and the Remote-SSH extension is installed: VS Code can
+  pass the wrapper's path on to remote windows, where it does not exist and Claude Code does not start. The README's
+  VS Code section says how to empty the setting in each remote's settings; ccrc does not change them.
+
+### Changed
+
+- Fast mode is no longer offered on Opus 4.8, which ended it on 2026-11-30: a Fast request there fails instead of
+  falling back, even while Claude Code still lists it. When Claude Code's list does not say, Opus 5 models offer it.
+- A model missing from Claude Code's list shows a readable name for a one-number version or a dated name too
+  (`claude-opus-5` as Opus 5).
+- Claude Agent SDK 0.3.332. Tested with the Claude Code VS Code extension and CLI 2.1.332.
+
 ## [0.8.5] - 2026-11-01
 
 ### Changed

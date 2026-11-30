@@ -1,7 +1,7 @@
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { SEND_FILES_CLI, type DoctorCheck, type DoctorResult, type HealthInfo } from "./admin-protocol.ts";
+import { REMOTE_SSH_DETAIL, SEND_FILES_CLI, type DoctorCheck, type DoctorResult, type HealthInfo } from "./admin-protocol.ts";
 import { bundledClaude, extensionFolders, versionBelow, type CliChoice } from "./claude-cli.ts";
 import { ensureDir, paths, writeFileAtomic } from "./config.ts";
 import { brokerVersion } from "./install.ts";
@@ -21,6 +21,9 @@ const LAUNCH_ARGS = [
 // Variables that would make the wrapper step aside or tie Claude Code to a running VS Code or Claude Code.
 const DROPPED_ENV = ["CCRC_WRAPPER", "CLAUDE_CODE_CONFIG_PROBE", "VSCODE_CODE_CACHE_PATH", "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SSE_PORT"];
 const KILL_WAIT_MS = 2000;
+// VS Code can hand the wrapper path in the user settings to Remote-SSH windows too, where that file does not exist.
+// A remote's own settings come first, so each remote needs the setting empty there; ccrc does not write them.
+const REMOTE_SSH = /^ms-vscode-remote\.remote-ssh-\d+\.\d+\.\d+/;
 
 type Obj = Record<string, unknown>;
 const isObject = (v: unknown): v is Obj => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -192,6 +195,21 @@ export class Doctor {
     return { path: wrapper, on: Boolean(wrapper) && !off, thisBroker: Boolean(wrapper) && samePath(wrapper!, this.o.wrapper) };
   }
 
+  private hasRemoteSsh(): boolean {
+    let names: string[];
+    let obsolete: Obj = {};
+    try {
+      names = fs.readdirSync(this.o.extensionsDir);
+    } catch {
+      return false;
+    }
+    try {
+      const v: unknown = JSON.parse(fs.readFileSync(path.join(this.o.extensionsDir, ".obsolete"), "utf8"));
+      if (isObject(v)) obsolete = v;
+    } catch {}
+    return names.some((n) => REMOTE_SSH.test(n) && !obsolete[n]);
+  }
+
   private resultFile(): string {
     return path.join(this.o.stateDir, "doctor.json");
   }
@@ -243,6 +261,7 @@ export class Doctor {
     }
     const broker = await this.brokerCli();
     if (broker) checks.push(brokerCheck(broker));
+    if (this.wrapperSetting().on && this.hasRemoteSsh()) checks.push({ name: "remote_ssh", ok: true, warn: true, detail: REMOTE_SSH_DETAIL });
     const result: DoctorResult = {
       ok: checks.every((c) => c.ok),
       at: new Date().toISOString(),

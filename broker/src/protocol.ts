@@ -770,11 +770,17 @@ export type PendingKind = "permission" | "question" | "plan" | "dialog" | "elici
 
 // A dialog as the phone draws it. Refusal: the model refused the message; the user goes on with the fallback model or
 // edits the message for another try. Auto fallback: auto mode's classifier now runs billed requests; the user goes on or
-// stops the turn. Credits: a model runs on usage credits, which the phone never agrees to.
+// stops the turn. Credits: a model runs on usage credits, which the phone never agrees to. Peer hold: a message from
+// another session waits outside Claude until someone delivers or drops it (from and fromName are the sender's own
+// claims; always: the narrowest "always deliver" that covers the sender; bypass: this session runs commands unasked;
+// preview: the sender's words, untrusted, when Claude Code shows them).
 export type DialogInfo =
   | { kind: "refusal_fallback_prompt"; model: string; fallback: string; category?: string }
   | { kind: "auto_mode_server_fallback"; title?: string; paragraphs: string[]; helpUrl?: string; gateway?: string }
-  | { kind: "fable_overage_consent_prompt"; model?: string; enabled: boolean; balanceCents?: number; currency?: string };
+  | { kind: "fable_overage_consent_prompt"; model?: string; enabled: boolean; balanceCents?: number; currency?: string }
+  | { kind: "peer_message_hold"; from: string; fromName?: string; cause?: PeerHoldCause; canDeliver: boolean; always?: "mine" | "anyone"; bypass?: boolean; preview?: { text: string; whole: boolean } };
+
+export type PeerHoldCause = "explicit-setting" | "managed-setting" | "repo-setting" | "invalid-setting" | "bypass-default" | "mode-mismatch" | "no-mode-asserted";
 
 export type ElicitFormat = "email" | "uri" | "date" | "date-time";
 

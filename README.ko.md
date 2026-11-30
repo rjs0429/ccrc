@@ -14,8 +14,8 @@ ccrc 는 내 리눅스 컴퓨터에서 작은 브로커를 돌리고, 휴대폰 
 
 | 구성 요소 | 버전 |
 |---|---|
-| Claude Code VS Code 확장과 CLI | 2.1.301 (Claude 가 휴대폰으로 보내는 파일은 2.1.300 이상) |
-| Claude Agent SDK (`@anthropic-ai/claude-agent-sdk`) | 0.3.296 |
+| Claude Code VS Code 확장과 CLI | 2.1.332 (Claude 가 휴대폰으로 보내는 파일은 2.1.300 이상) |
+| Claude Agent SDK (`@anthropic-ai/claude-agent-sdk`) | 0.3.332 |
 | Node.js | 22.18 이상 |
 | OS | systemd 가 있는 리눅스(Ubuntu 24.04, systemd 255), x86_64 또는 aarch64 |
 | Tailscale | 1.104.1 |
@@ -161,6 +161,7 @@ setup 은 VS Code 사용자 설정에 한 줄을 넣는다.
 - 래퍼를 설정하면 확장은 두 가지 기능을 끈다. 래퍼가 그 둘을 대신 한다. 창을 다시 불러와 끊긴 턴을 이어 가고(한 시간 안에 두 번까지. `claudeCode.continueAfterReload: false` 로 끈다), 새 탭을 VS Code 가 기억한 권한 모드로 시작한다.
 - Claude 가 알림을 보내면(PushNotification 도구) ccrc 가 휴대폰으로 보낸다. 래퍼는 확장의 `initialize` 에 PostToolUse 훅 하나를 더하고, 그 훅에는 직접 답한다. 이 알림을 받는 휴대폰이 있으면 Claude 는 Claude Code 의 "not sent" 대신 "Mobile push requested." 를 읽고, 휴대폰이 그 세션을 보고 있으면 알림이 필요 없었다는 답을 읽는다. 그 호출의 다른 것은 바뀌지 않고, VS Code 자신의 훅도 전처럼 VS Code 에 닿는다. 옛 래퍼로 연 탭도 알림은 보내지만, Claude 는 Claude Code 의 원래 답을 읽는다.
 - VS Code 에서 ccrc 를 끄려면 설정을 지우거나 `claudeCode.environmentVariables` 에 `CCRC_WRAPPER=off` 를 넣는다.
+- VS Code 는 이 설정을 Remote-SSH 창에도 넘길 수 있다. 원격에는 래퍼 경로가 없어서 Claude Code 가 뜨지 않는다(file not found). ccrc 는 원격 설정을 고치지 않는다. 원격 창마다 "Preferences: Open Remote Settings (JSON)" 을 열고 `"claudeCode.claudeProcessWrapper": ""` 를 넣는다. 그러면 그 원격의 Claude Code 는 ccrc 없이 돈다. 래퍼가 켜져 있고 Remote-SSH 확장이 깔려 있으면 호환성 점검이 이것을 경고한다.
 - `vscodeArchive` 를 켜면(휴대폰에서는 설정 > 알림과 입력 > 세션 목록의 "VS Code에서 보관한 세션도 보관으로 보기"), 확장이 보관한 세션을 ccrc 목록에서도 보관으로 세고 "VS Code 보관" 표시를 붙인다. 손으로 보관한 세션과, `claudeCode.archiveInactiveSessions` 일(기본 14일) 동안 쓰지 않아 보관된 세션이 모두 들어간다. ccrc 는 확장의 목록을 VS Code 상태 데이터베이스(`~/.config/Code/User/globalStorage/state.vscdb`, 기본 프로필만)에서 읽기만 하고 쓰지 않는다. 그래서 그런 세션을 휴대폰에서 다시 꺼내도 VS Code 에서는 보관된 채로 남는다.
 
 ### 다른 곳에서 연 세션
@@ -342,6 +343,7 @@ setup 이 돌 때 `CCRC_CONFIG_DIR`, `CCRC_STATE_DIR`, `CCRC_DATA_DIR`, `CLAUDE_
 - `claudeCode.useTerminal` 을 켜면 VS Code 는 래퍼를 쓰지 않는다. 그런 세션은 휴대폰의 글을 다른 세션의 메시지로만 받는다([다른 곳에서 연 세션](#다른-곳에서-연-세션) 참고).
 - 휴대폰에서 바꾼 모델은 다음 답부터 VS Code 의 모델 선택에 보인다. 휴대폰에서 대기열에 넣은 메시지는 Claude Code 가 받아들인 뒤에 VS Code 에 보인다.
 - Claude Code 의 대화상자는 휴대폰에도 보인다. 거절 대화상자(대체 모델로 계속하거나 메시지를 고친다)와 Auto 모드의 과금 안내는 ccrc 0.8 이상의 래퍼를 거쳐 휴대폰에서 답한다. 사용 크레딧 동의는 과금에 관한 선택이라 VS Code 에서만 답한다. VS Code 는 자체 실험 기능이 켜져 있지 않으면 거절 대화상자를 스스로 닫고, 그러면 휴대폰의 카드도 사라진다.
+- Claude Code 가 다른 세션에서 온 메시지를 보류하면(전달할지 묻는다) 휴대폰에 카드가 뜨고, 거기서 전달하거나, 그 대화에서는 그런 메시지를 항상 전달하게 하거나, 버린다. VS Code 세션에서는 ccrc 0.8.6 이상의 래퍼가 있어야 하고, 카드에 메시지 내용은 보이지 않는다. VS Code 가 Claude Code 에 내용을 달라고 하지 않고, 스스로도 메시지를 보류했다는 것만 알리기 때문이다.
 - 휴대폰에서 MCP 서버에 로그인하면 로그인 페이지가 휴대폰에서 열린다. 마지막 페이지는 Claude Code 가 컴퓨터의 `localhost` 로 보내는 리디렉트인데, 휴대폰은 이를 열 수 없다. 그래서 그 주소를 MCP 시트에 다시 붙여 넣는다.
 - 다음은 ccrc 0.8 이상의 래퍼가 있어야 한다: 휴대폰에서 하는 곁질문, 카드와 에이전트 지도의 "백그라운드로", Claude Code 가 보는 그대로의 변경 사항 시트 "git 전체", 세션 자신의 Claude Code 가 주는 사용량 원인, 다시 연결한 브로커가 받는 최신 "/" 목록, 휴대폰에서 하는 MCP 로그인, 쉬는 탭에서 세션 옮겨 오기, PushNotification 이 휴대폰에 닿았다고 Claude 에게 알리기. 업데이트 전에 연 탭은 다시 열 때까지 옛 래퍼를 쓴다. 휴대폰에서 한 곁질문은 VS Code 의 곁질문 패널에 보이지 않는다.
 - ccrc 를 손으로 지울 때는 파일보다 VS Code 설정을 먼저 지운다(`ccrc uninstall` 은 그렇게 한다).
@@ -349,7 +351,7 @@ setup 이 돌 때 `CCRC_CONFIG_DIR`, `CCRC_STATE_DIR`, `CCRC_DATA_DIR`, `CLAUDE_
 ## 한계
 
 - 앱의 언어는 앱 자신의 화면에만 적용된다. Claude, Claude Code, 세션이 쓴 글(답, 도구 출력, Claude Code 의 메시지, 세션 이름)은 쓴 그대로 보인다. 영어 알림은 사용 한도가 풀리는 시각을 미국식(4:00 PM)으로 쓴다. 브로커는 휴대폰의 언어는 알지만 지역은 모르기 때문이다.
-- systemd 가 있는 리눅스만 된다. macOS, WSL, VS Code Remote-SSH 는 안 된다. VS Code 설정은 `~/.config/Code` 에서, 확장은 `~/.vscode/extensions` 에서 찾는다. Microsoft 빌드가 두는 곳이다. Insiders, VSCodium, Code - OSS(Arch 의 `code` 패키지. Arch 에서는 `visual-studio-code-bin` 을 쓴다)는 안 된다. 다른 빌드면 setup 이 `vscode` 단계를 건너뛴다.
+- systemd 가 있는 리눅스만 된다. macOS, WSL, VS Code Remote-SSH 는 안 된다(원격 창은 래퍼 설정을 비워야 한다. [VS Code](#vs-code) 참고). VS Code 설정은 `~/.config/Code` 에서, 확장은 `~/.vscode/extensions` 에서 찾는다. Microsoft 빌드가 두는 곳이다. Insiders, VSCodium, Code - OSS(Arch 의 `code` 패키지. Arch 에서는 `visual-studio-code-bin` 을 쓴다)는 안 된다. 다른 빌드면 setup 이 `vscode` 단계를 건너뛴다.
 - 컴퓨터 하나에 사용자 한 명, 원격 로그인은 한 번에 하나.
 - 세션은 컴퓨터에서 돌기 때문에 컴퓨터가 켜져 있고 온라인이어야 한다. 그렇지 않을 때 휴대폰은 마지막으로 보여 준 대화의 읽기 전용 사본만 보여 준다. 터미널이나 다른 프로그램에서 연 세션은 휴대폰의 글을 다른 세션의 메시지로만 받는다. 그 세션의 요청, 모델, 모드, 턴은 그쪽에 남는다.
 - `apiKey` 모드에서 Claude 가 브로커 세션에서 실행하는 명령(예: Bash 도구)은 Claude Code 의 환경을 물려받으므로 키를 읽을 수 있다.

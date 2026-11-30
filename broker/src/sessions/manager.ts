@@ -61,7 +61,7 @@ import { brokerChanges, claudeChanges } from "./git-changes.ts";
 import { forkPoint, lastCwd, loadHistory, projectDirName, transcriptPath, turnPoint } from "./history.ts";
 import { inboxInfo, inboxLine, inboxToken, inboundSetting, lastPermissionMode, postToInbox, usableSocket } from "./inbox.ts";
 import { liveProcesses, type LiveProcess } from "./live.ts";
-import { modelCaps } from "./model-caps.ts";
+import { fastEnded, modelCaps } from "./model-caps.ts";
 import type { TurnEnd } from "./outcome.ts";
 import { historyFind, historyPage, snapshotPart } from "./pages.ts";
 import { paced } from "./paced.ts";
@@ -454,13 +454,13 @@ export class SessionManager extends EventEmitter {
     }
     // A list that marks no model for Fast mode gets Claude Code's own rule for it.
     const listsFast = this.models.some((m) => m.fast);
-    return this.models.map((m) => {
+    return this.models.map(({ fast, ...m }) => {
       const ultracode = this.ultracodeModels.get(m.resolved ?? m.value);
       const caps = modelCaps(m.resolved ?? m.value);
       return {
         ...m,
         ...(ultracode === undefined ? {} : { ultracode }),
-        ...(!listsFast && caps.fast ? { fast: true } : {}),
+        ...((fast || (!listsFast && caps.fast)) && !fastEnded(m.resolved ?? m.value) ? { fast: true } : {}),
         ...(m.thinkingOff === undefined && caps.thinkingOff !== undefined ? { thinkingOff: caps.thinkingOff } : {}),
       };
     });

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { DisplayItem, LiveState } from "../src/protocol.ts";
 import { BrokerSession, thinkingDefault } from "../src/sessions/broker-session.ts";
-import { modelCaps } from "../src/sessions/model-caps.ts";
+import { fastEnded, modelCaps } from "../src/sessions/model-caps.ts";
 
 const SID = "5e8f0a12-3b4c-4d5e-8f6a-7b8c9d0e1f2a";
 
@@ -160,7 +160,7 @@ test("a model's Fast mode and Thinking off are known by name when Claude Code di
   assert.deepEqual(modelCaps("claude-opus-5-5"), { fast: true, thinkingOff: false });
   assert.deepEqual(modelCaps("claude-opus-5-5[1m]"), { fast: true, thinkingOff: false });
   assert.deepEqual(modelCaps("claude-opus-5"), { fast: true, thinkingOff: true });
-  assert.deepEqual(modelCaps("claude-opus-4-8"), { fast: true, thinkingOff: true });
+  assert.deepEqual(modelCaps("claude-opus-4-8"), { fast: false, thinkingOff: true }, "Fast mode on Opus 4.8 has ended");
   assert.deepEqual(modelCaps("claude-opus-4-7"), { fast: false, thinkingOff: true });
   assert.deepEqual(modelCaps("claude-sonnet-5-5"), { fast: false, thinkingOff: false });
   assert.deepEqual(modelCaps("claude-sonnet-5"), { fast: false, thinkingOff: true });
@@ -170,4 +170,9 @@ test("a model's Fast mode and Thinking off are known by name when Claude Code di
   assert.deepEqual(modelCaps("claude-mythos-5-1"), { fast: false, thinkingOff: false });
   assert.deepEqual(modelCaps("claude-mythos-5"), { fast: false });
   assert.deepEqual(modelCaps("claude-next-7"), { fast: false });
+  assert.deepEqual(modelCaps("claude-fable-5-2"), { fast: false, thinkingOff: false }, "Fable 5.2 offers Fast mode only where Claude Code lists it");
+  assert.equal(fastEnded("claude-opus-4-8"), true);
+  assert.equal(fastEnded("claude-opus-4-8[1m]"), true);
+  assert.equal(fastEnded("claude-opus-5-5"), false);
+  assert.equal(fastEnded("claude-fable-5-2"), false);
 });

@@ -10,6 +10,7 @@ import {
   Relay,
   allowedBackground,
   allowedFlagSettings,
+  allowedHeldDecision,
   allowedMcpAuthenticate,
   allowedMcpCallback,
   allowedOAuthCallback,
@@ -34,6 +35,7 @@ import {
 } from "../src/wrapper/relay.ts";
 import { TurnStore } from "../src/wrapper/turns.ts";
 import { elicitInfo, elicitResult } from "../src/elicit.ts";
+import { peerHold } from "../src/dialogs.ts";
 import { tempDir } from "./helpers.ts";
 
 const FAKE = new URL("./fixtures/fake-claude.mjs", import.meta.url).pathname;
@@ -492,7 +494,7 @@ test("the broker may also turn fast mode on or off for the session, and set Thin
 test("Thinking changes from either side reach Claude Code, and a reconnecting broker gets the latest; the hello names what passes", async () => {
   const t = await setup();
   const hello = await t.broker.frames.wait((f) => f.t === "hello", "hello");
-  assert.deepEqual(hello.caps, ["fast_mode", "thinking", "claude_push", "background_tasks", "workspace_diff", "side_question", "usage_causes", "user_dialogs", "mcp_auth", "hand_over", "claim_notice"]);
+  assert.deepEqual(hello.caps, ["fast_mode", "thinking", "claude_push", "background_tasks", "workspace_diff", "side_question", "usage_causes", "user_dialogs", "mcp_auth", "hand_over", "claim_notice", "peer_hold"]);
   const request = (id: string, r: Msg) => t.broker.send({ t: "to_cli", m: { type: "control_request", request_id: id, request: r } });
   const replied = (id: string) => (f: Msg) => f.t === "reply" && ((f.m as Msg).response as Msg).request_id === id;
   const thinking = (f: Msg) => f.t === "in" && ((f.m as Msg).request as Msg)?.subtype === "set_max_thinking_tokens";
@@ -1720,4 +1722,55 @@ test("the MCP sign-in checks take only what Claude Code needs", () => {
     ),
   );
   assert.deepEqual(reduced.response.response, { authUrl: "https://a.example/x", requiresUserAction: true, callbackExpected: true });
+});
+
+test("a held message from another session is answered remotely only while held, and only with an answer it offers", async () => {
+  const t = await setup();
+  await t.broker.frames.wait((f) => f.t === "hello", "hello");
+  const request = (id: string, r: Msg) => t.broker.send({ t: "to_cli", m: { type: "control_request", request_id: id, request: r } });
+  const replied = (id: string) => (f: Msg) => f.t === "reply" && ((f.m as Msg).response as Msg).request_id === id;
+  const refused = (id: string) => t.broker.frames.wait((f) => f.t === "rejected" && f.id === id && f.reason === "invalid request", `${id} refused`);
+  request("ccrc-peer-none", { subtype: "decide_held_peer_message", hold_id: "hold-1", decision: "drop" });
+  await refused("ccrc-peer-none");
+  t.user("PEERHOLD mismatch");
+  const held = await t.broker.frames.wait(frameOut((m) => m.subtype === "peer_message_hold" && m.state === "held"), "the hold at the broker");
+  assert.ok(t.host.has((m) => m.subtype === "peer_message_hold"), "VS Code sees it too");
+  const id = (held.m as Msg).hold_id as string;
+  const bad = [
+    { decision: "deliver", always: { scope: "anyone", made_in: "prompting" } },
+    { decision: "deliver", always: { scope: "mine", made_in: "bypass" } },
+    { decision: "deliver", extra: 1 },
+    { decision: "release" },
+  ];
+  for (const [i, b] of bad.entries()) request(`ccrc-peer-bad-${i}`, { subtype: "decide_held_peer_message", hold_id: id, ...b });
+  for (const i of bad.keys()) await refused(`ccrc-peer-bad-${i}`);
+  request("ccrc-peer-ok", { subtype: "decide_held_peer_message", hold_id: id, decision: "deliver", always: { scope: "mine", made_in: "prompting" } });
+  const done = await t.broker.frames.wait(replied("ccrc-peer-ok"), "delivered");
+  assert.equal((((done.m as Msg).response as Msg).response as Msg).outcome, "delivered");
+  await t.broker.frames.wait(frameOut((m) => m.subtype === "peer_message_hold" && m.state === "released"), "released");
+  request("ccrc-peer-again", { subtype: "decide_held_peer_message", hold_id: id, decision: "drop" });
+  await refused("ccrc-peer-again");
+
+  t.user("PEERHOLD setting");
+  const locked = await t.broker.frames.wait(frameOut((m) => m.subtype === "peer_message_hold" && m.state === "held" && m.hold_id !== id), "a hold a setting keeps");
+  const lockedId = (locked.m as Msg).hold_id as string;
+  request("ccrc-peer-locked", { subtype: "decide_held_peer_message", hold_id: lockedId, decision: "deliver" });
+  await refused("ccrc-peer-locked");
+  t.user("PEERHOLD expire");
+  await t.broker.frames.wait(frameOut((m) => m.subtype === "peer_message_hold" && m.state === "dropped" && m.hold_id === lockedId), "expired");
+  request("ccrc-peer-gone", { subtype: "decide_held_peer_message", hold_id: lockedId, decision: "drop" });
+  await refused("ccrc-peer-gone");
+  assert.ok(!t.host.has((m) => m.type === "control_response"), "VS Code sees none of the answers");
+});
+
+test("the held message check matches the answers the broker builds", () => {
+  const frame = { state: "held", hold_id: "h-1", from: "uds:/tmp/a.sock", cause: "mode-mismatch", can_deliver: true, always_scope: "anyone", session_class: "bypass" };
+  const holds = new Map([["h-1", peerHold(frame)!]]);
+  const base = { subtype: "decide_held_peer_message", hold_id: "h-1" };
+  assert.ok(allowedHeldDecision({ ...base, decision: "drop" }, holds));
+  assert.ok(allowedHeldDecision({ ...base, decision: "deliver" }, holds));
+  assert.ok(allowedHeldDecision({ ...base, decision: "deliver", always: { scope: "anyone", made_in: "bypass" } }, holds));
+  for (const bad of [{ decision: "deliver", always: { scope: "anyone" } }, { decision: "drop", always: { scope: "anyone", made_in: "bypass" } }, { decision: "drop", hold_id: "h-2" }, { decision: "drop", hold_id: 1 }]) {
+    assert.ok(!allowedHeldDecision({ ...base, ...bad }, holds), JSON.stringify(bad));
+  }
 });

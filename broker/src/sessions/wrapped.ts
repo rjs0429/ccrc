@@ -110,6 +110,7 @@ export class WrappedSession extends SessionCore {
     this.dialogs = caps.includes("user_dialogs");
     this.mcpAuth = caps.includes("mcp_auth");
     this.handsOver = caps.includes("hand_over");
+    this.decidesHeld = caps.includes("peer_hold");
     this.startThinking = thinkingArg(link.hello?.args ?? []);
     this.thinking = this.startThinking;
   }
@@ -306,6 +307,12 @@ export class WrappedSession extends SessionCore {
 
   protected applyFast(on: boolean): Promise<void> {
     return this.option({ subtype: "apply_flag_settings", settings: { fastMode: on } });
+  }
+
+  protected async decideHeld(request: Record<string, unknown>): Promise<string | undefined> {
+    this.ensureOpen();
+    const outcome = (await this.link.request(request)).outcome;
+    return typeof outcome === "string" ? outcome : undefined;
   }
 
   protected applyThinking(on: boolean): Promise<void> {

@@ -63,6 +63,18 @@ test("Effort is left out only for a known model without levels and no level set"
   assert.equal(modelLabel(MODELS, "claude-opus-5-5"), "Opus 5.5");
 });
 
+test("a model the list does not name is called by its family and version", () => {
+  assert.equal(modelLabel([], "claude-fable-5-2"), "Fable 5.2");
+  assert.equal(modelLabel([], "claude-fable-5-2[1m]"), "Fable 5.2 (1M)");
+  assert.equal(modelLabel([], "claude-opus-5"), "Opus 5");
+  assert.equal(modelLabel([], "claude-sonnet-5-5"), "Sonnet 5.5");
+  assert.equal(modelLabel([], "claude-haiku-5-5"), "Haiku 5.5");
+  assert.equal(modelLabel([], "claude-haiku-4-5-20251001"), "Haiku 4.5");
+  assert.equal(modelLabel([], "claude-sonnet-4-20250514"), "Sonnet 4");
+  assert.equal(modelLabel([], "opus"), "opus");
+  assert.equal(modelLabel([], "my-gateway-model"), "my-gateway-model");
+});
+
 test("a start refused for a missing folder and Claude Code's spawn failures read in Korean", () => {
   assert.equal(errorText("working folder is missing: /home/someone/tmp/x"), "작업 폴더가 없어 세션을 시작할 수 없습니다: ~/tmp/x");
   const launch =

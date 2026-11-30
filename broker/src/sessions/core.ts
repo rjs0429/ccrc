@@ -28,7 +28,7 @@ import {
   type UsageCauses,
   type UsageInfo,
 } from "../protocol.ts";
-import { dialogResult, type DialogResult } from "../dialogs.ts";
+import { PEER_HOLD, dialogResult, peerDecision, peerHold, type DialogResult, type PeerHold } from "../dialogs.ts";
 import { elicitResult } from "../elicit.ts";
 import { cleanTitle } from "../titles.ts";
 import { rememberCommands } from "./commands.ts";
@@ -47,6 +47,7 @@ const TEXT_MAX = 1000;
 const FILES_MAX = 500;
 const STYLES_MAX = 100;
 const QUEUE_MAX = 100;
+const PEER_REQUEST = "peer-";
 // Command lifecycle states that end a queued message without Claude Code taking it in.
 const UNQUEUED = new Set<unknown>(["cancelled", "discarded", "refused"]);
 // An approved plan continues in the chosen mode, so only modes offered remotely may be named.
@@ -233,6 +234,10 @@ export abstract class SessionCore extends EventEmitter {
   title?: string;
   readonly builder: ItemBuilder;
   readonly pending = new Map<string, PendingEntry>();
+  // Messages from other sessions Claude Code holds, by the id of the request that shows each.
+  private peerHolds = new Map<string, PeerHold>();
+  // Whether held messages show and may be answered here.
+  protected decidesHeld = false;
   readonly tasks = new TaskBook(() => this.emit("state"));
   // Messages Claude Code holds until it takes them in, and the ones it has said it holds.
   readonly queue = new Map<string, QueuedMessage>();
@@ -637,6 +642,18 @@ export abstract class SessionCore extends EventEmitter {
       this.touch();
       return;
     }
+    if (answer.kind === "dialog" && entry.request.toolName === PEER_HOLD) {
+      const hold = this.peerHolds.get(requestId);
+      const request = hold && peerDecision(hold, answer.choice);
+      if (!request) throw Error("invalid answer");
+      // A hold that a setting took over meanwhile stays held, and its request stays.
+      if ((await this.decideHeld(request)) !== "not-decidable" && this.peerHolds.get(requestId) === hold) {
+        this.peerHolds.delete(requestId);
+        this.unask(requestId);
+      }
+      this.touch();
+      return;
+    }
     if (answer.kind === "dialog") {
       const result = dialogResult(entry.request.toolName, answer.choice);
       if (!result) throw Error("invalid answer");
@@ -749,6 +766,7 @@ export abstract class SessionCore extends EventEmitter {
     this.busy = false;
     this.side?.ac.abort("closed");
     for (const id of [...this.pending.keys()]) this.unask(id);
+    this.peerHolds.clear();
     this.tasks.clear();
     this.queue.clear();
     this.held.clear();
@@ -833,6 +851,10 @@ export abstract class SessionCore extends EventEmitter {
         this.adoptCommands(m.commands, true);
         return;
       }
+      if (m.subtype === "peer_message_hold") {
+        this.onPeerHold(m);
+        return;
+      }
       if (TaskBook.handles(m.subtype)) this.tasks.on(m);
     }
     if (m.type === "assistant" && !m.parent_tool_use_id) this.endStream();
@@ -852,6 +874,29 @@ export abstract class SessionCore extends EventEmitter {
     for (const item of this.builder.add(m, at)) this.emit("item", item);
     if (facts !== undefined && JSON.stringify(this.modelFacts()) !== facts) this.emit("state");
     if (m.type === "user" && m.isReplay === true && typeof m.uuid === "string") this.dequeue(m.uuid);
+  }
+
+  // A held message waits as a request, updated by each later held frame; its release or drop ends the request.
+  private onPeerHold(m: Obj): void {
+    if (!this.decidesHeld || typeof m.hold_id !== "string") return;
+    const id = `${PEER_REQUEST}${m.hold_id}`;
+    const hold = peerHold(m);
+    if (!hold) {
+      if (m.state === "held") return;
+      this.peerHolds.delete(id);
+      this.unask(id);
+      return;
+    }
+    const shown = this.peerHolds.get(id);
+    this.peerHolds.set(id, hold);
+    if (shown && this.pending.has(id) && JSON.stringify(shown.info) === JSON.stringify(hold.info)) return;
+    this.ask({ requestId: id, kind: "dialog", toolName: PEER_HOLD, input: {}, dialog: hold.info });
+  }
+
+  // Sends a person's answer to a held message and gives Claude Code's outcome; only a process type that can answer
+  // held messages overrides this.
+  protected decideHeld(_request: Record<string, unknown>): Promise<string | undefined> {
+    return Promise.reject(Error("not available for this session"));
   }
 
   private modelFacts(): ModelFacts {

@@ -90,8 +90,8 @@ export function modelLabel(models: ModelOption[], model?: string): string {
   if (known) return known.label;
   const base = baseModel(models, model);
   if (base) return `${base.label} (1M)`;
-  const m = model.match(/^claude-([a-z]+)-(\d+)-(\d+)/);
-  return m ? `${m[1][0].toUpperCase()}${m[1].slice(1)} ${m[2]}.${m[3]}${model.endsWith(LONG_CONTEXT) ? " (1M)" : ""}` : model;
+  const m = model.match(/^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?(?:\[1m\])?$/);
+  return m ? `${m[1][0].toUpperCase()}${m[1].slice(1)} ${m[2]}${m[3] ? `.${m[3]}` : ""}${model.endsWith(LONG_CONTEXT) ? " (1M)" : ""}` : model;
 }
 
 const DESTINATION_LABEL: Record<string, string> = {
@@ -127,10 +127,35 @@ const DIALOG_LABEL: Record<string, string> = {
   refusal_fallback_prompt: k("다른 모델로 계속할지 확인"),
   fable_overage_consent_prompt: k("사용 크레딧 동의"),
   auto_mode_server_fallback: k("Auto 모드 분류기 과금 확인"),
+  peer_message_hold: k("다른 세션에서 온 메시지"),
 };
 
 export function dialogLabel(kind: string): string {
   return Object.hasOwn(DIALOG_LABEL, kind) ? t(DIALOG_LABEL[kind]) : kind;
+}
+
+const PEER_CAUSE: Record<string, string> = {
+  "mode-mismatch": k("두 세션 중 한쪽만 권한 확인을 건너뜁니다."),
+  "no-mode-asserted": k("이 세션은 권한 확인을 건너뛰는데, 보낸 세션은 자기 권한 모드를 밝히지 않았습니다."),
+  "bypass-default": k("이 세션은 권한 확인을 건너뛰어 다른 세션 메시지를 기본으로 보류합니다."),
+  "explicit-setting": k("설정 crossSessionInbound가 hold입니다."),
+  "repo-setting": k("이 프로젝트의 설정이 crossSessionInbound를 hold로 둡니다."),
+  "managed-setting": k("조직 설정이 crossSessionInbound를 hold로 둡니다."),
+  "invalid-setting": k("설정 crossSessionInbound의 값을 알 수 없습니다."),
+};
+
+// What a held message from another session is and why it waits, as the dialog says before its choices.
+export function peerHoldText(info: { from: string; fromName?: string; cause?: string; canDeliver: boolean }): string {
+  const from = info.from || t("알 수 없는 세션");
+  const sender = info.fromName ? t("{from} (자칭 @{name})", { from, name: info.fromName }) : from;
+  const head = t("{sender}에서 온 메시지를 보류했습니다. Claude는 아직 보지 못했습니다.", { sender });
+  const why = info.cause && Object.hasOwn(PEER_CAUSE, info.cause) ? ` ${t(PEER_CAUSE[info.cause])}` : "";
+  const what = info.canDeliver
+    ? ""
+    : info.cause
+      ? ` ${t("설정이 보류하게 하므로 여기서는 버리기만 할 수 있습니다.")}`
+      : ` ${t("Claude의 대기열에 자리가 나면 전달됩니다.")}`;
+  return `${head}${why}${what}`;
 }
 
 const REFUSAL_FIELD: Record<string, string> = { cyber: k("정상적인 코딩·보안 작업"), bio: k("정상적인 생명과학 작업") };

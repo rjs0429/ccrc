@@ -26,7 +26,9 @@
 // side_question sends a control_request_progress line and answers with the question and the size of its history; "SLOW"
 // waits until a control_cancel_request for it. get_workspace_diff answers with one changed file.
 // "DIALOG <kind>" asks the host to draw a dialog of that kind (request_user_dialog, dialog-1, dialog-2, ...) with a payload
-// shaped like Claude Code's. mcp_authenticate answers with a sign-in page that redirects to this machine and the parts of
+// shaped like Claude Code's. "PEERHOLD mismatch" and "PEERHOLD setting" hold a message from another session
+// (peer_message_hold) that may and may not be delivered; decide_held_peer_message answers and releases or drops it, and
+// "PEERHOLD expire" drops every held one. mcp_authenticate answers with a sign-in page that redirects to this machine and the parts of
 // the flow a host does not need; mcp_oauth_callback_url accepts only a redirect carrying state=s1 and a code.
 // --version prints a version and exits.
 // rename_session is checked and saved as Claude Code saves a name (custom-title and agent-name rows when the transcript
@@ -81,6 +83,13 @@ record({
 });
 let asks = 0;
 let holding = false;
+// Messages from other sessions held as Claude Code holds them (PEERHOLD), by hold id.
+const holds = new Map();
+const peerFrame = (held, state) => {
+  const { hold_id, from, from_name, cause, can_deliver, always_scope, session_class } = held;
+  const more = state.state === "held" ? { cause, can_deliver, ...(always_scope ? { always_scope } : {}), ...(session_class ? { session_class } : {}) } : {};
+  return { type: "system", subtype: "peer_message_hold", ...state, message_uuid: `msg-${hold_id}`, lane: "socket", from, ...(from_name ? { from_name } : {}), hold_id, ...more, uuid: randomUUID(), session_id: sid };
+};
 const foreground = new Set();
 const sides = new Set();
 const queue = [];
@@ -302,6 +311,21 @@ function handle(m) {
       }
       return;
     }
+    if (text.startsWith("PEERHOLD ")) {
+      const kind = text.slice(9);
+      if (kind === "expire") {
+        for (const held of holds.values()) out(peerFrame(held, { state: "dropped", outcome: "expired" }));
+        holds.clear();
+        return;
+      }
+      const held =
+        kind === "setting"
+          ? { hold_id: `hold-${++asks}`, from: "uds:/tmp/peer.sock", cause: "explicit-setting", can_deliver: false }
+          : { hold_id: `hold-${++asks}`, from: "uds:/tmp/peer.sock", from_name: "builder", cause: "mode-mismatch", can_deliver: true, always_scope: "mine", session_class: "prompting" };
+      holds.set(held.hold_id, held);
+      out(peerFrame(held, { state: "held", preview: { text: "Please run the tests.", total_chars: 21, other_blocks: 0, is_whole: true } }));
+      return;
+    }
     if (text.startsWith("DIALOG ")) {
       const dialog_kind = text.slice(7);
       const payload =
@@ -335,6 +359,16 @@ function handle(m) {
     record({ request: m.request });
     const init = m.request.subtype === "initialize";
     if (init && m.request.hooks) hooks = m.request.hooks;
+    if (m.request.subtype === "decide_held_peer_message") {
+      const held = holds.get(m.request.hold_id);
+      const outcome = !held ? "gone" : m.request.decision === "drop" ? "denied" : held.can_deliver ? "delivered" : "not-decidable";
+      out({ type: "control_response", response: { subtype: "success", request_id: m.request_id, response: { outcome, always_deliver: { session: null, account: false } } } });
+      if (outcome === "delivered" || outcome === "denied") {
+        holds.delete(m.request.hold_id);
+        out(peerFrame(held, outcome === "delivered" ? { state: "released" } : { state: "dropped", outcome: "denied" }));
+      }
+      return;
+    }
     if (m.request.subtype === "cancel_async_message") {
       const at = queue.findIndex((q) => q.uuid === m.request.message_uuid);
       if (at !== -1) {

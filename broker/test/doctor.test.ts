@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import type { CliChoice } from "../src/claude-cli.ts";
+import { REMOTE_SSH_DETAIL } from "../src/admin-protocol.ts";
 import { Doctor, type DoctorOptions } from "../src/doctor.ts";
 import { tempDir } from "./helpers.ts";
 
@@ -156,6 +157,25 @@ test("reads VS Code's wrapper setting without changing it", () => {
   fs.writeFileSync(file, before);
   doctor.wrapperSetting();
   assert.equal(fs.readFileSync(file, "utf8"), before);
+});
+
+test("warns without failing when the wrapper is on and Remote-SSH is installed, as remote windows may get its path", async () => {
+  const vscodeDir = tempDir();
+  const file = path.join(vscodeDir, "User", "settings.json");
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const extensionsDir = tempDir();
+  fs.mkdirSync(path.join(extensionsDir, "ms-vscode-remote.remote-ssh-edit-0.87.0"));
+  const doctor = new Doctor({ stateDir: tempDir(), extensionsDir, vscodeDir, wrapper: WRAPPER });
+  const remote = async () => (await doctor.run()).checks.find((c) => c.name === "remote_ssh");
+  fs.writeFileSync(file, JSON.stringify({ "claudeCode.claudeProcessWrapper": WRAPPER }));
+  assert.equal(await remote(), undefined, "Remote-SSH's editing helper alone opens no remote windows");
+  fs.mkdirSync(path.join(extensionsDir, "ms-vscode-remote.remote-ssh-0.128.0"));
+  assert.deepEqual(await remote(), { name: "remote_ssh", ok: true, warn: true, detail: REMOTE_SSH_DETAIL });
+  fs.writeFileSync(path.join(extensionsDir, ".obsolete"), JSON.stringify({ "ms-vscode-remote.remote-ssh-0.128.0": true }));
+  assert.equal(await remote(), undefined, "an extension VS Code marked for removal");
+  fs.rmSync(path.join(extensionsDir, ".obsolete"));
+  fs.writeFileSync(file, JSON.stringify({}));
+  assert.equal(await remote(), undefined, "the wrapper is off");
 });
 
 test("start checks after its delay and close stops it", async () => {

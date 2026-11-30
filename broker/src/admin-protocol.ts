@@ -200,3 +200,6 @@ export interface UpdateInfo {
 
 // Claude sends files to the phone from broker sessions only with this Claude Code or newer.
 export const SEND_FILES_CLI = "2.1.300";
+
+// The remote_ssh check's detail, which the phone shows in its own words.
+export const REMOTE_SSH_DETAIL = 'Remote-SSH windows may get this wrapper path too: set "claudeCode.claudeProcessWrapper": "" in each remote\'s settings';
