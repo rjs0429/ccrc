@@ -1651,9 +1651,9 @@ export class SessionManager extends EventEmitter {
     }
   }
 
-  // Gives the session up between tool calls: running ones get handoffToolMs to end while the next is held back (parking),
-  // and the next process runs the held call, writes the answer again or asks the waiting request again. "copy": a call
-  // still running or long work (TaskBook.long) keeps the process; "gone": VS Code left first. An old wrapper gets a stop.
+  // Gives the session up between tool calls: running ones get handoffToolMs to end, the next is held back (parking) for the
+  // next process to call again, as it writes an answer or asks a request again. "copy" (a call still running, long work:
+  // TaskBook.long) and "gone" (VS Code left first) let the held calls go on here. An old wrapper gets a stop.
   private async handOff(s: BrokerSession, link: Link): Promise<"done" | "cut" | "copy" | "gone"> {
     if (!this.continues(link)) {
       link.send({ t: "claim_wait", ms: this.timing.handoffTurnMs + 12_000 });
@@ -1664,7 +1664,6 @@ export class SessionManager extends EventEmitter {
     link.send({ t: "claim_wait", ms: this.timing.handoffToolMs + 12_000 });
     const until = Date.now() + this.timing.handoffToolMs;
     let work = s.handoffWork();
-    s.parked = false;
     for (;;) {
       s.parking = work !== "long";
       if ((work !== "tool" && work !== "long") || s.closed || !link.usable || Date.now() >= until) break;
@@ -1672,17 +1671,17 @@ export class SessionManager extends EventEmitter {
       work = s.handoffWork();
     }
     if (s.closed) return "done";
-    if (work === "tool" || work === "long" || (!link.usable && !s.parked)) {
-      s.parking = false;
+    if (work === "tool" || work === "long" || !link.usable) {
+      s.unpark();
       return link.usable ? "copy" : "gone";
     }
-    const cut = s.parked || work !== "none";
+    const cut = work !== "none";
     if (cut) {
       try {
         this.turns.handed(s.id);
       } catch {}
     }
-    await s.close(link.usable ? "handed_off" : this.continueAfterVscode() ? "vscode_left" : "vscode_closed", work !== "none");
+    await s.close("handed_off", cut);
     return cut ? "cut" : "done";
   }
 
@@ -1816,8 +1815,6 @@ export class SessionManager extends EventEmitter {
     s.on("models", (models: ModelInfo[]) => this.setModels(models));
     s.on("applied", (model: string, ultracode: boolean) => this.ultracodeModels.learn(model, ultracode));
     s.on("turn_end", (end: TurnEnd) => {
-      // A turn that ended before a call held back for VS Code goes on there.
-      if (s instanceof BrokerSession && s.parking && s.parked) return;
       if (s instanceof BrokerSession && !s.closed) {
         try {
           this.turns.completed(s.id);

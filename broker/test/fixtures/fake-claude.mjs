@@ -19,10 +19,10 @@
 // "PUSH <text>" calls PushNotification as Claude Code 2.1.301 runs it: the PreToolUse and PostToolUse hooks initialize
 // registered are asked over hook_callback, a deny becomes Claude Code's hook error, an updatedToolOutput replaces the
 // output, and without either the result says no Remote Control was there to push. "VSHOOK" asks VS Code's own hook "hook_0".
-// "STEPS" runs Bash calls toolu_s1 (FAKE_STEP_MS long) and then toolu_s2, asking the PreToolUse hooks before each; a "defer"
-// ends the turn before that call as Claude Code ends one it leaves for the next process. FAKE_ASK_AT_START=1 asks
-// permission for such a call right after initialize, as the next process does before its init line. "PAIR" runs toolu_p0
-// and then toolu_p1 and toolu_p2 of one message at once, which Claude Code runs even when a hook says "defer".
+// "STEPS" runs Bash calls toolu_s1 (FAKE_STEP_MS long) and then toolu_s2, each once its PreToolUse hooks answered.
+// FAKE_ASK_AT_START=1 asks permission for a call right after initialize, as Claude Code does for one a hook deferred in
+// the last process. "PAIR" runs toolu_p0, then toolu_p1 and toolu_p2 of one message one after the other, as Claude Code
+// runs Bash calls. "TWO" runs toolu_t1 (FAKE_STEP_MS long) and starts toolu_t2 while it runs, as for calls that may.
 // get_settings reports a --model starting with "claude-" as the model; one naming "no-ultracode" does not offer Ultracode, which
 // --settings {"ultracode":true} asks for. get_task_output answers with a coloured line naming the task.
 // "FGBASH" starts a Bash call (toolu_fg) that runs in the foreground until background_tasks names it, which moves it to the
@@ -129,22 +129,7 @@ async function steps() {
       parent_tool_use_id: null,
       message: { content: [{ type: "tool_use", id, name: "Bash", input: tool_input }] },
     });
-    const pre = await hookCall("PreToolUse", { tool_name: "Bash", tool_input, tool_use_id: id }, id);
-    if (pre.some((r) => r.hookSpecificOutput?.permissionDecision === "defer")) {
-      record({ deferred: id });
-      const deferred = { id, name: "Bash", input: tool_input };
-      out({
-        type: "result",
-        subtype: "success",
-        session_id: sid,
-        is_error: false,
-        result: "",
-        stop_reason: "tool_deferred",
-        terminal_reason: "tool_deferred",
-        deferred_tool_use: deferred,
-      });
-      return;
-    }
+    await hookCall("PreToolUse", { tool_name: "Bash", tool_input, tool_use_id: id }, id);
     record({ ran: id });
     await new Promise((r) => setTimeout(r, ms));
     out({ type: "user", session_id: sid, uuid: randomUUID(), parent_tool_use_id: null, message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content: "ok" }] } });
@@ -164,8 +149,25 @@ async function pair() {
   out({ type: "assistant", session_id: sid, uuid: randomUUID(), parent_tool_use_id: null, message: { content: [use("toolu_p0")] } });
   await run("toolu_p0", 300);
   out({ type: "assistant", session_id: sid, uuid: randomUUID(), parent_tool_use_id: null, message: { content: [use("toolu_p1"), use("toolu_p2")] } });
-  await Promise.all([run("toolu_p1", 2000), run("toolu_p2", 2000)]);
+  await run("toolu_p1", 100);
+  await run("toolu_p2", 100);
   out({ type: "assistant", session_id: sid, uuid: randomUUID(), message: { content: [{ type: "text", text: "pair done" }] } });
+  out({ type: "result", subtype: "success", session_id: sid, is_error: false, total_cost_usd: 0.001 });
+}
+
+async function two() {
+  const use = (id) => ({ type: "tool_use", id, name: "Bash", input: { command: id } });
+  const run = async (id, ms) => {
+    out({ type: "assistant", session_id: sid, uuid: randomUUID(), parent_tool_use_id: null, message: { content: [use(id)] } });
+    await hookCall("PreToolUse", { tool_name: "Bash", tool_input: { command: id }, tool_use_id: id }, id);
+    record({ ran: id });
+    await new Promise((r) => setTimeout(r, ms));
+    out({ type: "user", session_id: sid, uuid: randomUUID(), parent_tool_use_id: null, message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content: "ok" }] } });
+  };
+  const first = run("toolu_t1", Number(process.env.FAKE_STEP_MS ?? 1500));
+  await new Promise((r) => setTimeout(r, 300));
+  await Promise.all([first, run("toolu_t2", 100)]);
+  out({ type: "assistant", session_id: sid, uuid: randomUUID(), message: { content: [{ type: "text", text: "two done" }] } });
   out({ type: "result", subtype: "success", session_id: sid, is_error: false, total_cost_usd: 0.001 });
 }
 
@@ -320,6 +322,10 @@ function handle(m) {
     }
     if (text === "PAIR") {
       void pair();
+      return;
+    }
+    if (text === "TWO") {
+      void two();
       return;
     }
     if (text === "VSHOOK") {

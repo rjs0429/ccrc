@@ -926,8 +926,8 @@ export class Relay extends EventEmitter {
     clearTimeout(h.timer);
   }
 
-  // A turn runs from its init line, the user message that opens it or a permission prompt until its result. A call the
-  // session's last process held back runs before the init line.
+  // A turn runs from its init line, the user message that opens it or a permission prompt until its result. A call a
+  // hook deferred in the session's last process runs before the init line.
   private noteTurn(line: Buffer, parsed?: Record<string, unknown>): void {
     if (line.includes(RESULT)) {
       if ((parsed ?? parseLine(line))?.type !== "result") return;

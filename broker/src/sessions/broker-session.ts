@@ -175,9 +175,11 @@ export class BrokerSession extends SessionCore {
   private before?: string;
   // Decides a PushNotification call (tool use id, message); without it Claude's call reads as Claude Code answered it.
   pushNotice?: (toolUseId: string, message: string) => ClaudeNotice | undefined;
-  // While parking, the main conversation's next tool call does not start here (parkHook); parked: the turn ended before one.
+  // While parking, a call of the main conversation does not start here but waits in its PreToolUse hook (parkHook).
   parking = false;
-  parked = false;
+  private holds = new Map<string, () => void>();
+  // The main conversation's calls of this turn whose PreToolUse hook was asked.
+  private hookAsked = new Set<string>();
 
   constructor(id: string, cwd: string, history: DisplayItem[] = [], title?: string) {
     super(id, cwd, history, title);
@@ -496,11 +498,17 @@ export class BrokerSession extends SessionCore {
   }
 
   // What ending the process now would cut short: work a continued turn loses or starts over ("long", TaskBook.long), a tool
-  // call ("tool"), only the turn ("turn": an answer being written, a request waiting, a message not taken in), or nothing.
+  // call running ("tool"), only the turn ("turn": an answer being written, a call held back, a request waiting, a message
+  // not taken in), or nothing.
   handoffWork(): "long" | "tool" | "turn" | "none" {
     if (this.tasks.long()) return "long";
     if (!this.busy && !this.pending.size && !this.queue.size) return "none";
-    return !this.pending.size && this.calls.size ? "tool" : "turn";
+    return !this.pending.size && this.callRuns() ? "tool" : "turn";
+  }
+
+  // Calls whose hook was not asked yet wait behind a held one.
+  private callRuns(): boolean {
+    return [...this.calls].some((id) => !this.holds.has(id) && (!this.holds.size || this.hookAsked.has(id)));
   }
 
   // Resolves once the current turn is over and nothing waits for an answer, or after `ms`.
@@ -687,16 +695,24 @@ export class BrokerSession extends SessionCore {
     return pushHookAnswer(input, id ? this.pushNotice?.(id, typeof message === "string" ? message : "") : undefined);
   };
 
-  // Claude Code ends the turn before the held call ("defer") and the next process that resumes the session runs it once.
-  // It runs a call that shares its message with others anyway. MCP tools run as they come: a server the next process
-  // has not connected yet leaves the call stuck there.
-  private parkHook: HookCallback = async (input) => {
-    const i = input as { agent_id?: unknown; tool_name?: unknown };
-    if (!this.parking || i.agent_id !== undefined || typeof i.tool_name !== "string" || i.tool_name.startsWith("mcp__")) return {};
-    return {
-      hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "defer", permissionDecisionReason: "The session moves to VS Code, which runs this call." },
-    };
+  // A held call waits unanswered until unpark(): a process ended meanwhile never runs it, and the turn continued in the
+  // next one calls it again, as it asks a permission prompt again.
+  private parkHook: HookCallback = async (input, toolUseId) => {
+    const i = input as { agent_id?: unknown; tool_use_id?: unknown };
+    const id = typeof i.tool_use_id === "string" ? i.tool_use_id : toolUseId;
+    if (i.agent_id !== undefined || !id) return {};
+    this.hookAsked.add(id);
+    if (!this.parking) return {};
+    await new Promise<void>((resolve) => this.holds.set(id, resolve));
+    return {};
   };
+
+  // The calls held back start here after all.
+  unpark(): void {
+    this.parking = false;
+    for (const release of this.holds.values()) release();
+    this.holds.clear();
+  }
 
   private onElicitation: OnElicitation = (request, opts) =>
     new Promise((resolve) => {
@@ -729,7 +745,7 @@ export class BrokerSession extends SessionCore {
     try {
       for await (const raw of q) {
         const m = raw as unknown as RawMessage & Record<string, unknown>;
-        if (m.type === "result" && m.stop_reason === "tool_deferred") this.parked = true;
+        if (m.type === "result") this.hookAsked.clear();
         this.onMessage(m);
       }
     } catch (e) {

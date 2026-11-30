@@ -1241,7 +1241,7 @@ test("VS Code's input closing mid-turn reaches Claude Code a moment later, so th
   assert.ok(Date.now() - t1 < 2000, "between turns the input closes at once");
 });
 
-test("a permission prompt before any init line, as for a call the last process held back, counts as a turn VS Code leaves", async () => {
+test("a permission prompt before any init line, as for a call a hook deferred in the last process, counts as a turn VS Code leaves", async () => {
   const t = await setup({ env: { FAKE_INIT_AT_TURN: "1", FAKE_ASK_AT_START: "1" }, relay: { inputHoldMs: 600 } });
   await t.broker.frames.wait((f) => f.t === "hello", "hello");
   initialize(t);
