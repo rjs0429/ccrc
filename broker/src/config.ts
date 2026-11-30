@@ -41,6 +41,9 @@ export interface Config {
   // Once a phone has registered a passkey, a remote login is confirmed with it when it starts and again after this many
   // hours. Unset only where a config is made in code, which means 18.
   passkeyHours?: number;
+  // Folders whose files the phone's viewer opens for every session, besides each session's own folders; set on this
+  // machine only. Never / nor the home folder or one above it (see fileRootProblem). Unset means none.
+  fileRoots?: string[];
 }
 
 export const FOLLOW_VSCODE = "vscode";
@@ -63,7 +66,22 @@ function defaults(): Config {
     updateNotify: true,
     vscodeArchive: false,
     passkeyHours: 18,
+    fileRoots: [],
   };
+}
+
+// A fileRoots entry as a folder: ~ is the home folder, and anything else has to be absolute.
+export function fileRootPath(entry: string, home = paths.home): string | undefined {
+  const p = entry === "~" ? home : entry.startsWith("~/") ? path.join(home, entry.slice(2)) : entry;
+  return path.isAbsolute(p) && !p.includes("\0") ? path.resolve(p) : undefined;
+}
+
+// Why an entry cannot be a file root: it is not an absolute folder, or it holds the whole home folder.
+export function fileRootProblem(entry: string, home = paths.home): string | undefined {
+  const p = fileRootPath(entry, home);
+  if (!p) return "not an absolute path";
+  const rel = path.relative(p, path.resolve(home));
+  return p === "/" || rel === "" || !rel.startsWith("..") ? "the home folder or a folder holding it" : undefined;
 }
 
 // What a config file starts as when there is none.
@@ -121,6 +139,10 @@ const KEYS: Record<string, { ok: (v: unknown) => boolean; expected: string; rest
   updateNotify: { ok: (v) => typeof v === "boolean", expected: "true or false" },
   vscodeArchive: { ok: (v) => typeof v === "boolean", expected: "true or false" },
   passkeyHours: { ok: isPositive, expected: "a number of hours above 0" },
+  fileRoots: {
+    ok: (v) => isTexts(v) && (v as string[]).every((s) => !fileRootProblem(s)),
+    expected: "a list of absolute folders (~/... for one in the home folder), none of them / or the home folder or a folder holding it",
+  },
 };
 
 export const CONFIG_KEYS = Object.keys(KEYS);

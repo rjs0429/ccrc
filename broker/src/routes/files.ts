@@ -14,6 +14,7 @@ import {
   inside,
   isSecretPath,
   kindOf,
+  listFolder,
   looksBinary,
   parseLink,
   readDirect,
@@ -21,10 +22,12 @@ import {
   resolveLink,
   scopedPath,
   servedType,
+  withinRoots,
   type ReadErrorCode,
 } from "../sessions/file-read.ts";
 import { rawHeaders } from "./raw.ts";
-import { registerSent, sentRef } from "./sent.ts";
+import { registerSent, sentRef, type SentScope } from "./sent.ts";
+import { registerView } from "./view.ts";
 import type { RouteDeps } from "./types.ts";
 
 const STATUS: Record<ReadErrorCode, number> = { invalid: 400, not_found: 404, denied: 403, too_large: 413, failed: 502 };
@@ -41,6 +44,8 @@ interface Ticket {
   sessionId: string;
   path?: string;
   sent?: SentRef;
+  // The file Claude sent whose folder the path was reached from.
+  within?: SentRef;
   export?: ExportArgs;
   device: string;
   lease: string;
@@ -55,19 +60,26 @@ function exportArgs(v: unknown): ExportArgs | undefined {
   return { ...(tools !== undefined ? { tools } : {}), ...(tz !== undefined ? { tz } : {}), ...(lang !== undefined ? { lang } : {}) };
 }
 
-interface Access {
-  // Working directories the broker enforces when it reads a file itself.
+export interface Access {
+  // The session's working directories, where its Claude Code's read rules apply.
+  own: string[];
+  // The file roots, and the folder of a file Claude sent that the reading follows from: the broker reads there itself.
+  extra: string[];
+  // Everything the broker enforces when it reads a file itself, and single files besides (a file Claude sent).
   roots: string[];
+  files: string[];
   // Where relative links start: the folder the session started in, then the one it last worked in.
   bases: string[];
   session?: SessionCore;
 }
 
-interface Read {
+export interface Read {
   data: Buffer;
   truncated: boolean;
   via: FileView["via"];
 }
+
+export type ReadFile = (a: Access, abs: string, max: number, binary: boolean) => Promise<Read>;
 
 async function sizeOf(p: string): Promise<number | undefined> {
   try {
@@ -78,11 +90,16 @@ async function sizeOf(p: string): Promise<number | undefined> {
   }
 }
 
-// The session's Claude Code process reads the file when one is running; otherwise the broker does,
-// within the same working directories. Secret files are refused either way.
-async function readFile(a: Access, abs: string, max: number, binary: boolean): Promise<Read> {
+// The session's Claude Code process reads a file in the session's folders when one is running; otherwise the broker
+// does, within the same folders. A file only the file roots or a sent file's folder hold is read by the broker. Secret
+// files are refused either way.
+const readFile: ReadFile = async (a, abs, max, binary) => {
   const real = await fs.promises.realpath(abs).catch(() => abs);
   if (isSecretPath(abs) || isSecretPath(real)) throw new ReadError("denied", `read denied: ${abs}`);
+  if ((a.extra.length || a.files.length) && !(await withinRoots(real, a.own)) && ((await withinRoots(real, a.extra)) || a.files.includes(real))) {
+    const d = await readDirect(abs, a.extra, max, a.files);
+    return { data: d.data, truncated: d.truncated, via: "broker" };
+  }
   const live = a.session?.readFile(abs, max, binary ? "base64" : "utf-8");
   // A wrapper older than read_file refuses it; the broker then reads within the working directories.
   const r = await live?.catch((e: unknown) => {
@@ -93,14 +110,23 @@ async function readFile(a: Access, abs: string, max: number, binary: boolean): P
     if (r.absPath && isSecretPath(r.absPath)) throw new ReadError("denied", `read denied: ${abs}`);
     return { data: Buffer.from(r.contents, r.base64 ? "base64" : "utf8"), truncated: r.truncated, via: "claude" };
   }
-  const d = await readDirect(abs, a.roots, max);
+  const d = await readDirect(abs, a.roots, max, a.files);
   return { data: d.data, truncated: d.truncated, via: "broker" };
-}
+};
 
 // A file outside the working directories is refused whatever its size, so a size never shows it exists.
 async function tooLarge(a: Access, abs: string): Promise<ReadError> {
-  await scopedPath(abs, a.roots);
+  await scopedPath(abs, a.roots, a.files);
   return new ReadError("too_large");
+}
+
+const lexicallyIn = (a: Access, p: string) => a.roots.some((r) => inside(p, r) || p === r) || a.files.includes(p);
+
+// `within` names a file Claude sent as "<call>.<n>[.<agent>]": a link followed from it also reads in its folder.
+function withinRef(v: unknown): SentRef | undefined {
+  if (typeof v !== "string") return undefined;
+  const [call, n, agent, ...rest] = v.split(".");
+  return rest.length ? undefined : sentRef({ call, n, ...(agent !== undefined ? { agent } : {}) });
 }
 
 function fail(reply: FastifyReply, e: unknown): FastifyReply {
@@ -109,39 +135,78 @@ function fail(reply: FastifyReply, e: unknown): FastifyReply {
 }
 
 export async function registerFiles(app: FastifyInstance, d: RouteDeps): Promise<void> {
-  const access = async (sessionId: string): Promise<Access | undefined> => {
+  const sent = await registerSent(app, d);
+  const settings = () => d.claudeSettings?.file ?? claudeSettingsFile();
+  const accessOf = (start: string, fileRoots: string[], scope: SentScope | undefined, session?: SessionCore, bases = [start]): Access => {
+    const own = [start, ...additionalDirectories(settings(), start)];
+    const extra = [...fileRoots, ...(scope?.folders ?? [])];
+    return { own, extra, roots: [...own, ...extra], files: scope?.files ?? [], bases, session };
+  };
+  // `within`: the file Claude sent that a link was followed from; an unknown one leaves the session unknown.
+  const access = async (sessionId: string, within?: SentRef): Promise<Access | undefined> => {
     try {
       const a = await d.manager.fileAccess(sessionId);
-      const bases = [a.start, ...(a.latest ? [a.latest] : [])];
-      return { roots: [a.start, ...additionalDirectories(d.claudeSettings?.file ?? claudeSettingsFile(), a.start)], bases, session: a.session };
+      const scope = within ? await sent.scope(sessionId, within) : undefined;
+      if (within && !scope) return undefined;
+      return accessOf(a.start, a.fileRoots ?? [], scope, a.session, [a.start, ...(a.latest ? [a.latest] : [])]);
     } catch {
       return undefined;
     }
   };
+  const withinOf = (v: unknown): { ref?: SentRef; bad: boolean } => {
+    const ref = v === undefined ? undefined : withinRef(v);
+    return { ref, bad: v !== undefined && !ref };
+  };
 
-  // A link from the conversation or from a file in the viewer (`base`: that file's folder).
-  app.get<{ Params: { id: string }; Querystring: { href?: unknown; base?: unknown } }>(
+  // A link from the conversation or from a file in the viewer (`base`: that file's folder; `within`: the file Claude
+  // sent it was followed from). A folder opens its index.html, or else lists what it holds.
+  app.get<{ Params: { id: string }; Querystring: { href?: unknown; base?: unknown; within?: unknown } }>(
     "/api/sessions/:id/file",
     { preHandler: d.requireAuth },
     async (req, reply) => {
       reply.header("Cache-Control", "no-store");
-      const log = (p: string, outcome: string, via?: string) =>
-        d.audit.log("file_read", { device: req.device, sessionId: req.params.id, path: p.slice(0, LOGGED_PATH_MAX), outcome, ...(via ? { via } : {}) });
+      const log = (p: string, outcome: string, via?: string, extra: Record<string, unknown> = {}) =>
+        d.audit.log("file_read", { device: req.device, sessionId: req.params.id, path: p.slice(0, LOGGED_PATH_MAX), outcome, ...(via ? { via } : {}), ...extra });
       const href = typeof req.query.href === "string" ? req.query.href : "";
       const target = parseLink(href);
-      if (!target) return reply.code(400).send({ error: "invalid" });
-      const a = await access(req.params.id);
+      const within = withinOf(req.query.within);
+      if (!target || within.bad) return reply.code(400).send({ error: "invalid" });
+      const a = await access(req.params.id, within.ref);
       if (!a) return reply.code(404).send({ error: "unknown_session" });
       const base = typeof req.query.base === "string" && path.isAbsolute(req.query.base) ? [path.normalize(req.query.base)] : [];
       const bases = [...new Set([...base, ...a.bases])];
       const found = await resolveLink(target.path, bases, a.roots.slice(0, 1));
       if (!found) {
         const meant = path.resolve(bases[0], target.path);
-        const code = a.roots.some((r) => inside(meant, r)) ? "not_found" : "denied";
+        const code = lexicallyIn(a, meant) ? "not_found" : "denied";
         log(meant, code);
         return reply.code(STATUS[code]).send({ error: code, path: meant });
       }
-      const abs = found.abs;
+      let abs = found.abs;
+      if ((await fs.promises.stat(abs).catch(() => undefined))?.isDirectory()) {
+        const index = path.join(abs, "index.html");
+        if ((await sizeOf(index)) === undefined) {
+          try {
+            const list = await listFolder(abs, a.roots);
+            log(abs, "ok", "broker", { folder: true });
+            const view: FileView = {
+              path: abs,
+              name: path.basename(abs) || abs,
+              size: 0,
+              kind: "folder",
+              entries: list.entries,
+              more: list.more,
+              via: "broker",
+              ...(found.fallback ? { fallback: found.fallback } : {}),
+            };
+            return view;
+          } catch (e) {
+            log(abs, readFailure(e).code, "broker", { folder: true });
+            return fail(reply, e);
+          }
+        }
+        abs = index;
+      }
       const size = (await sizeOf(abs)) ?? 0;
       let kind = kindOf(abs);
       const binary = kind === "image" || kind === "pdf" || kind === "binary";
@@ -177,9 +242,9 @@ export async function registerFiles(app: FastifyInstance, d: RouteDeps): Promise
   const absolute = (v: unknown): string | undefined =>
     typeof v === "string" && path.isAbsolute(v) && !v.includes("\0") ? path.normalize(v) : undefined;
 
-  const serveRaw = async (req: FastifyRequest, reply: FastifyReply, sessionId: string, p: string, download: boolean, extra: Record<string, unknown> = {}) => {
+  const serveRaw = async (req: FastifyRequest, reply: FastifyReply, sessionId: string, p: string, download: boolean, extra: Record<string, unknown> = {}, within?: SentRef) => {
     reply.header("Cache-Control", "no-store");
-    const a = await access(sessionId);
+    const a = await access(sessionId, within);
     if (!a) return reply.code(404).send({ error: "unknown_session" });
     const log = (outcome: string, via?: string) =>
       d.audit.log("file_read", {
@@ -193,7 +258,7 @@ export async function registerFiles(app: FastifyInstance, d: RouteDeps): Promise
       });
     try {
       const size = await sizeOf(p);
-      if (size === undefined) throw new ReadError(a.roots.some((r) => inside(p, r)) ? "not_found" : "denied");
+      if (size === undefined) throw new ReadError(lexicallyIn(a, p) ? "not_found" : "denied");
       if (size > MAX_BINARY_BYTES) throw await tooLarge(a, p);
       const r = await readFile(a, p, MAX_BINARY_BYTES, true);
       log("ok", r.via);
@@ -205,36 +270,37 @@ export async function registerFiles(app: FastifyInstance, d: RouteDeps): Promise
   };
 
   // The bytes of a file the viewer opened, for images, PDF and downloads.
-  app.get<{ Params: { id: string }; Querystring: { path?: unknown; download?: unknown } }>(
+  app.get<{ Params: { id: string }; Querystring: { path?: unknown; download?: unknown; within?: unknown } }>(
     "/api/sessions/:id/file/raw",
     { preHandler: d.requireAuth },
     async (req, reply) => {
       const p = absolute(req.query.path);
-      if (!p) return reply.code(400).header("Cache-Control", "no-store").send({ error: "invalid" });
-      return serveRaw(req, reply, req.params.id, p, req.query.download === "1");
+      const within = withinOf(req.query.within);
+      if (!p || within.bad) return reply.code(400).header("Cache-Control", "no-store").send({ error: "invalid" });
+      return serveRaw(req, reply, req.params.id, p, req.query.download === "1", within.ref ? { within: true } : {}, within.ref);
     },
   );
 
-  const sent = await registerSent(app, d);
   const tickets = new Map<string, Ticket>();
   const prune = (now: number) => {
     for (const [k, t] of tickets) if (t.expires <= now) tickets.delete(k);
     while (tickets.size >= TICKETS_MAX) tickets.delete(tickets.keys().next().value!);
   };
 
-  app.post<{ Params: { id: string }; Body: { path?: unknown; sent?: unknown; export?: unknown } }>("/api/sessions/:id/file/ticket", { preHandler: d.requireAuth }, async (req, reply) => {
+  app.post<{ Params: { id: string }; Body: { path?: unknown; sent?: unknown; export?: unknown; within?: unknown } }>("/api/sessions/:id/file/ticket", { preHandler: d.requireAuth }, async (req, reply) => {
     reply.header("Cache-Control", "no-store");
     const ex = req.body?.export === undefined ? undefined : exportArgs(req.body.export);
     const ref = req.body?.sent === undefined || ex ? undefined : sentRef(req.body.sent);
     const p = req.body?.sent === undefined && !ex ? absolute(req.body?.path) : undefined;
-    if (!p && !ref && !ex) return reply.code(400).send({ error: "invalid" });
-    if (!(await access(req.params.id))) return reply.code(404).send({ error: "unknown_session" });
+    const within = p && req.body?.within !== undefined ? sentRef(req.body.within) : undefined;
+    if ((!p && !ref && !ex) || (p && req.body?.within !== undefined && !within)) return reply.code(400).send({ error: "invalid" });
+    if (!(await access(req.params.id, within))) return reply.code(404).send({ error: "unknown_session" });
     const lease = d.leases.current();
     if (!lease) return reply.code(401).send({ error: "unauthorized" });
     const now = Date.now();
     prune(now);
     const id = randomBytes(32).toString("base64url");
-    tickets.set(id, { sessionId: req.params.id, ...(ex ? { export: ex } : ref ? { sent: ref } : { path: p }), device: req.device, lease: lease.tokenHash, expires: now + TICKET_MS });
+    tickets.set(id, { sessionId: req.params.id, ...(ex ? { export: ex } : ref ? { sent: ref } : { path: p, ...(within ? { within } : {}) }), device: req.device, lease: lease.tokenHash, expires: now + TICKET_MS });
     return { url: `/api/file-ticket/${id}`, expiresInMs: TICKET_MS };
   });
 
@@ -269,6 +335,12 @@ export async function registerFiles(app: FastifyInstance, d: RouteDeps): Promise
     if (d.passkeys?.due(d.leases.current(), req.device)) return reply.code(401).header("Cache-Control", "no-store").send({ error: "passkey_required" });
     if (t.export) return serveExport(req, reply, t.sessionId, t.export);
     if (t.sent) return sent.raw(req, reply, t.sessionId, t.sent, req.query.download === "1", { ticket: true });
-    return serveRaw(req, reply, t.sessionId, t.path!, req.query.download === "1", { ticket: true });
+    return serveRaw(req, reply, t.sessionId, t.path!, req.query.download === "1", { ticket: true, ...(t.within ? { within: true } : {}) }, t.within);
+  });
+
+  await registerView(app, d, {
+    sent,
+    readFile,
+    access: (k) => accessOf(k.start, d.manager.fileRoots(), k.sent, d.manager.liveSession(k.sessionId)),
   });
 }

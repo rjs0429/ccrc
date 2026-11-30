@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { paths } from "../paths.ts";
-import type { FileKind } from "../protocol.ts";
+import { FOLDER_MAX, type FileKind, type FolderEntry } from "../protocol.ts";
 import { indexedFiles } from "./files.ts";
 import { inside, isSecretPath } from "./secret-paths.ts";
 
@@ -12,6 +12,9 @@ export const MAX_BINARY_BYTES = 10_000_000;
 export const MAX_TEXT_BYTES = 1_000_000;
 const MAX_HREF = 4096;
 const SNIFF_CHARS = 8000;
+// The names a folder list sorts before it keeps FOLDER_MAX; past them it only says there are more.
+const FOLDER_SCAN = 20_000;
+const NAME_ORDER = new Intl.Collator(undefined, { numeric: true });
 
 export type ReadErrorCode = "invalid" | "not_found" | "denied" | "too_large" | "failed";
 
@@ -108,13 +111,22 @@ async function isFile(p: string): Promise<boolean> {
   }
 }
 
-// Finds the file a link means. Relative links try each base in turn; when none has the file, the
+async function isFileOrFolder(p: string): Promise<boolean> {
+  try {
+    const st = await fs.promises.stat(p);
+    return st.isFile() || st.isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+// Finds the file or folder a link means. Relative links try each base in turn; when none has it, the
 // leading ./ and ../ are dropped, and then a file under a root whose path ends with the link's last
 // segments counts if it is the only one.
 export async function resolveLink(p: string, bases: string[], roots: string[], index = indexedFiles): Promise<Resolved | undefined> {
   const absolute = path.isAbsolute(p);
-  for (const t of absolute ? [path.normalize(p)] : bases.map((b) => path.resolve(b, p))) {
-    if (await isFile(t)) return { abs: t };
+  for (const t of absolute ? [path.resolve(p)] : bases.map((b) => path.resolve(b, p))) {
+    if (await isFileOrFolder(t)) return { abs: t };
   }
   const segs = p.split(/[\\/]+/).filter(Boolean);
   if (!absolute) {
@@ -123,7 +135,7 @@ export async function resolveLink(p: string, bases: string[], roots: string[], i
     if (i > 0 && i < segs.length) {
       for (const b of bases) {
         const t = path.join(b, ...segs.slice(i));
-        if (await isFile(t)) return { abs: t, fallback: "parent" };
+        if (await isFileOrFolder(t)) return { abs: t, fallback: "parent" };
       }
     }
   }
@@ -146,25 +158,66 @@ export async function resolveLink(p: string, bases: string[], roots: string[], i
   return undefined;
 }
 
-// The real path when it lies inside one of the roots, after links are resolved on both sides.
-export async function scopedPath(abs: string, roots: string[]): Promise<string> {
+// The real path when it lies inside one of the roots, or is one of `files`, after links are resolved on both sides.
+// A folder may also be a root itself.
+export async function scopedPath(abs: string, roots: string[], files: string[] = [], folder = false): Promise<string> {
   let real: string;
   try {
     real = await fs.promises.realpath(abs);
   } catch {
     throw new ReadError("not_found");
   }
-  for (const r of roots) {
-    const root = await fs.promises.realpath(r).catch(() => undefined);
-    if (root && inside(real, root)) return real;
-  }
+  if (await withinRoots(real, roots, folder)) return real;
+  for (const f of files) if ((await fs.promises.realpath(f).catch(() => undefined)) === real) return real;
   throw new ReadError("denied", `read denied: ${abs}`);
 }
 
-// Reads a file the broker checked itself: at most `max` bytes of a regular file inside the roots.
-export async function readDirect(abs: string, roots: string[], max: number): Promise<{ data: Buffer; size: number; truncated: boolean }> {
+// Whether a real path lies inside one of the roots (or is one, for a folder).
+export async function withinRoots(real: string, roots: string[], orRoot = false): Promise<boolean> {
+  for (const r of roots) {
+    const root = await fs.promises.realpath(r).catch(() => undefined);
+    if (root && (inside(real, root) || (orRoot && real === root))) return true;
+  }
+  return false;
+}
+
+// A folder whose every file would be secret is itself refused.
+export const isSecretFolder = (p: string): boolean => isSecretPath(p) || isSecretPath(path.join(p, "_"));
+
+// The entries of a folder inside the roots, folders first and then by name, without hidden or secret ones; the first
+// FOLDER_MAX of those found among the first `scan` names.
+export async function listFolder(abs: string, roots: string[], scan = FOLDER_SCAN): Promise<{ path: string; entries: FolderEntry[]; more: boolean }> {
+  if (isSecretFolder(abs)) throw new ReadError("denied", `read denied: ${abs}`);
+  const real = await scopedPath(abs, roots, [], true);
+  if (isSecretFolder(real)) throw new ReadError("denied", `read denied: ${abs}`);
+  const dir = await fs.promises.opendir(real).catch((e: NodeJS.ErrnoException) => {
+    throw new ReadError(e.code === "EACCES" ? "denied" : "not_found");
+  });
+  const found: { name: string; dir: boolean }[] = [];
+  let more = false;
+  for await (const e of dir) {
+    if (e.name.startsWith(".") || isSecretPath(path.join(real, e.name))) continue;
+    if (found.length >= scan) {
+      more = true;
+      break;
+    }
+    const dirLink = e.isSymbolicLink() && (await fs.promises.stat(path.join(real, e.name)).then((s) => s.isDirectory(), () => false));
+    found.push({ name: e.name, dir: e.isDirectory() || dirLink });
+  }
+  found.sort((a, b) => Number(b.dir) - Number(a.dir) || NAME_ORDER.compare(a.name, b.name));
+  const entries = await Promise.all(
+    found.slice(0, FOLDER_MAX).map(async (e) => {
+      const st = await fs.promises.stat(path.join(real, e.name)).catch(() => undefined);
+      return { ...e, size: st?.isFile() ? st.size : 0, mtime: st ? Math.round(st.mtimeMs) : 0 };
+    }),
+  );
+  return { path: abs, entries, more: more || found.length > FOLDER_MAX };
+}
+
+// Reads a file the broker checked itself: at most `max` bytes of a regular file inside the roots or one of `files`.
+export async function readDirect(abs: string, roots: string[], max: number, files: string[] = []): Promise<{ data: Buffer; size: number; truncated: boolean }> {
   if (isSecretPath(abs)) throw new ReadError("denied", `read denied: ${abs}`);
-  const real = await scopedPath(abs, roots);
+  const real = await scopedPath(abs, roots, files);
   if (isSecretPath(real)) throw new ReadError("denied", `read denied: ${abs}`);
   const fh = await fs.promises.open(real, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW).catch(() => {
     throw new ReadError("not_found");
@@ -241,6 +294,7 @@ export function kindOf(p: string): FileKind {
   if (ext === "json") return "json";
   if (ext === "csv") return "csv";
   if (ext === "tsv") return "tsv";
+  if (ext === "html" || ext === "htm") return "html";
   if (BINARY_EXT.has(ext)) return "binary";
   return "text";
 }
@@ -249,6 +303,43 @@ export function kindOf(p: string): FileKind {
 export function servedType(p: string): string {
   const ext = extOf(p);
   return IMAGE_TYPES[ext] ?? (ext === "pdf" ? "application/pdf" : "application/octet-stream");
+}
+
+const TEXT_PLAIN = "text/plain; charset=utf-8";
+const VIEW_TYPES: Record<string, string> = {
+  ...IMAGE_TYPES,
+  html: "text/html",
+  htm: "text/html",
+  css: "text/css",
+  js: "text/javascript",
+  mjs: "text/javascript",
+  json: "application/json",
+  map: "application/json",
+  woff: "font/woff",
+  woff2: "font/woff2",
+  ttf: "font/ttf",
+  otf: "font/otf",
+  wasm: "application/wasm",
+  mp3: "audio/mpeg",
+  m4a: "audio/mp4",
+  wav: "audio/wav",
+  ogg: "audio/ogg",
+  flac: "audio/flac",
+  mp4: "video/mp4",
+  webm: "video/webm",
+  mov: "video/quicktime",
+  txt: TEXT_PLAIN,
+  md: TEXT_PLAIN,
+  markdown: TEXT_PLAIN,
+  csv: TEXT_PLAIN,
+  tsv: TEXT_PLAIN,
+  log: TEXT_PLAIN,
+};
+
+// The type a file has under an HTML page's view key, where it is served under the page's sandbox; anything else
+// downloads.
+export function viewType(p: string): string {
+  return VIEW_TYPES[extOf(p)] ?? "application/octet-stream";
 }
 
 export function looksBinary(text: string): boolean {

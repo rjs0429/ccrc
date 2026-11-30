@@ -42,6 +42,8 @@ export interface Options {
   brokerSessions?: BrokerSessionsInfo;
   // Whether sessions VS Code archived count as archived in the list; missing from a broker without the setting.
   vscodeArchive?: boolean;
+  // Folders every session's file viewer opens, set on the laptop; missing from a broker without the setting.
+  fileRoots?: string[];
 }
 
 export class ApiError extends Error {

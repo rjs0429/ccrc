@@ -29,6 +29,7 @@ async function setup(log?: { stream: NodeJS.WritableStream }, o: { allowLocal?: 
     brokerSessions: () => ({ mode: "off", ready: false }),
     vscodeArchiveOn: () => vscodeArchive,
     setVscodeArchive: (on: boolean) => (vscodeArchive = on),
+    fileRoots: () => ["/opt/notes"],
   } as unknown as SessionManager;
   const hub = { attach() {} } as unknown as Hub;
   const app = await buildServer({
@@ -132,6 +133,7 @@ test("options say how broker sessions sign in", async () => {
   const login = await app.inject({ method: "POST", url: "/api/login", headers: ORIGIN, payload: { id: "owner", password: "correct horse battery" } });
   const res = await app.inject({ method: "GET", url: "/api/options", headers: { cookie: cookieOf(login) } });
   assert.deepEqual(res.json().brokerSessions, { mode: "off", ready: false });
+  assert.deepEqual(res.json().fileRoots, ["/opt/notes"], "and which folders every session's files may open from");
 });
 
 test("the phone turns the VS Code archive on and off in config.json, and nothing else", async (t) => {

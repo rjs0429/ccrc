@@ -1,6 +1,9 @@
+import fs from "node:fs";
+import path from "node:path";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import { fileRootProblem, paths } from "../config.ts";
 import { SENT_MAX_BYTES, type FileView, type SentFile, type SentRef } from "../protocol.ts";
-import { MAX_TEXT_BYTES, kindOf, looksBinary, servedType } from "../sessions/file-read.ts";
+import { MAX_TEXT_BYTES, isSecretPath, kindOf, looksBinary, servedType } from "../sessions/file-read.ts";
 import { SentError, openSent, type OpenedSent } from "../sessions/sent-files.ts";
 import { rawHeaders } from "./raw.ts";
 import type { RouteDeps } from "./types.ts";
@@ -37,8 +40,23 @@ async function readText(o: OpenedSent): Promise<{ text: string; truncated: boole
   return { text: data.subarray(0, got).toString("utf8"), truncated: o.size > got };
 }
 
+// What a file Claude sent adds to where its page and links may read: its folder, unless that holds the whole home
+// folder, and the file itself.
+export interface SentScope {
+  path: string;
+  folders: string[];
+  files: string[];
+}
+
 export interface SentServer {
   raw(req: FastifyRequest, reply: FastifyReply, sessionId: string, ref: SentRef, download: boolean, extra?: Record<string, unknown>): Promise<unknown>;
+  scope(sessionId: string, ref: SentRef): Promise<SentScope | undefined>;
+}
+
+async function wide(folder: string): Promise<boolean> {
+  const real = await fs.promises.realpath(folder).catch(() => folder);
+  const home = await fs.promises.realpath(paths.home).catch(() => paths.home);
+  return Boolean(fileRootProblem(folder) || fileRootProblem(real, home));
 }
 
 // The files Claude sent with SendUserFile, found by the call that sent them, never by a path the phone gives. They open
@@ -137,5 +155,16 @@ export async function registerSent(app: FastifyInstance, d: RouteDeps): Promise<
     },
   );
 
-  return { raw };
+  const scope: SentServer["scope"] = async (sessionId, ref) => {
+    const found = await find(sessionId, ref);
+    if ("error" in found || found.file.error !== undefined || !path.isAbsolute(found.file.path) || isSecretPath(found.file.path)) return undefined;
+    const file = path.resolve(found.file.path);
+    const real = await fs.promises.realpath(file).catch(() => undefined);
+    if (!real || isSecretPath(real)) return undefined;
+    const folders: string[] = [];
+    for (const f of new Set([path.dirname(file), path.dirname(real)])) if (!(await wide(f))) folders.push(f);
+    return { path: file, folders, files: [real] };
+  };
+
+  return { raw, scope };
 }

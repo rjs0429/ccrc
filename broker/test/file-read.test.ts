@@ -73,7 +73,9 @@ test("a link Claude wrote against the wrong base is found by dropping ../, then 
   });
   assert.equal(await resolveLink("other/notes/todo.md", [cwd], [cwd], listing(files)), undefined, "two files end the same way");
   assert.equal(await resolveLink("util.ts", [cwd], [cwd], listing(files)), undefined, "one segment is not enough");
-  assert.equal(await resolveLink("src/lib", [cwd], [cwd], listing(files)), undefined, "a folder is not a file");
+  assert.deepEqual(await resolveLink("src/lib/", [cwd], [cwd], listing(files)), { abs: path.join(cwd, "src/lib") }, "a folder");
+  assert.deepEqual(await resolveLink("../src/lib", [cwd], [cwd], listing(files)), { abs: path.join(cwd, "src/lib"), fallback: "parent" });
+  assert.equal(await resolveLink("/elsewhere/src/lib", [cwd], [cwd], listing(files)), undefined, "the end of a path finds files only");
 });
 
 test("relative links try the start folder before the latest one", async () => {
@@ -145,7 +147,7 @@ test("secret files are refused even inside the working directory", async () => {
 });
 
 test("file kinds, served types and binary text", () => {
-  assert.deepEqual(["a.md", "a.png", "a.PDF", "a.json", "a.csv", "a.tsv", "a.ts", "Makefile", "a.zip", "a.svg", "a.html"].map(kindOf), [
+  assert.deepEqual(["a.md", "a.png", "a.PDF", "a.json", "a.csv", "a.tsv", "a.ts", "Makefile", "a.zip", "a.svg", "a.html", "b.HTM", "a.xhtml"].map(kindOf), [
     "markdown",
     "image",
     "pdf",
@@ -156,6 +158,8 @@ test("file kinds, served types and binary text", () => {
     "text",
     "binary",
     "image",
+    "html",
+    "html",
     "text",
   ]);
   assert.deepEqual(["a.png", "a.pdf", "a.svg", "a.html", "a.xml", "a.md"].map(servedType), [

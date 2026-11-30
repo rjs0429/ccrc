@@ -75,9 +75,9 @@ export interface ServerDeps {
 }
 
 
-// A file ticket in a URL opens the file without the login cookie until it expires, so request logs hide it.
+// A file ticket or view key in a URL opens files without the login cookie until it expires, so request logs hide it.
 export function loggedUrl(url: string): string {
-  return url.replace(/^(\/api\/file-ticket\/)[^/?#]+/, "$1[redacted]");
+  return url.replace(/^(\/api\/(?:file-ticket|view)\/)[^/?#]+/, "$1[redacted]");
 }
 
 // Browsers send Origin on POST and WebSocket requests; it must name this host. Hosts are compared
@@ -278,6 +278,7 @@ export async function buildServer(d: ServerDeps) {
     folders: await d.manager.folders(),
     brokerSessions: d.manager.brokerSessions(),
     vscodeArchive: d.manager.vscodeArchiveOn(),
+    fileRoots: d.manager.fileRoots(),
   }));
 
   // The one config key the phone sets: whether sessions VS Code archived count as archived in the list.

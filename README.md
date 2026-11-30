@@ -399,6 +399,7 @@ column, and unknown keys are only warned about. A running broker takes in change
 | `updateNotify` | `true` | Send one push notification per new release to subscribed phones |
 | `vscodeArchive` | `false` | Sessions VS Code's Claude Code extension archived count as archived in ccrc's list too (see [VS Code](#vs-code)). The phone switches it too |
 | `passkeyHours` | `18` | Once a phone has registered a passkey, a remote login is confirmed with one when it starts and again after this many hours. Logins on the machine itself are never asked |
+| `fileRoots` | `[]` | Folders (and below) whose files the phone's file viewer opens from every session, besides each session's own folders and Claude Code's `additionalDirectories`: an outputs folder, say. Absolute paths or `~/...`, never `/`, the home folder or a folder holding it. Set on the machine only (`ccrc config set fileRoots '["~/work/outputs"]'`); the phone's settings (Account and security) list them |
 
 Other settings (notifications, Enter to send, Thinking shown expanded, the app's language, the phone's copy of recent
 conversations, Claude Code's own settings) are changed in the phone's settings screen.
@@ -484,11 +485,24 @@ does the file.
 - **No remote bypass.** The phone cannot switch any session to `bypassPermissions`: the broker refuses it, and the
   wrapper refuses any request or answer that would. The wrapper accepts only an allowlist of control requests from
   the broker.
-- **Files.** The file viewer reads within a session's folders only and answers "denied" for anything else, whether it
-  exists or not. Secret files (`.env*`, key files, `.ssh`, `.gnupg`, cloud and package-manager credentials, Claude
-  Code's settings and credentials, ccrc's own folders, `/proc`) are blocked for every session, also for files Claude
-  sends to the phone, for `@` suggestions and for the lines of the changes sheet's git view, which also shows the
-  lines of files inside the session's folders only.
+- **Files.** The file viewer reads within a session's folders (the one it started in and Claude Code's
+  `additionalDirectories`) and the folders in `fileRoots`, and answers "denied" for anything else, whether it exists
+  or not. While a session runs, its Claude Code reads the files in the session's folders under its own read rules;
+  the broker reads those only `fileRoots` holds. A link to a folder opens its `index.html`, or else lists it (hidden
+  and secret entries left out, 1,000 at most). Secret files (`.env*`, key files, `.ssh`, `.gnupg`, cloud and
+  package-manager credentials, Claude Code's settings and credentials, ccrc's own folders, `/proc`) are blocked for
+  every session, also for files Claude sends to the phone, for `@` suggestions and for the lines of the changes
+  sheet's git view, which also shows the lines of files inside the session's folders only.
+- **HTML pages.** A page opens in a sandboxed frame whose origin is opaque, so it reaches no cookie, storage or screen
+  of the app and cannot move the app elsewhere. It is served from `/api/view/<key>/<path>`, which needs no cookie: a
+  key the phone asks for, good only for the device and login that asked, for that session's folders, while it is used
+  and two hours at most. The page's Content Security Policy lets it load only what lies under its own key, so it
+  cannot reach the API, another key or another site, nor submit a form. Its links leave it only through the app.
+  Pictures, scripts, styles, fonts and media from the web stay blocked until "Load" is tapped for that page, which is
+  never remembered; from then on the page could send what it can read out through them. A page's scripts can still
+  reach the web through what no Content Security Policy covers (WebRTC, for one), so the folders, not the blocking,
+  bound what a page you open can read. A page Claude sent with SendUserFile also reads in its own folder, unless that
+  folder holds the home folder.
 - **Sessions open elsewhere.** The phone's text reaches a session open in another program only through that session's
   own inbox socket, which has to be yours, in a folder only you can open, and is checked before each message. It goes
   as a message from another session, with the peer token Claude Code publishes for its sessions, so Claude Code's rules
@@ -533,6 +547,8 @@ does the file.
 - **Tailscale** keeps its own connection to its coordination server; the phone's traffic to the broker stays on the
   tailnet.
 - **The phone** keeps a copy of the end of the conversations it showed last (see "The phone's copy" above).
+- **HTML pages in the viewer** load nothing from the web until you tap "Load" on one; then the phone fetches the
+  pictures, scripts, styles and fonts the page names from their sites.
 - **Installing and updating** fetch from GitHub, nodejs.org and the npm registry.
 
 Report vulnerabilities as described in [SECURITY.md](SECURITY.md).

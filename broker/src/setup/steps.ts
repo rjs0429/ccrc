@@ -359,7 +359,11 @@ const config: Step = {
       raw.brokerSessions === "apiKey" && !readApiKey(ctx.at.apiKeyFile) && "the API key",
     ].filter(Boolean);
     if (missing.length) return { ok: false, detail: `to set: ${missing.join(", ")}` };
-    return { ok: true, detail: `brokerSessions ${String(raw.brokerSessions)}, roots ${roots.join(", ") || "none (folders with sessions only)"}` };
+    const fileRoots = Array.isArray(raw.fileRoots) ? (raw.fileRoots as string[]) : [];
+    return {
+      ok: true,
+      detail: `brokerSessions ${String(raw.brokerSessions)}, roots ${roots.join(", ") || "none (folders with sessions only)"}, fileRoots ${fileRoots.join(", ") || "none (each session's folders only)"}`,
+    };
   },
   plan(ctx) {
     const raw = configRaw(ctx) ?? {};
@@ -402,8 +406,13 @@ const config: Step = {
       for (const [k, v] of Object.entries(defaults)) c[k] ??= v;
       Object.assign(c, answers);
     });
+    if (!(configRaw(ctx)?.fileRoots as unknown[] | undefined)?.length) ctx.out(FILE_ROOTS_HINT);
   },
 };
+
+// fileRoots is set on this machine only and starts empty; setup only says how.
+export const FILE_ROOTS_HINT =
+  "The phone's file viewer opens files in each session's own folders. To open another folder's files from every session (an outputs folder, say), list it in fileRoots: ccrc config set fileRoots '[\"~/work/outputs\"]'";
 
 function claudePathFor(ctx: Ctx): string {
   const found = findClaude(ctx);

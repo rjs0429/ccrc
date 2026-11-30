@@ -122,7 +122,7 @@ async function serve(): Promise<void> {
       leases.setIdleMinutes(c.leaseIdleMinutes);
       passkeys.setHours(c.passkeyHours ?? DEFAULT_HOURS);
       if (changed.includes("leaseIdleMinutes") || changed.includes("passkeyHours")) hub.loginChanged();
-      if (changed.includes("brokerSessions") || changed.includes("roots") || changed.includes("vscodeArchive")) manager.emit("options_changed");
+      if (["brokerSessions", "roots", "vscodeArchive", "fileRoots"].some((k) => changed.includes(k))) manager.emit("options_changed");
       if (changed.includes("vscodeArchive")) manager.emit("changed");
       updates.configChanged(changed);
     },
@@ -231,6 +231,7 @@ function status(): void {
   console.log(`login:       ${user ? `${user.id} (set ${user.changedAt})` : "not set; run: ccrc passwd"}`);
   console.log(`remote use:  ${lease ? `${lease.device}, last active ${new Date(lease.lastSeen).toLocaleString()}` : "none"}`);
   console.log(`passkeys:    ${passkeysText(config.passkeyHours ?? DEFAULT_HOURS)}`);
+  console.log(`file roots:  ${(config.fileRoots ?? []).join(", ") || "(none; each session's own folders only)"}`);
   if (lockout.lockedUntil > Date.now()) console.log(`locked until ${new Date(lockout.lockedUntil).toLocaleString()}`);
 }
 

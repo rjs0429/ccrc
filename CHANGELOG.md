@@ -8,6 +8,28 @@ your version and the new one, and the lines under "Breaking" separately.
 
 ## [Unreleased]
 
+### Added
+
+- HTML files open as pages in the file viewer, from a link in a conversation, a link in another file or a page Claude
+  sent: with their styles, pictures and scripts, in a sandboxed frame that reaches nothing of the app (see "HTML
+  pages" in the security model). Links inside a page open over it, as in Markdown: another page drawn, Markdown at its
+  heading, a picture, a folder; back returns to the page before, and the swipe back works from the left edge.
+  `#links` scroll inside the page, and web links open in a new window. View and Raw switch as for Markdown, and
+  "Open in browser" shows the page full screen, where it can be zoomed. Pictures, scripts, styles and fonts from the
+  web stay blocked: a line under the header says how many, and "Load" lets them in for that page only.
+- A link to a folder, in a conversation or in a file, opens the folder's `index.html`, or else lists the folder:
+  folders first, with size and time changed, hidden and secret entries left out, 1,000 at most. An entry opens over
+  the list.
+- The config key `fileRoots` (default `[]`, set on the machine only): folders whose files the viewer opens from every
+  session, besides each session's own folders, such as an outputs folder kept next to the code. `/`, the home folder
+  and a folder holding it are refused, and secret files stay refused in them. The phone lists them in Account and
+  security; `ccrc status` and `ccrc setup` show them. A config without the key means none, so nothing is migrated.
+
+### Changed
+
+- A page Claude sent also opens the files beside it and below it (its folder), unless that folder holds the home
+  folder, and so do the links followed from it.
+
 ## [0.8.5] - 2026-11-01
 
 ### Changed
