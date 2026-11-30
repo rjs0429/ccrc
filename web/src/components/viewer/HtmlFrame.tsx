@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { VIEW_SANDBOX, type SentRef } from "../../../../broker/src/protocol.ts";
 import { ApiError, request } from "../../api.ts";
-import { Spinner } from "../ui.tsx";
+import { t } from "../../i18n/index.ts";
+import { Skeleton, SkeletonDoc, Spinner } from "../ui.tsx";
 
 // The page to view: by its path, or a file Claude sent by its call. `within`: the file Claude sent that a link to the
 // page was followed from, whose folder it may also read in.
@@ -93,24 +94,50 @@ export function useViewUrl(sessionId: string, doc: ViewDoc | undefined): { url?:
   return { ...state, again: () => again.current() };
 }
 
-// An HTML page in a sandboxed frame of its own origin ("null"), shown once it says it has come (or has loaded); only
-// its own messages are taken. A touch inside the frame never reaches the app, so a strip along the left edge keeps the
-// swipe back. Give each URL a frame of its own (key).
-export function HtmlFrame({ url, title, onMessage }: { url: string; title: string; onMessage: (m: FrameMessage) => void }) {
+// A page in outline, in the same place from the file's first read through the frame's loading.
+export function PageOutline({ className = "" }: { className?: string }) {
+  return (
+    <Skeleton label={t("파일을 불러오는 중…")} className={`pb-safe overflow-hidden px-safe-0 ${className}`}>
+      <div className="mx-auto max-w-3xl px-4 py-3">
+        <SkeletonDoc />
+      </div>
+    </Skeleton>
+  );
+}
+
+// A page that has said it came shows by then even while its pictures load; before its load it may still be waiting for a
+// stylesheet with its frame blank.
+const SHOW_BY_MS = 1000;
+
+// An HTML page in a sandboxed frame of its own origin ("null"), shown once it has loaded, in outline till then or under
+// a spinner when it loads `again`; only its own messages are taken. A touch inside the frame never reaches the app, so
+// a strip along the left edge keeps the swipe back. Give each URL a frame of its own (key).
+export function HtmlFrame({ url, title, again, onMessage }: { url: string; title: string; again?: boolean; onMessage: (m: FrameMessage) => void }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const handler = useRef(onMessage);
   handler.current = onMessage;
+  const [shown, setShown] = useState(false);
   const [ready, setReady] = useState(false);
+  // The frame is drawn under its cover for two frames first: one in another process may not have painted while hidden.
+  const show = () => {
+    setShown(true);
+    requestAnimationFrame(() => requestAnimationFrame(() => setReady(true)));
+  };
   useEffect(() => {
+    let timer: number | undefined;
     const on = (e: MessageEvent) => {
       if (!frame.current || e.source !== frame.current.contentWindow) return;
       const m = e.data as Partial<FrameMessage> | null;
       if (!m || typeof m !== "object" || !KINDS.has(String(m.ccrc))) return;
-      if (m.ccrc === "page" || m.ccrc === "error") setReady(true);
+      if (m.ccrc === "error") show();
+      else if (m.ccrc === "page") timer ??= window.setTimeout(show, SHOW_BY_MS);
       handler.current(m as FrameMessage);
     };
     window.addEventListener("message", on);
-    return () => window.removeEventListener("message", on);
+    return () => {
+      window.removeEventListener("message", on);
+      window.clearTimeout(timer);
+    };
   }, []);
   return (
     <div className={`pb-safe relative flex min-h-0 flex-1 flex-col px-safe-0 ${ready ? "bg-white" : ""}`} data-html-view>
@@ -120,14 +147,19 @@ export function HtmlFrame({ url, title, onMessage }: { url: string; title: strin
         title={title}
         sandbox={VIEW_SANDBOX}
         referrerPolicy="no-referrer"
-        onLoad={() => setReady(true)}
-        className={`min-h-0 w-full flex-1 border-0 bg-white [color-scheme:light] ${ready ? "" : "opacity-0"}`}
+        onLoad={show}
+        className={`min-h-0 w-full flex-1 border-0 bg-white [color-scheme:light] ${shown ? "" : "opacity-0"}`}
       />
-      {!ready && (
-        <div className="absolute inset-0 flex justify-center py-10 text-muted" aria-busy="true" data-page-loading>
-          <Spinner className="size-6" />
-        </div>
-      )}
+      {!ready &&
+        (again ? (
+          <div className="absolute inset-0 flex justify-center bg-bg py-10 text-muted" aria-busy="true" data-page-loading>
+            <Spinner className="size-6" />
+          </div>
+        ) : (
+          <div className="absolute inset-0 flex flex-col bg-bg" data-page-loading>
+            <PageOutline className="min-h-0 flex-1" />
+          </div>
+        ))}
       <div className="absolute inset-y-0 left-0 w-4" aria-hidden data-edge />
     </div>
   );

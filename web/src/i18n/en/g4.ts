@@ -174,6 +174,7 @@ export const g4: Record<string, string> = {
   "PDF 문서 · {size}": "PDF document · {size}",
   "미리 볼 수 없는 파일입니다 · {size}": "No preview for this file · {size}",
   "파일 보기": "File viewer",
+  "파일을 불러오는 중…": "Loading the file…",
   "이전 파일": "Previous file",
   보기: "View",
   정리: "Formatted",

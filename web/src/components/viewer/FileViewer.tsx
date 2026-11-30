@@ -6,10 +6,10 @@ import { shortPath, sizeText } from "../../labels.ts";
 import { dismissTop, useLayer } from "../../nav.ts";
 import { FileImages, FileLinks } from "../fileLinks.ts";
 import { Markdown } from "../Markdown.tsx";
-import { Icon, Spinner } from "../ui.tsx";
+import { Icon, Skeleton, SkeletonBlock, SkeletonDoc, SkeletonLine, SkeletonRows, SkeletonText, Spinner, screenRows } from "../ui.tsx";
 import { Zoomable } from "../Zoomable.tsx";
 import { FolderList } from "./FolderList.tsx";
-import { HtmlFrame, useViewUrl, type FrameMessage, type ViewDoc } from "./HtmlFrame.tsx";
+import { HtmlFrame, PageOutline, useViewUrl, type FrameMessage, type ViewDoc } from "./HtmlFrame.tsx";
 import { PREVIEW_MAX_BYTES, SENT_ERROR_TEXT, sentUrl } from "./sent.ts";
 import { htmlLines, languageOf, parseTable, slug } from "./text.ts";
 
@@ -148,6 +148,123 @@ function shown(p: string, cwd: string): string {
   return cwd && p.startsWith(`${cwd}/`) ? p.slice(cwd.length + 1) : shortPath(p);
 }
 
+type Shape = "text" | "doc" | "page" | "picture" | "folder" | "pdf";
+
+const PICTURE_EXT = new Set(["png", "jpg", "jpeg", "gif", "webp", "avif", "bmp", "ico", "heic", "svg"]);
+const TOGGLED_EXT = new Set(["md", "markdown", "mdx", "json", "csv", "tsv", "html", "htm"]);
+const LINE_SUFFIX = /:\d+(?::\d+)?(?:-\d+)?$/;
+const CODE_LINE_PX = 19;
+const FOLDER_ROW_PX = 60;
+
+// What a link will show, told from its name as the broker tells kinds (a link to a line opens the source), and whether
+// the header will have the view's toggles: the viewer holds that shape until the file comes.
+function outlineOf(href: string): { shape: Shape; toggles: boolean } {
+  const at = href.search(/[?#]/);
+  const name = at < 0 ? href : href.slice(0, at);
+  if (name.endsWith("/")) return { shape: "folder", toggles: false };
+  const lined = /#L?\d/i.test(href) || LINE_SUFFIX.test(name);
+  const base = (name.replace(LINE_SUFFIX, "").split("/").pop() ?? "").toLowerCase();
+  const dot = base.lastIndexOf(".");
+  const ext = dot > 0 ? base.slice(dot + 1) : "";
+  const toggles = TOGGLED_EXT.has(ext);
+  if (PICTURE_EXT.has(ext)) return { shape: "picture", toggles };
+  if (ext === "pdf") return { shape: "pdf", toggles };
+  if (!lined && (ext === "md" || ext === "markdown" || ext === "mdx")) return { shape: "doc", toggles };
+  if (!lined && (ext === "html" || ext === "htm")) return { shape: "page", toggles };
+  return { shape: "text", toggles };
+}
+
+// The path the header will show under the name, as the link reads before the broker resolves it; none for a file
+// Claude sent, which is known by its call.
+function linkPath(target: FileTarget, cwd: string): string | undefined {
+  if (target.sent) return undefined;
+  const p = target.href.split("#")[0].replace(LINE_SUFFIX, "");
+  if (p === "~" || p.startsWith("~/")) return p;
+  if (!p.startsWith("/") && !/^file:/i.test(p) && !(target.base ?? cwd)) return undefined;
+  const abs = imagePath(p, target.base ?? cwd);
+  return abs && shown(abs, cwd);
+}
+
+function PictureOutline() {
+  return (
+    <Skeleton label={t("파일을 불러오는 중…")} className="pb-safe pointer-events-none absolute inset-0 flex items-center justify-center px-safe-3 pt-3">
+      <SkeletonBlock className="size-full rounded-lg" />
+    </Skeleton>
+  );
+}
+
+// The file's place in outline, in the box and padding of what will be drawn there.
+function FileOutline({ shape }: { shape: Shape }) {
+  if (shape === "picture") return <PictureOutline />;
+  if (shape === "page") return <PageOutline className="min-h-0 flex-1" />;
+  if (shape === "pdf") {
+    return (
+      <Skeleton label={t("파일을 불러오는 중…")} className="flex flex-col items-center gap-3 px-4 py-10">
+        <SkeletonBlock className="size-10 rounded-lg" />
+        <SkeletonLine className="w-32 text-sm" />
+        <SkeletonBlock className="h-11 w-[4.5rem] rounded-xl" />
+      </Skeleton>
+    );
+  }
+  return (
+    <Skeleton label={t("파일을 불러오는 중…")} className="h-full overflow-hidden">
+      {shape === "doc" ? (
+        <div className="mx-auto max-w-3xl px-4 py-3">
+          <SkeletonDoc />
+        </div>
+      ) : shape === "folder" ? (
+        <SkeletonRows
+          count={screenRows(FOLDER_ROW_PX)}
+          row="flex items-center gap-3 border-b border-line px-safe-4 py-2.5"
+          lead={<SkeletonBlock className="size-5 shrink-0 rounded" />}
+          trail={<SkeletonBlock className="size-4 shrink-0 rounded" />}
+        />
+      ) : (
+        <div className="py-2 pr-4 pl-[calc(2ch+1.25rem)] font-mono text-[12.5px] leading-[1.55]">
+          <SkeletonText lines={screenRows(CODE_LINE_PX)} className="font-mono text-[12.5px] leading-[1.55]" ragged />
+        </div>
+      )}
+    </Skeleton>
+  );
+}
+
+function MetaOutline({ toggles }: { toggles: boolean }) {
+  return (
+    <Skeleton label="" className="flex items-center gap-x-3 px-safe-3 pb-2 text-xs short:pb-1.5">
+      <SkeletonLine className="w-12 text-xs" />
+      {toggles && <SkeletonBlock className="h-[26px] w-[5.5rem] rounded-lg" />}
+      <SkeletonLine className="ml-auto w-12 text-xs" />
+    </Skeleton>
+  );
+}
+
+// A picture holds its place in outline until it has loaded (or could not).
+function Picture({ url, name, onClose, dim }: { url: string; name: string; onClose: () => void; dim?: readonly RefObject<HTMLElement | null>[] }) {
+  const [ready, setReady] = useState(false);
+  const done = () => setReady(true);
+  return (
+    <>
+      <Zoomable
+        className="absolute inset-0"
+        pad="pb-safe px-safe-3 pt-3"
+        onClose={onClose}
+        dim={dim}
+        render={() => (
+          <img
+            src={url}
+            alt={name}
+            draggable={false}
+            onLoad={done}
+            onError={done}
+            className="max-h-full max-w-full rounded-lg bg-surface-2 object-contain [-webkit-touch-callout:default]"
+          />
+        )}
+      />
+      {!ready && <PictureOutline />}
+    </>
+  );
+}
+
 function CodeLines({ text, lang, line, endLine }: { text: string; lang?: string; line?: number; endLine?: number }) {
   const lines = useMemo(() => htmlLines(text, lang), [text, lang]);
   const last = endLine ?? line;
@@ -229,8 +346,9 @@ interface BodyProps {
   // A picture dragged down at 1x closes the file, and what dim holds fades as it goes.
   onDrop: () => void;
   dim?: readonly RefObject<HTMLElement | null>[];
-  // An HTML page's view URL, or why there is none, and what its frame says.
-  page: { url?: string; error?: string };
+  // An HTML page's view URL, or why there is none, whether it is the page shown before loading anew, and what its
+  // frame says.
+  page: { url?: string; error?: string; again: boolean };
   onFrame: (m: FrameMessage) => void;
   cwd: string;
 }
@@ -240,7 +358,8 @@ function Body({ view, raw, big, url, openUrl, onOpen, onLink, image, onDrop, dim
   if (view.kind === "folder") return <FolderList view={view} onOpen={(p) => onLink(pathHref(p))} />;
   if (view.kind === "html" && !raw) {
     if (page.error) return <LoadError error={page.error} where={shown(view.path, cwd)} />;
-    if (page.url) return <HtmlFrame key={page.url} url={page.url} title={view.name} onMessage={onFrame} />;
+    if (page.url) return <HtmlFrame key={page.url} url={page.url} title={view.name} again={page.again} onMessage={onFrame} />;
+    if (!page.again) return <PageOutline className="min-h-0 flex-1" />;
     return (
       <div className="flex justify-center py-10 text-muted">
         <Spinner className="size-6" />
@@ -256,20 +375,7 @@ function Body({ view, raw, big, url, openUrl, onOpen, onLink, image, onDrop, dim
       </div>
     );
   }
-  if (view.kind === "image") {
-    return (
-      <Zoomable
-        key={url}
-        className="absolute inset-0"
-        pad="pb-safe px-safe-3 pt-3"
-        onClose={onDrop}
-        dim={dim}
-        render={() => (
-          <img src={url} alt={view.name} draggable={false} className="max-h-full max-w-full rounded-lg bg-surface-2 object-contain [-webkit-touch-callout:default]" />
-        )}
-      />
-    );
-  }
+  if (view.kind === "image") return <Picture key={url} url={url} name={view.name} onClose={onDrop} dim={dim} />;
   if (view.kind === "pdf") {
     return (
       <div className="flex flex-col items-center gap-3 px-4 py-10 text-center">
@@ -444,6 +550,7 @@ export default function FileViewer({
   const page = {
     error: tooLarge ? "too_large" : (viewed.error ?? frameError),
     url: viewed.url && (view?.heading ? `${viewed.url}#${encodeURIComponent(view.heading)}` : viewed.url),
+    again: external || renewed.current,
   };
   const big = Boolean(sent) && view !== undefined && (view.kind === "image" || view.kind === "pdf") && view.size > PREVIEW_MAX_BYTES;
   const outside = ticket?.url ?? url;
@@ -460,6 +567,8 @@ export default function FileViewer({
   const toggles = view && view.text !== undefined && (view.kind === "markdown" || view.kind === "json" || view.kind === "csv" || view.kind === "tsv" || view.kind === "html");
   const picture = view?.kind === "image" && !big;
   const framed = view?.kind === "html" && !raw;
+  const outline = loaded ? undefined : outlineOf(current.href);
+  const guessed = loaded ? undefined : linkPath(current, cwd);
   const showing = framed && moved ? moved : view?.path;
   const title = (framed && moved ? moved.split("/").pop() : view?.name) ?? current.href.split(/[?#]/)[0].split("/").pop() ?? current.href;
 
@@ -483,6 +592,14 @@ export default function FileViewer({
                 {shown(showing, cwd)}
               </div>
             )}
+            {outline &&
+              (guessed ? (
+                <div className="line-clamp-2 font-mono text-[11.5px] break-all text-muted">{guessed}</div>
+              ) : (
+                <Skeleton label="">
+                  <SkeletonLine className="font-mono text-[11.5px]" width="60%" />
+                </Skeleton>
+              ))}
           </div>
           <button onClick={dismiss} aria-label={t("닫기")} className="rounded-lg p-2">
             <Icon.x />
@@ -520,6 +637,7 @@ export default function FileViewer({
             )}
           </div>
         )}
+        {outline && <MetaOutline toggles={outline.toggles} />}
         {framed && blocked && blocked.n > 0 && !external && (
           <div className="flex items-start gap-3 border-t border-line bg-surface-2 px-safe-3 py-1.5 text-xs" data-blocked>
             <span className="min-w-0 flex-1 text-muted short:truncate">
@@ -549,13 +667,15 @@ export default function FileViewer({
       </header>
       <div
         ref={scroller}
-        className={picture ? "relative min-h-0 flex-1" : framed ? "flex min-h-0 flex-1 flex-col" : "pb-safe flex-1 overflow-auto overscroll-contain px-safe-0"}
+        className={
+          picture || outline?.shape === "picture"
+            ? "relative min-h-0 flex-1"
+            : framed || outline?.shape === "page"
+              ? "flex min-h-0 flex-1 flex-col"
+              : "pb-safe flex-1 overflow-auto overscroll-contain px-safe-0"
+        }
       >
-        {!loaded && (
-          <div className="flex justify-center py-10 text-muted">
-            <Spinner className="size-6" />
-          </div>
-        )}
+        {outline && <FileOutline shape={outline.shape} />}
         {loaded && "error" in loaded && <LoadError error={loaded.error} sent={Boolean(sent)} where={loaded.path ? shown(loaded.path, cwd) : current.href} />}
         {view && (
           <Body

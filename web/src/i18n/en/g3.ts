@@ -1,4 +1,5 @@
 export const g3: Record<string, string> = {
+  "대화를 불러오는 중…": "Loading the conversation…",
   "이전 대화를 불러오는 중…": "Loading earlier conversation…",
   "중간 대화를 불러오는 중…": "Loading the conversation in between…",
   "이전 대화를 불러오지 못했습니다": "Couldn't load earlier conversation",

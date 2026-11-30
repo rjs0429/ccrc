@@ -217,20 +217,39 @@ export function SkeletonRows({
   );
 }
 
-// Lines of running text in the font size and line height `className` gives; the last one ends short.
-export function SkeletonText({ lines = 3, className = "text-[15px]", last = "62%" }: { lines?: number; className?: string; last?: string }) {
+// Lines of running text in the font size and line height `className` gives; the last one ends short. Ragged lines end
+// each at its own length, as code does.
+export function SkeletonText({ lines = 3, className = "text-[15px]", last = "62%", ragged }: { lines?: number; className?: string; last?: string; ragged?: boolean }) {
   return (
     <div aria-hidden>
       {Array.from({ length: lines }, (_, n) => (
-        <SkeletonLine key={n} className={className} width={n === lines - 1 ? last : TEXT[n % TEXT.length]} />
+        <SkeletonLine key={n} className={className} width={ragged ? skeletonWidth(n) : n === lines - 1 ? last : TEXT[n % TEXT.length]} />
       ))}
     </div>
   );
 }
 
+// A document as Markdown draws it (.md, in its font size): a title, then paragraphs down the screen.
+export function SkeletonDoc({ className = "text-[15px]" }: { className?: string }) {
+  return (
+    <div className={className} aria-hidden>
+      <SkeletonLine className="mt-[1.1em] text-[1.25em] leading-[1.35]" width="48%" />
+      {Array.from({ length: screenRows(DOC_PARAGRAPH_PX) }, (_, n) => (
+        <div key={n} className="mt-[0.7em]">
+          <SkeletonText lines={3 + (n % 2)} className="leading-[1.65]" last={skeletonWidth(n + 1)} />
+        </div>
+      ))}
+    </div>
+  );
+}
+const DOC_PARAGRAPH_PX = 100;
+
+// A turn of the conversation outline: a bubble and an answer of three or four lines, with their times.
+const TURN_PX = 200;
+
 // A conversation as the chat draws it in its column (space-y-4): each turn the user's one-line bubble on the right, then
-// Claude's answer in lines of text, each with the line of its time under it.
-export function SkeletonBubbles({ count = 2, answer = 3 }: { count?: number; answer?: number }) {
+// Claude's answer in lines of text, each with the line of its time under it; a screenful of turns unless `count` says.
+export function SkeletonBubbles({ count = screenRows(TURN_PX), answer = 3 }: { count?: number; answer?: number }) {
   return (
     <div className="space-y-4" aria-hidden>
       {Array.from({ length: count }, (_, n) => (
