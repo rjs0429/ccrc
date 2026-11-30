@@ -33,7 +33,7 @@ import { agentMap } from "../components/agents/tree.ts";
 import { ThreadSheet, type ShownThread } from "../components/sheets/Thread.tsx";
 import { UsageSheet } from "../components/sheets/Usage.tsx";
 import { WorktreeSheet } from "../components/sheets/Worktree.tsx";
-import { Choice, Icon, Sheet, Spinner, Tile, Tiles } from "../components/ui.tsx";
+import { Choice, Icon, Sheet, Skeleton, SkeletonBubbles, Spinner, Tile, Tiles } from "../components/ui.tsx";
 import { FileLinks, FileRoots } from "../components/fileLinks.ts";
 import { dayLines, streamLine } from "../components/stamps.ts";
 import { selectedIn } from "../components/streamSelection.ts";
@@ -1672,12 +1672,13 @@ export function Chat({ sessionId }: { sessionId: string }) {
         >
           <FileLinks.Provider value={openFile}>
             <FileRoots.Provider value={roots}>
-              {/* The bottom keeps 16px on short screens too: the tap target of the last message's or reply's ⋯ reaches that far. */}
-              <div ref={contentRef} className="mx-auto max-w-3xl space-y-4 px-4 py-4 short:pt-3">
+              {/* The bottom keeps 16px on short screens too: the tap target of the last message's or reply's ⋯ reaches that far.
+                  Until the conversation comes its outline stands down at the input, clipped at the top, so the list cannot scroll. */}
+              <div ref={contentRef} className={`mx-auto max-w-3xl space-y-4 px-4 py-4 short:pt-3 ${chat?.loaded ? "" : "flex h-full flex-col justify-end overflow-hidden"}`}>
                 {!chat?.loaded && (
-                  <div className="flex justify-center py-10 text-muted">
-                    <Spinner className="size-6" />
-                  </div>
+                  <Skeleton label={t("대화를 불러오는 중…")}>
+                    <SkeletonBubbles />
+                  </Skeleton>
                 )}
                 {chat?.loaded && chat.hasMore && (
                   <PartLoader part="earlier" loading={chat.loading === "earlier"} failed={chat.failed === "earlier"} onLoad={() => void loadMore(sessionId, "earlier", canJoin)} />

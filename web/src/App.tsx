@@ -88,8 +88,6 @@ function BuildBand() {
 }
 
 const SCREEN_HEAD = "flex items-center gap-1 px-safe-2 py-2 short:py-0.5";
-// A turn of the conversation outline: a bubble and an answer of three or four lines, with their times.
-const TURN_PX = 200;
 const SETTING_ROW_PX = 48;
 
 function HeadButton() {
@@ -117,7 +115,7 @@ function ChatLoading() {
       </header>
       <main className="flex min-h-0 flex-1 flex-col justify-end overflow-hidden px-safe-0">
         <div className="mx-auto w-full max-w-3xl px-4 py-4 short:pt-3">
-          <SkeletonBubbles count={screenRows(TURN_PX)} />
+          <SkeletonBubbles />
         </div>
       </main>
       <div className="pb-safe border-t border-line bg-bg px-safe-3 pt-2 short:pt-1">

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { VIEW_SANDBOX, type SentRef } from "../../../../broker/src/protocol.ts";
 import { ApiError, request } from "../../api.ts";
-import { Spinner } from "../ui.tsx";
+import { t } from "../../i18n/index.ts";
+import { Skeleton, SkeletonDoc, Spinner } from "../ui.tsx";
 
 // The page to view: by its path, or a file Claude sent by its call. `within`: the file Claude sent that a link to the
 // page was followed from, whose folder it may also read in.
@@ -93,10 +94,21 @@ export function useViewUrl(sessionId: string, doc: ViewDoc | undefined): { url?:
   return { ...state, again: () => again.current() };
 }
 
-// An HTML page in a sandboxed frame of its own origin ("null"), shown once it says it has come (or has loaded); only
-// its own messages are taken. A touch inside the frame never reaches the app, so a strip along the left edge keeps the
-// swipe back. Give each URL a frame of its own (key).
-export function HtmlFrame({ url, title, onMessage }: { url: string; title: string; onMessage: (m: FrameMessage) => void }) {
+// A page in outline, in the same place from the file's first read through the frame's loading.
+export function PageOutline({ className = "" }: { className?: string }) {
+  return (
+    <Skeleton label={t("파일을 불러오는 중…")} className={`pb-safe overflow-hidden px-safe-0 ${className}`}>
+      <div className="mx-auto max-w-3xl px-4 py-3">
+        <SkeletonDoc />
+      </div>
+    </Skeleton>
+  );
+}
+
+// An HTML page in a sandboxed frame of its own origin ("null"), shown once it says it has come (or has loaded), in
+// outline till then or under a spinner when it loads `again`; only its own messages are taken. A touch inside the frame
+// never reaches the app, so a strip along the left edge keeps the swipe back. Give each URL a frame of its own (key).
+export function HtmlFrame({ url, title, again, onMessage }: { url: string; title: string; again?: boolean; onMessage: (m: FrameMessage) => void }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const handler = useRef(onMessage);
   handler.current = onMessage;
@@ -123,11 +135,16 @@ export function HtmlFrame({ url, title, onMessage }: { url: string; title: strin
         onLoad={() => setReady(true)}
         className={`min-h-0 w-full flex-1 border-0 bg-white [color-scheme:light] ${ready ? "" : "opacity-0"}`}
       />
-      {!ready && (
-        <div className="absolute inset-0 flex justify-center py-10 text-muted" aria-busy="true" data-page-loading>
-          <Spinner className="size-6" />
-        </div>
-      )}
+      {!ready &&
+        (again ? (
+          <div className="absolute inset-0 flex justify-center py-10 text-muted" aria-busy="true" data-page-loading>
+            <Spinner className="size-6" />
+          </div>
+        ) : (
+          <div className="absolute inset-0 flex flex-col" data-page-loading>
+            <PageOutline className="min-h-0 flex-1" />
+          </div>
+        ))}
       <div className="absolute inset-y-0 left-0 w-4" aria-hidden data-edge />
     </div>
   );

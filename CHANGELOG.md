@@ -69,6 +69,11 @@ your version and the new one, and the lines under "Breaking" separately.
   when the answer comes within a fifth of a second, Reduce Motion leaves the outline still with no light, and what
   comes takes the outline's place without moving the screen. Saving, starting and checking still show a spinner in
   their button.
+- A conversation opening draws its outline down at the input, where its last messages come in, going on from the app's
+  first screen without a gap. A file opening in the viewer is drawn in the shape of what it holds: lines for text and
+  code, a title and paragraphs for Markdown and an HTML page (through the page's loading too), the picture's box until
+  the picture has come, with the header's size, toggles and path already in place. As before, a conversation asked for
+  again keeps its messages on screen, and a page loaded again with its web pictures shows a spinner.
 - Settings pulled down to refresh keep showing their notifications, passkeys, activity and compatibility check until
   the new state comes.
 
