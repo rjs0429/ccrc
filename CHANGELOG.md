@@ -8,6 +8,17 @@ your version and the new one, and the lines under "Breaking" separately.
 
 ## [Unreleased]
 
+### Fixed
+
+- On iPhone (iOS 27), scrolling up a long conversation while its earlier part loaded could throw the list far up into
+  that part, and an app reopened from the background could slip from the bottom back to where it stood before. The
+  part now goes in only once the list has stood still, and when iOS puts back a place the app had set, the list goes
+  back to what you were reading or to the bottom, unless you have moved it yourself.
+- With the keyboard up, scrolling a conversation could move the composer behind the keyboard. The conversation now
+  fills the area above the keyboard, header and composer included, as a new session does.
+- The service log's line for a conversation that moved by itself also tells the page's scroll and the visible area, and
+  whether the list went back; a field that stays out of view with the keyboard up gets a line too.
+
 ## [0.8.5] - 2026-11-01
 
 ### Changed

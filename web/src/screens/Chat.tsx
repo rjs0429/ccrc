@@ -41,7 +41,7 @@ import type { FileTarget } from "../components/viewer/FileViewer.tsx";
 import { brokerSessionsBlocked, closedText, errorText, hostLabel, inboxNotes, sessionTitle, shortPath } from "../labels.ts";
 import { api } from "../api.ts";
 import { nav, useLayerState } from "../nav.ts";
-import { call, composerInsert, dropParked, focusDone, getState, joinParked, listMoved, loadMore, onReading, openAt, openSettingsFrom, refreshChat, requestShown, send, sendMessage, toast, useApp } from "../state.ts";
+import { call, composerInsert, dropParked, fieldHidden, focusDone, getState, joinParked, listMoved, loadMore, onReading, openAt, openSettingsFrom, parkedFor, refreshChat, requestShown, send, sendMessage, toast, useApp, type ListMoved } from "../state.ts";
 import { withEarlier } from "../chatItems.ts";
 import { markShown, newest, type PeerSent } from "../peerSent.ts";
 import { takeSent } from "../sentPreviews.ts";
@@ -91,8 +91,31 @@ const LOAD_SCREENS = 1.5;
 const TOUCH_MS = 600;
 // The user's scroll ends once no finger is on the list and it has not scrolled for this long.
 const REST_MS = 150;
+// A loaded part goes in only once the list has stood still this long but for the page's own writes: iOS may still carry a
+// fling whose positions have stopped reaching the page, and a write of the position then is undone.
+const STILL_MS = 400;
+// iOS may put its own scroll view's place back over a write of the list's position: after a part went in before what is
+// read, within UNDO_JOIN_MS, or after a snapshot took the list to the bottom, within UNDO_SNAPSHOT_MS. A move by itself
+// back near where the list stood before such a write (UNDO_PX, or a quarter of the write) is undone once the list has
+// stood still BACK_STILL_MS, at most BACK_MAX times; the record of it waits BACK_LOOK_MS after for whether it held.
+const UNDO_JOIN_MS = 1000;
+const UNDO_SNAPSHOT_MS = 5000;
+const UNDO_PX = 160;
+const BACK_STILL_MS = 200;
+const BACK_WAIT_MS = 4000;
+const BACK_MAX = 3;
+const BACK_LOOK_MS = 800;
+// The field typed into further than this out of the visible area for FIELD_HIDDEN_MS while the keyboard is up is recorded.
+const FIELD_SLACK_PX = 8;
+const FIELD_HIDDEN_MS = 300;
 const gapBelow = (el: HTMLElement) => el.scrollHeight - el.scrollTop - el.clientHeight;
 const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+const keyboardUp = () => document.documentElement.hasAttribute("data-keyboard");
+// The page's own scroll and the visible area's top and height, which iOS moves about its keyboard.
+const pageNow = (): number[] => {
+  const vv = window.visualViewport;
+  return [Math.round(window.scrollY), Math.round(vv?.offsetTop ?? 0), Math.round(vv?.height ?? window.innerHeight)];
+};
 const fingersOn = (el: Element | null, touches: TouchList) => [...touches].filter((t) => el?.contains(t.target as Node)).length;
 // A viewer an item opens over the page through a portal (a photo, a sent file) hands its React events up through the
 // item; its touches, wheel and keys are not the list's.
@@ -240,6 +263,7 @@ export function Chat({ sessionId }: { sessionId: string }) {
     sideAsked.current = false;
     setSide({ question, typed });
   };
+  const rootRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
@@ -308,6 +332,17 @@ export function Chat({ sessionId }: { sessionId: string }) {
   // Where the list stood at the last frame looked at, for the record of a move it made by itself.
   const placed = useRef<{ id?: string; top: number; scroll: number; height: number; gap: number; items: number; flags: string } | null>(null);
   const look = useRef(0);
+  // When the list last moved but for the page's own writes and smooth scrolls.
+  const stirAt = useRef(-Infinity);
+  const joinTimer = useRef<number | undefined>(undefined);
+  // The place a write iOS may undo gave the list: an item (id) that many px below the list's top, or the bottom (no id),
+  // with the list's sizes then, where it stood before the write (from) and how far the write took it, until when an undo
+  // is looked for.
+  const place = useRef<{ id?: string; top: number; height: number; view: number; from: number; size: number; until: number; tries: number } | null>(null);
+  const backTimer = useRef<number | undefined>(undefined);
+  const reportTimer = useRef<number | undefined>(undefined);
+  // The record of a move away from that place, sent once it is known whether going back held.
+  const owedReport = useRef<ListMoved | null>(null);
 
   const movedFor = (why: string) => {
     movedBy.current = { why, at: performance.now() };
@@ -336,34 +371,170 @@ export function Chat({ sessionId }: { sessionId: string }) {
 
   // What is in view moving more than a screen from one frame to the next by nothing the user did or asked for (their
   // scroll, the jump button, a tap on the status bar, a message sent) goes to the broker's log, with what moved it, its
-  // place and size before and after and what happened lately. Following what comes at the end is no such move.
+  // place and size before and after, the page's scroll and visible area and what happened lately. Following what comes
+  // at the end is no such move. A move away from the page's place waits for whether going back held.
   const watchMove = () => {
     const el = listRef.current;
     if (!el?.clientHeight) return;
     const box = el.getBoundingClientRect();
     const row = firstRow();
     const flag = (k: string, on: boolean) => (on ? k : "");
-    const flags = [flag("pinned", pinned.current), flag("stick", stick.current), flag("glide", glide.current), flag("rise", Boolean(rising.current)), flag("scroll", scrolling.current), flag("finger", fingers.current > 0), flag("select", reading.current)];
+    const flags = [flag("pinned", pinned.current), flag("stick", stick.current), flag("glide", glide.current), flag("rise", Boolean(rising.current)), flag("scroll", scrolling.current), flag("finger", fingers.current > 0), flag("select", reading.current), flag("keyboard", keyboardUp())];
     const was = placed.current;
     const now = { id: row?.dataset.item, top: row ? row.getBoundingClientRect().top - box.top : 0, scroll: el.scrollTop, height: el.scrollHeight, gap: gapBelow(el), items: shownCount.current, flags: flags.filter(Boolean).join(" ") };
     placed.current = now;
     const at = performance.now();
     const by = movedBy.current && at - movedBy.current.at < 1000 ? movedBy.current.why : undefined;
-    if (!was || turning.current || rising.current || glide.current || at - askedAt.current < ASKED_MS || (scrolling.current && scrolled.current)) return;
+    const back = leftPlace(at);
+    if (!was || by === "back" || turning.current || rising.current || glide.current || at - askedAt.current < ASKED_MS || (scrolling.current && scrolled.current)) return;
     if (was.gap < NEAR_BOTTOM_PX && now.gap < NEAR_BOTTOM_PX) return;
     const same = was.id ? el.querySelector<HTMLElement>(`[data-item="${CSS.escape(was.id)}"]`) : null;
     const toEnd = same ? was.top - (same.getBoundingClientRect().top - box.top) : was.gap - now.gap;
     if (Math.abs(toEnd) <= el.clientHeight) return;
-    listMoved({
+    const report: ListMoved = {
       why: by ?? (now.height < was.height - el.clientHeight ? "shrink" : "browser"),
       moved: Math.round(toEnd),
       top: [Math.round(was.scroll), Math.round(now.scroll)],
       height: [Math.round(was.height), Math.round(now.height)],
       items: [was.items, now.items],
       view: Math.round(el.clientHeight),
+      page: pageNow(),
       flags: was.flags,
       trail: trail(),
-    });
+    };
+    if (!back) listMoved(report);
+    else owedReport.current ??= report;
+  };
+
+  // How far the list stands from the page's place: px the item is below where it was put, or the gap below the list.
+  const offPlace = (p: NonNullable<typeof place.current>): number | undefined => {
+    const el = listRef.current;
+    if (!el) return undefined;
+    if (p.id === undefined) return gapBelow(el);
+    const row = el.querySelector(`[data-item="${CSS.escape(p.id)}"]`);
+    return row ? row.getBoundingClientRect().top - el.getBoundingClientRect().top - p.top : undefined;
+  };
+  const awayFrom = (p: NonNullable<typeof place.current>, off: number) => (p.id === undefined ? off > NEAR_BOTTOM_PX : Math.abs(off) > (listRef.current?.clientHeight ?? 0) / 2);
+
+  // The page wrote the list's position (why), from where it stood. A part that went in, or a snapshot that took the list
+  // to the bottom, moving it half a screen or more is looked after: at the bottom, or with the item at the top of view
+  // where it is now. Any other write keeps a bottom looked after while it stays the bottom.
+  const setPlace = (why: string, from: number) => {
+    const el = listRef.current;
+    if (!el?.clientHeight) return;
+    const at = performance.now();
+    const size = Math.abs(el.scrollTop - from);
+    const bottom = gapBelow(el) < PIN_PX;
+    const row = bottom ? undefined : firstRow();
+    const now = { ...(row ? { id: row.dataset.item, top: row.getBoundingClientRect().top - el.getBoundingClientRect().top } : { top: 0 }), height: el.scrollHeight, view: el.clientHeight };
+    const p = place.current;
+    if ((why === "join" || (why === "snapshot" && bottom)) && size >= el.clientHeight / 2)
+      place.current = { ...now, from, size, until: at + (why === "join" ? UNDO_JOIN_MS : UNDO_SNAPSHOT_MS), tries: p?.tries ?? 0 };
+    else if (p && bottom && p.id === undefined && (at <= p.until || backTimer.current !== undefined)) place.current = { ...p, ...now };
+    else return dropPlace();
+    if (backTimer.current === undefined) return;
+    clearTimeout(backTimer.current);
+    backTimer.current = undefined;
+    clearTimeout(reportTimer.current);
+    reportTimer.current = window.setTimeout(() => sendOwed(true), BACK_LOOK_MS);
+  };
+
+  const dropPlace = () => {
+    place.current = null;
+    clearTimeout(backTimer.current);
+    backTimer.current = undefined;
+    if (owedReport.current) sendOwed();
+  };
+
+  // The record owed for a move away from the page's place, with how often the list went back and, once looked at a while
+  // after (later), whether it stood at the page's place then.
+  const sendOwed = (later = false) => {
+    clearTimeout(reportTimer.current);
+    reportTimer.current = undefined;
+    const r = owedReport.current;
+    owedReport.current = null;
+    if (!r) return;
+    const p = place.current;
+    const off = p && later ? offPlace(p) : undefined;
+    const kept = r.kept ?? (p && off !== undefined ? !awayFrom(p, off) : undefined);
+    listMoved({ ...r, back: r.back ?? 0, ...(kept === undefined ? {} : { kept }), trail: trail() });
+  };
+
+  // True when the list has left the page's place by itself (no finger, scroll, smooth scroll or turn) with its sizes as
+  // they were, back near where it stood before the write: it goes back once it has stood still. Any other move is let be.
+  // A change of size is the page's to place: an item's place is taken anew from where it is, the bottom is kept only
+  // while the list is there.
+  const leftPlace = (at: number): boolean => {
+    const p = place.current;
+    const el = listRef.current;
+    if (!p || !el) return false;
+    if (backTimer.current !== undefined) return true;
+    if (at > p.until) {
+      place.current = null;
+      return false;
+    }
+    if (turning.current || rising.current || glide.current || fingers.current || scrolling.current) return false;
+    const off = offPlace(p);
+    if (off === undefined) {
+      place.current = null;
+      return false;
+    }
+    if (Math.abs(el.scrollHeight - p.height) > 0.5 || Math.abs(el.clientHeight - p.view) > 0.5) {
+      if (p.id === undefined && off >= PIN_PX) place.current = null;
+      else place.current = { ...p, top: p.top + (p.id === undefined ? 0 : off), height: el.scrollHeight, view: el.clientHeight };
+      return false;
+    }
+    if (!awayFrom(p, off)) return false;
+    if (Math.abs(el.scrollTop - p.from) > Math.max(UNDO_PX, p.size / 4)) {
+      place.current = null;
+      return false;
+    }
+    if (p.tries >= BACK_MAX) {
+      place.current = null;
+      if (owedReport.current) {
+        owedReport.current.kept = false;
+        sendOwed();
+      }
+      return false;
+    }
+    note("left", off);
+    backTimer.current = window.setTimeout(goBack, BACK_STILL_MS);
+    return true;
+  };
+
+  const goBack = () => {
+    backTimer.current = undefined;
+    const el = listRef.current;
+    const p = place.current;
+    if (!el || !p) return sendOwed();
+    const at = performance.now();
+    const quiet = at - stirAt.current;
+    if (at - p.until > BACK_WAIT_MS) return dropPlace();
+    if (quiet < BACK_STILL_MS || scrolling.current || rising.current || glide.current || turning.current) {
+      backTimer.current = window.setTimeout(goBack, Math.max(50, BACK_STILL_MS - quiet));
+      return;
+    }
+    const off = offPlace(p);
+    if (off === undefined) return dropPlace();
+    if (awayFrom(p, off)) {
+      p.tries++;
+      if (owedReport.current) owedReport.current.back = p.tries;
+      movedFor("back");
+      note("back", off);
+      if (p.id === undefined) {
+        el.scrollTop = el.scrollHeight;
+        pinned.current = true;
+        follow(true);
+      } else {
+        el.scrollTop = el.scrollTop + off;
+        pinned.current = gapBelow(el) < PIN_PX;
+      }
+      lastTop.current = el.scrollTop;
+      seenGap.current = gapBelow(el);
+      takeAnchor();
+    }
+    clearTimeout(reportTimer.current);
+    reportTimer.current = window.setTimeout(() => sendOwed(true), BACK_LOOK_MS);
   };
   const lookSoon = () => {
     look.current ||= requestAnimationFrame(() => {
@@ -427,6 +598,7 @@ export function Chat({ sessionId }: { sessionId: string }) {
     pinned.current = gapBelow(el) < PIN_PX;
     follow(pinned.current);
     takeAnchor();
+    dropPlace();
     toast(t("대화가 바뀌었습니다"));
   };
 
@@ -541,12 +713,14 @@ export function Chat({ sessionId }: { sessionId: string }) {
     const el = listRef.current;
     if (!el) return;
     if (glide.current) return glideDown();
+    const from = el.scrollTop;
     if (gapBelow(el) > 0.5) {
       movedFor(why);
       el.scrollTop = el.scrollHeight;
     }
     lastTop.current = el.scrollTop;
     pinned.current = true;
+    setPlace(why, from);
   };
 
   // Starts the smooth scroll to the bottom unless one is under way.
@@ -628,6 +802,7 @@ export function Chat({ sessionId }: { sessionId: string }) {
     clearTimeout(riseTimer.current);
     unread();
     dropParked(sessionId);
+    dropPlace();
   };
 
   const jump = () => {
@@ -681,6 +856,7 @@ export function Chat({ sessionId }: { sessionId: string }) {
     rising.current = { at: performance.now(), top: el.scrollTop, moved: false };
     pinned.current = false;
     follow(false);
+    dropPlace();
     note("rise");
     movedFor("rise");
     glideTop(el);
@@ -689,18 +865,35 @@ export function Chat({ sessionId }: { sessionId: string }) {
   };
   useToTop(rise);
 
-  // A touch or key on an item keeps that item in place while what it opens changes the list.
+  // A touch or key on an item keeps that item in place while what it opens changes the list; the user moves it from then.
   const touch = (e: React.SyntheticEvent) => {
     touched.current = performance.now();
+    dropPlace();
     takeAnchor((e.target as HTMLElement).closest<HTMLElement>("[data-item]"));
   };
 
-  // A loaded part goes in only while the list rests, from where the user is reading then, even at the bottom; not while
-  // the user scrolls it or a smooth scroll of its own runs.
+  const still = () => performance.now() - stirAt.current >= STILL_MS;
+  const joinSoon = () => {
+    clearTimeout(joinTimer.current);
+    joinTimer.current = window.setTimeout(
+      () => {
+        joinTimer.current = undefined;
+        if (!scrolling.current && !rising.current && !glide.current) joinWaiting();
+      },
+      Math.max(50, STILL_MS - (performance.now() - stirAt.current)),
+    );
+  };
+
+  // A loaded part goes in only while the list rests and has stood still, from where the user is reading then, even at
+  // the bottom; not while the user scrolls it or a smooth scroll of its own runs.
   const canJoin = () => {
     const el = listRef.current;
     if (!el || scrolling.current || rising.current || glide.current) return false;
     catchUp();
+    if (!still()) {
+      joinSoon();
+      return false;
+    }
     takeAnchor();
     joining.current = gapBelow(el);
     note("join");
@@ -713,6 +906,10 @@ export function Chat({ sessionId }: { sessionId: string }) {
     const el = listRef.current;
     if (!el) return false;
     catchUp();
+    if (!still() && parkedFor(sessionId)) {
+      joinSoon();
+      return true;
+    }
     takeAnchor();
     joining.current = gapBelow(el);
     if (joinParked(sessionId)) {
@@ -733,6 +930,7 @@ export function Chat({ sessionId }: { sessionId: string }) {
     const byEnd = Math.max(0, el.scrollHeight - el.clientHeight - gap);
     const byItem = anchorTop();
     const top = byItem !== undefined && Math.abs(byItem - byEnd) <= el.clientHeight ? byItem : byEnd;
+    const from = el.scrollTop;
     if (Math.abs(el.scrollTop - top) > 0.5) {
       movedFor("join");
       note(top === byEnd && byItem !== undefined && Math.abs(byItem - byEnd) > 0.5 ? "join-end" : "join-keep", top - el.scrollTop);
@@ -741,6 +939,7 @@ export function Chat({ sessionId }: { sessionId: string }) {
     lastTop.current = el.scrollTop;
     if (!reading.current) pinned.current = gapBelow(el) < PIN_PX;
     takeAnchor();
+    setPlace("join", from);
   };
 
   // Loads the part before the list, or the next one of its gap, as it nears the view. retry: the part before the list
@@ -767,6 +966,7 @@ export function Chat({ sessionId }: { sessionId: string }) {
       if (scrolling.current && Math.abs(el.scrollTop - seenAt.current.top) > FLING_PX_MS * dt) movedAt.current = now;
       seenAt.current = { at: now, top: el.scrollTop };
     }
+    if (Math.abs(el.scrollTop - lastTop.current) > 0.5 && !glide.current && !rising.current) stirAt.current = now;
     lastTop.current = el.scrollTop;
     if (!rising.current) {
       pinned.current = gap < PIN_PX || (pinned.current && !up);
@@ -814,6 +1014,7 @@ export function Chat({ sessionId }: { sessionId: string }) {
     if (now === reading.current) return;
     reading.current = now;
     note(now ? "select" : "unselect");
+    if (now) dropPlace();
     if (scrolling.current) return;
     if (now) {
       paused.current = pinned.current;
@@ -841,6 +1042,7 @@ export function Chat({ sessionId }: { sessionId: string }) {
   };
 
   const startScroll = (touch = false) => {
+    dropPlace();
     if (!scrolling.current) {
       scrolled.current = false;
       paused.current = pinned.current;
@@ -1164,7 +1366,10 @@ export function Chat({ sessionId }: { sessionId: string }) {
       } else if (glide.current || (pinned.current && nearEnd() && !reading.current)) {
         toBottom("snapshot");
         follow(true);
-      } else if (!keepAnchor(true)) lost(before);
+      } else {
+        dropPlace();
+        if (!keepAnchor(true)) lost(before);
+      }
       loadParts(false);
       return;
     }
@@ -1204,6 +1409,7 @@ export function Chat({ sessionId }: { sessionId: string }) {
     const el = listRef.current;
     if (!el?.clientHeight) return;
     turning.current = true;
+    dropPlace();
     clearTimeout(turnTimer.current);
     turnTimer.current = window.setTimeout(() => {
       turning.current = false;
@@ -1262,6 +1468,60 @@ export function Chat({ sessionId }: { sessionId: string }) {
       clearTimeout(riseTimer.current);
       clearTimeout(glideTimer.current);
       clearTimeout(holdTimer.current);
+      clearTimeout(joinTimer.current);
+      clearTimeout(backTimer.current);
+      clearTimeout(reportTimer.current);
+    };
+  }, []);
+
+  // The field typed into here standing out of the visible area with the keyboard up for FIELD_HIDDEN_MS goes to the
+  // broker's log, once while it keeps the focus.
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    let timer: number | undefined;
+    let told: Element | null = null;
+    const off = (): { field: HTMLElement; off: number } | undefined => {
+      const field = document.activeElement;
+      if (!keyboardUp() || !(field instanceof HTMLElement) || !field.matches("textarea, input") || !rootRef.current?.contains(field) || field.closest('[role="dialog"]'))
+        return undefined;
+      const r = field.getBoundingClientRect();
+      const bottom = vv.offsetTop + vv.height;
+      if (r.bottom > bottom + FIELD_SLACK_PX) return { field, off: r.bottom - bottom };
+      if (r.bottom < vv.offsetTop - FIELD_SLACK_PX) return { field, off: r.bottom - vv.offsetTop };
+      return undefined;
+    };
+    const tell = () => {
+      timer = undefined;
+      const o = off();
+      if (!o || o.field === told) return;
+      told = o.field;
+      fieldHidden({
+        why: o.field.tagName.toLowerCase(),
+        off: Math.round(o.off),
+        page: pageNow(),
+        view: Math.round(listRef.current?.clientHeight ?? 0),
+        flags: [scrolling.current ? "scroll" : "", fingers.current ? "finger" : "", pinned.current ? "pinned" : ""].filter(Boolean).join(" "),
+        trail: trail(),
+      });
+    };
+    const check = () => {
+      if (document.activeElement !== told) told = null;
+      if (!off()) {
+        clearTimeout(timer);
+        timer = undefined;
+      } else timer ??= window.setTimeout(tell, FIELD_HIDDEN_MS);
+    };
+    vv.addEventListener("resize", check);
+    vv.addEventListener("scroll", check);
+    window.addEventListener("scroll", check, { passive: true });
+    document.addEventListener("focusin", check);
+    return () => {
+      clearTimeout(timer);
+      vv.removeEventListener("resize", check);
+      vv.removeEventListener("scroll", check);
+      window.removeEventListener("scroll", check);
+      document.removeEventListener("focusin", check);
     };
   }, []);
 
@@ -1329,8 +1589,9 @@ export function Chat({ sessionId }: { sessionId: string }) {
           ? brokerOff
           : undefined;
 
+  // With the keyboard up the screen fills the visible area, whatever iOS does with the page's scroll under it.
   return (
-    <div className="flex h-dvh flex-col">
+    <div ref={rootRef} className="flex h-dvh flex-col keyboard:fixed keyboard:inset-x-0 keyboard:top-(--vv-top) keyboard:h-(--vv-height)">
       <header className="screen-header pt-safe border-b border-line bg-bg">
         <div className="flex items-center gap-1 px-safe-2 py-2 short:py-0.5">
           <button onClick={nav.back} aria-label={t("뒤로")} className="relative -m-1 rounded-lg p-3">

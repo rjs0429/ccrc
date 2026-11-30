@@ -78,6 +78,31 @@ test("a page's report that its conversation moved by itself says how far, which 
   assert.match(phoneNoteLine({ ...moved, trail: [["keep", 1, 1, "6011"], ["ok", 2, 1, 5, 6], ["ok", 3, 1, 7]] })!, /before: ok 3ms \(7\)$/);
 });
 
+test("a move report says the page's scroll and visible area and how often the list went back, when the page tells them", () => {
+  const back = { ...moved, why: "browser", moved: -2563, page: [1, 0, 844], back: 1, kept: true, flags: "pinned stick" };
+  assert.equal(
+    phoneNoteLine(back),
+    "ccrc: the phone's conversation moved by itself (browser): 2563px toward its start, top 0->6011px, height 9649->9649px, items 80->80, view 584px, page 1px, visible 0+844px, put back 1 time, then in place, pinned stick; before: rise 482ms, history 140ms, join 74ms, keep 74ms (6011), snap x2 3ms (40)",
+  );
+  assert.match(phoneNoteLine({ ...back, back: 3, kept: false })!, /visible 0\+844px, put back 3 times, then away, pinned stick;/);
+  assert.match(phoneNoteLine({ ...back, back: 2, kept: undefined })!, /put back 2 times, pinned stick;/);
+  assert.match(phoneNoteLine({ ...back, back: 0 })!, /visible 0\+844px, not put back, then in place, pinned stick;/);
+  assert.match(phoneNoteLine({ ...back, page: [1, "0", 844], back: "1" })!, /view 584px, pinned stick;/);
+  assert.match(phoneNoteLine({ ...back, page: [1, 0] })!, /view 584px, put back 1 time, then in place, pinned stick;/);
+});
+
+test("a page's report that the field typed into went out of view with the keyboard up says where, or is dropped", () => {
+  const hidden = { t: "diag", what: "field_hidden", why: "textarea", off: 146.2, page: [1, 247, 451], view: 212, flags: "keyboard", trail: [["focus", 2400, 1], ["touch", 900, 1]] };
+  assert.equal(
+    phoneNoteLine(hidden),
+    "ccrc: the phone's field went out of view with the keyboard up (textarea): 146px below the visible area, page 1px, visible 247+451px, view 212px, keyboard; before: focus 2400ms, touch 900ms",
+  );
+  assert.match(phoneNoteLine({ ...hidden, off: -30 })!, /: 30px above the visible area,/);
+  assert.equal(phoneNoteLine({ ...hidden, page: undefined }), undefined);
+  assert.equal(phoneNoteLine({ ...hidden, off: "146" }), undefined);
+  assert.equal(phoneNoteLine({ ...hidden, why: "Text area" }), undefined);
+});
+
 test("a phone's request for a part the conversation no longer has is logged with the session's first characters only, once in a while", () => {
   const lines: string[] = [];
   const missed = missedNotes((l) => lines.push(l), 10_000);

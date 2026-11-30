@@ -949,8 +949,25 @@ export type ClientMsg =
   // The conversation list moved more than a screen by nothing the user did (list_bottom: reached its bottom so, from older
   // pages): what moved it, how far toward its end, its place, height and items before and after, its own height, its
   // state and last happenings as [what, ms before, times, number?]. Sent only to a broker that names "diag", which logs it.
-  | { t: "diag"; what: "list_moved"; why: string; moved: number; top: number[]; height: number[]; items: number[]; view: number; flags: string; trail: [string, number, number, number?][] }
+  // page: the page's scroll and the visible area's top and height; back: times the list went back where the page put it,
+  // kept: whether it stayed. field_hidden: the field typed into stood off px below (negative: above) the visible area.
+  | {
+      t: "diag";
+      what: "list_moved";
+      why: string;
+      moved: number;
+      top: number[];
+      height: number[];
+      items: number[];
+      view: number;
+      page?: number[];
+      back?: number;
+      kept?: boolean;
+      flags: string;
+      trail: [string, number, number, number?][];
+    }
   | { t: "diag"; what: "list_bottom"; why: string; gap: number; height: number[]; items: number[]; view: number; flags: string; trail: [string, number, number][] }
+  | { t: "diag"; what: "field_hidden"; why: string; off: number; page: number[]; view: number; flags: string; trail: [string, number, number, number?][] }
   | { t: "ping" };
 
 // Items a snapshot leaves out between a far-back focused part and the latest items, which start at `before`.
