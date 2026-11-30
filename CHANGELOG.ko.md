@@ -6,6 +6,8 @@ ccrc 의 주요 변경을 여기에 적는다. 형식은 [Keep a Changelog](http
 
 ## [Unreleased]
 
+## [0.8.6] - 2026-11-30
+
 ### 추가
 
 - HTML 파일이 파일 뷰어에서 페이지로 열린다. 대화의 링크, 다른 파일 안의 링크, Claude 가 보낸 페이지 모두에서 열리고, 스타일·그림·스크립트도 함께 그려진다. 페이지는 앱의 어떤 것에도 닿지 못하는 격리 프레임에서 돈다(보안 모델의 "HTML 페이지" 참고). 페이지 안 링크는 Markdown 처럼 그 위에 겹쳐 열린다. 다른 페이지는 그려서, Markdown 은 그 제목까지, 그림과 폴더도 연다. 뒤로 가면 앞 페이지로 돌아오고, 왼쪽 가장자리에서 뒤로 쓸기도 된다. `#링크`는 페이지 안에서 스크롤하고(`:target` 과 `hashchange` 도 된다), 웹 링크는 새 창으로 연다. 보기·원문은 Markdown 처럼 바꾸고, "브라우저로 열기"는 페이지를 전체 화면으로 보여 주어 확대할 수 있다. 페이지는 자기 폴더와 그 아래만 읽고(그 폴더가 홈 폴더이거나 그것을 담으면, 또는 Claude Code 폴더나 ccrc 의 폴더이거나 그 안이거나 그것을 담으면 자기만 읽는다), 다른 곳에서 가져오려 한 파일이 몇 개인지 머리 아래 줄이 알린다. 웹의 그림·스크립트·스타일·글꼴은 막는다. 줄이 몇 개를 막았는지 알려 주고, "불러오기"를 누르면 그 페이지에서만 들인다. 페이지의 스크립트는 돌지만 창이나 대화상자를 열지 못하고 내려받기도 시작하지 못한다. 페이지가 그래도 밖으로 보낼 수 있는 것은 보안 모델의 "HTML 페이지"에 적었다.
@@ -426,7 +428,8 @@ ccrc 의 주요 변경을 여기에 적는다. 형식은 [Keep a Changelog](http
 - 쉬는 브로커 세션 프로세스는 15분 뒤 닫는다. 메시지 내용 없는 감사 로그. 라이트·다크 테마.
 - `ccrc serve | passwd | status | logout` 과 `deploy/install-service.sh`.
 
-[Unreleased]: https://github.com/rjs0429/ccrc/compare/v0.8.5...HEAD
+[Unreleased]: https://github.com/rjs0429/ccrc/compare/v0.8.6...HEAD
+[0.8.6]: https://github.com/rjs0429/ccrc/compare/v0.8.5...v0.8.6
 [0.8.5]: https://github.com/rjs0429/ccrc/compare/v0.8.4...v0.8.5
 [0.8.4]: https://github.com/rjs0429/ccrc/compare/v0.8.3...v0.8.4
 [0.8.3]: https://github.com/rjs0429/ccrc/compare/v0.8.2...v0.8.3
