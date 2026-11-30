@@ -19,6 +19,9 @@
 // "PUSH <text>" calls PushNotification as Claude Code 2.1.301 runs it: the PreToolUse and PostToolUse hooks initialize
 // registered are asked over hook_callback, a deny becomes Claude Code's hook error, an updatedToolOutput replaces the
 // output, and without either the result says no Remote Control was there to push. "VSHOOK" asks VS Code's own hook "hook_0".
+// "STEPS" runs Bash calls toolu_s1 (FAKE_STEP_MS long) and then toolu_s2, asking the PreToolUse hooks before each; a "defer"
+// ends the turn before that call as Claude Code ends one it leaves for the next process. FAKE_ASK_AT_START=1 asks
+// permission for such a call right after initialize, as the next process does before its init line.
 // get_settings reports a --model starting with "claude-" as the model; one naming "no-ultracode" does not offer Ultracode, which
 // --settings {"ultracode":true} asks for. get_task_output answers with a coloured line naming the task.
 // "FGBASH" starts a Bash call (toolu_fg) that runs in the foreground until background_tasks names it, which moves it to the
@@ -109,6 +112,35 @@ function pushText(o) {
   if (o.disabledReason === "user_present") return "Not sent \u2014 this terminal is active, so your output here already reaches the user; a separate notification would be redundant.";
   if (o.disabledReason === "no_transport") return o.localSent ? "Terminal notification sent. Mobile push not sent (Remote Control inactive)." : "Mobile push not sent (Remote Control inactive).";
   return o.localSent ? "Terminal notification sent. Mobile push requested." : "Mobile push requested.";
+}
+
+async function steps() {
+  for (const [n, ms] of [
+    [1, Number(process.env.FAKE_STEP_MS ?? 300)],
+    [2, 0],
+  ]) {
+    const id = `toolu_s${n}`;
+    const tool_input = { command: `step ${n}` };
+    out({
+      type: "assistant",
+      session_id: sid,
+      uuid: randomUUID(),
+      parent_tool_use_id: null,
+      message: { content: [{ type: "tool_use", id, name: "Bash", input: tool_input }] },
+    });
+    const pre = await hookCall("PreToolUse", { tool_name: "Bash", tool_input, tool_use_id: id }, id);
+    if (pre.some((r) => r.hookSpecificOutput?.permissionDecision === "defer")) {
+      record({ deferred: id });
+      const deferred = { id, name: "Bash", input: tool_input };
+      out({ type: "result", subtype: "success", session_id: sid, is_error: false, result: "", stop_reason: "tool_deferred", terminal_reason: "tool_deferred", deferred_tool_use: deferred });
+      return;
+    }
+    record({ ran: id });
+    await new Promise((r) => setTimeout(r, ms));
+    out({ type: "user", session_id: sid, uuid: randomUUID(), parent_tool_use_id: null, message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content: "ok" }] } });
+  }
+  out({ type: "assistant", session_id: sid, uuid: randomUUID(), message: { content: [{ type: "text", text: "steps done" }] } });
+  out({ type: "result", subtype: "success", session_id: sid, is_error: false, total_cost_usd: 0.001 });
 }
 
 async function pushNotification(message) {
@@ -254,6 +286,10 @@ function handle(m) {
     out({ ...m, session_id: sid, uuid: m.uuid ?? randomUUID(), isReplay: true });
     if (text.startsWith("PUSH ")) {
       void pushNotification(text.slice(5));
+      return;
+    }
+    if (text === "STEPS") {
+      void steps();
       return;
     }
     if (text === "VSHOOK") {
@@ -497,6 +533,10 @@ function handle(m) {
             }
           : {};
     out({ type: "control_response", response: { subtype: "success", request_id: m.request_id, response: { subtype: m.request.subtype, ...extra } } });
+    if (init && process.env.FAKE_ASK_AT_START) {
+      const request = { subtype: "can_use_tool", tool_name: "Bash", input: { command: "step 2" }, tool_use_id: "toolu_s2" };
+      out({ type: "control_request", request_id: "perm-0", request });
+    }
     if (m.request.subtype === "set_permission_mode") out({ type: "system", subtype: "status", permissionMode: m.request.mode, session_id: sid });
     return;
   }

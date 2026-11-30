@@ -979,6 +979,7 @@ export class SessionManager extends EventEmitter {
 
   // A message from here brings an archived session back to the list.
   async send(sessionId: string, text: string, blocks?: ContentBlock[]): Promise<void> {
+    if (this.claiming.has(sessionId)) throw Error("session is opening in VS Code");
     const s = this.controlled(sessionId) ?? (await this.activate(sessionId));
     s.send(text, blocks);
     await this.broughtBack(sessionId);
@@ -1617,6 +1618,11 @@ export class SessionManager extends EventEmitter {
         this.audit?.log("handoff", { sessionId, to: "VS Code", forked: true, heldBy: s.host, busy: true });
         return { fork: true, holder: s.host, ...(this.notices(link) ? await this.copyNotice(sessionId, s.host, true, true) : {}) };
       }
+      if (!link.usable) {
+        // VS Code left before it had the session: a turn the broker's process gave up goes on as one VS Code left.
+        if (how === "cut" && this.continueAfterVscode()) this.continueLater(sessionId);
+        return { fork: false };
+      }
       cut = how === "cut";
       this.audit?.log("handoff", { sessionId, to: "VS Code", ...(cut ? { continued: true } : {}) });
     }
@@ -1645,11 +1651,10 @@ export class SessionManager extends EventEmitter {
     }
   }
 
-  // The broker's process gives the session up: closed at once when that cuts nothing, or only an answer being written or a
-  // request waiting, which the next process writes again or asks again; when tool calls run, once they end within
-  // handoffToolMs or else cut short. "copy" keeps it running while long work runs (TaskBook.long). A wrapper that cannot
-  // continue a cut turn gets the turn interrupted after handoffTurnMs instead.
-  private async handOff(s: BrokerSession, link: Link): Promise<"done" | "cut" | "copy"> {
+  // Gives the session up between tool calls: running ones get handoffToolMs to end while the next is held back (parking),
+  // and the next process runs the held call, writes the answer again or asks the waiting request again. "copy": a call
+  // still running or long work (TaskBook.long) keeps the process; "gone": VS Code left first. An old wrapper gets a stop.
+  private async handOff(s: BrokerSession, link: Link): Promise<"done" | "cut" | "copy" | "gone"> {
     if (!this.continues(link)) {
       link.send({ t: "claim_wait", ms: this.timing.handoffTurnMs + 12_000 });
       if (!(await s.idle(this.timing.handoffTurnMs))) await s.interrupt().catch(() => {});
@@ -1659,20 +1664,25 @@ export class SessionManager extends EventEmitter {
     link.send({ t: "claim_wait", ms: this.timing.handoffToolMs + 12_000 });
     const until = Date.now() + this.timing.handoffToolMs;
     let work = s.handoffWork();
-    while ((work === "tool" || work === "long") && !s.closed && Date.now() < until) {
+    for (;;) {
+      s.parking = work !== "long";
+      if ((work !== "tool" && work !== "long") || s.closed || !link.usable || Date.now() >= until) break;
       await sleep(200);
       work = s.handoffWork();
     }
-    if (work === "long" && !s.closed) return "copy";
-    if (work === "none" || s.closed) {
-      await s.close("handed_off");
-      return "done";
+    if (s.closed) return "done";
+    if (!s.parked && (!link.usable || work === "tool" || work === "long")) {
+      s.parking = false;
+      return link.usable ? "copy" : "gone";
     }
-    try {
-      this.turns.handed(s.id);
-    } catch {}
-    await s.close("handed_off", true);
-    return "cut";
+    const cut = s.parked || work !== "none";
+    if (cut) {
+      try {
+        this.turns.handed(s.id);
+      } catch {}
+    }
+    await s.close(link.usable ? "handed_off" : this.continueAfterVscode() ? "vscode_left" : "vscode_closed", work !== "none");
+    return cut ? "cut" : "done";
   }
 
   // VS Code left in the middle of a turn of the session. Unless a VS Code process opens the session meanwhile, or a phone
@@ -1805,6 +1815,8 @@ export class SessionManager extends EventEmitter {
     s.on("models", (models: ModelInfo[]) => this.setModels(models));
     s.on("applied", (model: string, ultracode: boolean) => this.ultracodeModels.learn(model, ultracode));
     s.on("turn_end", (end: TurnEnd) => {
+      // A turn that ended before a call held back for VS Code goes on there.
+      if (s instanceof BrokerSession && s.parked) return;
       if (s instanceof BrokerSession && !s.closed) {
         try {
           this.turns.completed(s.id);

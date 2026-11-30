@@ -926,7 +926,8 @@ export class Relay extends EventEmitter {
     clearTimeout(h.timer);
   }
 
-  // A turn runs from its init line or the user message that opens it until its result.
+  // A turn runs from its init line, the user message that opens it or a permission prompt until its result. A call the
+  // session's last process held back runs before the init line.
   private noteTurn(line: Buffer, parsed?: Record<string, unknown>): void {
     if (line.includes(RESULT)) {
       if ((parsed ?? parseLine(line))?.type !== "result") return;
@@ -940,7 +941,7 @@ export class Relay extends EventEmitter {
     } else if (!this.running && (line.includes(INIT) || line.includes(USER))) {
       const m = parsed ?? parseLine(line);
       if (m?.type === "user" || (m?.type === "system" && m.subtype === "init")) this.running = true;
-    }
+    } else if (!this.running && parsed?.type === "control_request" && plainObj(parsed.request).subtype === "can_use_tool") this.running = true;
   }
 
   private wait(uuid: string, line: Buffer, remote: boolean): void {

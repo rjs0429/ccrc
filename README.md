@@ -231,12 +231,13 @@ probes, `auth status`, worktree cleanup) runs Claude Code directly. VS Code keep
 broker is down, and the wrapper reconnects when it comes back.
 
 - A permission prompt shows in VS Code and on the phone; the first answer counts.
-- Opening a session in VS Code that the broker is running hands it over to VS Code, and a turn under way goes on there:
-  a tool call running gets up to 15 seconds to end and is run again in VS Code after that, a permission prompt waiting
-  on the phone is asked again in VS Code, and phone messages Claude Code had not taken in stay in the conversation on
-  the phone as not sent. VS Code says the work goes on in a line below the conversation. While the phone's session runs
-  a subagent or a background task, which ending it would lose, VS Code opens a copy instead and says why. A tab still
-  on an older wrapper gets the turn stopped after 10 seconds instead, as before.
+- Opening a session in VS Code that the broker is running hands it over to VS Code, and a turn under way goes on there.
+  The hand-over never cuts a tool call: one running gets up to 15 seconds to end while the next one waits to start in
+  VS Code. A permission prompt waiting on the phone is asked again in VS Code, and phone messages Claude Code had not
+  taken in stay in the conversation on the phone as not sent; the phone sends nothing more until VS Code has the
+  session. VS Code says the work goes on in a line below the conversation. While the phone's session runs a subagent,
+  a background task or a call that did not end in time, VS Code opens a copy instead and says why. A tab still on an
+  older wrapper gets the turn stopped after 10 seconds instead, as before.
 - When a VS Code tab or window closes in the middle of a turn, the turn goes on: in VS Code when it opens the session
   again within 20 seconds (a window reload does), otherwise in the broker, and the phone shows it ("VS Code closed, so
   the turn goes on here"). A turn stopped before closing does not go on. `continueAfterVscode: false` (on the phone:
@@ -554,8 +555,8 @@ Report vulnerabilities as described in [SECURITY.md](SECURITY.md).
   the session moves from a resting tab, and otherwise opens as a named copy with a line saying so. ccrc cannot ask
   first, so the extension's "Open here anyway" is not offered, and a tab the session moved from still shows the
   conversation as it was until it is opened again.
-- A turn that goes on in another process after a hand-over or a closed VS Code runs the cut tool call again from its
-  start, as VS Code does after a reload: a command cut half way, such as a migration, runs twice.
+- A turn that goes on in the broker or in a reloaded window after VS Code closed in the middle of a tool call runs that
+  call again from its start, as VS Code does after a reload: a command cut half way, such as a migration, runs twice.
 - Reopening a conversation that ended in plan mode does not bring plan mode back.
 - With `claudeCode.useTerminal` on, VS Code does not use the wrapper, and those sessions take text from the phone only
   as messages from another session (see [Sessions open elsewhere](#sessions-open-elsewhere)).

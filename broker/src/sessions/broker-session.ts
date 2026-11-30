@@ -175,6 +175,9 @@ export class BrokerSession extends SessionCore {
   private before?: string;
   // Decides a PushNotification call (tool use id, message); without it Claude's call reads as Claude Code answered it.
   pushNotice?: (toolUseId: string, message: string) => ClaudeNotice | undefined;
+  // While parking, the main conversation's next tool call does not start here (parkHook); parked: one was held back.
+  parking = false;
+  parked = false;
 
   constructor(id: string, cwd: string, history: DisplayItem[] = [], title?: string) {
     super(id, cwd, history, title);
@@ -224,7 +227,7 @@ export class BrokerSession extends SessionCore {
         onElicitation: this.onElicitation,
         onUserDialog: this.onUserDialog,
         supportedDialogKinds: BROKER_DIALOGS,
-        hooks: { PostToolUse: [{ matcher: "PushNotification", hooks: [this.pushHook] }] },
+        hooks: { PreToolUse: [{ hooks: [this.parkHook] }], PostToolUse: [{ matcher: "PushNotification", hooks: [this.pushHook] }] },
         spawnClaudeCodeProcess: (o) => {
           const child = spawn(o.command, o.args, { cwd: o.cwd, env: o.env, signal: o.signal, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
           child.stderr!.setEncoding("utf8");
@@ -682,6 +685,17 @@ export class BrokerSession extends SessionCore {
     const id = typeof i.tool_use_id === "string" ? i.tool_use_id : toolUseId;
     const message = i.tool_input !== null && typeof i.tool_input === "object" ? (i.tool_input as Record<string, unknown>).message : undefined;
     return pushHookAnswer(input, id ? this.pushNotice?.(id, typeof message === "string" ? message : "") : undefined);
+  };
+
+  // Claude Code ends the turn before the held call ("defer") and the next process that resumes the session runs it once.
+  // MCP tools run as they come: a server the next process has not connected yet leaves the call stuck there.
+  private parkHook: HookCallback = async (input) => {
+    const i = input as { agent_id?: unknown; tool_name?: unknown };
+    if (!this.parking || i.agent_id !== undefined || typeof i.tool_name !== "string" || i.tool_name.startsWith("mcp__")) return {};
+    this.parked = true;
+    return {
+      hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "defer", permissionDecisionReason: "The session moves to VS Code, which runs this call." },
+    };
   };
 
   private onElicitation: OnElicitation = (request, opts) =>

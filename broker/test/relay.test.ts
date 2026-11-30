@@ -1241,6 +1241,19 @@ test("VS Code's input closing mid-turn reaches Claude Code a moment later, so th
   assert.ok(Date.now() - t1 < 2000, "between turns the input closes at once");
 });
 
+test("a permission prompt before any init line, as for a call the last process held back, counts as a turn VS Code leaves", async () => {
+  const t = await setup({ env: { FAKE_INIT_AT_TURN: "1", FAKE_ASK_AT_START: "1" }, relay: { inputHoldMs: 600 } });
+  await t.broker.frames.wait((f) => f.t === "hello", "hello");
+  initialize(t);
+  await t.host.wait((m) => m.type === "control_request" && (m.request as Msg)?.subtype === "can_use_tool", "the held call's prompt");
+  t.hostIn.end();
+  await new Promise((r) => setTimeout(r, 200));
+  t.relay.signal("SIGTERM");
+  assert.deepEqual(await t.exited, [null, "SIGTERM"], "ended with its input open");
+  const exit = await t.broker.frames.wait((f) => f.t === "exit", "exit");
+  assert.deepEqual([exit.hostLeft, exit.running], [true, true]);
+});
+
 const isSnapshot = (m: Msg) => m.type === "system" && m.subtype === "status" && m.connectSnapshot === true;
 
 test("a model or effort change from the broker makes VS Code read the applied settings again", async () => {

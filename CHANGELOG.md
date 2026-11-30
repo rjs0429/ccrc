@@ -16,10 +16,11 @@ your version and the new one, and the lines under "Breaking" separately.
 
 ### Changed
 
-- Opening in VS Code a session the phone is working in no longer stops the turn: it goes on in VS Code. A tool call
-  running gets up to 15 seconds to end before it is cut and run again there, and a permission prompt waiting on the
-  phone is asked again in VS Code. While the phone's session runs a subagent or a background task, VS Code opens a copy
-  instead and says why. VS Code tabs opened before the update stop the turn as before until they are opened again.
+- Opening in VS Code a session the phone is working in no longer stops the turn: it goes on in VS Code. No tool call
+  is cut: one running gets up to 15 seconds to end, and the next one starts in VS Code. A permission prompt waiting on
+  the phone is asked again in VS Code, and the phone cannot send to the session until VS Code has it. While the phone's
+  session runs a subagent, a background task or a call that did not end in time, VS Code opens a copy instead and says
+  why. VS Code tabs opened before the update stop the turn as before until they are opened again.
 
 ## [0.8.5] - 2026-11-01
 

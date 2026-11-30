@@ -151,16 +151,68 @@ test("a permission prompt waiting on the phone is handed over unanswered, for VS
   assert.ok(!recorded().some((r) => r.permAnswer), "the prompt was not denied");
 });
 
-test("a tool call running is given the wait to end, then cut for VS Code to run again", async () => {
+test("a tool call that ends within the wait is not cut: the next one is held back, and VS Code runs it", async () => {
+  const { m, logged, connect } = await setup();
+  const ends: string[] = [];
+  m.on("turn_end", (id: string) => ends.push(id));
+  const s = await phoneTurn(m, "STEPS");
+  await until(() => s.calls.size === 1, "the first call");
+  const w = await connect({ sessionId: s.id, claim: s.id });
+  const ok = await w.wait((f) => f.t === "claim_ok", "hand-over answer");
+  assert.deepEqual([ok.fork, ok.continue, ok.notice], [undefined, true, HOLD_TEXT.ko.continued]);
+  const rec = recorded();
+  assert.ok(rec.some((r) => r.ran === "toolu_s1"));
+  assert.ok(rec.some((r) => r.deferred === "toolu_s2") && !rec.some((r) => r.ran === "toolu_s2"), "the second call did not start here");
+  assert.equal(endedBy(), undefined, "its input closed, no SIGTERM");
+  assert.equal(s.closedReason, "handed_off");
+  assert.deepEqual(ends, [], "the turn the call was held back from is not a turn end");
+  assert.ok(logged.some((l) => l.event === "handoff" && l.continued === true));
+  assert.equal(m.turns.take(s.id), true);
+});
+
+test("a tool call still running after the wait keeps the phone's process, and VS Code opens a copy", async () => {
   const { m, connect } = await setup();
   const s = await phoneTurn(m, "FGBASH");
   await until(() => s.calls.size === 1, "the call");
   const t0 = Date.now();
   const w = await connect({ sessionId: s.id, claim: s.id });
   const ok = await w.wait((f) => f.t === "claim_ok", "hand-over answer");
-  assert.ok(Date.now() - t0 >= 550, `handed over after ${Date.now() - t0} ms`);
-  assert.equal(ok.continue, true);
-  assert.deepEqual(endedBy(), { ended: "SIGTERM", inputOpen: true });
+  assert.ok(Date.now() - t0 >= 550, `answered after ${Date.now() - t0} ms`);
+  assert.deepEqual([ok.fork, ok.continue, ok.notice], [true, undefined, HOLD_TEXT.ko.long]);
+  assert.equal(endedBy(), undefined, "not cut");
+  assert.equal(s.closed, false);
+  assert.equal(s.parking, false, "its next call starts again");
+});
+
+test("a phone message is refused while the session opens in VS Code, and VS Code leaving meanwhile leaves the turn on the phone", async () => {
+  const { m, connect } = await setup();
+  process.env.FAKE_STEP_MS = "1500";
+  const s = await phoneTurn(m, "STEPS").finally(() => delete process.env.FAKE_STEP_MS);
+  await until(() => s.calls.size === 1, "the first call");
+  const w = await connect({ sessionId: s.id, claim: s.id });
+  await w.wait((f) => f.t === "claim_wait", "told to wait");
+  await assert.rejects(m.send(s.id, "and this"), /session is opening in VS Code/);
+  w.sock.destroy();
+  await until(() => !s.busy, "the turn ends on the phone", 5000);
+  assert.equal(s.closed, false);
+  assert.ok(recorded().some((r) => r.ran === "toolu_s2"), "the second call ran here");
+  assert.equal(endedBy(), undefined);
+});
+
+test("a call held back for a VS Code that then went away runs on in the broker after the wait", async () => {
+  const { m, connect } = await setup();
+  const s = await phoneTurn(m, "STEPS");
+  transcript(s.id);
+  await until(() => s.calls.size === 1, "the first call");
+  const w = await connect({ sessionId: s.id, claim: s.id });
+  await until(() => s.parked, "the second call held back", 5000);
+  w.sock.destroy();
+  await until(() => s.closed, "the phone's process closes");
+  assert.equal(s.closedReason, "vscode_left");
+  await until(() => startsOf(s.id).length === 2, "the broker resumes the session", 3000);
+  assert.equal((startsOf(s.id)[1].env as Msg).CLAUDE_CODE_RESUME_INTERRUPTED_TURN, "1");
+  await until(() => m.isControlled(s.id), "the broker runs it");
+  assert.ok((await m.snapshot(s.id)).items.some((i) => i.kind === "note" && i.code === "continued"));
 });
 
 test("long work keeps the phone's process, and VS Code opens a copy that says why", async () => {
@@ -200,12 +252,17 @@ test("phone messages Claude Code had not taken in stay in the conversation VS Co
   assert.equal((await notes()).length, 1);
 });
 
-// A session VS Code runs, whose transcript lets the broker resume it, and the wrapper's note that its turn was cut.
-async function vscodeTurn(t: Awaited<ReturnType<typeof setup>>, id: string, running = true) {
+// The transcript the broker needs to resume the session.
+function transcript(id: string): void {
   const dir = path.join(home, ".claude", "projects", projectDirName(cwd));
   fs.mkdirSync(dir, { recursive: true });
   const row = { sessionId: id, cwd, type: "user", uuid: `${id.slice(0, 8)}-0000-4000-8000-000000000001`, parentUuid: null, timestamp: "2026-11-30T03:00:00Z" };
   fs.writeFileSync(path.join(dir, `${id}.jsonl`), JSON.stringify({ ...row, message: { role: "user", content: "고치기" } }) + "\n");
+}
+
+// A session VS Code runs, whose transcript lets the broker resume it, and the wrapper's note that its turn was cut.
+async function vscodeTurn(t: Awaited<ReturnType<typeof setup>>, id: string, running = true) {
+  transcript(id);
   const w = await t.connect({ sessionId: id });
   w.send({ t: "out", m: { type: "system", subtype: "init", session_id: id } });
   await until(() => t.m.isControlled(id), "VS Code's session is attached");

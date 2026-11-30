@@ -96,7 +96,8 @@ test("a broker session's PushNotification call reads as requested once ccrc send
     .map((l) => JSON.parse(l) as Msg)
     .find((r) => (r.request as Msg | undefined)?.subtype === "initialize");
   const hooks = (init!.request as Msg).hooks as Msg;
-  assert.deepEqual(Object.keys(hooks), ["PostToolUse"]);
+  assert.deepEqual(Object.keys(hooks), ["PreToolUse", "PostToolUse"]);
+  assert.deepEqual((hooks.PreToolUse as Msg[]).map((h) => h.matcher), [undefined], "every call, for a hand-over to VS Code");
   assert.deepEqual((hooks.PostToolUse as Msg[]).map((h) => h.matcher), ["PushNotification"]);
   await s.close("released");
 });
