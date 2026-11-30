@@ -124,7 +124,7 @@ async function serve(): Promise<void> {
       leases.setIdleMinutes(c.leaseIdleMinutes);
       passkeys.setHours(c.passkeyHours ?? DEFAULT_HOURS);
       if (changed.includes("leaseIdleMinutes") || changed.includes("passkeyHours")) hub.loginChanged();
-      if (["brokerSessions", "roots", "vscodeArchive", "fileRoots"].some((k) => changed.includes(k))) manager.emit("options_changed");
+      if (["brokerSessions", "roots", "vscodeArchive", "continueAfterVscode", "fileRoots"].some((k) => changed.includes(k))) manager.emit("options_changed");
       if (changed.includes("fileRoots")) logUnusedFileRoots(c.fileRoots ?? []);
       if (changed.includes("vscodeArchive")) manager.emit("changed");
       updates.configChanged(changed);

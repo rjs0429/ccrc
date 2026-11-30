@@ -1,3 +1,4 @@
+import { spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import {
@@ -155,6 +156,7 @@ export class BrokerSession extends SessionCore {
 
   private input = new InputQueue();
   private q?: Query;
+  private child?: ChildProcess;
   private done: Promise<void> = Promise.resolve();
   private modelsRequested = false;
   private resolvers = new Map<string, (result: PermissionResult) => void>();
@@ -173,6 +175,11 @@ export class BrokerSession extends SessionCore {
   private before?: string;
   // Decides a PushNotification call (tool use id, message); without it Claude's call reads as Claude Code answered it.
   pushNotice?: (toolUseId: string, message: string) => ClaudeNotice | undefined;
+  // While parking, a call of the main conversation does not start here but waits in its PreToolUse hook (parkHook).
+  parking = false;
+  private holds = new Map<string, () => void>();
+  // The main conversation's calls of this turn whose PreToolUse hook was asked.
+  private hookAsked = new Set<string>();
 
   constructor(id: string, cwd: string, history: DisplayItem[] = [], title?: string) {
     super(id, cwd, history, title);
@@ -223,8 +230,14 @@ export class BrokerSession extends SessionCore {
         onElicitation: this.onElicitation,
         onUserDialog: this.onUserDialog,
         supportedDialogKinds: BROKER_DIALOGS,
-        hooks: { PostToolUse: [{ matcher: "PushNotification", hooks: [this.pushHook] }] },
-        stderr: (data) => this.noteStderr(data),
+        hooks: { PreToolUse: [{ hooks: [this.parkHook] }], PostToolUse: [{ matcher: "PushNotification", hooks: [this.pushHook] }] },
+        spawnClaudeCodeProcess: (o) => {
+          const child = spawn(o.command, o.args, { cwd: o.cwd, env: o.env, signal: o.signal, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+          child.stderr!.setEncoding("utf8");
+          child.stderr!.on("data", (data: string) => this.noteStderr(data));
+          this.child = child;
+          return child;
+        },
       },
     });
     this.done = this.consume(this.q);
@@ -493,6 +506,20 @@ export class BrokerSession extends SessionCore {
     return typeof outcome === "string" ? outcome : undefined;
   }
 
+  // What ending the process now would cut short: work a continued turn loses or starts over ("long", TaskBook.long), a tool
+  // call running ("tool"), only the turn ("turn": an answer being written, a call held back, a request waiting, a message
+  // not taken in), or nothing.
+  handoffWork(): "long" | "tool" | "turn" | "none" {
+    if (this.tasks.long()) return "long";
+    if (!this.busy && !this.pending.size && !this.queue.size) return "none";
+    return !this.pending.size && this.callRuns() ? "tool" : "turn";
+  }
+
+  // Calls whose hook was not asked yet wait behind a held one.
+  private callRuns(): boolean {
+    return [...this.calls].some((id) => !this.holds.has(id) && (!this.holds.size || this.hookAsked.has(id)));
+  }
+
   // Resolves once the current turn is over and nothing waits for an answer, or after `ms`.
   async idle(ms: number): Promise<boolean> {
     const until = Date.now() + ms;
@@ -503,11 +530,17 @@ export class BrokerSession extends SessionCore {
     return true;
   }
 
-  async close(reason: string): Promise<void> {
+  // keepTurn: Claude Code ends by SIGTERM alone, its input still open and its requests unanswered, so the turn under way
+  // stays one another process can run on (CLAUDE_CODE_RESUME_INTERRUPTED_TURN). Input closed first ends the requests.
+  async close(reason: string, keepTurn = false): Promise<void> {
     if (this.closed) return;
     this.closed = true;
     this.closedReason = reason;
-    for (const id of [...this.pending.keys()]) {
+    if (keepTurn && this.child && this.child.exitCode === null && this.child.signalCode === null) {
+      this.child.kill("SIGTERM");
+      await Promise.race([this.done, new Promise((r) => setTimeout(r, CLOSE_WAIT_MS))]);
+    }
+    for (const id of keepTurn ? [] : [...this.pending.keys()]) {
       if (this.elicits.has(id)) {
         this.endElicitation(id);
         continue;
@@ -671,6 +704,25 @@ export class BrokerSession extends SessionCore {
     return pushHookAnswer(input, id ? this.pushNotice?.(id, typeof message === "string" ? message : "") : undefined);
   };
 
+  // A held call waits unanswered until unpark(): a process ended meanwhile never runs it, and the turn continued in the
+  // next one calls it again, as it asks a permission prompt again.
+  private parkHook: HookCallback = async (input, toolUseId) => {
+    const i = input as { agent_id?: unknown; tool_use_id?: unknown };
+    const id = typeof i.tool_use_id === "string" ? i.tool_use_id : toolUseId;
+    if (i.agent_id !== undefined || !id) return {};
+    this.hookAsked.add(id);
+    if (!this.parking) return {};
+    await new Promise<void>((resolve) => this.holds.set(id, resolve));
+    return {};
+  };
+
+  // The calls held back start here after all.
+  unpark(): void {
+    this.parking = false;
+    for (const release of this.holds.values()) release();
+    this.holds.clear();
+  }
+
   private onElicitation: OnElicitation = (request, opts) =>
     new Promise((resolve) => {
       const id = opts.requestId;
@@ -700,7 +752,11 @@ export class BrokerSession extends SessionCore {
   // Claude Code ending on its own during a turn is a crash; one ccrc closes is not.
   private async consume(q: Query): Promise<void> {
     try {
-      for await (const m of q) this.onMessage(m as unknown as RawMessage & Record<string, unknown>);
+      for await (const raw of q) {
+        const m = raw as unknown as RawMessage & Record<string, unknown>;
+        if (m.type === "result") this.hookAsked.clear();
+        this.onMessage(m);
+      }
     } catch (e) {
       if (!this.closed) {
         const item = this.builder.note("error", e instanceof Error ? e.message : String(e));

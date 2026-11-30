@@ -63,7 +63,7 @@ export interface ToolImage {
 
 // "ultracode": Ultracode was asked for at the start but Claude Code could not turn it on.
 // "fast": Fast mode asked for here could not go on (text: Claude Code's reason), or the usage credits ran out ("credits").
-export type NoteCode = "interrupted" | "compacted" | "command" | "error" | "unsent" | "ultracode" | "fast";
+export type NoteCode = "interrupted" | "compacted" | "command" | "error" | "unsent" | "ultracode" | "fast" | "continued";
 
 // One hunk of a file change as Claude Code reports it; each line starts with " ", "-" or "+".
 export interface Hunk {

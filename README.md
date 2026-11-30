@@ -231,10 +231,21 @@ probes, `auth status`, worktree cleanup) runs Claude Code directly. VS Code keep
 broker is down, and the wrapper reconnects when it comes back.
 
 - A permission prompt shows in VS Code and on the phone; the first answer counts.
-- Opening a session in VS Code that the broker is running hands it over to VS Code. One that rests in another VS Code
-  tab moves to the new tab: that tab's Claude Code ends as when the tab closes, and both tabs say so in a line below
-  the conversation; sending in the old tab moves it back. A tab keeps the session while it answers, waits for you,
-  holds a message not yet taken in, runs a background task or has a job scheduled in it (CronCreate, ScheduleWakeup).
+- Opening a session in VS Code that the broker is running hands it over to VS Code, and a turn under way goes on there.
+  The hand-over never cuts a tool call: one running gets up to 15 seconds to end while the next one waits to start in
+  VS Code. A permission prompt waiting on the phone is asked again in VS Code, and phone messages Claude Code had not
+  taken in stay in the conversation on the phone as not sent; the phone sends nothing more until VS Code has the
+  session. VS Code says the work goes on in a line below the conversation. While the phone's session runs a subagent,
+  a background task or a call that did not end in time, VS Code opens a copy instead and says why. A tab still on an
+  older wrapper gets the turn stopped after 10 seconds instead, as before.
+- When a VS Code tab or window closes in the middle of a turn, the turn goes on: in VS Code when it opens the session
+  again within 20 seconds (a window reload does), otherwise in the broker, and the phone shows it ("VS Code closed, so
+  the turn goes on here"). A turn stopped before closing does not go on. `continueAfterVscode: false` (on the phone:
+  Settings > Notifications and input > VS Code) leaves only VS Code's own continuing after a reload.
+- A session that rests in another VS Code tab moves to the new tab: that tab's Claude Code ends as when the tab
+  closes, and both tabs say so in a line below the conversation; sending in the old tab moves it back. A tab keeps the
+  session while it answers, waits for you, holds a message not yet taken in, runs a background task or has a job
+  scheduled in it (CronCreate, ScheduleWakeup).
 - A session another process still holds (such a tab, a terminal, a background session, a tab without ccrc's wrapper
   or with an older one) opens in VS Code as a copy after waiting up to 9 seconds, so two processes never write one
   transcript. The tab says which kind of process keeps the original and that messages sent here do not reach it, and
@@ -402,6 +413,7 @@ column, and unknown keys are only warned about. A running broker takes in change
 | `updateRepo` | (unset) | Repository to look in when the install does not name its source; else `https://github.com/rjs0429/ccrc.git` |
 | `updateNotify` | `true` | Send one push notification per new release to subscribed phones |
 | `vscodeArchive` | `false` | Sessions VS Code's Claude Code extension archived count as archived in ccrc's list too (see [VS Code](#vs-code)). The phone switches it too |
+| `continueAfterVscode` | `true` | A turn VS Code closed in the middle of goes on in the broker when VS Code does not open the session again within 20 seconds (see [VS Code](#vs-code)). The phone switches it too |
 | `passkeyHours` | `18` | Once a phone has registered a passkey, a remote login is confirmed with one when it starts and again after this many hours. Logins on the machine itself are never asked |
 | `fileRoots` | `[]` | Folders (and below) whose files the phone's file viewer opens from every session, besides each session's own folders and Claude Code's `additionalDirectories`: an outputs folder, say. Absolute paths or `~/...`, never `/`, the home folder or a folder holding it. Set on the machine only (`ccrc config set fileRoots '["~/work/outputs"]'`); the phone's settings (Account and security) list them |
 
@@ -521,8 +533,8 @@ does the file.
   for those apply: it approves nothing, runs no command and changes no settings, and a session that skips permission
   prompts holds it.
 - **Audit log.** Logins, failed logins, denied devices, messages sent, answers, mode and model changes, file reads,
-  git changes read, side questions, conversation exports, new sessions, forks, the phone's changes to
-  `vscodeArchive`, MCP sign-ins (by server, never the address they end on) and passkeys registered, confirmed,
+  git changes read, side questions, conversation exports, new sessions, forks, hand-overs to VS Code and turns the
+  broker ran on after VS Code closed, the phone's changes to `vscodeArchive` and `continueAfterVscode`, MCP sign-ins (by server, never the address they end on) and passkeys registered, confirmed,
   refused and removed are recorded in `audit.jsonl`, without message contents.
 - **Local socket.** The wrapper socket is 0600 in a 0700 folder owned by you; both sides check this, and it never
   falls back to a shared folder such as `/tmp`.
@@ -572,6 +584,8 @@ Report vulnerabilities as described in [SECURITY.md](SECURITY.md).
   the session moves from a resting tab, and otherwise opens as a named copy with a line saying so. ccrc cannot ask
   first, so the extension's "Open here anyway" is not offered, and a tab the session moved from still shows the
   conversation as it was until it is opened again.
+- A turn that goes on in the broker or in a reloaded window after VS Code closed in the middle of a tool call runs that
+  call again from its start, as VS Code does after a reload: a command cut half way, such as a migration, runs twice.
 - Reopening a conversation that ended in plan mode does not bring plan mode back.
 - With `claudeCode.useTerminal` on, VS Code does not use the wrapper, and those sessions take text from the phone only
   as messages from another session (see [Sessions open elsewhere](#sessions-open-elsewhere)).

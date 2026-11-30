@@ -22,6 +22,7 @@ async function setup(log?: { stream: NodeJS.WritableStream }, o: { allowLocal?: 
   const store = tempStore();
   const leases = new Leases(store, 60);
   let vscodeArchive = false;
+  let continueAfterVscode = true;
   const manager = {
     list: async () => [],
     folders: async () => [],
@@ -29,6 +30,8 @@ async function setup(log?: { stream: NodeJS.WritableStream }, o: { allowLocal?: 
     brokerSessions: () => ({ mode: "off", ready: false }),
     vscodeArchiveOn: () => vscodeArchive,
     setVscodeArchive: (on: boolean) => (vscodeArchive = on),
+    continueAfterVscode: () => continueAfterVscode,
+    setContinueAfterVscode: (on: boolean) => (continueAfterVscode = on),
     fileRoots: () => ["/opt/notes"],
   } as unknown as SessionManager;
   const hub = { attach() {} } as unknown as Hub;
@@ -179,6 +182,26 @@ test("the phone turns the VS Code archive on and off in config.json, and nothing
   fs.writeFileSync(file, "{ broken");
   assert.deepEqual((await app.inject({ method: "POST", url: "/api/options/vscode-archive", headers, payload: { on: false } })).json(), { error: "config_unwritable" });
   assert.equal((await app.inject({ method: "GET", url: "/api/options", headers })).json().vscodeArchive, true, "a file that cannot be written changes nothing");
+});
+
+test("the phone turns running on a turn VS Code left on and off in config.json, on unless set", async (t) => {
+  const dir = tempDir();
+  const saved = process.env.CCRC_CONFIG_DIR;
+  process.env.CCRC_CONFIG_DIR = dir;
+  t.after(() => (saved === undefined ? delete process.env.CCRC_CONFIG_DIR : (process.env.CCRC_CONFIG_DIR = saved)));
+  const file = path.join(dir, "config.json");
+  fs.writeFileSync(file, JSON.stringify({ schemaVersion: 1, port: 0, updateCheck: false }, null, 2) + "\n");
+  const { app, store } = await setup();
+  await setCredentials(store, "owner", "correct horse battery");
+  const login = await app.inject({ method: "POST", url: "/api/login", headers: ORIGIN, payload: { id: "owner", password: "correct horse battery" } });
+  const headers = { ...ORIGIN, cookie: cookieOf(login) };
+  assert.equal((await app.inject({ method: "GET", url: "/api/options", headers })).json().continueAfterVscode, true);
+  const off = await app.inject({ method: "POST", url: "/api/options/continue-after-vscode", headers, payload: { on: false } });
+  assert.deepEqual(off.json(), { continueAfterVscode: false });
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")), { schemaVersion: 1, port: 0, updateCheck: false, continueAfterVscode: false });
+  assert.equal((await app.inject({ method: "GET", url: "/api/options", headers })).json().continueAfterVscode, false);
+  assert.equal((await app.inject({ method: "POST", url: "/api/options/continue-after-vscode", headers, payload: { on: "no" } })).statusCode, 400);
+  assert.equal((await app.inject({ method: "POST", url: "/api/options/continue-after-vscode", headers: ORIGIN, payload: { on: true } })).statusCode, 401);
 });
 
 test("session data needs a login", async () => {

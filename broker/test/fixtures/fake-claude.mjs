@@ -14,10 +14,15 @@
 // "/status" the same way with text only; "/help" as a command headless Claude Code cannot open, with no name; get_usage fails while the working folder holds a file named .fake-no-usage,
 // and answers the causes of usage unless asked to skip them.
 // The output style starts from .claude/settings.local.json and update_settings writes it there.
-// FAKE_REQUESTS=<file> gets a line with its arguments, environment and sign-in variables and then one per control request or user message it receives.
+// FAKE_REQUESTS=<file> gets a line with its arguments, environment and sign-in variables and then one per control request or user message it receives,
+// per answer to a permission prompt, and on SIGTERM whether its input was still open.
 // "PUSH <text>" calls PushNotification as Claude Code 2.1.301 runs it: the PreToolUse and PostToolUse hooks initialize
 // registered are asked over hook_callback, a deny becomes Claude Code's hook error, an updatedToolOutput replaces the
 // output, and without either the result says no Remote Control was there to push. "VSHOOK" asks VS Code's own hook "hook_0".
+// "STEPS" runs Bash calls toolu_s1 (FAKE_STEP_MS long) and then toolu_s2, each once its PreToolUse hooks answered.
+// FAKE_ASK_AT_START=1 asks permission for a call right after initialize, as Claude Code does for one a hook deferred in
+// the last process. "PAIR" runs toolu_p0, then toolu_p1 and toolu_p2 of one message one after the other, as Claude Code
+// runs Bash calls. "TWO" runs toolu_t1 (FAKE_STEP_MS long) and starts toolu_t2 while it runs, as for calls that may.
 // get_settings reports a --model starting with "claude-" as the model; one naming "no-ultracode" does not offer Ultracode, which
 // --settings {"ultracode":true} asks for. get_task_output answers with a coloured line naming the task.
 // "FGBASH" starts a Bash call (toolu_fg) that runs in the foreground until background_tasks names it, which moves it to the
@@ -75,10 +80,11 @@ const ultracodeAvailable = !modelArg.includes("no-ultracode");
 const sid = value("--session-id") || (args.includes("--fork-session") ? undefined : value("--resume")) || randomUUID();
 const out = (m) => process.stdout.write(JSON.stringify(m) + "\n");
 const record = (m) => process.env.FAKE_REQUESTS && fs.appendFileSync(process.env.FAKE_REQUESTS, JSON.stringify(m) + "\n");
-const { CLAUDE_CODE_ENTRYPOINT, CLAUDE_AGENT_SDK_CLIENT_APP, CLAUDE_CODE_ARTIFACT, CLAUDE_CODE_SEND_FEEDBACK, ANTHROPIC_API_KEY, CLAUDE_CODE_OAUTH_TOKEN } = process.env;
+const { CLAUDE_CODE_ENTRYPOINT, CLAUDE_AGENT_SDK_CLIENT_APP, CLAUDE_CODE_ARTIFACT, CLAUDE_CODE_SEND_FEEDBACK, CLAUDE_CODE_RESUME_INTERRUPTED_TURN, ANTHROPIC_API_KEY, CLAUDE_CODE_OAUTH_TOKEN } =
+  process.env;
 record({
   args,
-  env: { CLAUDE_CODE_ENTRYPOINT, CLAUDE_AGENT_SDK_CLIENT_APP, CLAUDE_CODE_ARTIFACT, CLAUDE_CODE_SEND_FEEDBACK },
+  env: { CLAUDE_CODE_ENTRYPOINT, CLAUDE_AGENT_SDK_CLIENT_APP, CLAUDE_CODE_ARTIFACT, CLAUDE_CODE_SEND_FEEDBACK, CLAUDE_CODE_RESUME_INTERRUPTED_TURN },
   auth: { apiKey: ANTHROPIC_API_KEY ?? null, oauthToken: CLAUDE_CODE_OAUTH_TOKEN !== undefined },
 });
 let asks = 0;
@@ -116,6 +122,62 @@ function pushText(o) {
   if (o.disabledReason === "user_present") return "Not sent \u2014 this terminal is active, so your output here already reaches the user; a separate notification would be redundant.";
   if (o.disabledReason === "no_transport") return o.localSent ? "Terminal notification sent. Mobile push not sent (Remote Control inactive)." : "Mobile push not sent (Remote Control inactive).";
   return o.localSent ? "Terminal notification sent. Mobile push requested." : "Mobile push requested.";
+}
+
+async function steps() {
+  for (const [n, ms] of [
+    [1, Number(process.env.FAKE_STEP_MS ?? 300)],
+    [2, 0],
+  ]) {
+    const id = `toolu_s${n}`;
+    const tool_input = { command: `step ${n}` };
+    out({
+      type: "assistant",
+      session_id: sid,
+      uuid: randomUUID(),
+      parent_tool_use_id: null,
+      message: { content: [{ type: "tool_use", id, name: "Bash", input: tool_input }] },
+    });
+    await hookCall("PreToolUse", { tool_name: "Bash", tool_input, tool_use_id: id }, id);
+    record({ ran: id });
+    await new Promise((r) => setTimeout(r, ms));
+    out({ type: "user", session_id: sid, uuid: randomUUID(), parent_tool_use_id: null, message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content: "ok" }] } });
+  }
+  out({ type: "assistant", session_id: sid, uuid: randomUUID(), message: { content: [{ type: "text", text: "steps done" }] } });
+  out({ type: "result", subtype: "success", session_id: sid, is_error: false, total_cost_usd: 0.001 });
+}
+
+async function pair() {
+  const use = (id) => ({ type: "tool_use", id, name: "Bash", input: { command: id } });
+  const run = async (id, ms) => {
+    await hookCall("PreToolUse", { tool_name: "Bash", tool_input: { command: id }, tool_use_id: id }, id);
+    record({ ran: id });
+    await new Promise((r) => setTimeout(r, ms));
+    out({ type: "user", session_id: sid, uuid: randomUUID(), parent_tool_use_id: null, message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content: "ok" }] } });
+  };
+  out({ type: "assistant", session_id: sid, uuid: randomUUID(), parent_tool_use_id: null, message: { content: [use("toolu_p0")] } });
+  await run("toolu_p0", 300);
+  out({ type: "assistant", session_id: sid, uuid: randomUUID(), parent_tool_use_id: null, message: { content: [use("toolu_p1"), use("toolu_p2")] } });
+  await run("toolu_p1", 100);
+  await run("toolu_p2", 100);
+  out({ type: "assistant", session_id: sid, uuid: randomUUID(), message: { content: [{ type: "text", text: "pair done" }] } });
+  out({ type: "result", subtype: "success", session_id: sid, is_error: false, total_cost_usd: 0.001 });
+}
+
+async function two() {
+  const use = (id) => ({ type: "tool_use", id, name: "Bash", input: { command: id } });
+  const run = async (id, ms) => {
+    out({ type: "assistant", session_id: sid, uuid: randomUUID(), parent_tool_use_id: null, message: { content: [use(id)] } });
+    await hookCall("PreToolUse", { tool_name: "Bash", tool_input: { command: id }, tool_use_id: id }, id);
+    record({ ran: id });
+    await new Promise((r) => setTimeout(r, ms));
+    out({ type: "user", session_id: sid, uuid: randomUUID(), parent_tool_use_id: null, message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content: "ok" }] } });
+  };
+  const first = run("toolu_t1", Number(process.env.FAKE_STEP_MS ?? 1500));
+  await new Promise((r) => setTimeout(r, 300));
+  await Promise.all([first, run("toolu_t2", 100)]);
+  out({ type: "assistant", session_id: sid, uuid: randomUUID(), message: { content: [{ type: "text", text: "two done" }] } });
+  out({ type: "result", subtype: "success", session_id: sid, is_error: false, total_cost_usd: 0.001 });
 }
 
 async function pushNotification(message) {
@@ -179,7 +241,16 @@ process.stdin.on("data", (chunk) => {
     if (line) handle(JSON.parse(line));
   }
 });
-process.stdin.on("end", () => setTimeout(() => process.exit(Number(process.env.FAKE_EXIT_CODE ?? 0)), Number(process.env.FAKE_LINGER_MS ?? 0)));
+let inputOpen = true;
+process.stdin.on("end", () => {
+  inputOpen = false;
+  setTimeout(() => process.exit(Number(process.env.FAKE_EXIT_CODE ?? 0)), Number(process.env.FAKE_LINGER_MS ?? 0));
+});
+process.on("SIGTERM", () => {
+  record({ ended: "SIGTERM", inputOpen });
+  process.removeAllListeners("SIGTERM");
+  process.kill(process.pid, "SIGTERM");
+});
 
 function handle(m) {
   if (m.type === "user") {
@@ -252,6 +323,18 @@ function handle(m) {
     out({ ...m, session_id: sid, uuid: m.uuid ?? randomUUID(), isReplay: true });
     if (text.startsWith("PUSH ")) {
       void pushNotification(text.slice(5));
+      return;
+    }
+    if (text === "STEPS") {
+      void steps();
+      return;
+    }
+    if (text === "PAIR") {
+      void pair();
+      return;
+    }
+    if (text === "TWO") {
+      void two();
       return;
     }
     if (text === "VSHOOK") {
@@ -520,6 +603,10 @@ function handle(m) {
             }
           : {};
     out({ type: "control_response", response: { subtype: "success", request_id: m.request_id, response: { subtype: m.request.subtype, ...extra } } });
+    if (init && process.env.FAKE_ASK_AT_START) {
+      const request = { subtype: "can_use_tool", tool_name: "Bash", input: { command: "step 2" }, tool_use_id: "toolu_s2" };
+      out({ type: "control_request", request_id: "perm-0", request });
+    }
     if (m.request.subtype === "set_permission_mode") out({ type: "system", subtype: "status", permissionMode: m.request.mode, session_id: sid });
     return;
   }
@@ -537,6 +624,7 @@ function handle(m) {
     }
     const r = m.response.response;
     if (String(m.response.request_id).startsWith("dialog-")) record({ dialogAnswer: m.response.request_id, response: r ?? null });
+    if (String(m.response.request_id).startsWith("perm-")) record({ permAnswer: m.response.request_id, behavior: r?.behavior ?? null });
     out({
       type: "answered",
       request_id: m.response.request_id,

@@ -17,7 +17,7 @@ import { HealthSection, ReloadSection } from "./settings/Health.tsx";
 import { LanguageRow } from "./settings/Language.tsx";
 import { NotificationsSection } from "./settings/Notifications.tsx";
 import { PasskeySection } from "./settings/Passkeys.tsx";
-import { ChatSection, ListSection, PrefsSection } from "./settings/Prefs.tsx";
+import { ChatSection, ListSection, PrefsSection, VscodeSection } from "./settings/Prefs.tsx";
 
 const PAGES: { page: SettingsPage; title: string }[] = [
   { page: "claude", title: "Claude Code" },
@@ -79,6 +79,7 @@ export function Settings({ page, part }: { page?: SettingsPage; part?: SettingsP
               <PrefsSection />
               <ChatSection />
               <ListSection />
+              <VscodeSection />
             </>
           )}
           {page === "account" && (

@@ -194,6 +194,8 @@ export function closedText(reason?: string): string {
   switch (reason) {
     case "vscode_closed":
       return t("VS Code에서 닫혔습니다.");
+    case "vscode_left":
+      return t("VS Code가 하던 턴 도중에 닫혔습니다. VS Code에서 다시 열지 않으면 곧 여기서 이어 갑니다.");
     case "switched":
       return t("VS Code에서 다른 대화로 바뀌었습니다.");
     case "handed_off":
@@ -219,6 +221,8 @@ export function noteText(code: NoteCode, text?: string, attachments?: number): s
     }
     case "interrupted":
       return t("중단됨");
+    case "continued":
+      return t("VS Code가 닫혀 하던 턴을 여기서 이어 갑니다");
     case "compacted":
       return t("이전 대화를 요약했습니다");
     case "ultracode":

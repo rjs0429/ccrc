@@ -38,6 +38,9 @@ your version and the new one, and the lines under "Breaking" separately.
   session, besides each session's own folders, such as an outputs folder kept next to the code. `/`, the home folder
   and a folder holding it are refused, and secret files stay refused in them. The phone lists them in Account and
   security; `ccrc status` and `ccrc setup` show them. A config without the key means none, so nothing is migrated.
+- A turn VS Code closes in the middle of goes on: in VS Code when it opens the session again within 20 seconds, as a
+  window reload does, otherwise on the laptop in ccrc, which the phone shows. The new setting `continueAfterVscode`
+  (on by default; on the phone: Settings > Notifications and input > VS Code) turns the second part off.
 
 ### Changed
 
@@ -48,6 +51,11 @@ your version and the new one, and the lines under "Breaking" separately.
 - Claude Agent SDK 0.3.332. Tested with the Claude Code VS Code extension and CLI 2.1.332.
 - A page Claude sent also opens the files beside it and below it (its folder), unless that folder holds the home
   folder, and so do the links followed from it.
+- Opening in VS Code a session the phone is working in no longer stops the turn: it goes on in VS Code. No tool call
+  is cut: one running gets up to 15 seconds to end, and the next one starts in VS Code. A permission prompt waiting on
+  the phone is asked again in VS Code, and the phone cannot send to the session until VS Code has it. While the phone's
+  session runs a subagent, a background task or a call that did not end in time, VS Code opens a copy instead and says
+  why. VS Code tabs opened before the update stop the turn as before until they are opened again.
 
 ## [0.8.5] - 2026-11-01
 

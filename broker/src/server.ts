@@ -283,23 +283,29 @@ export async function buildServer(d: ServerDeps) {
     folders: await d.manager.folders(),
     brokerSessions: d.manager.brokerSessions(),
     vscodeArchive: d.manager.vscodeArchiveOn(),
+    continueAfterVscode: d.manager.continueAfterVscode(),
     fileRoots: d.manager.fileRoots(),
   }));
 
-  // The one config key the phone sets: whether sessions VS Code archived count as archived in the list.
-  app.post<{ Body: { on?: unknown } }>("/api/options/vscode-archive", { preHandler: requireAuth }, async (req, reply) => {
-    const on = req.body?.on;
-    if (typeof on !== "boolean") return reply.code(400).send({ error: "invalid" });
-    try {
-      setConfigKey("vscodeArchive", on);
-    } catch (e) {
-      req.log.warn({ err: e }, "config not written");
-      return reply.code(500).send({ error: "config_unwritable" });
-    }
-    d.manager.setVscodeArchive(on);
-    d.audit.log("config", { device: req.device, key: "vscodeArchive", value: on });
-    return { vscodeArchive: on };
-  });
+  // The config keys the phone sets: whether sessions VS Code archived count as archived in the list, and whether a turn
+  // VS Code left goes on in the broker.
+  const switches = { vscodeArchive: "/api/options/vscode-archive", continueAfterVscode: "/api/options/continue-after-vscode" } as const;
+  for (const [key, url] of Object.entries(switches) as [keyof typeof switches, string][]) {
+    app.post<{ Body: { on?: unknown } }>(url, { preHandler: requireAuth }, async (req, reply) => {
+      const on = req.body?.on;
+      if (typeof on !== "boolean") return reply.code(400).send({ error: "invalid" });
+      try {
+        setConfigKey(key, on);
+      } catch (e) {
+        req.log.warn({ err: e }, "config not written");
+        return reply.code(500).send({ error: "config_unwritable" });
+      }
+      if (key === "vscodeArchive") d.manager.setVscodeArchive(on);
+      else d.manager.setContinueAfterVscode(on);
+      d.audit.log("config", { device: req.device, key, value: on });
+      return { [key]: on };
+    });
+  }
 
   const routes = { ...d, requireAuth };
   if (d.passkeys) await registerPasskeys(app, { ...routes, passkeys: d.passkeys, requireLogin });

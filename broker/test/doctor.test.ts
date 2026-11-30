@@ -66,7 +66,7 @@ test("passes when Claude Code answers through the wrapper and exits cleanly", as
 });
 
 test("fails when initialize gets no answer", async () => {
-  const { doctor } = setup({ env: { FAKE_NO_INIT: "1" }, stepTimeoutMs: 1500 });
+  const { doctor } = setup({ env: { FAKE_NO_INIT: "1", FAKE_INIT_AT_TURN: "1" }, stepTimeoutMs: 1500 });
   const result = await doctor.run();
   assert.equal(result.ok, false);
   assert.deepEqual(

@@ -24,6 +24,7 @@ export type AuditEvent =
   | "release"
   | "attach"
   | "handoff"
+  | "continue"
   | "upload"
   | "reattach"
   | "file_read"

@@ -40,8 +40,10 @@ export interface Options {
   folders: string[];
   // Missing from a broker older than the setting, which always started them.
   brokerSessions?: BrokerSessionsInfo;
-  // Whether sessions VS Code archived count as archived in the list; missing from a broker without the setting.
+  // Whether sessions VS Code archived count as archived in the list, and whether a turn VS Code left goes on in the
+  // broker; missing from a broker without the setting.
   vscodeArchive?: boolean;
+  continueAfterVscode?: boolean;
   // Folders every session's file viewer opens, set on the laptop; missing from a broker without the setting.
   fileRoots?: string[];
 }
@@ -145,6 +147,7 @@ export const api = {
   search: (q: string) => request<SearchResponse>("POST", "/api/search", { q }),
   thread: (sessionId: string, itemId: string) => request<Thread>("POST", "/api/thread", { sessionId, itemId }),
   setVscodeArchive: (on: boolean) => request<{ vscodeArchive: boolean }>("POST", "/api/options/vscode-archive", { on }),
+  setContinueAfterVscode: (on: boolean) => request<{ continueAfterVscode: boolean }>("POST", "/api/options/continue-after-vscode", { on }),
   upload,
   passkeys: () => request<PasskeyList>("GET", "/api/passkeys"),
   passkeyRegisterOptions: (password: string) => request<WebAuthnOptions>("POST", "/api/passkeys/register/options", { password }),

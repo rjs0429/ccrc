@@ -154,6 +154,7 @@ async function setup(opts: SetupOptions = {}) {
     claimMaxMs: opts.claimMaxMs,
     retryMs: [50],
     heldElsewhere: () => false,
+    inputHoldMs: 100,
     ...opts.relay,
   });
   const exited = new Promise<[number | null, string | null]>((resolve) => relay.on("exit", (code, signal) => resolve([code, signal])));
@@ -494,7 +495,7 @@ test("the broker may also turn fast mode on or off for the session, and set Thin
 test("Thinking changes from either side reach Claude Code, and a reconnecting broker gets the latest; the hello names what passes", async () => {
   const t = await setup();
   const hello = await t.broker.frames.wait((f) => f.t === "hello", "hello");
-  assert.deepEqual(hello.caps, ["fast_mode", "thinking", "claude_push", "background_tasks", "workspace_diff", "side_question", "usage_causes", "user_dialogs", "mcp_auth", "hand_over", "claim_notice", "peer_hold"]);
+  assert.deepEqual(hello.caps, ["fast_mode", "thinking", "claude_push", "background_tasks", "workspace_diff", "side_question", "usage_causes", "user_dialogs", "mcp_auth", "hand_over", "claim_notice", "peer_hold", "claim_continue"]);
   const request = (id: string, r: Msg) => t.broker.send({ t: "to_cli", m: { type: "control_request", request_id: id, request: r } });
   const replied = (id: string) => (f: Msg) => f.t === "reply" && ((f.m as Msg).response as Msg).request_id === id;
   const thinking = (f: Msg) => f.t === "in" && ((f.m as Msg).request as Msg)?.subtype === "set_max_thinking_tokens";
@@ -1171,6 +1172,88 @@ test("a turn note that cannot be cleared does not cut off what Claude Code write
     t.user("two");
     await t.host.wait((m) => m.type === "assistant" && JSON.stringify(m).includes("echo: two"), "the second turn");
   });
+});
+
+test("claim: a launch claim_ok says to continue runs on the cut turn once, counted in the notes, and VS Code is told", async () => {
+  const turns = turnStore(tempDir());
+  turns.handed("nnnn");
+  const t = await setup({ args: ["--resume", "nnnn"], relay: { turns, hostPid: 1002 } });
+  t.broker.answerClaims = false;
+  await t.broker.frames.wait((f) => f.t === "hello" && f.claim === "nnnn", "hello with claim");
+  t.broker.send({ t: "claim_ok", continue: true, notice: "이어 갑니다." });
+  assert.equal(((await initOf(t)).m as Msg).continueTurn, "1");
+  initialize(t);
+  assert.equal((await t.host.wait(isNotice, "the notice in VS Code")).content, "이어 갑니다.");
+  assert.equal(turns.take("nnnn"), false, "the rerun is counted");
+});
+
+test("claim: a cut turn the notes no longer allow starts without continuing, and VS Code is not told it goes on", async () => {
+  const t = await setup({ args: ["--resume", "oooo"], relay: { turns: turnStore(tempDir()), hostPid: 1002 } });
+  t.broker.answerClaims = false;
+  await t.broker.frames.wait((f) => f.t === "hello" && f.claim === "oooo", "hello with claim");
+  t.broker.send({ t: "claim_ok", continue: true, notice: "이어 갑니다." });
+  assert.equal(((await initOf(t)).m as Msg).continueTurn, null);
+  initialize(t);
+  t.user("hi");
+  await t.host.wait((m) => m.type === "result", "a turn");
+  assert.ok(!t.host.has(isNotice));
+});
+
+test("with VS Code's own continuing off a reloaded window does not continue the turn, and a launch claim_ok says to continue does", async () => {
+  const turns = turnStore(tempDir());
+  const first = await setup({ args: ["--session-id", "pppp"], relay: { turns, hostPid: 1001, reloads: false } });
+  first.user("HOLD");
+  await first.host.wait((m) => m.type === "user" && m.isReplay === true, "turn started");
+  first.hostIn.end();
+  await first.exited;
+  const again = await setup({ args: ["--resume", "pppp"], relay: { turns, hostPid: 1002, reloads: false } });
+  assert.equal(((await initOf(again)).m as Msg).continueTurn, null);
+  again.hostIn.end();
+  await again.exited;
+  const told = await setup({ args: ["--resume", "pppp"], relay: { turns, hostPid: 1002, reloads: false } });
+  told.broker.answerClaims = false;
+  await told.broker.frames.wait((f) => f.t === "hello" && f.claim === "pppp", "hello with claim");
+  told.broker.send({ t: "claim_ok", continue: true });
+  assert.equal(((await initOf(told)).m as Msg).continueTurn, "1");
+});
+
+test("VS Code's input closing mid-turn reaches Claude Code a moment later, so the SIGTERM that follows ends it with its requests open", async () => {
+  const asking = await setup({ relay: { inputHoldMs: 600 } });
+  asking.user("ASK");
+  await asking.host.wait((m) => m.type === "control_request", "a permission prompt");
+  asking.hostIn.end();
+  await new Promise((r) => setTimeout(r, 200));
+  asking.relay.signal("SIGTERM");
+  assert.deepEqual(await asking.exited, [null, "SIGTERM"]);
+
+  const left = await setup({ relay: { inputHoldMs: 400 } });
+  left.user("HOLD");
+  await left.host.wait((m) => m.type === "user" && m.isReplay === true, "turn started");
+  const t0 = Date.now();
+  left.hostIn.end();
+  assert.deepEqual(await left.exited, [0, null], "without a signal the input closes after the moment");
+  assert.ok(Date.now() - t0 >= 350, `ended after ${Date.now() - t0} ms`);
+
+  const idle = await setup({ relay: { inputHoldMs: 5000 } });
+  idle.user("hi");
+  await idle.host.wait((m) => m.type === "result", "a turn");
+  const t1 = Date.now();
+  idle.hostIn.end();
+  assert.deepEqual(await idle.exited, [0, null]);
+  assert.ok(Date.now() - t1 < 2000, "between turns the input closes at once");
+});
+
+test("a permission prompt before any init line, as for a call a hook deferred in the last process, counts as a turn VS Code leaves", async () => {
+  const t = await setup({ env: { FAKE_INIT_AT_TURN: "1", FAKE_ASK_AT_START: "1" }, relay: { inputHoldMs: 600 } });
+  await t.broker.frames.wait((f) => f.t === "hello", "hello");
+  initialize(t);
+  await t.host.wait((m) => m.type === "control_request" && (m.request as Msg)?.subtype === "can_use_tool", "the held call's prompt");
+  t.hostIn.end();
+  await new Promise((r) => setTimeout(r, 200));
+  t.relay.signal("SIGTERM");
+  assert.deepEqual(await t.exited, [null, "SIGTERM"], "ended with its input open");
+  const exit = await t.broker.frames.wait((f) => f.t === "exit", "exit");
+  assert.deepEqual([exit.hostLeft, exit.running], [true, true]);
 });
 
 const isSnapshot = (m: Msg) => m.type === "system" && m.subtype === "status" && m.connectSnapshot === true;

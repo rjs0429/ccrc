@@ -164,6 +164,12 @@ export class TaskBook {
     return [...this.entries.values()].some((e) => e.info.status === "running");
   }
 
+  // Work that ends with the process and that a continued turn loses or starts over: any task in the background, and a
+  // subagent or workflow in the foreground, but not a Bash call known to run in the foreground.
+  long(): boolean {
+    return [...this.entries.values()].some((e) => e.info.status === "running" && (e.info.background !== false || e.info.kind !== "local_bash"));
+  }
+
   clear(): void {
     for (const t of this.timers.values()) clearTimeout(t);
     this.timers.clear();
