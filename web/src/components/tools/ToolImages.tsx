@@ -2,6 +2,7 @@ import { useContext, useEffect, useRef, useState } from "react";
 import type { ToolImage } from "../../../../broker/src/protocol.ts";
 import { t } from "../../i18n/index.ts";
 import { sizeText } from "../../labels.ts";
+import { useLayerState } from "../../nav.ts";
 import { useApp } from "../../state.ts";
 import { SentAgent } from "../fileLinks.ts";
 import { OfflineView } from "../offlineView.ts";
@@ -63,15 +64,16 @@ export function ToolImages({ call, images }: { call: string; images: ToolImage[]
   const sessionId = useApp((s) => s.chat?.sessionId);
   const agent = useContext(SentAgent);
   const offline = useContext(OfflineView);
-  const [open, setOpen] = useState<number | null>(null);
+  const [opened, setOpened, turnTo] = useLayerState<string>(`photo.${agent ?? ""}.${call}`);
+  const open = opened === null ? null : Number(opened);
   if (!sessionId || offline || !images.length) return null;
   const shown: Shown[] = images.map((image, n) => ({ remote: toolImageUrl(sessionId, call, n, agent), size: image.size }));
   return (
     <div className="flex flex-wrap gap-1.5 px-3 pb-2.5" data-tool-images={call}>
       {shown.map((s, n) => (
-        <Thumb key={n} shown={s} index={n} onOpen={() => setOpen(n)} />
+        <Thumb key={n} shown={s} index={n} onOpen={() => setOpened(String(n))} />
       ))}
-      {open !== null && <ImageViewer images={shown} start={open} onClose={() => setOpen(null)} label={t("결과 그림")} />}
+      {open !== null && shown[open] && <ImageViewer images={shown} start={open} onClose={() => setOpened(null)} label={t("결과 그림")} onTurn={(i) => turnTo(String(i))} />}
     </div>
   );
 }

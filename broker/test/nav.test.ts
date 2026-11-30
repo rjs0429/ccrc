@@ -3,10 +3,16 @@ import { test } from "node:test";
 
 // A browser's session history for one document, as Chrome keeps it: pushState drops the entries ahead, a traversal
 // lands a moment later on the entry counted from where the page was when it was asked, and setting location.hash
-// pushes an entry without state, with popstate then hashchange.
+// pushes an entry without state, with popstate then hashchange. Each entry has the Navigation API's key and the page
+// (doc) it belongs to.
+type Item = { url: string; state: unknown; key?: string; doc?: number };
+let keys = 0;
+const newKey = () => `key-${++keys}`;
+
 class Browser {
-  entries: { url: string; state: unknown }[];
+  entries: Item[];
   index = 0;
+  doc = 0;
   scrollRestoration = "auto";
   private on = new Map<string, Set<(e: unknown) => void>>();
   constructor(url: string) {
@@ -33,11 +39,11 @@ class Browser {
   }
   pushState(state: unknown, _: string, url: string): void {
     this.entries.splice(this.index + 1);
-    this.entries.push({ url: this.url(url), state: structuredClone(state) });
+    this.entries.push({ url: this.url(url), state: structuredClone(state), key: newKey(), doc: this.doc });
     this.index++;
   }
   replaceState(state: unknown, _: string, url: string): void {
-    this.entries[this.index] = { url: this.url(url), state: structuredClone(state) };
+    this.entries[this.index] = { ...this.entries[this.index], url: this.url(url), state: structuredClone(state) };
   }
   go(n: number): void {
     const to = this.index + n;
@@ -76,12 +82,24 @@ interface Nav {
 }
 
 let loads = 0;
-// A fresh page at url, with its own copy of the module; under: the entries the history holds before it.
-async function page(url: string, state: unknown = null, under: { url: string; state: unknown }[] = []): Promise<{ b: Browser; m: Nav; shown: string[] }> {
+// What the pages of one tab keep in sessionStorage.
+const stored = new Map<string, string>();
+// A fresh page at url, with its own copy of the module; under and over: the entries of other pages the history holds
+// before and after it.
+async function page(url: string, state: unknown = null, under: Item[] = [], over: Item[] = []): Promise<{ b: Browser; m: Nav; shown: string[] }> {
   const b = new Browser(url);
-  b.entries = [...under, { url, state }];
+  b.doc = loads + 1;
+  const other = (e: Item): Item => ({ key: newKey(), doc: 0, ...e });
+  b.entries = [...under.map(other), { url, state, key: newKey(), doc: b.doc }, ...over.map(other)];
   b.index = under.length;
   const g = globalThis as Record<string, unknown>;
+  g.navigation = {
+    get currentEntry() {
+      return { key: b.entries[b.index].key, sameDocument: true };
+    },
+    entries: () => b.entries.map((e) => ({ key: e.key, sameDocument: e.doc === b.doc })),
+  };
+  g.sessionStorage = { getItem: (k: string) => stored.get(k) ?? null, setItem: (k: string, v: string) => void stored.set(k, String(v)) };
   g.window = { addEventListener: (t: string, fn: (e: unknown) => void) => b.listen(t, fn), setTimeout };
   g.document = { readyState: "complete", visibilityState: "visible", activeElement: null, addEventListener: (t: string, fn: (e: unknown) => void) => b.listen(`doc:${t}`, fn) };
   g.HTMLElement = class {};
@@ -112,7 +130,9 @@ async function page(url: string, state: unknown = null, under: { url: string; st
 const idle = () => new Promise((r) => setTimeout(r, 30));
 const chat = (n: number): Route => ({ name: "chat", sessionId: `5d4a0000-4444-4444-8444-${String(n).padStart(12, "0")}` });
 const H = (n: number) => `#/s/5d4a0000-4444-4444-8444-${String(n).padStart(12, "0")}`;
-const st = (b: Browser) => b.entries[b.index].state as { below: number; layers?: number; layer?: string; base?: boolean; keep?: unknown };
+const st = (b: Browser) => b.entries[b.index].state as { below: number; layers?: number; layer?: string; base?: boolean; keep?: unknown; bare?: boolean; outside?: boolean };
+// A tap of the user's, as the browser sends it (trusted), or one a script made up.
+const tapNow = (b: Browser, isTrusted = true) => b.fire("pointerup", { isTrusted, type: "pointerup" });
 
 test("routes: parse, hash and the screens under each", async () => {
   const { m } = await page("http://app.example.com/#/");
@@ -305,4 +325,72 @@ test("a step forward onto a layer that has closed comes back", async () => {
   await idle();
   assert.equal(b.index, 1);
   assert.equal(closed, 1);
+});
+
+test("a screen pushed with no tap over another page is pushed again as the user's at the first tap", async () => {
+  const { b, shown } = await page(`http://app.example.com/?tap=1${H(1)}`, null, [{ url: "about:blank", state: null }]);
+  assert.deepEqual(b.hashes().slice(1), ["#/", H(1)]);
+  assert.equal(st(b).bare, true);
+  assert.equal(st(b).outside, true);
+  const key = b.entries[b.index].key;
+  tapNow(b, false);
+  b.fire("touchend", { isTrusted: true, type: "touchend" });
+  await idle();
+  assert.equal(b.entries[b.index].key, key, "a made-up tap or the end of a touch that scrolled mends nothing");
+  tapNow(b);
+  await idle();
+  assert.equal(b.index, 2);
+  assert.equal(b.entries.length, 3);
+  assert.notEqual(b.entries[b.index].key, key);
+  assert.equal(new URL(b.href).hash, H(1));
+  assert.equal(st(b).bare, undefined);
+  assert.equal(st(b).below, 1);
+  assert.deepEqual(shown, [], "the screen shown stays");
+  const mended = b.entries[b.index].key;
+  tapNow(b);
+  await idle();
+  assert.equal(b.entries[b.index].key, mended);
+});
+
+test("with home first, or a screen pushed after a tap, a tap mends nothing", async () => {
+  const deep = await page(`http://app.example.com/?tap=1${H(1)}`);
+  assert.equal(deep.b.entries.length, 2);
+  assert.equal(st(deep.b).bare, true);
+  assert.equal(st(deep.b).outside, undefined);
+  const key = deep.b.entries[1].key;
+  tapNow(deep.b);
+  await idle();
+  assert.equal(deep.b.entries[1].key, key);
+  const { b, m } = await page("http://app.example.com/?x=1#/", null, [{ url: "http://app.example.com/#/", state: { ccrc: 1, below: 0 } }]);
+  tapNow(b);
+  m.nav.open(chat(2));
+  assert.equal(st(b).bare, undefined);
+  const opened = b.entries[b.index].key;
+  tapNow(b);
+  await idle();
+  assert.equal(b.entries[b.index].key, opened);
+});
+
+test("a tap that opens a layer while the screen's entry is mended gets the layer its entry over it", async () => {
+  const { b, m } = await page("http://app.example.com/?x=1#/", null, [{ url: "http://app.example.com/#/", state: { ccrc: 1, below: 0 } }]);
+  m.nav.top(chat(3));
+  assert.equal(st(b).bare, true);
+  tapNow(b);
+  m.openLayer(() => {});
+  await idle();
+  await idle();
+  assert.equal(b.index, 3);
+  assert.equal(st(b).layers, 1);
+  assert.equal(b.entries[2].state && (b.entries[2].state as { bare?: boolean }).bare, undefined);
+});
+
+test("a page come back to over a later start of the app shows home", async () => {
+  const first = await page(`http://app.example.com/?tap=1${H(1)}`, null, [{ url: `http://app.example.com/${H(2)}`, state: { ccrc: 1, below: 1 } }]);
+  const later = first.b.entries.slice(1).map((e) => ({ ...e, doc: 0 }));
+  const { b, shown } = await page(`http://app.example.com/${H(2)}`, { ccrc: 1, below: 1 }, [], later);
+  assert.equal(new URL(b.href).hash, "#/");
+  assert.equal(st(b).below, 0);
+  assert.deepEqual(shown, ["#/"]);
+  const own = await page(`http://app.example.com/${H(2)}`, { ccrc: 1, below: 1 }, [{ url: "http://app.example.com/#/", state: { ccrc: 1, below: 0 } }], [{ url: `http://app.example.com/${H(4)}`, state: { ccrc: 1, below: 2 } }]);
+  assert.equal(new URL(own.b.href).hash, H(2), "a page of the app's own stack that is no start stays");
 });

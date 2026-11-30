@@ -40,7 +40,7 @@ import { selectedIn } from "../components/streamSelection.ts";
 import type { FileTarget } from "../components/viewer/FileViewer.tsx";
 import { brokerSessionsBlocked, closedText, errorText, hostLabel, inboxNotes, sessionTitle, shortPath } from "../labels.ts";
 import { api } from "../api.ts";
-import { nav, useLayerState } from "../nav.ts";
+import { nameLayer, nav, renameLayer, useLayerState, useReviver } from "../nav.ts";
 import { call, composerInsert, dropParked, focusDone, getState, joinParked, listMoved, loadMore, onReading, openAt, openSettingsFrom, refreshChat, requestShown, send, sendMessage, toast, useApp } from "../state.ts";
 import { withEarlier } from "../chatItems.ts";
 import { markShown, newest, type PeerSent } from "../peerSent.ts";
@@ -912,17 +912,22 @@ export function Chat({ sessionId }: { sessionId: string }) {
   };
   // A tap on a button leaves the iOS keyboard up; the menu needs none, so it opens once the keyboard has gone down.
   const openMenu = () => {
-    const open = () => setMenu({ stop: busy && controllable });
+    const open = () => {
+      nameLayer("menu", "main");
+      setMenu({ stop: busy && controllable });
+    };
     if (!document.documentElement.hasAttribute("data-keyboard")) return open();
     (document.activeElement as HTMLElement | null)?.blur();
     afterKeyboard(open);
   };
+  useReviver("menu", (name) => setMenu({ stop: busy && controllable, ...(name === "more" ? { more: true } : {}) }));
   // 더 보기 opens at its top with the focus on 메뉴; 메뉴 brings the menu back scrolled as it was, the focus and the
   // view on 더 보기.
   const showMore = (more: boolean) => {
     const sheet = (more ? menuMore : menuBack).current?.closest<HTMLElement>('[role="dialog"]');
     if (more) menuTop.current = sheet?.scrollTop ?? 0;
     flushSync(() => setMenu((m) => m && { ...m, more }));
+    renameLayer("menu", more ? "more" : "main");
     if (!sheet) return;
     sheet.scrollTop = more ? 0 : menuTop.current;
     const to = (more ? menuBack : menuMore).current;

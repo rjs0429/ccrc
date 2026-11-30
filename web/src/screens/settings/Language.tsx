@@ -1,7 +1,7 @@
-import { useState } from "react";
 import { Choice, Row, Sheet } from "../../components/ui.tsx";
 import { autoLang, setLangPref } from "../../i18n/device.ts";
 import { LANG_NAMES, LANG_PREFS, t, type LangPref } from "../../i18n/index.ts";
+import { useLayerState } from "../../nav.ts";
 import { usePrefs } from "../../prefs.ts";
 
 // Kept on this device, so the login screen shows it too. The row is named in both languages and each choice in its own
@@ -9,16 +9,16 @@ import { usePrefs } from "../../prefs.ts";
 export function LanguageRow() {
   const saved = usePrefs().lang;
   const pref: LangPref = LANG_PREFS.includes(saved) ? saved : "auto";
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useLayerState<"open">("language");
   const pick = (p: LangPref) => {
-    setOpen(false);
+    setOpen(null);
     setLangPref(p);
   };
   return (
     <>
-      <Row label={t("언어 / Language")} value={pref === "auto" ? t("자동") : LANG_NAMES[pref]} onClick={() => setOpen(true)} />
+      <Row label={t("언어 / Language")} value={pref === "auto" ? t("자동") : LANG_NAMES[pref]} onClick={() => setOpen("open")} />
       {open && (
-        <Sheet title={t("언어 / Language")} onClose={() => setOpen(false)}>
+        <Sheet title={t("언어 / Language")} onClose={() => setOpen(null)}>
           <div className="space-y-0.5" data-language-sheet>
             <Choice
               label={t("자동 (기기 언어)")}

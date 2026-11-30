@@ -49,6 +49,10 @@ interface Entry {
   keep?: Record<string, unknown>;
   // The state that opened the layer (useLayerState), which opens it again when a step forward comes back to the entry.
   revive?: string;
+  // Pushed with no tap or key of the user's within ACTIVE_MS before it.
+  bare?: true;
+  // The history holds entries of another page before the app's home.
+  outside?: true;
 }
 
 interface Layer {
@@ -81,6 +85,11 @@ const waiting: (() => void)[] = [];
 let syncSoon = false;
 const listeners = new Set<() => void>();
 const keepers = new Map<string, () => unknown>();
+// WebKit marks an entry pushed more than ACTIVE_MS after the user's last tap or key as made without the user; an iOS
+// swipe back from a marked entry passes over the entry under it too, and lands under that unless it is the first.
+const ACTIVE_MS = 10_000;
+let active = -Infinity;
+let outside = false;
 
 function isEntry(v: unknown): v is Entry {
   return typeof v === "object" && v !== null && (v as Entry).ccrc === 1 && Number.isInteger((v as Entry).below);
@@ -91,14 +100,18 @@ const same = (route: Route) => routeHash(route) === routeHash(parseRoute());
 const screenBelow = () => cur.below - stack.length;
 const hrefOf = (route: Route) => `${location.pathname}${location.search}${routeHash(route)}`;
 
+// A push is marked when the user has not tapped or typed lately; a replace keeps the mark of the entry it rewrites.
 function write(entry: Entry, url: string, push: boolean): boolean {
+  const { bare: _, outside: __, ...rest } = entry;
+  const bare = push ? performance.now() - active > ACTIVE_MS : cur.bare;
+  const next: Entry = { ...rest, ...(bare ? { bare: true } : {}), ...(outside ? { outside: true } : {}) };
   try {
-    if (push) history.pushState(entry, "", url);
-    else history.replaceState(entry, "", url);
+    if (push) history.pushState(next, "", url);
+    else history.replaceState(next, "", url);
   } catch {
     return false;
   }
-  cur = entry;
+  cur = next;
   return true;
 }
 
@@ -163,6 +176,7 @@ function land(state: unknown, stuck = false): void {
   if (!isEntry(state)) {
     // An entry the app did not make: an address set from outside, or one from before this version.
     stack = [];
+    cur = { ccrc: 1, below: 0 };
     write(parseRoute().name === "home" ? { ccrc: 1, below: 0 } : { ccrc: 1, below: 0, base: true }, location.href, false);
   } else {
     cur = state;
@@ -344,27 +358,124 @@ export function useLayer(close: () => void): () => void {
   return useCallback(() => handle.current?.dismiss(), []);
 }
 
-// The name of the sheet a screen shows, kept in the sheet's history entry as `scope:name`: a step forward back to the
-// entry of a sheet that closed opens it again, as the snapshot iOS shows for that step does.
-export function useLayerState<T extends string>(scope: string): [T | null, (name: T | null) => void] {
+// Names the layer that opens next, within REVIVE_MS, `scope:name` in its history entry: a step forward back to the entry
+// once the layer has closed opens it again by that name (useReviver), as the snapshot iOS shows for that step does. A
+// scope has no colon and is one layer's on the page.
+export function nameLayer(scope: string, name: string): void {
+  opening = { revive: `${scope}:${name}`, at: performance.now() };
+}
+
+// The open layer of scope goes by name from now on, as a viewer turned to another picture.
+export function renameLayer(scope: string, name: string): void {
+  const revive = `${scope}:${name}`;
+  const l = live.findLast((x) => x.revive?.startsWith(`${scope}:`));
+  if (!l || l.revive === revive) return;
+  l.revive = revive;
+  if (!moving && !reviving && stack.at(-1) === l.key && cur.layer === l.key) write({ ...cur, revive }, location.href, false);
+}
+
+// Opens the layer of scope again by its name, for a step forward back to its entry.
+export function useReviver(scope: string, open: (name: string) => void): void {
+  const latest = useRef(open);
+  useLayoutEffect(() => {
+    latest.current = open;
+  });
+  useLayoutEffect(() => {
+    const fn = (name: string) => {
+      nameLayer(scope, name);
+      latest.current(name);
+    };
+    revivers.set(scope, fn);
+    return () => {
+      if (revivers.get(scope) === fn) revivers.delete(scope);
+    };
+  }, [scope]);
+}
+
+// The name of the layer a component shows, which a step forward opens again (nameLayer); rename changes it while open.
+export function useLayerState<T extends string>(scope: string): [T | null, (name: T | null) => void, (name: T) => void] {
   const [name, setName] = useState<T | null>(null);
   const now = useRef(name);
   now.current = name;
   const set = useCallback(
     (next: T | null) => {
-      if (next !== null && next !== now.current) opening = { revive: `${scope}:${next}`, at: performance.now() };
+      if (next !== null && next !== now.current) nameLayer(scope, next);
       setName(next);
     },
     [scope],
   );
-  useLayoutEffect(() => {
-    const open = (next: string) => set(next as T);
-    revivers.set(scope, open);
-    return () => {
-      if (revivers.get(scope) === open) revivers.delete(scope);
-    };
-  }, [scope, set]);
-  return [name, set];
+  const rename = useCallback(
+    (next: T) => {
+      renameLayer(scope, next);
+      setName(next);
+    },
+    [scope],
+  );
+  useReviver(scope, (next) => setName(next as T));
+  return [name, set, rename];
+}
+
+// An entry the app pushed with no tap of the user's lies over the screen under it: the first tap or key after steps
+// back to that screen and pushes the entry again, the user's now, so an iOS swipe from it stops on that screen. Without
+// an entry of another page under home or a screen between, the swipe stops there already.
+function mend(): void {
+  if (!cur.bare || cur.base || cur.layers || cur.below < 1 || stack.length || live.length || moving || reviving) return;
+  if (!outside && cur.below < 2) return;
+  const entry: Entry = { ...cur };
+  const url = location.href;
+  step(-1, () => write(entry, url, true));
+}
+
+function onActive(e: Event): void {
+  if (!e.isTrusted) return;
+  const ua = (navigator as Navigator & { userActivation?: { isActive: boolean } }).userActivation;
+  if (ua && !ua.isActive) return;
+  active = performance.now();
+  mend();
+}
+
+interface Step {
+  key: string;
+  sameDocument: boolean;
+}
+
+const steps = () => (globalThis as { navigation?: { entries?: () => Step[]; currentEntry?: Step | null } }).navigation;
+// The keys of the home entries the app's pages started from, which the pages of one tab share.
+const STARTS_KEY = "ccrc.navStarts";
+const STARTS_KEPT = 20;
+
+function starts(): string[] {
+  try {
+    const v: unknown = JSON.parse(sessionStorage.getItem(STARTS_KEY) ?? "[]");
+    return Array.isArray(v) ? v.filter((k): k is string => typeof k === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function noteStart(): void {
+  const key = steps()?.currentEntry?.key;
+  if (!key) return;
+  try {
+    sessionStorage.setItem(STARTS_KEY, JSON.stringify([...starts().filter((k) => k !== key), key].slice(-STARTS_KEPT)));
+  } catch {}
+}
+
+// Came back over a later start of the app on another page, as one a notification opened over what the phone had kept of
+// it: the entry after this one is that page's home. Answers how many entries the history holds before this one, -1
+// otherwise.
+function overLater(): number {
+  const list = steps()?.entries?.() ?? [];
+  const i = list.findIndex((e) => e.key === steps()?.currentEntry?.key);
+  const next = i >= 0 ? list[i + 1] : undefined;
+  if (!next || next.sameDocument || !starts().includes(next.key)) return -1;
+  return history.length - (list.length - i);
+}
+
+function homeOver(before: number): void {
+  outside = before > 0;
+  cur = { ccrc: 1, below: 0 };
+  write({ ccrc: 1, below: 0 }, `${location.pathname}${routeHash({ name: "home" })}`, false);
 }
 
 // Closes the top layer as a back would.
@@ -422,24 +533,50 @@ function onKey(e: KeyboardEvent): void {
 }
 
 // The app opened at an address of its own: home first, then each screen down to it, so a back goes up to home. One
-// reloaded over a layer steps back to its screen; one whose entries below are gone from the history starts over.
+// reloaded over a layer steps back to its screen; one whose entries below are gone from the history starts over, and
+// one come back to over a later start of the app is home.
 export function startNav(): void {
   history.scrollRestoration = "manual";
   const st: unknown = history.state;
-  if (isEntry(st) && history.length > st.below) {
+  const over = isEntry(st) ? overLater() : -1;
+  if (over >= 0) homeOver(over);
+  else if (isEntry(st) && history.length > st.below) {
     cur = st;
+    outside = Boolean(st.outside);
     stack = Array.from({ length: st.layers ?? 0 }, () => "");
     later();
   } else {
+    outside = history.length > 1;
     const href = location.href;
     const chain = lineage(parseRoute());
-    chain.forEach((r, i) => write({ ccrc: 1, below: i }, i === chain.length - 1 ? href : `${location.pathname}${routeHash(r)}`, i > 0));
+    chain.forEach((r, i) => {
+      write({ ccrc: 1, below: i }, i === chain.length - 1 ? href : `${location.pathname}${routeHash(r)}`, i > 0);
+      if (!i) noteStart();
+    });
   }
   shown = routeHash(parseRoute());
+  if (over >= 0) show(true);
   window.addEventListener("popstate", (e) => land(e.state));
   window.addEventListener("hashchange", () => {
     if (!isEntry(history.state) || routeHash(parseRoute()) !== shown) land(history.state);
   });
+  window.addEventListener("pageshow", (e) => {
+    const before = e.persisted ? overLater() : -1;
+    if (before < 0) return;
+    for (const l of live.splice(0).reverse()) l.close();
+    stack = [];
+    homeOver(before);
+    show();
+  });
+  // A tap or a key, as the browser counts them for the user's activation; a touch that scrolls ends in pointercancel.
+  for (const type of ["pointerup", "mousedown", "click"]) window.addEventListener(type, onActive, true);
+  window.addEventListener(
+    "keydown",
+    (e) => {
+      if (e.key !== "Escape") onActive(e);
+    },
+    true,
+  );
   window.addEventListener("keydown", onKey);
   window.addEventListener("pagehide", save);
   document.addEventListener("visibilitychange", () => {

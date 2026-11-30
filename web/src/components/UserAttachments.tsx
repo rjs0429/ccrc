@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import type { UserAttachment } from "../../../broker/src/protocol.ts";
 import { t } from "../i18n/index.ts";
 import { sizeText } from "../labels.ts";
-import { useLayer } from "../nav.ts";
+import { useLayer, useLayerState } from "../nav.ts";
 import { sentPreview } from "../sentPreviews.ts";
 import { useApp } from "../state.ts";
 import { SERVED_IMAGES, messageImageUrl } from "./composer/attachments.ts";
@@ -179,8 +179,8 @@ function Slide({ shown, current }: { shown: Shown; current: boolean }) {
 }
 
 // The large view of pictures, a layer of the history: they zoom and turn on its stage, and a drag down closes it as the
-// back does. label names the view (the message's attached images by default).
-export function ImageViewer({ images, start, onClose, label }: { images: Shown[]; start: number; onClose: () => void; label?: string }) {
+// back does. label names the view (the message's attached images by default); onTurn hears of each picture it shows.
+export function ImageViewer({ images, start, onClose, label, onTurn }: { images: Shown[]; start: number; onClose: () => void; label?: string; onTurn?: (index: number) => void }) {
   const [at, setAt] = useState(start);
   const backdrop = useRef<HTMLDivElement>(null);
   const header = useRef<HTMLElement>(null);
@@ -188,6 +188,9 @@ export function ImageViewer({ images, start, onClose, label }: { images: Shown[]
   const shown = images[at];
   const dismiss = useLayer(onClose);
   const go = (d: number) => setAt((n) => Math.min(images.length - 1, Math.max(0, n + d)));
+  const turned = useRef(onTurn);
+  turned.current = onTurn;
+  useEffect(() => turned.current?.(at), [at]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -244,7 +247,8 @@ export function ImageViewer({ images, start, onClose, label }: { images: Shown[]
 export function UserAttachments({ messageId, list, waiting }: { messageId: string; list: UserAttachment[]; waiting?: boolean }) {
   const sessionId = useApp((s) => s.chat?.sessionId);
   const offline = useContext(OfflineView);
-  const [open, setOpen] = useState<number | null>(null);
+  const [opened, setOpened, turnTo] = useLayerState<string>(`photo.${messageId}`);
+  const open = opened === null ? null : Number(opened);
   const servable = !waiting && !offline && Boolean(sessionId) && UUID.test(messageId);
   const entries = list.map((a, i) => ({ a, i }));
   const images: Shown[] = entries
@@ -259,14 +263,14 @@ export function UserAttachments({ messageId, list, waiting }: { messageId: strin
       {images.length > 0 && (
         <div className="flex flex-wrap justify-end gap-1.5">
           {images.map((shown, n) => (
-            <Thumb key={n} shown={shown} index={n} onOpen={() => setOpen(n)} />
+            <Thumb key={n} shown={shown} index={n} onOpen={() => setOpened(String(n))} />
           ))}
         </div>
       )}
       {docs.map((a, n) => (
         <DocumentChip key={n} a={a} />
       ))}
-      {open !== null && images[open] && <ImageViewer images={images} start={open} onClose={() => setOpen(null)} />}
+      {open !== null && images[open] && <ImageViewer images={images} start={open} onClose={() => setOpened(null)} onTurn={(i) => turnTo(String(i))} />}
     </div>
   );
 }

@@ -58,6 +58,9 @@ function control(stage: HTMLElement, track: HTMLElement, live: () => Live) {
   let carry: number | null = null;
   let mode: Mode | null = null;
   let moved = false;
+  // The drag set off down more than sideways and has not been a pinch: only such a drag lifts a picture zoomed in past
+  // the top of its room.
+  let steep = false;
   const pts = new Map<number, { x: number; y: number }>();
   let from = { x: 0, y: 0, view: ONE, shift: 0 };
   // q: the point of the picture, from its centre at 1x, under the fingers' centre c.
@@ -127,10 +130,14 @@ function control(stage: HTMLElement, track: HTMLElement, live: () => Live) {
   function paintTrack(): void {
     track.style.transform = shift ? `translateX(${shift}px)` : "";
   }
-  function paintLift(): void {
+  // A lifted picture shrinks about the point under the finger, at, which stays under it.
+  function paintLift(at: { x: number; y: number }): void {
     const img = picture();
     const k = cleared(lift.y, geo.h * FADE_SHARE);
-    if (img) img.style.transform = `translate(${lift.x}px, ${lift.y}px) scale(${1 - k / 4})`;
+    const f = 1 - k / 4;
+    const x = view.x + lift.x + (at.x - lift.x - geo.cx - view.x) * (1 - f);
+    const y = view.y + lift.y + (at.y - lift.y - geo.cy - view.y) * (1 - f);
+    if (img) img.style.transform = `translate(${x}px, ${y}px) scale(${view.s * f})`;
     for (const el of dims()) el.style.opacity = String(1 - k);
   }
 
@@ -184,6 +191,7 @@ function control(stage: HTMLElement, track: HTMLElement, live: () => Live) {
       trail = [{ t: e.timeStamp, x: e.clientX, y: e.clientY }];
       twice = tap !== null && e.timeStamp - tap.t < TAP_MS && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < TAP_PX;
       moved = false;
+      steep = false;
       mode = e.pointerType !== "mouse" && e.clientX < EDGE_PX ? "off" : view.s > 1.001 ? "pan" : "wait";
     } else {
       twice = false;
@@ -196,13 +204,14 @@ function control(stage: HTMLElement, track: HTMLElement, live: () => Live) {
       for (const id of pts.keys()) capture(id);
       shift = 0;
       paintTrack();
-      if (mode === "drop") {
+      if (mode === "drop" || lift.y) {
         lift = { x: 0, y: 0 };
         for (const el of dims()) el.style.opacity = "";
         paint();
       }
       pinchStart();
       mode = "pinch";
+      steep = false;
     }
     const img = picture();
     if (img) img.style.willChange = "transform";
@@ -232,21 +241,29 @@ function control(stage: HTMLElement, track: HTMLElement, live: () => Live) {
       twice = false;
       tap = null;
       capture(e.pointerId);
+      steep = dy > Math.abs(dx);
       if (mode === "wait") mode = Math.abs(dx) >= Math.abs(dy) ? "swipe" : dy > 0 && live().onClose ? "drop" : "off";
       from = { ...from, x: p.x, y: p.y };
       return;
     }
     if (mode === "pan") {
+      // Pulled down past the top of the room it has, a picture zoomed in lifts to close as one at 1x does.
       const l = limits(view.s);
-      view = { s: view.s, x: rubber(from.view.x + dx, l.x0, l.x1), y: rubber(from.view.y + dy, l.y0, l.y1) };
+      const y = from.view.y + dy;
+      const pull = live().onClose && steep && y > l.y1 ? y - l.y1 : 0;
+      const pulled = lift.y;
+      view = { s: view.s, x: rubber(from.view.x + dx, l.x0, l.x1), y: pull ? l.y1 : rubber(y, l.y0, l.y1) };
+      lift = { x: 0, y: pull };
+      if (pull) return paintLift(p);
       paint();
+      if (pulled) for (const el of dims()) el.style.opacity = "";
     } else if (mode === "swipe") {
       const { count, index } = live();
       shift = rubber(from.shift + dx, index < count - 1 ? -Infinity : 0, index > 0 ? Infinity : 0);
       paintTrack();
     } else if (mode === "drop") {
       lift = { x: dx, y: follow(dy) };
-      paintLift();
+      paintLift(p);
     }
   }
 
@@ -286,7 +303,7 @@ function control(stage: HTMLElement, track: HTMLElement, live: () => Live) {
     trail.push({ t: e.timeStamp, x: e.clientX, y: e.clientY });
     if (!moved && (was === "wait" || was === "pan")) return tapped(e);
     if (was === "swipe") return turn();
-    if (was === "drop") return drop();
+    if (was === "drop" || (was === "pan" && lift.y)) return drop();
     if (was === "pan") return coast();
     settle();
   }
@@ -477,7 +494,8 @@ export interface ZoomableProps {
   count?: number;
   index?: number;
   onIndex?: (index: number) => void;
-  // At 1x a drag down closes: the picture follows the finger and what dim holds fades as it goes.
+  // A drag down closes, at 1x or zoomed in once the picture's top has come down as far as it goes: the picture follows
+  // the finger and what dim holds fades as it goes.
   onClose?: () => void;
   dim?: readonly RefObject<HTMLElement | null>[];
   // A slide's content: the picture as an img with object-fit: contain, which the stage moves, and whatever shows over it.
@@ -489,7 +507,7 @@ export interface ZoomableProps {
 }
 
 // A stage for pictures to look at closely: two fingers zoom about their centre, a double tap zooms in or back out, one
-// finger pans a picture zoomed in, swipes between pictures and drags down to close at 1x. Pinch zoom is the stage's alone
+// finger pans a picture zoomed in, swipes between pictures at 1x and drags down to close. Pinch zoom is the stage's alone
 // (data-zoom-stage): the page itself does not zoom.
 export function Zoomable({ count = 1, index = 0, onIndex, onClose, dim, render, className = "relative", pad = "" }: ZoomableProps) {
   const stage = useRef<HTMLDivElement>(null);

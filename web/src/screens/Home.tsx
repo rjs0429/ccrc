@@ -10,7 +10,7 @@ import { TitleText } from "../components/TitleText.tsx";
 import { useLongPress } from "../components/useLongPress.ts";
 import { t, tc } from "../i18n/index.ts";
 import { baseName, brokerSessionsBlocked, hostLabel, relTime, sessionTitle, shortPath } from "../labels.ts";
-import { nav, useKept } from "../nav.ts";
+import { nav, useKept, useLayerState } from "../nav.ts";
 import { loggedOut, openAt, refreshAll, refreshSessions, useApp } from "../state.ts";
 import { toTop } from "../topTap.ts";
 import { groupFolder, placeLabel, shownBranch } from "../worktree.ts";
@@ -207,7 +207,7 @@ export function Home() {
   const [folder, setFolder] = useKept<string | null>("home.folder", null, isFolder);
   const [limit, setLimit] = useKept("home.limit", PAGE, isLimit);
   const [q, setQ] = useState(lastSearch.q);
-  const [actions, setActions] = useState<string | null>(null);
+  const [actions, setActions] = useLayerState<string>("home");
   const searching = Boolean(q.trim());
   const { found, busy, failed, retry } = useSearch(q);
 
