@@ -49,7 +49,9 @@ export interface PageScope {
 
 // Runs first in a page in the app's frame, given its scope: links leave only through the app, and a #fragment moves in
 // place with no history step unless the page handles it. It tells the app the page shown, the blocked loads "Load"
-// would let in, and the loads that failed from outside the page's folder.
+// would let in, and the loads that failed from outside the page's folder: those while it loads by its load, later ones at
+// once. Unless the user moved it first, a page still at its top at its load is put at its #fragment, and a page that
+// started with no size is put there once it has one.
 export const LINK_SCRIPT = `(S=>{if(parent===self||name===${JSON.stringify(WINDOW_FRAME)})return;
 const up=parent,P=(location.pathname.match(/^\\/api\\/view\\/[^/]+/)||[""])[0],page=location.href.split("#")[0],send=m=>up.postMessage(m,"*");
 const dec=s=>{try{return decodeURIComponent(s)}catch{return s}};
@@ -67,8 +69,15 @@ if(p!==undefined)send({ccrc:"link",path:p,hash:u.hash});
 else if(u.origin===location.origin||u.protocol==="file:")send({ccrc:"link",path:dec(u.pathname),hash:u.hash});
 else if(/^(https?|mailto|tel):$/.test(u.protocol))send({ccrc:"link",web:u.href})},true);
 addEventListener("click",e=>{const h=hash;hash=undefined;if(!h||h.e!==e||e.defaultPrevented)return;e.preventDefault();location.replace(h.u.href)});
-let n=0,out=0,timer=0;const seen=new Set(),hosts=new Set();
-const tell=()=>{clearTimeout(timer);timer=setTimeout(()=>send({ccrc:"blocked",n,hosts:[...hosts].slice(0,5),out}),150)};
+let still=true;for(const t of["pointerdown","wheel","keydown"])addEventListener(t,()=>{still=false},{capture:true,passive:true});
+const at=f=>document.getElementById(f)||[...document.getElementsByName(f)].find(e=>e.localName==="a");
+const place=()=>{const f=location.hash.slice(1),el=still&&innerWidth&&innerHeight&&f&&(at(f)||at(dec(f)));if(el)el.scrollIntoView()};
+const fit=()=>{if(innerWidth&&innerHeight){removeEventListener("resize",fit);place()}};
+if(!innerWidth||!innerHeight)addEventListener("resize",fit);
+let n=0,out=0,timer=0,loaded=false;const seen=new Set(),hosts=new Set();
+const report=()=>{clearTimeout(timer);timer=0;send({ccrc:"blocked",n,hosts:[...hosts].slice(0,5),out})};
+const tell=()=>{if(loaded)timer||=setTimeout(report);else{clearTimeout(timer);timer=setTimeout(report,150)}};
+addEventListener("load",()=>{loaded=true;if(timer)report();if(!scrollX&&!scrollY)place()});
 addEventListener("securitypolicyviolation",e=>{const u=e.blockedURI||"";if(!/^(script|style|img|font|media)-src/.test(e.effectiveDirective||"")||!/^https:/i.test(u)||seen.has(u))return;
 seen.add(u);n++;try{hosts.add(new URL(u).host)}catch{}tell()});
 addEventListener("error",e=>{const t=e.target,s=t instanceof Element?t.currentSrc||t.src||t.href:"";if(typeof s!=="string"||!s||seen.has(s))return;
