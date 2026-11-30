@@ -27,7 +27,8 @@ your version and the new one, and the lines under "Breaking" separately.
   heading, a picture, a folder; back returns to the page before, and the swipe back works from the left edge.
   `#links` scroll inside the page (`:target` and `hashchange` work), and web links open in a new window. View and Raw
   switch as for Markdown, and "Open in browser" shows the page full screen, where it can be zoomed. A page reads only
-  its own folder and below, and a line under the header says how many files it asked for from elsewhere. Pictures,
+  its own folder and below (only itself when that folder is or holds the home folder, Claude Code's folder or one of
+  ccrc's), and a line under the header says how many files it asked for from elsewhere. Pictures,
   scripts, styles and fonts from the web stay blocked: a line says how many, and "Load" lets them in for that page
   only. A page runs its scripts but opens no window or dialog and starts no download; what a page can still send out
   is described under "HTML pages" in the security model.
@@ -49,8 +50,8 @@ your version and the new one, and the lines under "Breaking" separately.
 - A model missing from Claude Code's list shows a readable name for a one-number version or a dated name too
   (`claude-opus-5` as Opus 5).
 - Claude Agent SDK 0.3.332. Tested with the Claude Code VS Code extension and CLI 2.1.332.
-- A page Claude sent also opens the files beside it and below it (its folder), unless that folder holds the home
-  folder, and so do the links followed from it.
+- A page Claude sent also opens the files beside it and below it (its folder), unless that folder is or holds the home
+  folder, Claude Code's folder or one of ccrc's, and so do the links followed from it.
 - Opening in VS Code a session the phone is working in no longer stops the turn: it goes on in VS Code. No tool call
   is cut: one running gets up to 15 seconds to end, and the next one starts in VS Code. A permission prompt waiting on
   the phone is asked again in VS Code, and the phone cannot send to the session until VS Code has it. While the phone's

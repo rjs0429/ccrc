@@ -3,7 +3,7 @@ import path from "node:path";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { fileRootProblem, paths } from "../config.ts";
 import { SENT_MAX_BYTES, type FileView, type SentFile, type SentRef } from "../protocol.ts";
-import { LOGGED_PATH_MAX, MAX_TEXT_BYTES, isSecretPath, kindOf, looksBinary, servedType } from "../sessions/file-read.ts";
+import { LOGGED_PATH_MAX, MAX_TEXT_BYTES, inside, isSecretPath, kindOf, looksBinary, servedType } from "../sessions/file-read.ts";
 import { SentError, openSent, type OpenedSent } from "../sessions/sent-files.ts";
 import { rawHeaders } from "./raw.ts";
 import type { RouteDeps } from "./types.ts";
@@ -39,8 +39,8 @@ async function readText(o: OpenedSent): Promise<{ text: string; truncated: boole
   return { text: data.subarray(0, got).toString("utf8"), truncated: o.size > got };
 }
 
-// What a file Claude sent adds to where its page and links may read: its folder, unless that holds the whole home
-// folder, and the file itself.
+// What a file Claude sent adds to where its page and links may read: its folder, unless it is a wide one (wideFolder),
+// and the file itself.
 export interface SentScope {
   path: string;
   folders: string[];
@@ -52,11 +52,17 @@ export interface SentServer {
   scope(sessionId: string, ref: SentRef): Promise<SentScope | undefined>;
 }
 
-// Whether a folder is /, the home folder or one holding it, by its path or its real path.
+// Folders a page never reads whole: Claude Code's, which holds every session's transcript, and ccrc's own.
+const keptFolders = (): string[] => [path.join(paths.home, ".claude"), paths.claudeConfigDir, paths.configDir, paths.stateDir, paths.dataDir];
+
+// Whether a folder is /, the home folder, one of keptFolders or one holding any of them, by its path or its real path.
 export async function wideFolder(folder: string): Promise<boolean> {
   const real = await fs.promises.realpath(folder).catch(() => folder);
   const home = await fs.promises.realpath(paths.home).catch(() => paths.home);
-  return Boolean(fileRootProblem(folder) || fileRootProblem(real, home));
+  if (fileRootProblem(folder) || fileRootProblem(real, home)) return true;
+  const kept = await Promise.all(keptFolders().map(async (k) => [path.resolve(k), await fs.promises.realpath(k).catch(() => path.resolve(k))]));
+  const mine = [path.resolve(folder), real];
+  return kept.flat().some((k) => mine.some((f) => k === f || inside(k, f)));
 }
 
 // The files Claude sent with SendUserFile, found by the call that sent them, never by a path the phone gives. They open

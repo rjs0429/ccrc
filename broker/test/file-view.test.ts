@@ -8,6 +8,7 @@ import Fastify, { type FastifyReply, type FastifyRequest } from "fastify";
 import type { Audit } from "../src/audit.ts";
 import { VIEW_SANDBOX, type FileView, type SentFile } from "../src/protocol.ts";
 import { registerFiles } from "../src/routes/files.ts";
+import { wideFolder } from "../src/routes/sent.ts";
 import type { RouteDeps } from "../src/routes/types.ts";
 import { LINK_SCRIPT, errorPage, viewCsp, viewPath, withLinkScript } from "../src/routes/view.ts";
 import { CSP, loggedUrl } from "../src/server.ts";
@@ -313,6 +314,49 @@ test("a page reads in its own folder and below, within the session's; one in a f
     assert.ok(page.body.includes(tagOf({ folders: [], files: [path.join(home, "home.html")] })), "the frame learns its page reads only itself");
   } finally {
     process.env.HOME = realHome;
+  }
+});
+
+test("a page in Claude Code's or ccrc's folder, or in one holding them, by path or real path, reads itself only", async () => {
+  const root = tree({
+    "data/x.html": PAGE,
+    "data/notes.txt": "n",
+    "data/claude/y.html": PAGE,
+    "data/claude/projects/p/s.jsonl": "{}",
+    "data/site/page.html": PAGE,
+    "data/site/a.css": "a",
+    "opt/share/index.html": PAGE,
+    "opt/share/b.css": "b",
+    "opt/share/ccrc/current/c.txt": "c",
+    "etc/ccrc/d.html": PAGE,
+    "var/ccrc/e.html": PAGE,
+  });
+  fs.symlinkSync(path.join(root, "data"), path.join(root, "alias"));
+  const env = { CLAUDE_CONFIG_DIR: path.join(root, "data/claude"), CCRC_DATA_DIR: path.join(root, "opt/share/ccrc"), CCRC_CONFIG_DIR: path.join(root, "etc/ccrc"), CCRC_STATE_DIR: path.join(root, "var/ccrc") };
+  const before = Object.fromEntries(Object.keys(env).map((k) => [k, process.env[k]]));
+  Object.assign(process.env, env);
+  try {
+    const wide = (rel: string) => wideFolder(path.join(root, rel));
+    assert.deepEqual(await Promise.all(["data", "data/claude", "alias", "opt", "opt/share", "opt/share/ccrc", "etc", "etc/ccrc", "var/ccrc", "."].map(wide)), Array(10).fill(true));
+    assert.deepEqual(await Promise.all(["data/site", "data/claude/projects", "opt/share/ccrc/current", "alias/site"].map(wide)), [false, false, false, false]);
+    assert.equal(await wideFolder(path.join(os.homedir(), ".claude")), true, "Claude Code's default folder as well");
+
+    const { mint, get } = await server({ start: root });
+    const reads = async (page: string, others: string[]) => {
+      const { url } = (await mint({ path: path.join(root, page) })).json() as { url: string };
+      const key = keyOf(url);
+      return Promise.all([page, ...others].map((p) => get(`/api/view/${key}${root}/${p}`).then((r) => r.statusCode)));
+    };
+    assert.deepEqual(await reads("data/x.html", ["data/notes.txt", "data/claude/projects/p/s.jsonl", "data/site/a.css"]), [200, 403, 403, 403]);
+    assert.deepEqual(await reads("data/claude/y.html", ["data/claude/projects/p/s.jsonl"]), [200, 403]);
+    assert.deepEqual(await reads("alias/x.html", ["alias/notes.txt", "alias/claude/projects/p/s.jsonl"]), [200, 403, 403]);
+    assert.deepEqual(await reads("opt/share/index.html", ["opt/share/b.css", "opt/share/ccrc/current/c.txt"]), [200, 403, 403]);
+    assert.deepEqual(await reads("data/site/page.html", ["data/site/a.css"]), [200, 200], "a folder beside them reads as before");
+  } finally {
+    for (const [k, v] of Object.entries(before)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
   }
 });
 

@@ -187,8 +187,8 @@ export function viewPath(rest: string): { abs: string; folder: boolean } | undef
 
 export const viewUrl = (key: string, abs: string): string => `${VIEW_PREFIX}${key}${abs.split("/").map(encodeURIComponent).join("/")}`;
 
-// The page's folder, by its path and as the real folders it was when the key was made, unless it holds the home folder;
-// and the page itself. A path is checked against them as written, so a folder later swapped for a link widens nothing.
+// The page's folder, by its path and as the real folders it was when the key was made, unless it is a wide one
+// (wideFolder); and the page itself. A path is checked against them as written, so a folder later swapped for a link widens nothing.
 async function pageScope(doc: string, real: string): Promise<PageScope> {
   const dir = path.dirname(doc);
   const folders: string[] = [];

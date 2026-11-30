@@ -516,7 +516,8 @@ does the file.
   `/api/view/<key>/<path>`, which needs no cookie: a key the phone asks for, good only for the device and login that
   asked, while the phone renews it and two hours at most, and given up when the viewer leaves the page. A page reads
   only its own folder and below, within the session's folders, `fileRoots` and the folder of a file Claude sent; a
-  page whose folder is `/`, the home folder or one holding it reads only itself. What it asks for from elsewhere is
+  page whose folder is `/`, the home folder, Claude Code's folder (`CLAUDE_CONFIG_DIR`, else `~/.claude`), ccrc's
+  config, state or data folder, or one holding any of them, reads only itself. What it asks for from elsewhere is
   not read, and a line under the header says how many. Its links leave it only through the app, which opens a linked
   file with a key of that file's own. The page's Content Security Policy lets it load only what lies under its own
   key, so it cannot reach the API, another key or another site, nor submit a form; the app's own policy
