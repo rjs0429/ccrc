@@ -5,8 +5,8 @@ import { errorText } from "../../labels.ts";
 import { call, following, toast } from "../../state.ts";
 import { ItemView, shownItems } from "../Items.tsx";
 import { FileLinks, FileRoots, SentAgent } from "../fileLinks.ts";
-import { Failed, Waiting } from "../sheets/parts.tsx";
-import { Icon, Spinner } from "../ui.tsx";
+import { Failed } from "../sheets/parts.tsx";
+import { Icon, Skeleton, SkeletonBubbles, Spinner } from "../ui.tsx";
 import { AgentLinks, type TranscriptRef } from "./links.ts";
 import { usePolling, type Follow } from "./poll.ts";
 import { afterOf, followed, held, prepended, type Held } from "./transcript.ts";
@@ -224,7 +224,11 @@ export function Transcript({ sessionId, target, active, startAt, running, roots,
       <FileLinks.Provider value={onFile}>
         <FileRoots.Provider value={roots}>
           <AgentLinks.Provider value={onOpen}>
-            {!h && !error && <Waiting text={t("기록을 불러오는 중…")} />}
+            {!h && !error && (
+              <Skeleton label={t("기록을 불러오는 중…")}>
+                <SkeletonBubbles count={2} />
+              </Skeleton>
+            )}
             {!h && error && <Failed text={lost ? t("연결이 끊겨 기록을 받지 못했습니다") : errorText(error)} onRetry={/too large/.test(error) ? undefined : () => void read()} />}
             {h && (h.missing || !h.total) && (
               <div className="px-1 py-3 text-sm text-muted" data-transcript-empty>

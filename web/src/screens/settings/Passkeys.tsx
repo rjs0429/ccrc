@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, ApiError, type PasskeyList, type PasskeyView } from "../../api.ts";
-import { Button, Sheet, Spinner } from "../../components/ui.tsx";
+import { Button, Sheet, Skeleton, SkeletonBlock, SkeletonRows, SkeletonText } from "../../components/ui.tsx";
 import { k, t } from "../../i18n/index.ts";
 import { tNode } from "../../i18n/react.ts";
 import { useLayerState } from "../../nav.ts";
@@ -137,8 +137,8 @@ function RemoveSheet({ passkey, onClose, onRemoved }: { passkey: PasskeyView; on
   );
 }
 
-// The passkeys that confirm a remote login, on the account page.
-export function PasskeySection() {
+// The passkeys that confirm a remote login, on the account page; a new `again` reads them again in place.
+export function PasskeySection({ again = 0 }: { again?: number }) {
   const [list, setList] = useState<PasskeyList>();
   const [round, setRound] = useState(0);
   const [adding, setAdding] = useLayerState<"add">("passkey");
@@ -153,7 +153,7 @@ export function PasskeySection() {
     return () => {
       live = false;
     };
-  }, [round]);
+  }, [round, again]);
 
   const reload = () => {
     setAdding(null);
@@ -172,9 +172,14 @@ export function PasskeySection() {
     <section className="space-y-2" data-passkeys>
       <SectionTitle>{t("패스키 (Face ID)")}</SectionTitle>
       {!list ? (
-        <div className="flex items-center gap-2 px-1 py-2 text-sm text-muted">
-          <Spinner className="size-4" /> {t("불러오는 중…")}
-        </div>
+        <Skeleton className="space-y-2">
+          <div className="px-1">
+            <SkeletonText lines={3} className="text-sm" />
+          </div>
+          <div className="overflow-hidden rounded-xl bg-surface">
+            <SkeletonRows count={2} row="flex items-center gap-3 border-b border-line px-3.5 py-2.5 last:border-0" trail={<SkeletonBlock className="h-4 w-12 shrink-0 rounded" />} />
+          </div>
+        </Skeleton>
       ) : (
         <>
           <p className="px-1 text-sm text-muted">

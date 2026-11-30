@@ -3,6 +3,7 @@ import type { TaskInfo, TaskOutput } from "../../../../broker/src/protocol.ts";
 import { t } from "../../i18n/index.ts";
 import { errorText, sizeText } from "../../labels.ts";
 import { call } from "../../state.ts";
+import { Skeleton, SkeletonText } from "../ui.tsx";
 import { cleanOutput } from "./output.ts";
 import { usePolling, type Follow } from "./poll.ts";
 
@@ -54,7 +55,11 @@ function Output({ sessionId, task }: { sessionId: string; task: TaskInfo }) {
   return (
     <div className="mt-4" data-shell-output>
       <div className="text-xs font-semibold text-muted">{t("출력")}</div>
-      {shown === undefined && !error && <div className="mt-1 text-sm text-muted">{t("출력을 불러오는 중…")}</div>}
+      {shown === undefined && !error && (
+        <Skeleton label={t("출력을 불러오는 중…")} className="mt-1 rounded-lg bg-code p-2.5">
+          <SkeletonText lines={4} className="font-mono text-[12px] leading-relaxed" last="40%" />
+        </Skeleton>
+      )}
       {shown !== undefined && !shown.text && <div className="mt-1 text-sm text-muted">{running ? t("아직 출력이 없습니다") : t("출력이 없습니다")}</div>}
       {shown?.text && (
         <pre

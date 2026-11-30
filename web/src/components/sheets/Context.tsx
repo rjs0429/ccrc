@@ -5,7 +5,7 @@ import { k, kc, t, type Placed } from "../../i18n/index.ts";
 import { errorText, modelLabel, shortPath } from "../../labels.ts";
 import { call, useApp } from "../../state.ts";
 import { compactLeft } from "../ContextRing.tsx";
-import { Sheet } from "../ui.tsx";
+import { Sheet, Skeleton, SkeletonBlock, SkeletonCircle, SkeletonLine, SkeletonRows } from "../ui.tsx";
 import { Failed, SmallButton, Waiting } from "./parts.tsx";
 
 // The broker gives Claude Code up to a minute to count every category.
@@ -130,6 +130,25 @@ export function ContextGroups({ detail }: { detail: ContextDetail }) {
   );
 }
 
+// The categories in outline while Claude Code counts them, with how long that may take above.
+export function CountingBones() {
+  return (
+    <Skeleton note={t("분류별로 세는 중입니다. 1분까지 걸릴 수 있습니다")} className="mt-4">
+      <SkeletonLine className="px-1 text-xs" width="22%" />
+      <div className="mt-1.5 overflow-hidden rounded-xl border border-line">
+        <SkeletonRows
+          count={5}
+          row="flex items-center gap-2.5 border-b border-line px-3 py-2 last:border-0"
+          lead={<SkeletonCircle className="size-2.5" />}
+          title="text-[14px]"
+          meta={null}
+          trail={<SkeletonBlock className="h-3 w-16 shrink-0 rounded" />}
+        />
+      </div>
+    </Skeleton>
+  );
+}
+
 // How far auto-compact is, in words; undefined when the gauge cannot say.
 export function compactLeftText(g?: ContextGauge): string | undefined {
   const left = g ? compactLeft(g) : undefined;
@@ -193,7 +212,7 @@ export function ContextSheet({ sessionId, state, kind, starting, cannotStart, on
             <ContextGroups detail={detail} />
           </div>
         )}
-        {loading && <Waiting text={t("분류별로 세는 중입니다. 1분까지 걸릴 수 있습니다")} />}
+        {loading && (detail ? <Waiting text={t("분류별로 세는 중입니다. 1분까지 걸릴 수 있습니다")} /> : <CountingBones />)}
         {error && !loading && <Failed text={error} onRetry={() => setRound((r) => r + 1)} />}
         {detail && !loading && (
           <div className="mt-4 flex justify-end">

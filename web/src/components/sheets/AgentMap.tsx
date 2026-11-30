@@ -10,9 +10,9 @@ import { SHELL_KINDS } from "../agents/output.ts";
 import { ShellOutput } from "../agents/ShellOutput.tsx";
 import { Transcript } from "../agents/Transcript.tsx";
 import { agentMap, elapsed, findNode, type AgentMap, type AgentNode, type NodeStatus } from "../agents/tree.ts";
-import { Icon, Sheet } from "../ui.tsx";
+import { Icon, Sheet, Skeleton, SkeletonCircle, SkeletonLine, SkeletonRows } from "../ui.tsx";
 import { tokens } from "./Context.tsx";
-import { SmallButton, Waiting } from "./parts.tsx";
+import { SmallButton } from "./parts.tsx";
 
 const NO_MODELS: ModelOption[] = [];
 // Deeper levels stay at this indent and name their depth.
@@ -399,7 +399,15 @@ function PastWorkflowAgents({ sessionId, runId, ended, onRead }: { sessionId: st
     };
   }, [sessionId, runId]);
   if (error) return <div className="mt-3 text-sm text-danger">{error}</div>;
-  if (!p) return <Waiting text={t("에이전트 목록을 불러오는 중…")} />;
+  if (!p)
+    return (
+      <Skeleton label={t("에이전트 목록을 불러오는 중…")} className="mt-3">
+        <SkeletonLine className="text-xs" width="18%" />
+        <div className="mt-0.5 text-sm">
+          <SkeletonRows count={4} row="flex min-h-11 w-full items-start gap-2 py-1" lead={<SkeletonCircle className="mt-1 size-3" />} title="text-sm" />
+        </div>
+      </Skeleton>
+    );
   if (!p.total) return <div className="mt-3 text-sm text-muted">{t("이 워크플로의 에이전트 기록이 없습니다")}</div>;
   return (
     <div data-past-workflow-agents>

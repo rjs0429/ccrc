@@ -3,7 +3,7 @@ import type { McpAuthStart, McpServerInfo } from "../../../../broker/src/protoco
 import { k, t, tc } from "../../i18n/index.ts";
 import { errorText } from "../../labels.ts";
 import { call } from "../../state.ts";
-import { Sheet, Spinner } from "../ui.tsx";
+import { Sheet, Skeleton, SkeletonBlock, SkeletonLine, Spinner, skeletonWidth } from "../ui.tsx";
 import { Failed, SmallButton, Waiting } from "./parts.tsx";
 import type { SheetProps } from "./types.ts";
 
@@ -278,7 +278,28 @@ export function McpSheet({ sessionId, onClose }: SheetProps) {
         </>
       )}
       {servers?.length === 0 && !loading && <div className="px-1 py-3 text-sm text-muted">{t("설정된 MCP 서버가 없습니다")}</div>}
-      {loading && <Waiting text={t("서버 상태를 불러오는 중입니다")} />}
+      {loading &&
+        (servers ? (
+          <Waiting text={t("서버 상태를 불러오는 중입니다")} />
+        ) : (
+          <Skeleton label={t("서버 상태를 불러오는 중입니다")}>
+            <div className="overflow-hidden rounded-xl border border-line">
+              {[0, 1, 2].map((n) => (
+                <div key={n} className="border-b border-line px-3 py-2.5 last:border-0" data-skeleton-row>
+                  <div className="flex items-center gap-2">
+                    <SkeletonLine className="min-w-0 flex-1 text-[15px]" width={skeletonWidth(n, true)} />
+                    <SkeletonBlock className="h-3 w-14 shrink-0 rounded" />
+                  </div>
+                  <SkeletonLine className="mt-0.5 text-xs" width={skeletonWidth(n)} />
+                  <div className="mt-2 flex gap-2">
+                    <SkeletonBlock className="h-8 w-12 rounded-lg" />
+                    <SkeletonBlock className="h-8 w-20 rounded-lg" />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </Skeleton>
+        ))}
       {error && !loading && <Failed text={error} onRetry={() => setRound((r) => r + 1)} />}
       {servers && !loading && (
         <div className="mt-3 flex justify-end">

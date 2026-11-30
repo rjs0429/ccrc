@@ -31,8 +31,8 @@ export function Settings({ page, part }: { page?: SettingsPage; part?: SettingsP
   const device = me?.device === "local" ? t("노트북") : me?.device;
   const known = PAGES.find((p) => p.page === page)?.title;
   const title = known ? t(known) : t("설정");
-  // A pull reads the laptop's side again: the sections that show it are drawn anew, Claude Code's settings are read
-  // again in place, and what is typed elsewhere stays.
+  // A pull reads the laptop's side again: the sections that show it read it again in place, showing what they had
+  // until it comes, Claude Code's settings too, and what is typed elsewhere stays.
   const [round, setRound] = useState(0);
   const refresh = () => {
     setRound((n) => n + 1);
@@ -75,7 +75,7 @@ export function Settings({ page, part }: { page?: SettingsPage; part?: SettingsP
           {page === "claude" && <ClaudeSettingsSection part={part} />}
           {page === "alerts" && (
             <>
-              <NotificationsSection key={round} />
+              <NotificationsSection round={round} />
               <PrefsSection />
               <ChatSection />
               <ListSection />
@@ -91,16 +91,16 @@ export function Settings({ page, part }: { page?: SettingsPage; part?: SettingsP
                   {device && <CopyButton text={device} label={t("기기 이름 복사")} done={t("기기 이름을 복사했습니다")} />}
                 </div>
               </section>
-              <PasskeySection key={`p${round}`} />
+              <PasskeySection again={round} />
               <PasswordSection />
               <CopySection key={`c${round}`} />
               <FileRootsSection />
-              <AuditSection key={`a${round}`} />
+              <AuditSection round={round} />
             </>
           )}
           {page === "status" && (
             <>
-              <HealthSection key={round} />
+              <HealthSection round={round} />
               <ReloadSection />
             </>
           )}

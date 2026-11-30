@@ -7,7 +7,7 @@ import { shortPath, sizeText } from "../../labels.ts";
 import { toast, useApp } from "../../state.ts";
 import { FileLinks, SentAgent } from "../fileLinks.ts";
 import { LAPTOP_ONLY, OfflineView } from "../offlineView.ts";
-import { Icon, Spinner } from "../ui.tsx";
+import { Icon, Skeleton, SkeletonBlock, Spinner } from "../ui.tsx";
 import { BIG_IMAGE_BYTES, useNear } from "../UserAttachments.tsx";
 import { PREVIEW_MAX_BYTES, SENT_ERROR_TEXT, sentUrl } from "../viewer/sent.ts";
 import type { FileTarget } from "../viewer/FileViewer.tsx";
@@ -214,17 +214,30 @@ function AskedRow({ path, pending }: { path: string; pending: boolean }) {
   const open = useContext(FileLinks);
   const name = path.split("/").filter(Boolean).pop() ?? path;
   const dir = path.slice(0, Math.max(0, path.length - name.length - 1));
+  const text = (
+    <span className={`min-w-0 flex-1 ${pending ? "opacity-60" : ""}`}>
+      <span className="block truncate text-[14px] font-medium">{name}</span>
+      {dir ? <span className="block truncate font-mono text-[11.5px] text-muted">{shortPath(dir)}</span> : <span className="block truncate text-xs text-muted">{typeLabel(name)}</span>}
+    </span>
+  );
+  const cls = "flex min-h-15 w-full items-center gap-3 px-3 py-2 text-left";
+  // A file on its way keeps the place of its picture or type in outline; the card's head says it is being sent.
+  if (pending)
+    return (
+      <div className={cls}>
+        <Skeleton label="" className="shrink-0">
+          <SkeletonBlock className="size-14 rounded-lg" />
+        </Skeleton>
+        {text}
+      </div>
+    );
   const body = (
     <>
       <TypeBox name={name} />
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-[14px] font-medium">{name}</span>
-        {dir ? <span className="block truncate font-mono text-[11.5px] text-muted">{shortPath(dir)}</span> : <span className="block truncate text-xs text-muted">{typeLabel(name)}</span>}
-      </span>
+      {text}
     </>
   );
-  const cls = "flex min-h-15 w-full items-center gap-3 px-3 py-2 text-left";
-  if (pending || !open) return <div className={`${cls} ${pending ? "opacity-60" : ""}`}>{body}</div>;
+  if (!open) return <div className={cls}>{body}</div>;
   return (
     <button data-file={path} onClick={() => open(fileHref(path))} className={cls}>
       {body}

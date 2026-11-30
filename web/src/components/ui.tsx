@@ -1,4 +1,5 @@
-import { useId, useRef, type ReactNode, type Ref } from "react";
+import { Fragment, useId, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
+import { t } from "../i18n/index.ts";
 import { useLayer } from "../nav.ts";
 import { useDragClose } from "./useDragClose.ts";
 
@@ -126,6 +127,131 @@ export function Spinner({ className = "size-4" }: IconProps) {
       <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" strokeWidth={3} opacity={0.2} />
       <path d="M21 12a9 9 0 00-9-9" fill="none" stroke="currentColor" strokeWidth={3} strokeLinecap="round" />
     </svg>
+  );
+}
+
+// A skeleton draws what is loading in outline, in its place and size, so nothing moves when it comes. It shows only once
+// the content is later than SKELETON_DELAY_MS (styles.css), or at once in place of one that was showing (whose layout
+// effect cleanup runs first in the same commit), so one screen's outline goes on into the next one's.
+const SKELETON_DELAY_MS = 200;
+const SKELETON_HANDOFF_MS = 150;
+let skeletonLeft = -Infinity;
+
+// The place of content on its way: busy for assistive technology, which reads `label` (none when "", for a place whose
+// text around already says it); `note` is said on screen too, above the outline, for a wait that may be long.
+export function Skeleton({ label, note, className = "", children }: { label?: string; note?: string; className?: string; children: ReactNode }) {
+  const [now, setNow] = useState(false);
+  useLayoutEffect(() => {
+    const at = performance.now();
+    const handed = at - skeletonLeft < SKELETON_HANDOFF_MS;
+    if (handed) setNow(true);
+    return () => {
+      if (handed || performance.now() - at >= SKELETON_DELAY_MS) skeletonLeft = performance.now();
+    };
+  }, []);
+  return (
+    <div aria-busy="true" className={className} data-skeleton={now ? "now" : ""}>
+      {note ? <p className="px-1 pb-2 text-sm text-muted">{note}</p> : label !== "" && <span className="sr-only">{label ?? t("불러오는 중…")}</span>}
+      {children}
+    </div>
+  );
+}
+
+// The pieces. A line takes the height of a line of text in its class's font size and line height.
+export function SkeletonLine({ className = "text-[15px]", width = "100%" }: { className?: string; width?: string }) {
+  return (
+    <span className={`flex h-lh items-center ${className}`} aria-hidden>
+      <span className="skeleton h-[0.75em] rounded" style={{ width }} />
+    </span>
+  );
+}
+
+export function SkeletonBlock({ className = "" }: { className?: string }) {
+  return <span className={`skeleton block ${className}`} aria-hidden />;
+}
+
+export function SkeletonCircle({ className = "size-5" }: { className?: string }) {
+  return <span className={`skeleton block shrink-0 rounded-full ${className}`} aria-hidden />;
+}
+
+const LONG = ["72%", "54%", "64%", "46%", "80%", "58%"];
+const SHORT = ["38%", "52%", "30%", "44%", "34%", "48%"];
+const TEXT = ["100%", "94%", "97%", "88%"];
+export const skeletonWidth = (n: number, short?: boolean) => (short ? SHORT : LONG)[n % LONG.length];
+
+// How many rows of `rowPx` fill the screen's height: an outline goes no further.
+export const screenRows = (rowPx: number) => Math.max(1, Math.ceil(window.innerHeight / rowPx));
+
+// Rows of a list. `row` lays a row out as the real one (padding, gap, border); `lead` and `trail` are what start and end
+// it, `title` and `meta` the font sizes of its two lines (meta null: one line), `metaClass` what sets the second line off.
+export function SkeletonRows({
+  count,
+  row = "flex items-center gap-3 px-4 py-3",
+  lead,
+  trail,
+  title = "text-[15px]",
+  meta = "text-xs",
+  metaClass = "",
+}: {
+  count: number;
+  row?: string;
+  lead?: ReactNode;
+  trail?: ReactNode;
+  title?: string;
+  meta?: string | null;
+  metaClass?: string;
+}) {
+  return (
+    <>
+      {Array.from({ length: count }, (_, n) => (
+        <div key={n} className={row} aria-hidden data-skeleton-row>
+          {lead}
+          <span className="min-w-0 flex-1">
+            <SkeletonLine className={title} width={skeletonWidth(n)} />
+            {meta !== null && <SkeletonLine className={`${meta} ${metaClass}`} width={skeletonWidth(n, true)} />}
+          </span>
+          {trail}
+        </div>
+      ))}
+    </>
+  );
+}
+
+// Lines of running text in the font size and line height `className` gives; the last one ends short.
+export function SkeletonText({ lines = 3, className = "text-[15px]", last = "62%" }: { lines?: number; className?: string; last?: string }) {
+  return (
+    <div aria-hidden>
+      {Array.from({ length: lines }, (_, n) => (
+        <SkeletonLine key={n} className={className} width={n === lines - 1 ? last : TEXT[n % TEXT.length]} />
+      ))}
+    </div>
+  );
+}
+
+// A conversation as the chat draws it in its column (space-y-4): each turn the user's one-line bubble on the right, then
+// Claude's answer in lines of text, each with the line of its time under it.
+export function SkeletonBubbles({ count = 2, answer = 3 }: { count?: number; answer?: number }) {
+  return (
+    <div className="space-y-4" aria-hidden>
+      {Array.from({ length: count }, (_, n) => (
+        <Fragment key={n}>
+          <div className="flex flex-col items-end gap-1.5 pb-2" data-skeleton-row>
+            <span className="skeleton block max-w-[88%] rounded-2xl rounded-br-md px-3.5 py-2.5 text-[15px] leading-relaxed" style={{ width: skeletonWidth(n + 1) }}>
+              <span className="block h-lh" />
+            </span>
+            <span className="-mt-0.5 flex h-4 items-center">
+              <SkeletonBlock className="h-2.5 w-12 rounded" />
+            </span>
+          </div>
+          <div className="pb-2">
+            <SkeletonText lines={answer + (n % 2)} className="text-[15px] leading-[1.65]" last={skeletonWidth(n + 2)} />
+            <span className="mt-1 flex h-4 items-center">
+              <SkeletonBlock className="h-2.5 w-16 rounded" />
+            </span>
+          </div>
+        </Fragment>
+      ))}
+    </div>
   );
 }
 

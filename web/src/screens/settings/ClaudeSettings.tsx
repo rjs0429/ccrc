@@ -13,7 +13,7 @@ import {
 } from "../../../../broker/src/admin-protocol.ts";
 import type { ModelOption } from "../../../../broker/src/protocol.ts";
 import { ApiError, request } from "../../api.ts";
-import { Button, Choice, Icon, Sheet, Spinner } from "../../components/ui.tsx";
+import { Button, Choice, Icon, Sheet, Skeleton, SkeletonBlock, SkeletonLine, SkeletonRows, Spinner, screenRows } from "../../components/ui.tsx";
 import { k, t, tc } from "../../i18n/index.ts";
 import { EFFORT_LABEL, modeHints, shortPath } from "../../labels.ts";
 import { useLayerState } from "../../nav.ts";
@@ -26,6 +26,7 @@ type TextField = Extract<SettingField, { kind: "text" }>;
 
 const NO_MODELS: ModelOption[] = [];
 const LISTS = ["permissions.allow", "permissions.ask", "permissions.deny", "permissions.additionalDirectories"];
+const SETTING_PX = 60;
 const MODEL_PATTERN = (CLAUDE_SETTING_FIELDS.find((f) => f.key === "model") as TextField).pattern;
 
 const LABEL: Record<string, string> = {
@@ -370,9 +371,12 @@ export function ClaudeSettingsSection({ part }: { part?: SettingsPart }) {
     return (
       <section className="space-y-2">
         <SectionTitle>{t("Claude Code 설정")}</SectionTitle>
-        <div className="flex justify-center rounded-xl bg-surface p-4 text-muted">
-          <Spinner />
-        </div>
+        <Skeleton className="space-y-2">
+          <SkeletonLine className="px-1 font-mono text-xs" width="55%" />
+          <div className="divide-y divide-line rounded-xl bg-surface">
+            <SkeletonRows count={screenRows(SETTING_PX)} row="flex items-center gap-3 px-3.5 py-2.5" trail={<SkeletonBlock className="h-7 w-24 shrink-0 rounded-lg" />} />
+          </div>
+        </Skeleton>
       </section>
     );
   }

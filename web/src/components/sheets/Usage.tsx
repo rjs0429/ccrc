@@ -5,7 +5,7 @@ import { t } from "../../i18n/index.ts";
 import { duration, errorText, usageGroup, usageLimitLabel, usageResetText, usageTrait, type UsageGroup } from "../../labels.ts";
 import { Segmented } from "../../screens/settings/common.tsx";
 import { call, callFolder, toast } from "../../state.ts";
-import { Sheet } from "../ui.tsx";
+import { Sheet, Skeleton, SkeletonBlock, SkeletonLine, skeletonWidth } from "../ui.tsx";
 import { Failed, SmallButton, Waiting } from "./parts.tsx";
 
 // Without a running session the broker starts a short-lived Claude Code process to ask.
@@ -64,6 +64,40 @@ export function UsageView({ usage }: { usage: UsageInfo }) {
         </div>
       ))}
       {usage.session && <SessionLine session={usage.session} />}
+    </div>
+  );
+}
+
+// The plan limits in outline, as UsageView draws each: its name and share, the bar, when it resets.
+export function UsageBones({ count = 3 }: { count?: number }) {
+  return (
+    <div className="space-y-3">
+      {Array.from({ length: count }, (_, n) => (
+        <div key={n} className="px-1" data-skeleton-row>
+          <div className="flex items-center justify-between gap-3">
+            <SkeletonLine className="min-w-0 flex-1 text-[14px]" width={skeletonWidth(n, true)} />
+            <SkeletonBlock className="h-3.5 w-9 shrink-0 rounded" />
+          </div>
+          <SkeletonBlock className="mt-1.5 h-2 rounded-full" />
+          <SkeletonLine className="mt-1 text-xs" width="34%" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function CauseBones() {
+  return (
+    <div className="space-y-3">
+      {[0, 1, 2].map((n) => (
+        <div key={n} className="px-1" data-skeleton-row>
+          <div className="flex items-center justify-between gap-3">
+            <SkeletonLine className="min-w-0 flex-1 text-[14px]" width={skeletonWidth(n)} />
+            <SkeletonBlock className="h-3.5 w-9 shrink-0 rounded" />
+          </div>
+          <SkeletonLine className="mt-0.5 text-xs" width={skeletonWidth(n + 3)} />
+        </div>
+      ))}
     </div>
   );
 }
@@ -148,8 +182,9 @@ export function UsageCausesView({ causes }: { causes: UsageCauses }) {
   );
 }
 
-// Asks for the causes once `start` is set; a sheet sets it after the limits, which come quickly, are in.
-export function UsageCausesSection({ sessionId, cwd, start }: { sessionId?: string; cwd?: string; start: boolean }) {
+// Asks for the causes once `start` is set; a sheet sets it after the limits, which come quickly, are in. With `soon` it
+// already holds its place in outline.
+export function UsageCausesSection({ sessionId, cwd, start, soon }: { sessionId?: string; cwd?: string; start: boolean; soon?: boolean }) {
   const [causes, setCauses] = useState<UsageCauses>();
   const [error, setError] = useState<string>();
   const [loading, setLoading] = useState(false);
@@ -169,12 +204,17 @@ export function UsageCausesSection({ sessionId, cwd, start }: { sessionId?: stri
       live = false;
     };
   }, [sessionId, cwd, start, round]);
-  if (!start) return null;
+  const waiting = loading || (!causes && !error && (start || Boolean(soon)));
+  if (!start && !waiting) return null;
   return (
-    <section className="mt-5 border-t border-line pt-4" data-usage-causes={causes ? (causes.none ? "none" : "ok") : loading ? "loading" : "failed"}>
+    <section className="mt-5 border-t border-line pt-4" data-usage-causes={causes ? (causes.none ? "none" : "ok") : waiting ? "loading" : "failed"}>
       <div className="mb-2 px-1 text-xs font-semibold text-muted">{t("사용량 원인")}</div>
       {causes && !loading && <UsageCausesView causes={causes} />}
-      {loading && <Waiting text={t("원인을 찾는 중입니다. 이 컴퓨터의 최근 7일 기록을 읽어 1분 넘게 걸릴 수 있습니다")} />}
+      {waiting && (
+        <Skeleton note={t("원인을 찾는 중입니다. 이 컴퓨터의 최근 7일 기록을 읽어 1분 넘게 걸릴 수 있습니다")}>
+          <CauseBones />
+        </Skeleton>
+      )}
       {error && !loading && <Failed text={error} onRetry={() => setRound((r) => r + 1)} />}
     </section>
   );
@@ -206,14 +246,24 @@ export function UsageSheet({ sessionId, cwd, onClose, onFail }: { sessionId?: st
   return (
     <Sheet title={t("사용량")} onClose={onClose}>
       {usage && <UsageView usage={usage} />}
-      {loading && <Waiting text={t("사용량을 불러오는 중입니다")} />}
+      {loading &&
+        (usage ? (
+          <Waiting text={t("사용량을 불러오는 중입니다")} />
+        ) : (
+          <Skeleton label={t("사용량을 불러오는 중입니다")}>
+            <UsageBones />
+            <div className="mt-4 flex justify-end">
+              <SkeletonBlock className="h-8 w-20 rounded-lg" />
+            </div>
+          </Skeleton>
+        ))}
       {error && !loading && <Failed text={error} onRetry={() => setRound((r) => r + 1)} />}
       {usage && !loading && (
         <div className="mt-4 flex justify-end">
           <SmallButton onClick={() => setRound((r) => r + 1)}>{t("새로 고침")}</SmallButton>
         </div>
       )}
-      <UsageCausesSection sessionId={sessionId} cwd={cwd} start={Boolean(usage || error)} />
+      <UsageCausesSection sessionId={sessionId} cwd={cwd} start={Boolean(usage || error)} soon={loading && !usage && !error} />
     </Sheet>
   );
 }

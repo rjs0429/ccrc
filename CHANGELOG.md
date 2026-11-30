@@ -62,6 +62,14 @@ your version and the new one, and the lines under "Breaking" separately.
 - A swipe forward to the ⋯ menu, a photo (at the picture it showed), a Claude Code setting's sheet, the language sheet,
   the passkey registration sheet or a session's actions on the list opens it again, as it does for the conversation's
   sheets.
+- While the app waits for a list, a sheet's contents or a settings section, it draws their outline in faint blocks with
+  a soft light passing over them, in place of a spinning icon: the first screen of the app, the session list, the
+  usage, Context, changes, rewind, agents, MCP and output style sheets, and the settings sections. Nothing is drawn
+  when the answer comes within a fifth of a second, Reduce Motion leaves the outline still with no light, and what
+  comes takes the outline's place without moving the screen. Saving, starting and checking still show a spinner in
+  their button.
+- Settings pulled down to refresh keep showing their notifications, passkeys, activity and compatibility check until
+  the new state comes.
 
 ### Fixed
 

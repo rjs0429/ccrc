@@ -6,10 +6,10 @@ import { call } from "../../state.ts";
 import { useCacheNow } from "../CacheClock.tsx";
 import { cacheText } from "../promptCache.ts";
 import { Ring } from "../ContextRing.tsx";
-import { Button, Icon, Sheet } from "../ui.tsx";
-import { ContextGroups, DETAIL_WAIT_MS, compactLeftText, tokens } from "./Context.tsx";
+import { Button, Icon, Sheet, Skeleton } from "../ui.tsx";
+import { ContextGroups, CountingBones, DETAIL_WAIT_MS, compactLeftText, tokens } from "./Context.tsx";
 import { Failed, SmallButton, Waiting } from "./parts.tsx";
-import { UsageCausesSection, UsageView } from "./Usage.tsx";
+import { UsageBones, UsageCausesSection, UsageView } from "./Usage.tsx";
 
 // The broker starts a short-lived process for the plan limits when no session can say.
 const USAGE_WAIT_MS = 60_000;
@@ -123,7 +123,7 @@ export function ContextUsageSheet({ sessionId, state, kind, starting, cannotStar
             {open && (
               <div data-context-groups>
                 {detail && <ContextGroups detail={detail} />}
-                {counting && <Waiting text={t("분류별로 세는 중입니다. 1분까지 걸릴 수 있습니다")} />}
+                {counting && (detail ? <Waiting text={t("분류별로 세는 중입니다. 1분까지 걸릴 수 있습니다")} /> : <CountingBones />)}
                 {detailError && !counting && <Failed text={detailError} onRetry={count} />}
               </div>
             )}
@@ -156,7 +156,11 @@ export function ContextUsageSheet({ sessionId, state, kind, starting, cannotStar
 
       <Section name="plan" title={t("요금제")}>
         {usage && <UsageView usage={{ limits: usage.limits }} />}
-        {!usage && !usageError && <Waiting text={t("요금제 사용량을 불러오는 중입니다")} />}
+        {!usage && !usageError && (
+          <Skeleton label={t("요금제 사용량을 불러오는 중입니다")}>
+            <UsageBones />
+          </Skeleton>
+        )}
         {usageError && !usage && <Failed text={usageError} onRetry={() => setUsageRound((r) => r + 1)} />}
         {!causes && (
           <div className="mt-3 px-1">
