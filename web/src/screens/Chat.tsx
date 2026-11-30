@@ -460,9 +460,9 @@ export function Chat({ sessionId }: { sessionId: string }) {
     listMoved({ ...r, back: r.back ?? 0, ...(kept === undefined ? {} : { kept }), trail: trail() });
   };
 
-  // True when the list has left the page's place by itself (no finger, scroll, smooth scroll or turn) with its sizes as
-  // they were, back near where it stood before the write: it goes back once it has stood still. Any other move is let be.
-  // A change of size is the page's to place: an item's place is taken anew from where it is, the bottom is kept only
+  // True when the list has left the page's place by itself (no finger, scroll, smooth scroll or turn), back near where
+  // it stood before the write: it goes back once it has stood still. Any other move is let be. A change of size with the
+  // list not so put back is the page's to place: an item's place is taken anew from where it is, the bottom is kept only
   // while the list is there.
   const leftPlace = (at: number): boolean => {
     const p = place.current;
@@ -479,16 +479,19 @@ export function Chat({ sessionId }: { sessionId: string }) {
       place.current = null;
       return false;
     }
-    if (Math.abs(el.scrollHeight - p.height) > 0.5 || Math.abs(el.clientHeight - p.view) > 0.5) {
+    const away = awayFrom(p, off);
+    const undone = away && Math.abs(el.scrollTop - p.from) <= Math.max(UNDO_PX, p.size / 4);
+    const resized = Math.abs(el.scrollHeight - p.height) > 0.5 || Math.abs(el.clientHeight - p.view) > 0.5;
+    if (resized && !undone) {
       if (p.id === undefined && off >= PIN_PX) place.current = null;
       else place.current = { ...p, top: p.top + (p.id === undefined ? 0 : off), height: el.scrollHeight, view: el.clientHeight };
       return false;
     }
-    if (!awayFrom(p, off)) return false;
-    if (Math.abs(el.scrollTop - p.from) > Math.max(UNDO_PX, p.size / 4)) {
-      place.current = null;
+    if (!undone) {
+      if (away) place.current = null;
       return false;
     }
+    if (resized) place.current = { ...p, height: el.scrollHeight, view: el.clientHeight };
     if (p.tries >= BACK_MAX) {
       place.current = null;
       if (owedReport.current) {
@@ -1011,10 +1014,10 @@ export function Chat({ sessionId }: { sessionId: string }) {
   // (resume); during the user's scroll, that waits for the rest.
   const selected = () => {
     const now = Boolean(selectedIn(contentRef.current));
+    if (now) dropPlace();
     if (now === reading.current) return;
     reading.current = now;
     note(now ? "select" : "unselect");
-    if (now) dropPlace();
     if (scrolling.current) return;
     if (now) {
       paused.current = pinned.current;

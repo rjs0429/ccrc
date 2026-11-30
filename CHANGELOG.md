@@ -15,7 +15,8 @@ your version and the new one, and the lines under "Breaking" separately.
   part now goes in only once the list has stood still, and when iOS puts back a place the app had set, the list goes
   back to what you were reading or to the bottom, unless you have moved it yourself.
 - With the keyboard up, scrolling a conversation could move the composer behind the keyboard. The conversation now
-  fills the area above the keyboard, header and composer included, as a new session does.
+  fills the area above the keyboard, header and composer included, as a new session does. Where that area is very
+  short (landscape), the message field shows two lines at a time so that the composer's buttons stay in view.
 - The service log's line for a conversation that moved by itself also tells the page's scroll and the visible area, and
   whether the list went back; a field that stays out of view with the keyboard up gets a line too.
 
