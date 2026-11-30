@@ -3,6 +3,7 @@ import { api, ApiError, type PasskeyList, type PasskeyView } from "../../api.ts"
 import { Button, Sheet, Spinner } from "../../components/ui.tsx";
 import { k, t } from "../../i18n/index.ts";
 import { tNode } from "../../i18n/react.ts";
+import { useLayerState } from "../../nav.ts";
 import { createPasskey, passkeyError, passkeysSupported } from "../../passkey.ts";
 import { meAgain, toast } from "../../state.ts";
 import { SectionTitle, dateTime, showError } from "./common.tsx";
@@ -140,7 +141,7 @@ function RemoveSheet({ passkey, onClose, onRemoved }: { passkey: PasskeyView; on
 export function PasskeySection() {
   const [list, setList] = useState<PasskeyList>();
   const [round, setRound] = useState(0);
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useLayerState<"add">("passkey");
   const [removing, setRemoving] = useState<PasskeyView>();
 
   useEffect(() => {
@@ -155,7 +156,7 @@ export function PasskeySection() {
   }, [round]);
 
   const reload = () => {
-    setAdding(false);
+    setAdding(null);
     setRemoving(undefined);
     setRound((r) => r + 1);
   };
@@ -214,7 +215,7 @@ export function PasskeySection() {
           ) : !supported ? (
             <p className="rounded-xl bg-surface-2 px-3 py-2.5 text-sm">{t("이 브라우저는 패스키를 지원하지 않습니다.")}</p>
           ) : own ? null : (
-            <Button className="w-full" onClick={() => setAdding(true)}>
+            <Button className="w-full" onClick={() => setAdding("add")}>
               {list.passkeys.length ? t("이 기기에 패스키 등록") : t("패스키 등록")}
             </Button>
           )}
@@ -223,7 +224,7 @@ export function PasskeySection() {
           </p>
         </>
       )}
-      {adding && <AddSheet onClose={() => setAdding(false)} onAdded={changed} />}
+      {adding && <AddSheet onClose={() => setAdding(null)} onAdded={changed} />}
       {removing && <RemoveSheet passkey={removing} onClose={() => setRemoving(undefined)} onRemoved={changed} />}
     </section>
   );

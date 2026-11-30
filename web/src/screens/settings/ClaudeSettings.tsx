@@ -16,6 +16,7 @@ import { ApiError, request } from "../../api.ts";
 import { Button, Choice, Icon, Sheet, Spinner } from "../../components/ui.tsx";
 import { k, t, tc } from "../../i18n/index.ts";
 import { EFFORT_LABEL, modeHints, shortPath } from "../../labels.ts";
+import { useLayerState } from "../../nav.ts";
 import { loggedOut, toast, useApp, type SettingsPart } from "../../state.ts";
 import { ERRORS, PROBLEM, choiceLabels, effortModels, failureText, inheritedEffort, isDefaultModel, modelName, valueText } from "./claudeLabels.ts";
 import { SettingsSaver, same, type SaveResult } from "./claudeSaver.ts";
@@ -338,7 +339,7 @@ export function ClaudeSettingsSection({ part }: { part?: SettingsPart }) {
   const models = useApp((s) => s.options?.models) ?? NO_MODELS;
   const [saver, setSaver] = useState(shared);
   const [, rerender] = useReducer((n: number) => n + 1, 0);
-  const [sheet, setSheet] = useState<string | null>(null);
+  const [sheet, setSheet] = useLayerState<string>("claude-settings");
 
   useEffect(() => {
     let live = true;

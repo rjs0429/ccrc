@@ -8,6 +8,21 @@ your version and the new one, and the lines under "Breaking" separately.
 
 ## [Unreleased]
 
+### Changed
+
+- A photo zoomed in also closes with a drag down, as at 1x, once its top has come down as far as it goes (or when it has
+  no room to move down): the backdrop fades as it follows the finger, and let go far enough or flicked it closes. Until
+  then a drag pans it as before.
+- A swipe forward to the ⋯ menu, a photo (at the picture it showed), a Claude Code setting's sheet, the language sheet,
+  the passkey registration sheet or a session's actions on the list opens it again, as it does for the conversation's
+  sheets.
+
+### Fixed
+
+- On iPhone, a swipe back from a conversation a notification opened could land on a blank page or an older screen
+  instead of the session list. From the first tap in the app, the swipe goes to the list; an older page of the app it
+  still reaches before that shows the list too.
+
 ## [0.8.5] - 2026-11-01
 
 ### Changed
