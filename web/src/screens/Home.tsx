@@ -29,7 +29,6 @@ const CARDS = "sm:grid sm:grid-cols-2 sm:gap-2 sm:px-3 xl:grid-cols-3";
 const CARD = "border-b border-line sm:rounded-xl sm:border sm:bg-surface";
 const HEAD = "flex flex-wrap items-center gap-x-2 gap-y-2 px-safe-3 pt-2.5 pb-2 short:flex-nowrap short:py-1.5";
 const CHIPS = "flex gap-1.5 overflow-x-auto px-4 py-2.5 short:py-2";
-const CHIP = "shrink-0 rounded-full border px-3 py-1 text-[13px]";
 const SESSION_ROW = "flex w-full items-start gap-3 px-4 py-3";
 const FOLDER_ROW = "flex w-full items-center gap-3 px-4 py-3";
 const ROW_PX = 64;
@@ -420,7 +419,7 @@ export function Home() {
                 <button
                   key={f}
                   onClick={() => setFilter(f)}
-                  className={`${CHIP} ${filter === f ? "border-accent bg-accent-soft" : "border-line text-muted"}`}
+                  className={`shrink-0 rounded-full border px-3 py-1 text-[13px] ${filter === f ? "border-accent bg-accent-soft" : "border-line text-muted"}`}
                 >
                   {label}
                 </button>

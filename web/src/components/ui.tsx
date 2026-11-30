@@ -131,33 +131,26 @@ export function Spinner({ className = "size-4" }: IconProps) {
 }
 
 // A skeleton draws what is loading in outline, in its place and size, so nothing moves when it comes. It shows only once
-// the content is later than SKELETON_DELAY_MS (styles.css), or at once while another one is on screen or just left it,
-// so one screen's outline goes on into the next one's.
+// the content is later than SKELETON_DELAY_MS (styles.css), or at once in place of one that was showing (whose layout
+// effect cleanup runs first in the same commit), so one screen's outline goes on into the next one's.
 const SKELETON_DELAY_MS = 200;
 const SKELETON_HANDOFF_MS = 150;
-const skeletons = new Set<{ at: number; now: boolean }>();
 let skeletonLeft = -Infinity;
-
-function skeletonShown(): boolean {
-  const now = performance.now();
-  if (now - skeletonLeft < SKELETON_HANDOFF_MS) return true;
-  for (const s of skeletons) if (s.now || now - s.at >= SKELETON_DELAY_MS) return true;
-  return false;
-}
 
 // The place of content on its way: busy for assistive technology, which reads `label` (none when "", for a place whose
 // text around already says it); `note` is said on screen too, above the outline, for a wait that may be long.
 export function Skeleton({ label, note, className = "", children }: { label?: string; note?: string; className?: string; children: ReactNode }) {
-  const [self] = useState(() => ({ at: performance.now(), now: skeletonShown() }));
+  const [now, setNow] = useState(false);
   useLayoutEffect(() => {
-    skeletons.add(self);
+    const at = performance.now();
+    const handed = at - skeletonLeft < SKELETON_HANDOFF_MS;
+    if (handed) setNow(true);
     return () => {
-      skeletons.delete(self);
-      if (self.now || performance.now() - self.at >= SKELETON_DELAY_MS) skeletonLeft = performance.now();
+      if (handed || performance.now() - at >= SKELETON_DELAY_MS) skeletonLeft = performance.now();
     };
-  }, [self]);
+  }, []);
   return (
-    <div aria-busy="true" className={className} data-skeleton={self.now ? "now" : ""}>
+    <div aria-busy="true" className={className} data-skeleton={now ? "now" : ""}>
       {note ? <p className="px-1 pb-2 text-sm text-muted">{note}</p> : label !== "" && <span className="sr-only">{label ?? t("불러오는 중…")}</span>}
       {children}
     </div>

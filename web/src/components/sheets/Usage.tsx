@@ -204,8 +204,8 @@ export function UsageCausesSection({ sessionId, cwd, start, soon }: { sessionId?
       live = false;
     };
   }, [sessionId, cwd, start, round]);
-  const waiting = loading || (start ? !causes && !error : Boolean(soon));
-  if (!start && !soon) return null;
+  const waiting = loading || (!causes && !error && (start || Boolean(soon)));
+  if (!start && !waiting) return null;
   return (
     <section className="mt-5 border-t border-line pt-4" data-usage-causes={causes ? (causes.none ? "none" : "ok") : waiting ? "loading" : "failed"}>
       <div className="mb-2 px-1 text-xs font-semibold text-muted">{t("사용량 원인")}</div>

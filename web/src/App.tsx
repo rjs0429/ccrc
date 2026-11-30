@@ -101,7 +101,7 @@ function HeadButton() {
 }
 
 // A conversation in outline until the app knows the login: its header, the last turns down at the input as the chat
-// opens at its end, and the input.
+// opens at its end, and the input with its chips, on two lines below the sm width as the composer mostly has them.
 function ChatLoading() {
   return (
     <Skeleton className="flex h-dvh flex-col">
@@ -122,7 +122,11 @@ function ChatLoading() {
       </main>
       <div className="pb-safe border-t border-line bg-bg px-safe-3 pt-2 short:pt-1">
         <div className="mx-auto max-w-3xl rounded-2xl border border-line bg-surface px-3 pt-2.5 pb-1.5 short:pt-1.5 short:pb-1">
-          <SkeletonLine className="text-[16px]" width="40%" />
+          <SkeletonLine className="text-[16px] leading-relaxed short:leading-snug" width="40%" />
+          <div className="mt-1 flex items-center justify-between sm:hidden">
+            <SkeletonBlock className="h-8 w-24 rounded-lg" />
+            <SkeletonBlock className="h-8 w-20 rounded-lg" />
+          </div>
           <div className="mt-1 flex items-center gap-1 short:mt-0.5">
             <SkeletonBlock className="size-8 rounded-lg" />
             <SkeletonBlock className="h-8 w-24 rounded-lg" />
