@@ -160,9 +160,11 @@ export const g4: Record<string, string> = {
   "세션 폴더 밖의 폴더는 노트북의 ccrc 설정 fileRoots에 넣으면 열립니다. 비밀 파일은 열지 않습니다.":
     "A folder outside the session's folders opens once it's in fileRoots in ccrc's settings on the laptop. Secret files never open.",
   "항목 {n}개": "{n|# item|# items}",
+  "항목 {n}개+": "{n|#+ item|#+ items}",
   "브라우저로 열기": "Open in browser",
   "외부 자료 {n}개를 막았습니다": "Blocked {n|# resource|# resources} from the web",
-  "불러오면 이 페이지가 바깥과 주고받을 수 있습니다.": "Loading them lets this page exchange data with the outside.",
+  "불러오면 그 사이트의 스크립트도 이 페이지처럼 페이지 폴더의 파일을 읽습니다.": "Scripts loaded from those sites can read the files in the page's folder, as the page can.",
+  "페이지 폴더 밖의 자료 {n}개는 읽지 않았습니다": "Didn't read {n|# file|# files} from outside the page's folder",
   "빈 폴더입니다": "Empty folder",
   "folder entry|폴더": "Folder",
   "처음 {n}개만 보입니다. 숨김 파일은 빼고 보입니다.": "Only the first {n} show. Hidden files are left out.",

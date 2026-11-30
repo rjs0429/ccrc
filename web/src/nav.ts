@@ -131,7 +131,19 @@ function put(route: Route, entry: Entry, push: boolean): void {
 function step(delta: number, then?: () => void): void {
   if (delta === 0) return void then?.();
   moving = { then, timer: window.setTimeout(() => land(history.state, true), STUCK_MS) };
-  history.go(delta);
+  go(delta);
+}
+
+// A step over the app's own entries: those a page in a frame added (moving itself, pushState) are passed over, as the
+// Navigation API counts the top page's entries only. Without it every entry counts.
+function go(delta: number): void {
+  const n = (window as { navigation?: Navigation }).navigation;
+  const at = n?.currentEntry?.index ?? -1;
+  const to = at < 0 ? undefined : n!.entries()[at + delta];
+  if (!to) return history.go(delta);
+  const r = n!.traverseTo(to.key);
+  r.committed?.catch(() => {});
+  r.finished?.catch(() => {});
 }
 
 function busy(op: () => void): boolean {
