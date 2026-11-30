@@ -184,6 +184,21 @@ test("a tool call still running after the wait keeps the phone's process, and VS
   assert.equal(s.parking, false, "its next call starts again");
 });
 
+test("calls that share a message run though held back, and one still running after the wait keeps the phone's process", async () => {
+  const { m, connect } = await setup();
+  const ends: string[] = [];
+  m.on("turn_end", (id: string) => ends.push(id));
+  const s = await phoneTurn(m, "PAIR");
+  await until(() => s.calls.size === 1, "the first call");
+  const w = await connect({ sessionId: s.id, claim: s.id });
+  const ok = await w.wait((f) => f.t === "claim_ok", "hand-over answer");
+  assert.deepEqual([ok.fork, ok.continue], [true, undefined]);
+  assert.equal(endedBy(), undefined, "not cut");
+  await until(() => !s.busy, "the turn ends on the phone");
+  assert.ok(["toolu_p1", "toolu_p2"].every((id) => recorded().some((r) => r.ran === id)));
+  assert.deepEqual(ends, [s.id]);
+});
+
 test("a phone message is refused while the session opens in VS Code, and VS Code leaving meanwhile leaves the turn on the phone", async () => {
   const { m, connect } = await setup();
   process.env.FAKE_STEP_MS = "1500";

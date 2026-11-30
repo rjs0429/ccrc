@@ -1664,6 +1664,7 @@ export class SessionManager extends EventEmitter {
     link.send({ t: "claim_wait", ms: this.timing.handoffToolMs + 12_000 });
     const until = Date.now() + this.timing.handoffToolMs;
     let work = s.handoffWork();
+    s.parked = false;
     for (;;) {
       s.parking = work !== "long";
       if ((work !== "tool" && work !== "long") || s.closed || !link.usable || Date.now() >= until) break;
@@ -1671,7 +1672,7 @@ export class SessionManager extends EventEmitter {
       work = s.handoffWork();
     }
     if (s.closed) return "done";
-    if (!s.parked && (!link.usable || work === "tool" || work === "long")) {
+    if (work === "tool" || work === "long" || (!link.usable && !s.parked)) {
       s.parking = false;
       return link.usable ? "copy" : "gone";
     }
@@ -1816,7 +1817,7 @@ export class SessionManager extends EventEmitter {
     s.on("applied", (model: string, ultracode: boolean) => this.ultracodeModels.learn(model, ultracode));
     s.on("turn_end", (end: TurnEnd) => {
       // A turn that ended before a call held back for VS Code goes on there.
-      if (s instanceof BrokerSession && s.parked) return;
+      if (s instanceof BrokerSession && s.parking && s.parked) return;
       if (s instanceof BrokerSession && !s.closed) {
         try {
           this.turns.completed(s.id);

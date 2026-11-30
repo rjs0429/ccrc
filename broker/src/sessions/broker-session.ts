@@ -175,7 +175,7 @@ export class BrokerSession extends SessionCore {
   private before?: string;
   // Decides a PushNotification call (tool use id, message); without it Claude's call reads as Claude Code answered it.
   pushNotice?: (toolUseId: string, message: string) => ClaudeNotice | undefined;
-  // While parking, the main conversation's next tool call does not start here (parkHook); parked: one was held back.
+  // While parking, the main conversation's next tool call does not start here (parkHook); parked: the turn ended before one.
   parking = false;
   parked = false;
 
@@ -688,11 +688,11 @@ export class BrokerSession extends SessionCore {
   };
 
   // Claude Code ends the turn before the held call ("defer") and the next process that resumes the session runs it once.
-  // MCP tools run as they come: a server the next process has not connected yet leaves the call stuck there.
+  // It runs a call that shares its message with others anyway. MCP tools run as they come: a server the next process
+  // has not connected yet leaves the call stuck there.
   private parkHook: HookCallback = async (input) => {
     const i = input as { agent_id?: unknown; tool_name?: unknown };
     if (!this.parking || i.agent_id !== undefined || typeof i.tool_name !== "string" || i.tool_name.startsWith("mcp__")) return {};
-    this.parked = true;
     return {
       hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "defer", permissionDecisionReason: "The session moves to VS Code, which runs this call." },
     };
@@ -727,7 +727,11 @@ export class BrokerSession extends SessionCore {
   // Claude Code ending on its own during a turn is a crash; one ccrc closes is not.
   private async consume(q: Query): Promise<void> {
     try {
-      for await (const m of q) this.onMessage(m as unknown as RawMessage & Record<string, unknown>);
+      for await (const raw of q) {
+        const m = raw as unknown as RawMessage & Record<string, unknown>;
+        if (m.type === "result" && m.stop_reason === "tool_deferred") this.parked = true;
+        this.onMessage(m);
+      }
     } catch (e) {
       if (!this.closed) {
         const item = this.builder.note("error", e instanceof Error ? e.message : String(e));
