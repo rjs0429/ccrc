@@ -1483,7 +1483,7 @@ export function Chat({ sessionId }: { sessionId: string }) {
   }, []);
 
   // The field typed into here standing out of the visible area with the keyboard up for FIELD_HIDDEN_MS goes to the
-  // broker's log, once while it keeps the focus.
+  // broker's log, once while it keeps the focus. Both are taken in the page's coordinates, whatever client rects count from.
   useEffect(() => {
     const vv = window.visualViewport;
     if (!vv) return;
@@ -1493,10 +1493,10 @@ export function Chat({ sessionId }: { sessionId: string }) {
       const field = document.activeElement;
       if (!keyboardUp() || !(field instanceof HTMLElement) || !field.matches("textarea, input") || !rootRef.current?.contains(field) || field.closest('[role="dialog"]'))
         return undefined;
-      const r = field.getBoundingClientRect();
-      const bottom = vv.offsetTop + vv.height;
-      if (r.bottom > bottom + FIELD_SLACK_PX) return { field, off: r.bottom - bottom };
-      if (r.bottom < vv.offsetTop - FIELD_SLACK_PX) return { field, off: r.bottom - vv.offsetTop };
+      const at = field.getBoundingClientRect().bottom - document.documentElement.getBoundingClientRect().top;
+      const bottom = vv.pageTop + vv.height;
+      if (at > bottom + FIELD_SLACK_PX) return { field, off: at - bottom };
+      if (at < vv.pageTop - FIELD_SLACK_PX) return { field, off: at - vv.pageTop };
       return undefined;
     };
     const tell = () => {
