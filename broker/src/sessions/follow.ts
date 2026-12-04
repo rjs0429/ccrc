@@ -105,13 +105,16 @@ class TranscriptFollow implements Follow {
     }
     try {
       this.watcher = fs.watch(this.file, { persistent: false }, (event) => (event === "rename" ? this.gone() : this.soon()));
-      this.watcher.on("error", () => this.look());
+      this.watcher.on("error", () => {
+        this.look();
+        this.soon();
+      });
       this.check = setInterval(() => void this.recheck(), CHECK_MS);
       this.check.unref();
     } catch {
       this.look();
     }
-    // Lines written before the watch began go out too.
+    // Lines written before a watch or a look began go out too.
     this.soon();
     return { ...changed, live: true };
   }
