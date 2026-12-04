@@ -43,6 +43,15 @@ export function setUnread(sessionId: string, on: boolean): Promise<boolean> {
   );
 }
 
+// Marks these sessions read; one that could not be keeps its dot.
+export async function markAllRead(sessionIds: string[]): Promise<void> {
+  const done = await Promise.allSettled(
+    sessionIds.map((id) => call(id, "mark_unread", { unread: false }).then(() => patchSession(id, { unread: undefined }))),
+  );
+  const failed = done.find((r) => r.status === "rejected");
+  toast(failed ? errorText((failed.reason as Error).message) : t("모두 읽음으로 표시했습니다"));
+}
+
 // Sits in a line of small text without making the line taller.
 export function ArchivedBadge({ vscode = false }: { vscode?: boolean }) {
   return <span className="-my-px shrink-0 rounded border border-line px-1 text-[11px] leading-4">{vscode ? t("VS Code 보관") : t("보관됨")}</span>;

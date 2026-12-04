@@ -8,6 +8,11 @@ your version and the new one, and the lines under "Breaking" separately.
 
 ## [Unreleased]
 
+### Added
+
+- "Mark all as read" over the home list's Unread view marks every session shown there read, those of the chosen folder
+  only when one is chosen. Sessions waiting for an answer keep waiting.
+
 ## [0.8.6] - 2026-11-30
 
 ### Added

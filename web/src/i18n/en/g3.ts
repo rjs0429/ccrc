@@ -139,6 +139,7 @@ export const g3: Record<string, string> = {
   "보관을 풀었습니다": "Unarchived",
   "읽지 않음으로 표시했습니다": "Marked as unread",
   "읽음으로 표시했습니다": "Marked as read",
+  "모두 읽음으로 표시했습니다": "Marked all as read",
   "VS Code 보관": "Archived in VS Code",
   보관됨: "Archived",
   "{host}에서 열려 있어 여기서는 바꿀 수 없습니다": "It's open in {host}, so it can't be changed here",

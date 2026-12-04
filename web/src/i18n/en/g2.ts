@@ -156,6 +156,7 @@ export const g2: Record<string, string> = {
   "실행 중": "Running",
   "입력 필요 {n}": "Needs input {n}",
   "읽지 않음 {n}": "Unread {n}",
+  "모두 읽음": "Mark all as read",
   "보관됨 {n}": "Archived {n}",
   "보관한 세션이 없습니다": "No archived sessions",
   "읽지 않은 세션이 없습니다": "No unread sessions",
