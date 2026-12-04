@@ -24,6 +24,10 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 class FakeManager extends EventEmitter {
   sessions: SessionSummary[] = [];
   unread = new UnreadStore();
+  muted = new Set<string>();
+  isMuted(id: string): boolean {
+    return this.muted.has(id);
+  }
   claudeNotice?: (sessionId: string, toolUseId: string, message: string) => ClaudeNotice;
   private pending = new Map<string, string>();
   markUnread(id: string): void {
@@ -794,6 +798,37 @@ test("a turn leaves the session unread when the broker runs it or the remote use
   assert.equal(await run({ outcome: "local" }), false);
   assert.equal(await run({ queued: true }), false, "the next turn's end counts");
   assert.equal(await run({}, (s) => (s.hub.watching = true)), false, "watched as it ended");
+});
+
+test("a muted session tells only of what waits for an answer and of a copy; muting it drops what is about to go", async () => {
+  const s = setup({ turnEnd: "all" });
+  s.manager.muted.add(A);
+  s.manager.state({ busy: true });
+  s.manager.push("toolu_m1", "끝");
+  sendFiles(s.manager, "toolu_m2", "proactive", [{ name: "report.md" }]);
+  s.manager.state({ busy: false });
+  s.manager.end();
+  s.manager.end({ outcome: "crashed" });
+  await sleep(50);
+  assert.equal(s.sent.length, 0);
+  assert.equal(s.notifier.claudeCall(A, "toolu_m3", "끝"), "off", "Claude hears that no device took it");
+  assert.deepEqual(s.manager.unreadSessions(), [A], "the list still shows its dot");
+  s.manager.ask("r1");
+  await sleep(40);
+  assert.deepEqual(s.sent.map((x) => x.payload.tag), [`${A}:permission`]);
+  s.manager.settle("r1");
+
+  s.manager.muted.clear();
+  s.manager.push("toolu_m4", "끝");
+  s.manager.end();
+  s.manager.muted.add(A);
+  await sleep(50);
+  assert.equal(s.sent.length, 1, "muted in the moment before they went");
+  s.manager.muted.clear();
+  s.manager.end();
+  await sleep(50);
+  assert.equal(s.sent.length, 2, "on again");
+  s.notifier.close();
 });
 
 test("a notice told about a VS Code turn nobody here asked for leaves its session unread too", async () => {

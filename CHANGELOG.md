@@ -8,6 +8,19 @@ your version and the new one, and the lines under "Breaking" separately.
 
 ## [Unreleased]
 
+### Added
+
+- "Mark all as read" over the home list's Unread view marks every session shown there read, those of the chosen folder
+  only when one is chosen. Sessions waiting for an answer keep waiting.
+- A session's notifications can be turned off, from the menu a long press on it opens or from More in its conversation's
+  menu: the ends of its turns, notifications Claude sends and files it sends are no longer told, requests that wait for
+  an answer still are. The list shows a struck-out bell on it.
+
+### Fixed
+
+- What an agent's transcript gained just as the system's file watch broke shows on the phone at once, not with its next
+  change.
+
 ## [0.8.6] - 2026-11-30
 
 ### Added

@@ -3,7 +3,7 @@ import type { SessionSummary } from "../../../broker/src/protocol.ts";
 import type { Mark, SearchResponse, SearchResult, SearchSnippet } from "../../../broker/src/search-protocol.ts";
 import { ApiError, api } from "../api.ts";
 import { ScrollArea } from "../components/ScrollArea.tsx";
-import { ArchivedBadge, SessionActions, setArchived } from "../components/SessionActions.tsx";
+import { ArchivedBadge, SessionActions, markAllRead, setArchived } from "../components/SessionActions.tsx";
 import { Icon, Skeleton, SkeletonBlock, SkeletonCircle, SkeletonRows, Spinner, screenRows } from "../components/ui.tsx";
 import { UpdateBanner } from "../components/UpdateBanner.tsx";
 import { TitleText } from "../components/TitleText.tsx";
@@ -170,9 +170,15 @@ function SessionRow({ s, view, onActions }: { s: SessionSummary; view: Filter; o
         <span className={`relative block truncate text-[15px] ${s.pendingCount || s.unread ? "font-semibold" : "font-medium"}`}>
           <TitleText text={sessionTitle(s)} />
           {s.unread && <span className="sr-only"> · {t("읽지 않음")}</span>}
+          {s.muted && <span className="sr-only"> · {t("알림 꺼짐")}</span>}
         </span>
         <Meta text={meta} archived={s.archived && view !== "archived"} vscode={s.vscodeArchived} />
       </span>
+      {s.muted && (
+        <span className="mt-1 shrink-0 text-muted" data-muted>
+          <Icon.bellOff className="size-3.5" />
+        </span>
+      )}
       {s.unread && <span className="mt-1.5 size-2.5 shrink-0 rounded-full bg-accent" data-unread-dot />}
     </button>
   );
@@ -431,6 +437,18 @@ export function Home() {
                 </button>
               )}
             </div>
+            {filter === "unread" && shown.length > 0 && (
+              <div className="-mt-2 flex justify-end px-2">
+                <button
+                  onClick={() => void markAllRead(shown.map((s) => s.id))}
+                  disabled={conn !== "ready"}
+                  data-read-all
+                  className="min-h-11 px-2 text-[13px] font-medium text-accent disabled:opacity-40"
+                >
+                  {t("모두 읽음")}
+                </button>
+              </div>
+            )}
             <div className={CARDS}>
               {shown.slice(0, limit).map((s) => (
                 <SessionRow key={s.id} s={s} view={filter} onActions={(x) => setActions(x.id)} />
