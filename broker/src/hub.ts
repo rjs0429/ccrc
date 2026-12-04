@@ -555,6 +555,7 @@ export class Hub {
       if (msg.op === "rename") str(args.title, TITLE_ARG_MAX);
       if (msg.op === "archive" && typeof args.archived !== "boolean") throw Error("invalid request");
       if (msg.op === "mark_unread" && typeof args.unread !== "boolean") throw Error("invalid request");
+      if (msg.op === "mute" && typeof args.muted !== "boolean") throw Error("invalid request");
       if (msg.op === "export" && ((args.tools !== undefined && typeof args.tools !== "boolean") || (args.tz !== undefined && typeof args.tz !== "string"))) throw Error("invalid request");
       if (msg.op === "export" && args.lang !== undefined && !isLang(args.lang)) throw Error("invalid request");
       if (msg.op === "fork") {

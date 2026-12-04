@@ -215,6 +215,9 @@ notification, and the icon its number, until then. Turning notifications off and
 of the app's notifications. iOS 26.5 and later do not close a notification within 30 seconds of showing it: the app
 tries again once that has passed, while it is in front.
 
+A session's own notifications can be turned off (a long press on it in the list, or More in its conversation's menu).
+Requests that wait for an answer, and a copy's first message, are still told.
+
 Android with Chrome should work the same way, but has not been tested.
 
 ### VS Code
@@ -461,7 +464,7 @@ while setup runs, setup writes it into the service unit too.
 | `~/.local/state/ccrc/update-check.json` | The last new-release check |
 | `~/.local/state/ccrc/install.log`, `wrapper.log` | Logs of `install.sh` and the wrapper (no conversation content); past 1 MB `wrapper.log` moves to `wrapper.log.1` |
 | `~/.local/state/ccrc/uploads/` | Phone attachments, kept 24 hours |
-| `~/.local/state/ccrc/*.json`, `turns/`, `cli/`, `doctor/` | Working state: archived and unread sessions, sessions brought back from VS Code's archive, recent remote activity, start settings, model and context window lists, the last compatibility check, cut-off turns |
+| `~/.local/state/ccrc/*.json`, `turns/`, `cli/`, `doctor/` | Working state: archived, unread and muted sessions, sessions brought back from VS Code's archive, recent remote activity, start settings, model and context window lists, the last compatibility check, cut-off turns |
 | `$XDG_RUNTIME_DIR/ccrc/link.sock` | Wrapper and broker socket |
 
 The config and state folders (`~/.config/ccrc`, `~/.local/state/ccrc`) are private to you (0700) and the files in them

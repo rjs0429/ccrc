@@ -264,6 +264,27 @@ test("the archive forgets sessions whose transcript is gone", async (t) => {
   assert.ok(kept in saved && !(gone in saved));
 });
 
+test("the phone mutes a session or not, unrecorded; a session whose transcript is gone is forgotten", async (t) => {
+  const { manager, call, logged, changed } = setup(t);
+  const sid = nextId();
+  const file = transcript(sid);
+  const saved = () => JSON.parse(fs.readFileSync(path.join(home, "state", "muted.json"), "utf8"));
+  const before = changed();
+  assert.deepEqual((await call(sid, "mute", { muted: true })).data, { muted: true });
+  assert.equal((await manager.list()).find((s) => s.id === sid)?.muted, true);
+  assert.ok(changed() > before, "the list is told");
+  assert.ok(sid in saved(), "kept for the next broker");
+  assert.equal((await call(sid, "mute", { muted: "yes" })).error, "invalid request");
+  assert.equal((await call(nextId(), "mute", { muted: true })).error, "unknown session");
+  assert.deepEqual((await call(sid, "mute", { muted: false })).data, { muted: false });
+  assert.equal((await manager.list()).find((s) => s.id === sid)?.muted, undefined);
+  await call(sid, "mute", { muted: true });
+  fs.rmSync(file);
+  manager.pruneArchived();
+  assert.ok(!(sid in saved()));
+  assert.deepEqual(logged, [], "nothing goes to the audit log");
+});
+
 test("the phone marks a session unread or read, unrecorded; opening it reads it", async (t) => {
   const { manager, call, say, ws, logged, changed } = setup(t);
   const sid = nextId();

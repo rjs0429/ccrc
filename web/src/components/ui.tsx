@@ -119,6 +119,7 @@ export const Icon = {
     </>,
   ),
   bell: svg(<path d="M6 8a6 6 0 0112 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 003.4 0" />),
+  bellOff: svg(<path d="M8.7 3A6 6 0 0118 8c0 2.2.3 3.9.7 5.2M6.3 6.3A6 6 0 006 8c0 7-3 9-3 9h14M10.3 21a1.94 1.94 0 003.4 0M2 2l20 20" />),
 };
 
 export function Spinner({ className = "size-4" }: IconProps) {

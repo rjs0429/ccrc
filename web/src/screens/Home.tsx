@@ -170,9 +170,15 @@ function SessionRow({ s, view, onActions }: { s: SessionSummary; view: Filter; o
         <span className={`relative block truncate text-[15px] ${s.pendingCount || s.unread ? "font-semibold" : "font-medium"}`}>
           <TitleText text={sessionTitle(s)} />
           {s.unread && <span className="sr-only"> · {t("읽지 않음")}</span>}
+          {s.muted && <span className="sr-only"> · {t("알림 꺼짐")}</span>}
         </span>
         <Meta text={meta} archived={s.archived && view !== "archived"} vscode={s.vscodeArchived} />
       </span>
+      {s.muted && (
+        <span className="mt-1 shrink-0 text-muted" data-muted>
+          <Icon.bellOff className="size-3.5" />
+        </span>
+      )}
       {s.unread && <span className="mt-1.5 size-2.5 shrink-0 rounded-full bg-accent" data-unread-dot />}
     </button>
   );

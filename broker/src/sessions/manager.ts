@@ -248,6 +248,7 @@ export class SessionManager extends EventEmitter {
   private archive = new ArchiveStore(path.join(paths.stateDir, "archived.json"));
   private vscodeArchive = new VscodeArchive(path.join(paths.stateDir, "vscode-unarchived.json"), () => path.join(paths.vscodeUserDir, "User", "globalStorage", "state.vscdb"));
   private unread = new UnreadStore(path.join(paths.stateDir, "unread.json"));
+  private muted = new ArchiveStore(path.join(paths.stateDir, "muted.json"));
   private claudePush = false;
   private watched: string | null = null;
   // Wrappers that can hear of Claude's notifications, with what each was last told.
@@ -339,11 +340,17 @@ export class SessionManager extends EventEmitter {
   private tellPush(link: Link): void {
     const told = this.pushLinks.get(link);
     if (told === undefined) return;
-    const watching = this.claudePush && link.sessionId !== undefined && link.sessionId === this.watched;
-    const now = `${this.claudePush} ${watching}`;
+    const on = this.claudePush && !(link.sessionId !== undefined && this.isMuted(link.sessionId));
+    const watching = on && link.sessionId !== undefined && link.sessionId === this.watched;
+    const now = `${on} ${watching}`;
     if (now === told) return;
     this.pushLinks.set(link, now);
-    link.send({ t: "claude_push", on: this.claudePush, watching });
+    link.send({ t: "claude_push", on, watching });
+  }
+
+  // Muted: only what waits for an answer, and a copy's first message, is notified.
+  isMuted(sessionId: string): boolean {
+    return this.muted.has(sessionId);
   }
 
   // Sessions with a request waiting for an answer.
@@ -405,7 +412,7 @@ export class SessionManager extends EventEmitter {
       busy: s.busy,
       pendingCount: s.pending.size || undefined,
       ...this.archived(s.id, hidden),
-      ...this.unreadFlag(s.id),
+      ...this.marks(s.id),
     });
     const folders = new Map<string, boolean>();
     const exists = (dir: string) => {
@@ -435,7 +442,7 @@ export class SessionManager extends EventEmitter {
         ...(l && inboxOf(l) ? { inbox: true } : {}),
         ...(!l && info.cwd && missing(info.sessionId, info.cwd) ? { folderMissing: true } : {}),
         ...this.archived(info.sessionId, hidden),
-        ...this.unreadFlag(info.sessionId),
+        ...this.marks(info.sessionId),
       };
     });
     const listed = new Set(out.map((o) => o.id));
@@ -1101,17 +1108,27 @@ export class SessionManager extends EventEmitter {
     return { unread: on };
   }
 
-  private unreadFlag(sessionId: string): { unread?: true } {
-    return this.unread.has(sessionId) ? { unread: true } : {};
+  async setMuted(sessionId: string, on: boolean): Promise<{ muted: boolean }> {
+    if (!this.controlled(sessionId) && !(await this.info(sessionId))) throw Error("unknown session");
+    if (this.muted.set(sessionId, on)) {
+      for (const link of this.pushLinks.keys()) this.tellPush(link);
+      this.emit("changed");
+    }
+    return { muted: on };
   }
 
-  // Sessions whose transcript is gone, as Claude Code removes old ones, leave the archive and the unread ones.
+  private marks(sessionId: string): { unread?: true; muted?: true } {
+    return { ...(this.unread.has(sessionId) ? { unread: true } : {}), ...(this.isMuted(sessionId) ? { muted: true } : {}) };
+  }
+
+  // Sessions whose transcript is gone, as Claude Code removes old ones, leave the archive, the unread and the muted ones.
   pruneArchived(): void {
     const ids = transcriptIds(paths.claudeProjectsDir);
     if (!ids) return;
     this.archive.prune((id) => ids.has(id));
     this.vscodeArchive.prune((id) => ids.has(id));
     this.unread.prune((id) => ids.has(id));
+    this.muted.prune((id) => ids.has(id));
   }
 
   // The web client's requests about one session (CallMap in protocol.ts); progress hears how a long one goes.
@@ -1181,6 +1198,8 @@ export class SessionManager extends EventEmitter {
         return this.setArchived(sessionId, args.archived === true);
       case "mark_unread":
         return this.setUnread(sessionId, args.unread === true);
+      case "mute":
+        return this.setMuted(sessionId, args.muted === true);
       case "export":
         return this.exportConversation(sessionId, args);
       case "usage_causes":

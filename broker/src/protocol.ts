@@ -31,6 +31,8 @@ export interface SessionSummary {
   vscodeArchived?: boolean;
   // A turn the remote user waits for ended, or a notice about the session went out, and nobody opened it since.
   unread?: boolean;
+  // Its turn ends, Claude's notifications and files sent are not notified; what waits for an answer is.
+  muted?: boolean;
   // Open in another program that takes messages from here through its inbox socket.
   inbox?: boolean;
 }
@@ -651,8 +653,9 @@ CALL_OPS.push("git_changes", "agent_changes", "side_question", "side_question_wa
 export interface CallMap {
   // Marks the session unread until it is opened again, or read.
   mark_unread: { args: { unread: boolean }; data: { unread: boolean } };
+  mute: { args: { muted: boolean }; data: { muted: boolean } };
 }
-CALL_OPS.push("mark_unread");
+CALL_OPS.push("mark_unread", "mute");
 
 export interface CallMap {
   // Starts signing in to an MCP server, and finishes it with the address the sign-in ended on.

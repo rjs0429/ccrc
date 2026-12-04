@@ -10,7 +10,7 @@ import { afterKeyboard } from "../components/composer/picker.ts";
 import { commandSheet } from "../components/commandSheets.ts";
 import { PendingCard } from "../components/Pending.tsx";
 import { Pull } from "../components/Pull.tsx";
-import { ArchivedBadge, SessionActions, renameBlocked, setArchived, setUnread } from "../components/SessionActions.tsx";
+import { ArchivedBadge, MuteChoice, SessionActions, renameBlocked, setArchived, setUnread } from "../components/SessionActions.tsx";
 import { TodoPanel } from "../components/TodoPanel.tsx";
 import { TitleText } from "../components/TitleText.tsx";
 import { ChangesSheet } from "../components/sheets/Changes.tsx";
@@ -1830,6 +1830,7 @@ export function Chat({ sessionId }: { sessionId: string }) {
                   void setUnread(sessionId, true).then((ok) => ok && nav.back());
                 }}
               />
+              {summary && <MuteChoice session={summary} onClose={() => setMenu(false)} />}
               {(worktree || kind === "owned") && <div className="mx-3 my-1.5 h-px bg-line" />}
               {worktree && <Choice label={t("worktree 정리")} onClick={() => (setCleaning(true), setMenu(false))} />}
               {kind === "owned" && (

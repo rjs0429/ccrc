@@ -143,6 +143,8 @@ iOS 는 알림으로 앱을 열면서 알림이 가리키는 곳으로 가지 �
 
 알림은 앱 아이콘이 그 세션을 아직 셀 때만 남는다. 턴 끝, Claude 가 보낸 알림, 보낸 파일, 복사본의 첫 메시지 알림은 세션을 읽을 때까지(휴대폰에서 열거나 VS Code 에서 그 세션에 메시지를 보낼 때까지), 요청 알림은 답할 때까지 남는다. 나머지 알림은 휴대폰이 닫는다. 앱이 앞으로 나올 때, 세션을 열 때, 목록이 바뀌었다고 들을 때, 다음 알림이 올 때 닫는다. 같은 세션의 같은 종류 알림은 새것이 옛것을 대신한다. 앱이 닫혀 있는 동안에는 휴대폰에 다른 신호가 가지 않는다. 그래서 VS Code 에서 읽은 세션도 그때까지 알림이 남고, 아이콘 숫자도 남는다. 설정의 "알림 끄기"와 로그아웃은 앱의 알림을 모두 닫는다. iOS 26.5 이상은 알림이 보인 지 30초 안에는 닫지 않는다. 그래서 앱이 앞에 있는 동안 30초가 지나면 다시 닫아 본다.
 
+세션마다 알림을 끌 수 있다(목록에서 길게 누르거나, 대화의 ⋯ 메뉴 > 더 보기). 답을 기다리는 요청과 복사본의 첫 메시지는 계속 알린다.
+
 Android 의 Chrome 도 같은 방식으로 될 것이지만 시험하지 않았다.
 
 ### VS Code
@@ -308,7 +310,7 @@ setup 이 돌 때 `CCRC_CONFIG_DIR`, `CCRC_STATE_DIR`, `CCRC_DATA_DIR`, `CLAUDE_
 | `~/.local/state/ccrc/update-check.json` | 마지막 새 릴리스 확인 |
 | `~/.local/state/ccrc/install.log`, `wrapper.log` | `install.sh` 와 래퍼의 로그(대화 내용은 없다). `wrapper.log` 는 1MB 를 넘으면 `wrapper.log.1` 로 옮긴다 |
 | `~/.local/state/ccrc/uploads/` | 휴대폰 첨부. 24시간 둔다 |
-| `~/.local/state/ccrc/*.json`, `turns/`, `cli/`, `doctor/` | 작업 상태: 보관한 세션과 읽지 않은 세션, VS Code 보관에서 꺼낸 세션, 최근 원격 활동, 시작 설정, 모델과 context window 목록, 마지막 호환성 점검, 끊긴 턴 |
+| `~/.local/state/ccrc/*.json`, `turns/`, `cli/`, `doctor/` | 작업 상태: 보관한 세션, 읽지 않은 세션, 알림을 끈 세션, VS Code 보관에서 꺼낸 세션, 최근 원격 활동, 시작 설정, 모델과 context window 목록, 마지막 호환성 점검, 끊긴 턴 |
 | `$XDG_RUNTIME_DIR/ccrc/link.sock` | 래퍼와 브로커의 소켓 |
 
 설정 폴더와 상태 폴더(`~/.config/ccrc`, `~/.local/state/ccrc`)는 나만 열 수 있고(0700) 그 안의 파일은 0600 이다. 설치 폴더(`~/.local/share/ccrc`)에는 코드와 Node.js 가 있고 권한은 여느 폴더와 같다. API 키를 바꾸거나 폐기했다면, 옛 키가 아직 든 업데이트·되돌리기 백업(`~/.local/state/ccrc/backup/update-*`, `rollback-*`)도 지운다. 휴대폰에서 Claude Code 설정을 고치면 바꿀 때마다 바로 저장하고, 고치는 10분마다 한 번 파일 옆에 `settings.json.ccrc-<time>.bak` 으로 백업한다. ccrc 가 처음 파일을 바꾸기 전의 사본과 마지막 10개가 남는다. ccrc 파일 뷰어는 이 백업을 원본 파일처럼 비밀 파일로 다룬다.

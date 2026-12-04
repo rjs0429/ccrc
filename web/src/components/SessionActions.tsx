@@ -9,7 +9,7 @@ import { call, patchSession, toast } from "../state.ts";
 import { ArchiveWorktree } from "./sheets/Worktree.tsx";
 import { Button, Choice, Sheet, Spinner } from "./ui.tsx";
 
-type Target = Pick<SessionSummary, "id" | "title" | "state" | "host" | "archived" | "vscodeArchived" | "unread"> & { cwd?: string };
+type Target = Pick<SessionSummary, "id" | "title" | "state" | "host" | "archived" | "vscodeArchived" | "unread" | "muted"> & { cwd?: string };
 
 const RENAME_HOW: Partial<Record<SessionSummary["state"], string>> = {
   owned: k("Claude Code가 이름을 저장합니다."),
@@ -50,6 +50,30 @@ export async function markAllRead(sessionIds: string[]): Promise<void> {
   );
   const failed = done.find((r) => r.status === "rejected");
   toast(failed ? errorText((failed.reason as Error).message) : t("모두 읽음으로 표시했습니다"));
+}
+
+// Turns a session's notifications off, all but those of what waits for an answer, or on again.
+export function setMuted(sessionId: string, on: boolean): void {
+  call(sessionId, "mute", { muted: on }).then(
+    () => {
+      patchSession(sessionId, { muted: on || undefined });
+      toast(on ? t("이 세션의 알림을 껐습니다") : t("이 세션의 알림을 켰습니다"));
+    },
+    (e: Error) => toast(errorText(e.message)),
+  );
+}
+
+export function MuteChoice({ session, onClose }: { session: Pick<SessionSummary, "id" | "muted">; onClose: () => void }) {
+  return (
+    <Choice
+      label={session.muted ? t("알림 켜기") : t("알림 끄기")}
+      hint={session.muted ? t("턴이 끝나거나 Claude가 알릴 때 다시 알립니다") : t("답을 기다리는 요청은 계속 알립니다")}
+      onClick={() => {
+        setMuted(session.id, !session.muted);
+        onClose();
+      }}
+    />
+  );
 }
 
 // Sits in a line of small text without making the line taller.
@@ -138,6 +162,7 @@ export function SessionActions({ session, step: first, onClose }: { session: Tar
             onClose();
           }}
         />
+        <MuteChoice session={session} onClose={onClose} />
       </Sheet>
     );
   }

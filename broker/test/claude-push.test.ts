@@ -202,6 +202,12 @@ test("wrappers that can are told whether Claude's notifications reach a device a
   able.send({ t: "out", m: { type: "system", subtype: "init", session_id: Y } });
   await until(() => pushFrames(able).length === 7, "told as its session becomes the one watched");
   assert.deepEqual(pushFrames(able).at(-1), [true, true]);
+  await m.call(Y, "mute", { muted: true });
+  await until(() => pushFrames(able).length === 8, "told as its session is muted");
+  assert.deepEqual(pushFrames(able).at(-1), [false, false]);
+  await m.call(Y, "mute", { muted: false });
+  await until(() => pushFrames(able).length === 9, "and as it is not");
+  assert.deepEqual(pushFrames(able).at(-1), [true, true]);
   able.sock.destroy();
   old.sock.destroy();
 });

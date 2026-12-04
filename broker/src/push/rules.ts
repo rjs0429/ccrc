@@ -76,7 +76,7 @@ export interface NotifierDeps {
 // user being away; others are counted on the next turn end's notice. A notification Claude asks for goes out at once
 // and stands in for the notice that its turn finished. A turn the remote user waits for, and any notice told, leaves
 // the session unread until it is opened. A copy VS Code opened beside the process that kept a session is told of once,
-// at its first message.
+// at its first message. A muted session's turn ends, files and notifications from Claude are not told.
 export class Notifier {
   private manager: SessionManager;
   private hub: Hub;
@@ -179,7 +179,7 @@ export class Notifier {
   claudeCall(sessionId: string, toolUseId: string, message: string): ClaudeNotice {
     const known = this.claudeCalls.get(toolUseId);
     if (known) return known;
-    const endpoints = this.d.subscriptions().filter((s) => s.prefs.claude).map((s) => s.endpoint);
+    const endpoints = this.manager.isMuted(sessionId) ? [] : this.d.subscriptions().filter((s) => s.prefs.claude).map((s) => s.endpoint);
     const notice: ClaudeNotice = !endpoints.length ? "off" : this.hub.isWatching(sessionId) ? "watching" : "sent";
     this.claudeCalls.set(toolUseId, notice);
     for (const old of [...this.claudeCalls.keys()].slice(0, -CLAUDE_CALLS_KEEP)) this.claudeCalls.delete(old);
@@ -230,7 +230,7 @@ export class Notifier {
     if (this.timers.get(key) !== timers) return;
     for (const sub of this.d.subscriptions()) {
       this.arm(key, this.d.timing.ownedMs, () => {
-        if (this.hub.isWatching(sessionId)) return;
+        if (this.hub.isWatching(sessionId) || this.manager.isMuted(sessionId)) return;
         const now = this.d.subscriptions().find((s) => s.endpoint === sub.endpoint);
         if (!now) return;
         const words = PUSH_TEXT[now.prefs.lang];
@@ -257,7 +257,7 @@ export class Notifier {
     for (const endpoint of endpoints) {
       this.arm(key, this.d.timing.ownedMs, () => {
         const sub = this.d.subscriptions().find((s) => s.endpoint === endpoint);
-        if (!sub?.prefs.claude || this.hub.isWatching(sessionId)) return void told.delete(endpoint);
+        if (!sub?.prefs.claude || this.hub.isWatching(sessionId) || this.manager.isMuted(sessionId)) return void told.delete(endpoint);
         const body = sub.prefs.details && message.trim() ? clip(message, CLAUDE_MAX) : PUSH_TEXT[sub.prefs.lang].claude;
         this.manager.markUnread(sessionId);
         const payload: PushPayload = { title, body, tag: sessionTag(sessionId, "claude"), data: { url: `/#/s/${sessionId}` } };
@@ -353,7 +353,7 @@ export class Notifier {
     if (this.timers.get(key) !== timers) return;
     const recent = this.remoteTurn(sessionId, end);
     const remoteLast = this.remoteLast(sessionId, end);
-    const wants = (s: Subscription) => s.prefs.turnEnd === "all" || (s.prefs.turnEnd === "remote" && recent);
+    const wants = (s: Subscription) => !this.manager.isMuted(sessionId) && (s.prefs.turnEnd === "all" || (s.prefs.turnEnd === "remote" && recent));
     for (const sub of this.d.subscriptions()) {
       if (!wants(sub)) continue;
       const wait = end.attached && !remoteLast ? sub.prefs.vscodeDelaySec * this.d.timing.secondMs : this.d.timing.doneMs;
