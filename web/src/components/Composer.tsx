@@ -222,6 +222,8 @@ interface Props {
   // A session open in another program that takes text from here only as a message from another session: the text,
   // with notes on what becomes of it above, and no attachments, chips, commands or stop button.
   peer?: { notes: PeerNote[] };
+  // The conversation above shows its outline, which stands on the composer.
+  outline?: boolean;
 }
 
 export function Composer({
@@ -250,6 +252,7 @@ export function Composer({
   agents,
   onAgents,
   peer,
+  outline = false,
 }: Props) {
   const scope = sessionId ?? (draft ? NEW_SESSION_SCOPE : undefined);
   const [text, setText] = useState(() => loadDraft(scope));
@@ -408,6 +411,33 @@ export function Composer({
       document.fonts.removeEventListener("loadingdone", update);
     };
   }, [shownField]);
+
+  // Under an outline the composer keeps at least the height of the form it first took, its contents at its foot, while
+  // the options and the session's state may still turn it into another form; once the window's width changes, the
+  // form it then has.
+  const [held, setHeld] = useState<{ field?: string; px: number }>();
+  useEffect(() => {
+    if (!outline) return;
+    let width = window.innerWidth;
+    const turned = () => {
+      if (window.innerWidth === width) return;
+      width = window.innerWidth;
+      flushSync(() => setHeld(undefined));
+    };
+    window.addEventListener("resize", turned);
+    return () => window.removeEventListener("resize", turned);
+  }, [outline]);
+  useLayoutEffect(() => {
+    const bar = barRef.current;
+    if (!outline || !bar) {
+      if (held) setHeld(undefined);
+      return;
+    }
+    if (held && held.field !== shownField) return;
+    const px = bar.getBoundingClientRect().height;
+    if (held?.px !== px) setHeld({ field: shownField, px });
+  });
+  const hold = outline && held && held.field !== shownField ? { minHeight: held.px, alignContent: "end" } : undefined;
 
   // The textarea fits its text as it changes, as the textarea appears, and as the window's size changes its width or
   // its line height.
@@ -645,7 +675,7 @@ export function Composer({
   if (peer && !disabledReason) {
     const notes = text.trimStart().startsWith("/") ? [...peer.notes, { text: t("/ 명령은 실행되지 않고 글로 전달됩니다."), warn: true }] : peer.notes;
     return (
-      <div className="pb-safe border-t border-line bg-bg px-safe-3 pt-2 short:pt-1">
+      <div ref={barRef} style={hold} className="pb-safe border-t border-line bg-bg px-safe-3 pt-2 short:pt-1">
         <div className="relative mx-auto max-w-3xl">
           {shown && <Suggestions rows={rows} active={active} onPick={pick} />}
           <div className="relative rounded-2xl border border-line bg-surface px-3 pt-2 pb-1.5 focus-within:border-accent short:pt-1.5 short:pb-1">
@@ -675,9 +705,14 @@ export function Composer({
   }
 
   if (disabledReason) {
-    if (!onAgents) return <div className="pb-safe border-t border-line bg-bg px-safe-4 pt-3 text-center text-sm text-muted short:pt-2">{disabledReason}</div>;
+    if (!onAgents)
+      return (
+        <div ref={barRef} style={hold} className="pb-safe border-t border-line bg-bg px-safe-4 pt-3 text-center text-sm text-muted short:pt-2">
+          {disabledReason}
+        </div>
+      );
     return (
-      <div className="pb-safe border-t border-line bg-bg px-safe-4 pt-2 short:pt-1">
+      <div ref={barRef} style={hold} className="pb-safe border-t border-line bg-bg px-safe-4 pt-2 short:pt-1">
         <div className="mx-auto flex max-w-3xl items-center gap-2">
           <AgentChip chip={agents} word onClick={openAgents} />
           <p className="min-w-0 flex-1 text-sm break-keep text-balance text-muted" data-disabled-reason>
@@ -696,7 +731,7 @@ export function Composer({
   const leftFit = two ? "col-[1/3] row-start-2" : layout.lines === "wide" ? "min-w-0" : "shrink-0";
 
   return (
-    <div ref={barRef} className={`pb-safe border-t border-line bg-bg px-safe-3 ${fastMark || thinkingMark ? "pt-2.5 short:pt-2" : "pt-2 short:pt-1"}`}>
+    <div ref={barRef} style={hold} className={`pb-safe border-t border-line bg-bg px-safe-3 ${fastMark || thinkingMark ? "pt-2.5 short:pt-2" : "pt-2 short:pt-1"}`}>
       <div className="relative mx-auto max-w-3xl">
         {shown && <Suggestions rows={rows} active={active} onPick={pick} />}
         <div className="relative rounded-2xl border border-line bg-surface px-3 pt-2.5 pb-1.5 focus-within:border-accent short:pt-1.5 short:pb-1">

@@ -20,6 +20,12 @@ your version and the new one, and the lines under "Breaking" separately.
 
 - What an agent's transcript gained just as the system's file watch broke shows on the phone at once, not with its next
   change.
+- With the app opened straight at a conversation, the conversation's outline no longer moves as the composer takes
+  another form, such as a stopped session's note that broker sessions are off: the composer keeps its height under the
+  outline and takes its own with the conversation.
+- A line on what a viewed page blocked that comes after the page showed (a picture the page adds later, a font it loads
+  late) is drawn over the page's top instead of pushing the page down. Lines there when the page shows stand above it
+  as before.
 
 ## [0.8.6] - 2026-11-30
 
