@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { SessionSummary } from "../../../broker/src/protocol.ts";
 import type { Mark, SearchResponse, SearchResult, SearchSnippet } from "../../../broker/src/search-protocol.ts";
 import { ApiError, api } from "../api.ts";
+import { clearLines, useLines, type Line } from "../components/frame/changes.ts";
+import { ChangeLine, UndoPill, changedMark } from "../components/frame/Frame.tsx";
 import { ScrollArea } from "../components/ScrollArea.tsx";
 import { ArchivedBadge, FolderActions, SessionActions, markAllRead, setArchived, setFolderHidden, setHidden } from "../components/SessionActions.tsx";
 import { Icon, Skeleton, SkeletonBlock, SkeletonCircle, SkeletonRows, Spinner, screenRows } from "../components/ui.tsx";
@@ -155,8 +157,9 @@ function status(s: SessionSummary): { text: string; dot: string } {
 }
 
 // A long press or a right click opens the session's actions; in the archived view the row also offers to restore it,
-// in the hidden view to show it again unless its folder is hidden.
-function SessionRow({ s, view, onActions }: { s: SessionSummary; view: Filter; onActions: (s: SessionSummary) => void }) {
+// in the hidden view to show it again unless its folder is hidden. A change made to it on this screen (line) takes the
+// place of its second line, and its undo that of those offers.
+function SessionRow({ s, view, line, onActions }: { s: SessionSummary; view: Filter; line?: Line; onActions: (s: SessionSummary) => void }) {
   const press = useLongPress(() => onActions(s));
   const st = status(s);
   const meta = [st.text, placeLabel(s.cwd), shownBranch(s.cwd, s.branch) ?? "", relTime(s.lastModified)].filter(Boolean).join(" · ");
@@ -166,7 +169,7 @@ function SessionRow({ s, view, onActions }: { s: SessionSummary; view: Filter; o
     <button
       {...press}
       onClick={() => nav.open({ name: "chat", sessionId: s.id })}
-      className={`${SESSION_ROW} text-left select-none [-webkit-touch-callout:none] active:bg-surface-2 ${restore || unhide ? "min-w-0 flex-1 sm:rounded-xl" : CARD}`}
+      className={`${SESSION_ROW} text-left select-none [-webkit-touch-callout:none] active:bg-surface-2 ${line || restore || unhide ? "min-w-0 flex-1 sm:rounded-xl" : CARD}`}
     >
       <span className={`mt-1.5 size-2.5 shrink-0 rounded-full ${st.dot}`} />
       <span className="min-w-0 flex-1">
@@ -177,7 +180,7 @@ function SessionRow({ s, view, onActions }: { s: SessionSummary; view: Filter; o
           {(s.muted || s.folderMuted) && <span className="sr-only"> · {t("알림 꺼짐")}</span>}
           {view !== "hidden" && hiddenOf(s) && <span className="sr-only"> · {t("숨김")}</span>}
         </span>
-        <Meta text={meta} archived={s.archived && view !== "archived"} vscode={s.vscodeArchived} />
+        {line ? <ChangeLine line={{ ...line, undo: undefined }} /> : <Meta text={meta} archived={s.archived && view !== "archived"} vscode={s.vscodeArchived} />}
       </span>
       {(s.muted || s.folderMuted) && (
         <span className="mt-1 shrink-0 text-muted" data-muted>
@@ -192,6 +195,7 @@ function SessionRow({ s, view, onActions }: { s: SessionSummary; view: Filter; o
       {s.unread && <span className="mt-1.5 size-2.5 shrink-0 rounded-full bg-accent" data-unread-dot />}
     </button>
   );
+  if (line) return <Changed row={row} line={line} />;
   if (restore) return <Undo row={row} label={t("보관 해제")} onClick={() => setArchived(s.id, false, s.vscodeArchived)} />;
   if (unhide) return <Undo row={row} label={t("보이기")} onClick={() => setHidden(s.id, false)} />;
   return row;
@@ -205,6 +209,20 @@ function Undo({ row, label, onClick }: { row: React.ReactNode; label: string; on
       <button onClick={onClick} className="mr-2 min-h-11 shrink-0 rounded-lg px-3 text-sm font-medium text-accent active:bg-surface-2">
         {label}
       </button>
+    </div>
+  );
+}
+
+// A row changed on this screen, held in place with the undo of its change until the view or the screen changes.
+function Changed({ row, line }: { row: React.ReactNode; line: Line }) {
+  return (
+    <div className={`flex items-center ${CARD}`} data-changed-row data-changed={changedMark(line)}>
+      {row}
+      {line.undo && (line.state === "done" || line.state === "busy") && (
+        <span className="mr-3 shrink-0">
+          <UndoPill onClick={line.undo} busy={line.state === "busy"} />
+        </span>
+      )}
     </div>
   );
 }
@@ -241,13 +259,13 @@ function groupFolders(list: SessionSummary[]): FolderGroup[] {
 
 // A tap shows the folder's sessions; a long press or a right click opens its actions. In the hidden view the row also
 // offers to show it again.
-function FolderRow({ g, onOpen, onActions }: { g: FolderGroup; onOpen: () => void; onActions: () => void }) {
+function FolderRow({ g, line, onOpen, onActions }: { g: FolderGroup; line?: Line; onOpen: () => void; onActions: () => void }) {
   const press = useLongPress(onActions);
   const row = (
     <button
       {...press}
       onClick={onOpen}
-      className={`${FOLDER_ROW} text-left select-none [-webkit-touch-callout:none] active:bg-surface-2 ${g.hidden ? "min-w-0 flex-1 sm:rounded-xl" : CARD}`}
+      className={`${FOLDER_ROW} text-left select-none [-webkit-touch-callout:none] active:bg-surface-2 ${line || g.hidden ? "min-w-0 flex-1 sm:rounded-xl" : CARD}`}
       data-folder-row={baseName(g.cwd)}
     >
       <Icon.folder className="size-5 shrink-0 text-muted" />
@@ -256,7 +274,7 @@ function FolderRow({ g, onOpen, onActions }: { g: FolderGroup; onOpen: () => voi
           {baseName(g.cwd)}
           {g.muted && <span className="sr-only"> · {t("알림 꺼짐")}</span>}
         </span>
-        <span className="block truncate text-xs text-muted">{shortPath(g.cwd)}</span>
+        {line ? <ChangeLine line={{ ...line, undo: undefined }} /> : <span className="block truncate text-xs text-muted">{shortPath(g.cwd)}</span>}
       </span>
       {g.muted && (
         <span className="shrink-0 text-muted" data-folder-muted>
@@ -269,6 +287,7 @@ function FolderRow({ g, onOpen, onActions }: { g: FolderGroup; onOpen: () => voi
       </span>
     </button>
   );
+  if (line) return <Changed row={row} line={line} />;
   return g.hidden ? <Undo row={row} label={t("보이기")} onClick={() => setFolderHidden(g.cwd, false)} /> : row;
 }
 
@@ -385,9 +404,22 @@ export function Home() {
     return () => clearInterval(timer);
   }, []);
 
-  const shown = useMemo(() => (sessions ?? []).filter((s) => (!folder || groupFolder(s.cwd) === folder) && listed(s, filter, folder)), [sessions, folder, filter]);
-  const folders = useMemo(() => groupFolders((sessions ?? []).filter((s) => !hiddenOf(s))), [sessions]);
-  const hiddenFolders = useMemo(() => groupFolders((sessions ?? []).filter((s) => s.folderHidden)), [sessions]);
+  // A session or folder changed on this screen keeps its row, with the change, in the view it was changed in.
+  const lines = useLines("session:");
+  const folderLines = useLines("folder:");
+  useEffect(
+    () => () => {
+      clearLines("session:");
+      clearLines("folder:");
+    },
+    [filter, folder, tab],
+  );
+  const shown = useMemo(
+    () => (sessions ?? []).filter((s) => (!folder || groupFolder(s.cwd) === folder) && (listed(s, filter, folder) || lines.has(s.id))),
+    [sessions, folder, filter, lines],
+  );
+  const folders = useMemo(() => groupFolders((sessions ?? []).filter((s) => !hiddenOf(s) || folderLines.has(groupFolder(s.cwd)))), [sessions, folderLines]);
+  const hiddenFolders = useMemo(() => groupFolders((sessions ?? []).filter((s) => s.folderHidden || folderLines.has(groupFolder(s.cwd)))), [sessions, folderLines]);
 
   const waiting = (sessions ?? []).filter(needsAnswer).length;
   const unread = (sessions ?? []).filter((s) => s.unread && !hiddenOf(s)).length;
@@ -562,9 +594,11 @@ export function Home() {
               </div>
             )}
             <div className={CARDS}>
-              {filter === "hidden" && !folder && hiddenFolders.map((g) => <FolderRow key={g.cwd} g={g} onOpen={() => setFolder(g.cwd)} onActions={() => setFolderMenu(g.cwd)} />)}
+              {filter === "hidden" &&
+                !folder &&
+                hiddenFolders.map((g) => <FolderRow key={g.cwd} g={g} line={folderLines.get(g.cwd)} onOpen={() => setFolder(g.cwd)} onActions={() => setFolderMenu(g.cwd)} />)}
               {shown.slice(0, limit).map((s) => (
-                <SessionRow key={s.id} s={s} view={filter} onActions={(x) => setActions(x.id)} />
+                <SessionRow key={s.id} s={s} view={filter} line={lines.get(s.id)} onActions={(x) => setActions(x.id)} />
               ))}
             </div>
             {shown.length === 0 && !(filter === "hidden" && !folder && hiddenFolders.length) && (
@@ -591,7 +625,7 @@ export function Home() {
           <>
             <div className={`py-1 sm:pt-3 ${CARDS}`}>
               {folders.map((g) => (
-                <FolderRow key={g.cwd} g={g} onOpen={() => openFolder(g)} onActions={() => setFolderMenu(g.cwd)} />
+                <FolderRow key={g.cwd} g={g} line={folderLines.get(g.cwd)} onOpen={() => openFolder(g)} onActions={() => setFolderMenu(g.cwd)} />
               ))}
             </div>
             {hiddenAll.length > 0 && (

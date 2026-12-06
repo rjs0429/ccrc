@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { api, ApiError, type FileRootList, type FileRootView } from "../../api.ts";
+import { api, ApiError, type FileRootList, type FileRootView, type HistoryEntry } from "../../api.ts";
+import { setLine, showBand, useLines } from "../../components/frame/changes.ts";
 import { useStepUp } from "../../components/StepUp.tsx";
 import { Button, Icon, Skeleton, SkeletonRows, Spinner } from "../../components/ui.tsx";
 import { k, t } from "../../i18n/index.ts";
@@ -71,6 +72,8 @@ export function FileRootsSection({ again = 0 }: { again?: number }) {
   const [refused, setRefused] = useState<string>();
   const [busy, setBusy] = useState(false);
   const stepUp = useStepUp();
+  const [gone, setGone] = useState<FileRootView[]>([]);
+  const lines = useLines("root:");
   const section = useRef<HTMLElement>(null);
   const reason = useRef<HTMLDivElement>(null);
   const roots = useApp((s) => s.options?.fileRoots);
@@ -96,6 +99,7 @@ export function FileRootsSection({ again = 0 }: { again?: number }) {
   }, [refused]);
 
   const suggestions = list?.suggested ?? [];
+  const rows = list ? [...list.roots, ...gone.filter((g) => lines.has(g.entry) && !list.roots.some((r) => r.entry === g.entry))] : [];
 
   const add = async () => {
     const entry = text.trim();
@@ -114,6 +118,9 @@ export function FileRootsSection({ again = 0 }: { again?: number }) {
       if (r) {
         setList(r);
         setText("");
+        const made = r.entries?.[0];
+        const at = made?.added?.[0];
+        if (at) setLine(`root:${at}`, { state: "done", what: t("넣음"), undo: () => takeBack(at, made) });
         if (entry === offered) toast(t("넣었습니다. 대화에서 그 링크를 다시 누르면 열립니다"));
       }
     } catch (e) {
@@ -124,9 +131,47 @@ export function FileRootsSection({ again = 0 }: { again?: number }) {
     }
   };
 
+  // Takes a change back in its row: an added folder goes, a removed one comes back with every entry the removal took,
+  // after a recent passkey on a remote device. The row then shows the list as it is.
+  const takeBack = async (at: string, made: HistoryEntry) => {
+    const id = `root:${at}`;
+    const what = made.removed?.length ? t("뺌") : t("넣음");
+    setLine(id, { state: "busy", what });
+    try {
+      const done = await stepUp.run(
+        () => api.undoChange(made.id),
+        made.removed?.length ? (
+          <>
+            <div className="text-xs text-muted">{t("되살릴 폴더")}</div>
+            <div className="font-mono text-sm break-all">{made.removed.join(", ")}</div>
+          </>
+        ) : undefined,
+      );
+      if (!done) return setLine(id, { state: "done", what, undo: () => takeBack(at, made) });
+      setLine(id);
+      setGone((g) => g.filter((x) => x.entry !== at));
+      setList(await api.fileRoots().catch(() => list));
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 409) {
+        setLine(id, { state: "conflict", error: t("그사이 다른 곳에서 바뀐 값을 그대로 둡니다") });
+        showBand({ tone: "warn", text: t("그사이 다른 곳에서 바뀌어 되돌리지 않았습니다 · {label}", { label: t("파일을 열 수 있는 폴더") }) });
+        setList(await api.fileRoots().catch(() => list));
+      } else if (e instanceof ApiError && e.body.error === "refused") {
+        setLine(id, { state: "failed", what, error: Object.hasOwn(REFUSED, String(e.body.reason)) ? t(REFUSED[String(e.body.reason)]) : String(e.body.reason) });
+      } else {
+        setLine(id, { state: "failed", what, retry: () => void takeBack(at, made) });
+        showError(e, FAILURE);
+      }
+    }
+  };
+
   const remove = async (r: FileRootView) => {
     try {
-      setList(await api.changeFileRoots({ remove: r.entry }));
+      const next = await api.changeFileRoots({ remove: r.entry });
+      const made = next.entries?.[0];
+      setGone((g) => [...g.filter((x) => x.entry !== r.entry), r]);
+      setLine(`root:${r.entry}`, { state: "done", what: t("뺌"), undo: made && (() => void takeBack(r.entry, made)) });
+      setList(next);
     } catch (e) {
       if (e instanceof ApiError && e.body.error === "not_listed") setList(await api.fileRoots().catch(() => list));
       else showError(e, FAILURE);
@@ -149,8 +194,8 @@ export function FileRootsSection({ again = 0 }: { again?: number }) {
           <Skeleton>
             <SkeletonRows count={1} row="flex items-center gap-3 px-3.5 py-2.5" />
           </Skeleton>
-        ) : list.roots.length ? (
-          list.roots.map((r) => (
+        ) : rows.length ? (
+          rows.map((r) => (
             <ListRow
               key={r.entry}
               data-file-root={r.path ?? r.entry}
@@ -158,6 +203,7 @@ export function FileRootsSection({ again = 0 }: { again?: number }) {
               title={baseName(r.path ?? r.entry)}
               detail={detail(r)}
               wrap={Boolean(r.unused || r.missing)}
+              line={lines.get(r.entry)}
               action={t("빼기")}
               onAction={() => void remove(r)}
             />

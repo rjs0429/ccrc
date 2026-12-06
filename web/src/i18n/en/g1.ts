@@ -1,6 +1,9 @@
 export const g1: Record<string, string> = {
   "undo|되돌리기": "Undo",
   "day|오늘": "Today",
+  넣음: "Added",
+  뺌: "Removed",
+  등록함: "Registered",
   "저장하지 못했습니다": "Couldn't save",
   "그사이 다른 곳에서 바뀌어 되돌리지 않았습니다": "Changed elsewhere meanwhile, so it was not undone",
   "변경 기록": "History",
@@ -482,12 +485,10 @@ export const g1: Record<string, string> = {
   "이 기기에 패스키를 만듭니다. Face ID(또는 이 기기의 암호)로 확인하세요.": "This creates a passkey on this device. Confirm with Face ID (or this device's passcode).",
   "등록 중…": "Registering…",
   "Face ID로 등록": "Register with Face ID",
-  "패스키를 등록했습니다": "Passkey registered",
   "패스키 지우기": "Remove passkey",
   "{device}에서 {when}에 등록한 패스키를 지웁니다. 남은 패스키가 없으면 다시 확인하지 않습니다.":
     "This removes the passkey registered on {device} on {when}. With no passkeys left, logins are no longer confirmed with one.",
   "지우는 중…": "Removing…",
-  "패스키를 지웠습니다": "Passkey removed",
   "비밀번호가 맞지 않습니다": "Wrong password",
   "노트북 화면에서는 패스키를 쓰지 않습니다": "The laptop's screen doesn't use passkeys",
   "이 주소에서는 패스키를 쓸 수 없습니다. tailnet HTTPS 주소로 여세요": "Passkeys can't be used at this address. Open the tailnet HTTPS address",

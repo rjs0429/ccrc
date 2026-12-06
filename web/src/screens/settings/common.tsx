@@ -1,5 +1,8 @@
 import type { ReactNode } from "react";
 import { ApiError } from "../../api.ts";
+import type { Line } from "../../components/frame/changes.ts";
+import { ChangeLine, Shift, UndoPill, changedMark } from "../../components/frame/Frame.tsx";
+import { t } from "../../i18n/index.ts";
 import { dateTime as formatDateTime } from "../../i18n/format.ts";
 import { loggedOut, toast } from "../../state.ts";
 
@@ -8,7 +11,8 @@ export function SectionTitle({ children }: { children: ReactNode }) {
 }
 
 // A row of a list in a box: what it is, a line more, and its action at the end; a removal is danger. wrap: the title
-// and the line wrap in place of being cut short. data-* attributes go on the row.
+// and the line wrap in place of being cut short. A change made to it on this screen (line) takes the place of the line
+// more, and its undo that of the action. data-* attributes go on the row.
 export function ListRow({
   lead,
   title,
@@ -17,19 +21,34 @@ export function ListRow({
   onAction,
   danger,
   wrap,
+  line,
   ...marks
-}: { lead?: ReactNode; title: ReactNode; detail?: string; action: string; onAction: () => void; danger?: boolean; wrap?: boolean; [mark: `data-${string}`]: string | undefined }) {
+}: {
+  lead?: ReactNode;
+  title: ReactNode;
+  detail?: string;
+  action: string;
+  onAction: () => void;
+  danger?: boolean;
+  wrap?: boolean;
+  line?: Line;
+  [mark: `data-${string}`]: string | undefined;
+}) {
   const cut = wrap ? " break-words" : " truncate";
   return (
-    <div className="flex items-center gap-3 border-b border-line px-3.5 py-2.5 last:border-0" {...marks}>
+    <div className="flex items-center gap-3 border-b border-line px-3.5 py-2.5 last:border-0" data-changed={changedMark(line)} {...marks}>
       {lead}
       <span className="min-w-0 flex-1">
         <span className={`block${cut} text-[15px] font-medium`}>{title}</span>
-        {detail && <span className={`block${cut} text-xs text-muted`}>{detail}</span>}
+        {line ? <ChangeLine line={{ ...line, undo: undefined }} /> : detail && <span className={`block${cut} text-xs text-muted`}>{detail}</span>}
       </span>
-      <button onClick={onAction} className={`min-h-11 shrink-0 rounded-lg px-3 text-sm font-medium active:bg-surface-2 ${danger ? "text-danger" : "text-accent"}`}>
-        {action}
-      </button>
+      {line ? (
+        line.undo && (line.state === "done" || line.state === "busy") && <UndoPill onClick={line.undo} busy={line.state === "busy"} />
+      ) : (
+        <button onClick={onAction} className={`min-h-11 shrink-0 rounded-lg px-3 text-sm font-medium active:bg-surface-2 ${danger ? "text-danger" : "text-accent"}`}>
+          {action}
+        </button>
+      )}
     </div>
   );
 }
@@ -49,6 +68,28 @@ export function showError(e: unknown, known: Record<string, string> = {}): void 
 export function dateTime(ts: string): string {
   const d = new Date(ts);
   return Number.isNaN(d.getTime()) ? ts : formatDateTime(d);
+}
+
+export const onOffText = (v: unknown): string => (v === true ? t("켬") : v === false ? t("끔") : t("기본값"));
+
+// A switch in a card of its own; a change made on this screen shows under it, with its undo.
+export function SwitchCard({ setting, title, detail, on, line, onToggle }: { setting: string; title: string; detail: string; on: boolean; line?: Line; onToggle: () => void }) {
+  return (
+    <div className="rounded-xl bg-surface" data-line-for={setting} data-changed={changedMark(line)}>
+      <button role="switch" aria-checked={on} onClick={onToggle} className="flex w-full items-center gap-3 p-3.5 text-left" data-setting={setting}>
+        <span className="min-w-0 flex-1">
+          <span className="block text-[15px]">{title}</span>
+          <span className="block text-xs break-keep text-pretty text-muted">{detail}</span>
+        </span>
+        <Switch on={on} />
+      </button>
+      {line && (
+        <div className="-mt-2 px-3.5 pb-3">
+          <ChangeLine line={line} text={<Shift before={onOffText(line.before)} after={onOffText(line.after)} />} />
+        </div>
+      )}
+    </div>
+  );
 }
 
 export function Switch({ on }: { on: boolean }) {

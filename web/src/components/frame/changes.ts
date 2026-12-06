@@ -63,6 +63,12 @@ export function useBand(): Band | undefined {
   return useSyncExternalStore(subscribe, () => band);
 }
 
+export function clearLines(prefix: string): void {
+  let gone = false;
+  for (const id of lines.keys()) if (id.startsWith(prefix)) gone = lines.delete(id) || gone;
+  if (gone) changed();
+}
+
 export function clearChanges(): void {
   if (!lines.size && !band) return;
   lines.clear();

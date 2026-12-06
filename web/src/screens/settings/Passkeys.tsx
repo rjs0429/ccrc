@@ -1,11 +1,12 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { api, ApiError, type PasskeyList, type PasskeyView } from "../../api.ts";
+import { api, ApiError, type HistoryEntry, type PasskeyList, type PasskeyView } from "../../api.ts";
+import { setLine, useLines } from "../../components/frame/changes.ts";
 import { Button, Sheet, Skeleton, SkeletonBlock, SkeletonRows, SkeletonText } from "../../components/ui.tsx";
 import { k, t } from "../../i18n/index.ts";
 import { tNode } from "../../i18n/react.ts";
 import { useLayerState } from "../../nav.ts";
 import { createPasskey, passkeyError, passkeysSupported } from "../../passkey.ts";
-import { meAgain, toast } from "../../state.ts";
+import { meAgain } from "../../state.ts";
 import { ListRow, SectionTitle, dateTime, showError } from "./common.tsx";
 
 const INPUT = "w-full rounded-xl border border-line bg-surface px-3.5 py-3 text-[16px] outline-none focus:border-accent";
@@ -42,7 +43,7 @@ export function passkeysChanged(): void {
   void api.me().then(meAgain, () => {});
 }
 
-export function AddSheet({ onClose, onAdded }: { onClose: () => void; onAdded: () => void }) {
+export function AddSheet({ onClose, onAdded }: { onClose: () => void; onAdded: (id: string) => void }) {
   return (
     <Sheet title={t("패스키 등록")} onClose={onClose}>
       <AddPasskey onAdded={onAdded} />
@@ -51,7 +52,8 @@ export function AddSheet({ onClose, onAdded }: { onClose: () => void; onAdded: (
 }
 
 // Registering takes two taps: the password goes first, so the second tap can call WebAuthn at once, as Safari asks.
-export function AddPasskey({ onAdded }: { onAdded: () => void }) {
+// onAdded gets the new passkey's id.
+export function AddPasskey({ onAdded }: { onAdded: (id: string) => void }) {
   const [password, setPassword] = useState("");
   const [options, setOptions] = useState<Record<string, unknown>>();
   const [error, setError] = useState<string>();
@@ -74,9 +76,8 @@ export function AddPasskey({ onAdded }: { onAdded: () => void }) {
     setBusy(true);
     setError(undefined);
     try {
-      await api.passkeyRegister(await createPasskey(options!));
-      toast(t("패스키를 등록했습니다"));
-      onAdded();
+      const r = await api.passkeyRegister(await createPasskey(options!));
+      onAdded(r.passkey.id);
     } catch (e) {
       setError(failure(e));
       setOptions(undefined);
@@ -115,7 +116,7 @@ export function AddPasskey({ onAdded }: { onAdded: () => void }) {
   );
 }
 
-function RemoveSheet({ passkey, onClose, onRemoved }: { passkey: PasskeyView; onClose: () => void; onRemoved: () => void }) {
+function RemoveSheet({ passkey, onClose, onRemoved }: { passkey: PasskeyView; onClose: () => void; onRemoved: (entry?: HistoryEntry) => void }) {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -123,9 +124,8 @@ function RemoveSheet({ passkey, onClose, onRemoved }: { passkey: PasskeyView; on
     setBusy(true);
     setError(undefined);
     try {
-      await api.passkeyRemove(passkey.id, password);
-      toast(t("패스키를 지웠습니다"));
-      onRemoved();
+      const r = await api.passkeyRemove(passkey.id, password);
+      onRemoved(r.entry);
     } catch (e) {
       setError(failure(e));
     } finally {
@@ -155,12 +155,16 @@ function RemoveSheet({ passkey, onClose, onRemoved }: { passkey: PasskeyView; on
   );
 }
 
-// The passkeys that confirm a remote login, on the account page; a new `again` reads them again in place.
+// The passkeys that confirm a remote login, on the account page; a new `again` reads them again in place. A passkey
+// registered here shows so in its row, whose undo removes it with the password; one removed keeps its row with an undo
+// that puts it back, which the broker allows the same login for a while.
 export function PasskeySection({ again = 0 }: { again?: number }) {
   const [list, setList] = useState<PasskeyList>();
   const round = useSyncExternalStore(watch, () => changes);
   const [adding, setAdding] = useLayerState<"add">("passkey");
   const [removing, setRemoving] = useState<PasskeyView>();
+  const [gone, setGone] = useState<PasskeyView[]>([]);
+  const lines = useLines("passkey:");
 
   useEffect(() => {
     let live = true;
@@ -173,13 +177,35 @@ export function PasskeySection({ again = 0 }: { again?: number }) {
     };
   }, [round, again]);
 
-  const changed = () => {
+  const added = (id: string) => {
     setAdding(null);
+    setLine(`passkey:${id}`, { state: "done", what: t("등록함"), undo: () => setRemoving(list?.passkeys.find((p) => p.id === id) ?? gone.find((p) => p.id === id)) });
+    passkeysChanged();
+  };
+  const putBack = (p: PasskeyView, entry: HistoryEntry) => {
+    const id = `passkey:${p.id}`;
+    setLine(id, { state: "busy", what: t("지움") });
+    api.undoChange(entry.id).then(
+      () => {
+        setLine(id);
+        setGone((g) => g.filter((x) => x.id !== p.id));
+        passkeysChanged();
+      },
+      (e: unknown) => {
+        const late = e instanceof ApiError && e.body.error === "not_restorable";
+        setLine(id, { state: "failed", what: t("지움"), error: late ? t("이 로그인에서 10분 안에 지운 패스키만 되살립니다") : failure(e) });
+      },
+    );
+  };
+  const removed = (p: PasskeyView, entry?: HistoryEntry) => {
     setRemoving(undefined);
+    setGone((g) => [...g.filter((x) => x.id !== p.id), p]);
+    setLine(`passkey:${p.id}`, { state: "done", what: t("지움"), undo: entry && (() => putBack(p, entry)) });
     passkeysChanged();
   };
   const supported = passkeysSupported();
   const own = list?.passkeys.some((p) => p.mine && p.here);
+  const rows = list ? [...list.passkeys, ...gone.filter((g) => !list.passkeys.some((p) => p.id === g.id))] : [];
 
   return (
     <section className="space-y-2" data-passkeys>
@@ -201,13 +227,14 @@ export function PasskeySection({ again = 0 }: { again?: number }) {
               { hours: list.hours },
             )}
           </p>
-          {list.passkeys.length > 0 && (
+          {rows.length > 0 && (
             <div className="overflow-hidden rounded-xl bg-surface">
-              {list.passkeys.map((p) => (
+              {rows.map((p) => (
                 <ListRow
                   key={p.id}
                   data-passkey={p.id.slice(0, 12)}
                   wrap
+                  line={lines.get(p.id)}
                   title={
                     <>
                       {p.device}
@@ -243,8 +270,8 @@ export function PasskeySection({ again = 0 }: { again?: number }) {
           </p>
         </>
       )}
-      {adding && <AddSheet onClose={() => setAdding(null)} onAdded={changed} />}
-      {removing && <RemoveSheet passkey={removing} onClose={() => setRemoving(undefined)} onRemoved={changed} />}
+      {adding && <AddSheet onClose={() => setAdding(null)} onAdded={added} />}
+      {removing && <RemoveSheet passkey={removing} onClose={() => setRemoving(undefined)} onRemoved={(entry) => removed(removing, entry)} />}
     </section>
   );
 }

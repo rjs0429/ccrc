@@ -1,4 +1,9 @@
 export const g3: Record<string, string> = {
+  보관함: "Archived",
+  "보관 풀림 · VS Code에서는 그대로 보관됩니다": "Unarchived · Still archived in VS Code",
+  "보관 풀림": "Unarchived",
+  "숨김 · 목록 맨 아래 숨김에 모입니다": "Hidden · Kept under Hidden at the foot of the list",
+  "숨김 풀림": "Shown again",
   "대화를 불러오는 중…": "Loading the conversation…",
   "이전 대화를 불러오는 중…": "Loading earlier conversation…",
   "중간 대화를 불러오는 중…": "Loading the conversation in between…",

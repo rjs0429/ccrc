@@ -479,6 +479,8 @@ export function ClaudeSettingsSection({ part }: { part?: SettingsPart }) {
   const hintOf = (key: string, base?: string) => (odd.has(key) && same(value(key), view.values[key]) ? t("여기서 고를 수 없는 값입니다") : base);
   const efforts = effortModels(models, view.values);
   const legacy = value(LEGACY_EFFORT);
+  // The top-level effortLevel's row stays after it is removed while its line shows, so the removal can be undone there.
+  const legacyRow = legacy !== undefined || lineOfKey(LEGACY_EFFORT) !== undefined;
   const inheriting = efforts.filter(({ model }) => inheritedEffort(model, value(modelEffortKey(model)), legacy)).map(({ model }) => modelName(model));
   const legacyHint = inheriting.length
     ? t("모델별 값이 없는 {models}에 쓰입니다. 여기서는 지울 수만 있습니다", { models: inheriting.join("·") })
@@ -539,7 +541,7 @@ export function ClaudeSettingsSection({ part }: { part?: SettingsPart }) {
               );
             })}
           </div>
-          {(efforts.length > 0 || legacy !== undefined) && (
+          {(efforts.length > 0 || legacyRow) && (
             <div id="claude-effort" className="space-y-1">
               <div className="px-1 text-xs text-muted">{t("Effort는 모델마다 따로 저장합니다. /effort로 고른 값과 같습니다")}</div>
               <div className="divide-y divide-line rounded-xl bg-surface">
@@ -555,7 +557,7 @@ export function ClaudeSettingsSection({ part }: { part?: SettingsPart }) {
                     </Row>
                   );
                 })}
-                {legacy !== undefined && (
+                {legacyRow && (
                   <Row
                     setting={LEGACY_EFFORT}
                     label={labelText(LEGACY_EFFORT)}
