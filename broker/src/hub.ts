@@ -716,6 +716,10 @@ export class Hub {
       if (typeof args.hidden !== "boolean") throw Error("invalid request");
       return this.manager.setFolderHidden(cwd, args.hidden);
     }
+    if (msg.op === "mute") {
+      if (typeof args.muted !== "boolean") throw Error("invalid request");
+      return this.manager.setFolderMuted(cwd, args.muted);
+    }
     let dir: string;
     try {
       dir = await this.manager.resolveFolder(cwd);

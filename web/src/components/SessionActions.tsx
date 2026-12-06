@@ -10,7 +10,7 @@ import { groupFolder } from "../worktree.ts";
 import { ArchiveWorktree } from "./sheets/Worktree.tsx";
 import { Button, Choice, Sheet, Spinner } from "./ui.tsx";
 
-type Target = Pick<SessionSummary, "id" | "title" | "state" | "host" | "archived" | "vscodeArchived" | "unread" | "muted" | "hidden" | "folderHidden"> & { cwd?: string };
+type Target = Pick<SessionSummary, "id" | "title" | "state" | "host" | "archived" | "vscodeArchived" | "unread" | "muted" | "hidden" | "folderHidden" | "folderMuted"> & { cwd?: string };
 
 const RENAME_HOW: Partial<Record<SessionSummary["state"], string>> = {
   owned: k("Claude Code가 이름을 저장합니다."),
@@ -64,7 +64,32 @@ export function setMuted(sessionId: string, on: boolean): void {
   );
 }
 
-export function MuteChoice({ session, onClose }: { session: Pick<SessionSummary, "id" | "muted">; onClose: () => void }) {
+// The same for every session of a folder, those to come too.
+export function setFolderMuted(folder: string, on: boolean): void {
+  callFolder(folder, "mute", { muted: on }).then(
+    () => {
+      void refreshSessions();
+      toast(on ? t("이 폴더의 알림을 껐습니다") : t("이 폴더의 알림을 켰습니다"));
+    },
+    (e: Error) => toast(errorText(e.message)),
+  );
+}
+
+// A session of a folder whose notifications are off has no say of its own: the folder turns them on again.
+export function MuteChoice({ session, onClose }: { session: Pick<SessionSummary, "id" | "muted" | "folderMuted"> & { cwd?: string }; onClose: () => void }) {
+  if (session.folderMuted && session.cwd) {
+    const folder = groupFolder(session.cwd);
+    return (
+      <Choice
+        label={t("폴더 알림 켜기")}
+        hint={t("{name} 폴더의 알림이 꺼져 있습니다", { name: baseName(folder) })}
+        onClick={() => {
+          setFolderMuted(folder, false);
+          onClose();
+        }}
+      />
+    );
+  }
   return (
     <Choice
       label={session.muted ? t("알림 켜기") : t("알림 끄기")}
@@ -127,9 +152,17 @@ function HideChoice({ session, onClose }: { session: Target; onClose: () => void
 }
 
 // What a long press on a folder of the home list opens.
-export function FolderActions({ folder, hidden, onClose }: { folder: string; hidden: boolean; onClose: () => void }) {
+export function FolderActions({ folder, hidden, muted, onClose }: { folder: string; hidden: boolean; muted: boolean; onClose: () => void }) {
   return (
     <Sheet title={baseName(folder)} onClose={onClose}>
+      <Choice
+        label={muted ? t("알림 켜기") : t("알림 끄기")}
+        hint={muted ? t("턴이 끝나거나 Claude가 알릴 때 다시 알립니다") : t("앞으로 생길 세션까지 끕니다. 답을 기다리는 요청은 계속 알립니다")}
+        onClick={() => {
+          setFolderMuted(folder, !muted);
+          onClose();
+        }}
+      />
       <Choice
         label={hidden ? t("보이기") : t("숨기기")}
         hint={hidden ? t("이 폴더의 세션이 목록과 검색에 다시 보입니다") : t("앞으로 생길 세션까지 목록과 검색에서 뺍니다")}

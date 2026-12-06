@@ -251,6 +251,7 @@ export class SessionManager extends EventEmitter {
   private muted = new ArchiveStore(path.join(paths.stateDir, "muted.json"));
   private hidden = new ArchiveStore(path.join(paths.stateDir, "hidden.json"));
   private hiddenFolders = new ArchiveStore(path.join(paths.stateDir, "hidden-folders.json"), Date.now, path.isAbsolute);
+  private mutedFolders = new ArchiveStore(path.join(paths.stateDir, "muted-folders.json"), Date.now, path.isAbsolute);
   private claudePush = false;
   private watched: string | null = null;
   // Wrappers that can hear of Claude's notifications, with what each was last told.
@@ -350,9 +351,15 @@ export class SessionManager extends EventEmitter {
     link.send({ t: "claude_push", on, watching });
   }
 
-  // Muted: only what waits for an answer, and a copy's first message, is notified.
+  // Muted, by itself or with its folder: only what waits for an answer, and a copy's first message, is notified.
   isMuted(sessionId: string): boolean {
-    return this.muted.has(sessionId);
+    return this.muted.has(sessionId) || this.folderMuted(sessionId);
+  }
+
+  // The session's folder is the list's: the transcript's cwd, else its process's for one not listed yet.
+  private folderMuted(sessionId: string): boolean {
+    const cwd = this.catalog?.list.find((i) => i.sessionId === sessionId)?.cwd ?? this.controlled(sessionId)?.cwd;
+    return Boolean(cwd) && this.mutedFolders.has(groupFolder(cwd!));
   }
 
   // Sessions with a request waiting for an answer.
@@ -1121,7 +1128,7 @@ export class SessionManager extends EventEmitter {
   }
 
   private marks(sessionId: string): { unread?: true; muted?: true } {
-    return { ...(this.unread.has(sessionId) ? { unread: true } : {}), ...(this.isMuted(sessionId) ? { muted: true } : {}) };
+    return { ...(this.unread.has(sessionId) ? { unread: true } : {}), ...(this.muted.has(sessionId) ? { muted: true } : {}) };
   }
 
   async setHidden(sessionId: string, on: boolean): Promise<{ hidden: boolean }> {
@@ -1137,15 +1144,26 @@ export class SessionManager extends EventEmitter {
     return { hidden: on };
   }
 
+  async setFolderMuted(folder: string, on: boolean): Promise<{ muted: boolean }> {
+    if (on && !(await this.knownFolder(folder))) throw Error("unknown folder");
+    if (this.mutedFolders.set(folder, on)) {
+      for (const link of this.pushLinks.keys()) this.tellPush(link);
+      this.emit("changed");
+    }
+    return { muted: on };
+  }
+
   private async knownFolder(folder: string): Promise<boolean> {
     const isIn = (cwd?: string) => Boolean(cwd) && groupFolder(cwd!) === folder;
     return [...this.owned.values(), ...this.wrapped.values()].some((s) => isIn(s.cwd)) || (await this.infos()).some((i) => isIn(i.cwd));
   }
 
-  private placeMarks(o: SessionSummary): { hidden?: true; folderHidden?: true } {
+  private placeMarks(o: SessionSummary): { hidden?: true; folderHidden?: true; folderMuted?: true } {
+    const folder = o.cwd ? groupFolder(o.cwd) : undefined;
     return {
       ...(this.hidden.has(o.id) ? { hidden: true } : {}),
-      ...(o.cwd && this.hiddenFolders.has(groupFolder(o.cwd)) ? { folderHidden: true } : {}),
+      ...(folder && this.hiddenFolders.has(folder) ? { folderHidden: true } : {}),
+      ...(folder && this.mutedFolders.has(folder) ? { folderMuted: true } : {}),
     };
   }
 
@@ -1168,6 +1186,7 @@ export class SessionManager extends EventEmitter {
     if (!infos.length && transcripts) return;
     const kept = new Set(infos.map((i) => groupFolder(i.cwd ?? "")));
     this.hiddenFolders.prune((folder) => kept.has(folder));
+    this.mutedFolders.prune((folder) => kept.has(folder));
   }
 
   // The web client's requests about one session (CallMap in protocol.ts); progress hears how a long one goes.

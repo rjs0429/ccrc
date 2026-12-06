@@ -19,6 +19,9 @@ your version and the new one, and the lines under "Breaking" separately.
   the home list, the folder tab and search for "Hidden" at the foot of the list, where they open and come back; a hidden
   folder's sessions to come are hidden too. Hidden sessions still notify, count on the app icon and show in the "Needs
   input" view.
+- A folder's notifications can be turned off too, from the menu a long press on it opens in the folder tab: every
+  session of the folder, those to come included, is told of as a muted one. Settings > Notifications and input lists
+  the muted sessions and folders, each to turn on again.
 
 ### Fixed
 

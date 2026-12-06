@@ -7,6 +7,27 @@ export function SectionTitle({ children }: { children: ReactNode }) {
   return <div className="text-sm font-semibold text-muted">{children}</div>;
 }
 
+// A row of a list in a box: what it is, a line more, and its action at the end.
+export function ListRow({ lead, title, detail, action, onAction }: { lead?: ReactNode; title: string; detail?: string; action: string; onAction: () => void }) {
+  return (
+    <div className="flex items-center gap-3 border-b border-line py-1 pr-1 pl-3.5 last:border-0">
+      {lead}
+      <span className="min-w-0 flex-1 py-1.5">
+        <span className="block truncate text-[15px]">{title}</span>
+        {detail && <span className="block truncate text-xs text-muted">{detail}</span>}
+      </span>
+      <button onClick={onAction} className="min-h-11 shrink-0 rounded-lg px-3 text-sm font-medium text-accent active:bg-surface-2">
+        {action}
+      </button>
+    </div>
+  );
+}
+
+// What a list in a box says when it has no rows.
+export function ListEmpty({ children }: { children: ReactNode }) {
+  return <div className="px-3.5 py-3 text-[15px] text-muted">{children}</div>;
+}
+
 // Shows why a request failed; error codes listed in `known` get their own text.
 export function showError(e: unknown, known: Record<string, string> = {}): void {
   if (e instanceof ApiError && e.status === 401) return loggedOut("expired");

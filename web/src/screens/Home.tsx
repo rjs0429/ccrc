@@ -173,12 +173,12 @@ function SessionRow({ s, view, onActions }: { s: SessionSummary; view: Filter; o
         <span className={`relative block truncate text-[15px] ${s.pendingCount || s.unread ? "font-semibold" : "font-medium"}`}>
           <TitleText text={sessionTitle(s)} />
           {s.unread && <span className="sr-only"> · {t("읽지 않음")}</span>}
-          {s.muted && <span className="sr-only"> · {t("알림 꺼짐")}</span>}
+          {(s.muted || s.folderMuted) && <span className="sr-only"> · {t("알림 꺼짐")}</span>}
           {view !== "hidden" && hiddenOf(s) && <span className="sr-only"> · {t("숨김")}</span>}
         </span>
         <Meta text={meta} archived={s.archived && view !== "archived"} vscode={s.vscodeArchived} />
       </span>
-      {s.muted && (
+      {(s.muted || s.folderMuted) && (
         <span className="mt-1 shrink-0 text-muted" data-muted>
           <Icon.bellOff className="size-3.5" />
         </span>
@@ -215,6 +215,7 @@ interface FolderGroup {
   running: number;
   last: number;
   hidden: boolean;
+  muted: boolean;
 }
 
 // Hidden by itself or with its folder.
@@ -225,12 +226,13 @@ function groupFolders(list: SessionSummary[]): FolderGroup[] {
   const map = new Map<string, FolderGroup>();
   for (const s of list) {
     const cwd = groupFolder(s.cwd);
-    const g = map.get(cwd) ?? { cwd, count: 0, archived: 0, running: 0, last: 0, hidden: false };
+    const g = map.get(cwd) ?? { cwd, count: 0, archived: 0, running: 0, last: 0, hidden: false, muted: false };
     if (s.archived) g.archived++;
     else g.count++;
     if (s.state !== "inactive") g.running++;
     g.last = Math.max(g.last, s.lastModified);
     g.hidden ||= Boolean(s.folderHidden);
+    g.muted ||= Boolean(s.folderMuted);
     map.set(cwd, g);
   }
   return [...map.values()].sort((a, b) => b.last - a.last);
@@ -249,9 +251,17 @@ function FolderRow({ g, onOpen, onActions }: { g: FolderGroup; onOpen: () => voi
     >
       <Icon.folder className="size-5 shrink-0 text-muted" />
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-[15px] font-medium">{baseName(g.cwd)}</span>
+        <span className="relative block truncate text-[15px] font-medium">
+          {baseName(g.cwd)}
+          {g.muted && <span className="sr-only"> · {t("알림 꺼짐")}</span>}
+        </span>
         <span className="block truncate text-xs text-muted">{shortPath(g.cwd)}</span>
       </span>
+      {g.muted && (
+        <span className="shrink-0 text-muted" data-folder-muted>
+          <Icon.bellOff className="size-3.5" />
+        </span>
+      )}
       <span className="shrink-0 text-right text-xs text-muted">
         <span className="block">{g.count > 0 ? t("세션 {n}", { n: g.count }) : t("보관 {n}", { n: g.archived })}</span>
         {g.running > 0 && <span className="block text-info">{t("실행 중 {n}", { n: g.running })}</span>}
@@ -576,7 +586,9 @@ export function Home() {
         )}
       </ScrollArea>
       {target && <SessionActions session={target} step="menu" onClose={() => setActions(null)} />}
-      {inMenuFolder.length > 0 && <FolderActions folder={folderMenu!} hidden={inMenuFolder.some((s) => s.folderHidden)} onClose={() => setFolderMenu(null)} />}
+      {inMenuFolder.length > 0 && (
+        <FolderActions folder={folderMenu!} hidden={inMenuFolder.some((s) => s.folderHidden)} muted={inMenuFolder.some((s) => s.folderMuted)} onClose={() => setFolderMenu(null)} />
+      )}
     </div>
   );
 }

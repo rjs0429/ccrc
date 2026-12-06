@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import fs from "node:fs";
+import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
@@ -18,6 +19,10 @@ const { projectDirName } = await import("../src/sessions/history.ts");
 const { registerSearch } = await import("../src/routes/search.ts");
 const { Hub } = await import("../src/hub.ts");
 const { Uploads } = await import("../src/uploads.ts");
+const { Notifier } = await import("../src/push/rules.ts");
+const { DEFAULT_PREFS } = await import("../src/push/types.ts");
+const { LinkServer } = await import("../src/link/server.ts");
+const { LineSplitter, parseLine } = await import("../src/link/lines.ts");
 type Audit = import("../src/audit.ts").Audit;
 type Leases = import("../src/lease.ts").Leases;
 type ServerMsg = import("../src/protocol.ts").ServerMsg;
@@ -160,21 +165,121 @@ test("a hidden folder hides every session grouped under it, a worktree's and tho
   assert.deepEqual([...logged, ...next.logged], [], "nothing goes to the audit log");
 });
 
-test("a folder's mark goes once no session is listed in it, and stays while one is", async (t) => {
+test("a folder's marks go once no session is listed in it, and stay while one is", async (t) => {
   const keep = path.join(home, "work", "keep");
   const gone = path.join(home, "work", "gone");
   const [k, g] = [nextId(), nextId()];
   transcript(k, keep);
   const file = transcript(g, gone);
   const { ask } = setup(t);
-  await ask({ cwd: keep }, "hide", { hidden: true });
-  await ask({ cwd: gone }, "hide", { hidden: true });
+  for (const cwd of [keep, gone]) {
+    await ask({ cwd }, "hide", { hidden: true });
+    await ask({ cwd }, "mute", { muted: true });
+  }
   assert.deepEqual(Object.keys(saved("hidden-folders.json")).sort(), [gone, keep].sort());
+  assert.deepEqual(Object.keys(saved("muted-folders.json")).sort(), [gone, keep].sort());
   fs.rmSync(file);
   const { manager } = setup(t);
   manager.pruneArchived();
-  await until(() => !(gone in saved("hidden-folders.json")), "the folder without sessions leaves");
-  assert.ok(keep in saved("hidden-folders.json"));
+  await until(() => !(gone in saved("hidden-folders.json")) && !(gone in saved("muted-folders.json")), "the folder without sessions leaves");
+  assert.ok(keep in saved("hidden-folders.json") && keep in saved("muted-folders.json"));
+});
+
+test("a folder's notifications off mute every session grouped under it, those to come too, beside each session's own mark", async (t) => {
+  const { manager, ask, logged } = setup(t);
+  const [a, w, l] = [nextId(), nextId(), nextId()];
+  transcript(a, app);
+  transcript(w, tree);
+  transcript(l, lib);
+  const flags = async () => Object.fromEntries((await manager.list()).filter((s) => [a, w, l].includes(s.id)).map((s) => [s.id, [s.muted, s.folderMuted]]));
+  await manager.list();
+  assert.deepEqual((await ask({ cwd: app }, "mute", { muted: true })).data, { muted: true });
+  assert.deepEqual(await flags(), { [a]: [undefined, true], [w]: [undefined, true], [l]: [undefined, undefined] });
+  assert.deepEqual([manager.isMuted(a), manager.isMuted(w), manager.isMuted(l)], [true, true, false]);
+  assert.ok(app in saved("muted-folders.json"), "kept for the next broker");
+  assert.equal((await ask({ cwd: app }, "mute", { muted: 1 })).error, "invalid request");
+  assert.equal((await ask({ cwd: path.join(home, "work", "none") }, "mute", { muted: true })).error, "unknown folder");
+
+  await ask({ sessionId: a }, "mute", { muted: true });
+  assert.deepEqual((await flags())[a], [true, true], "its own mark stands beside the folder's");
+  await ask({ cwd: app }, "mute", { muted: false });
+  assert.deepEqual(await flags(), { [a]: [true, undefined], [w]: [undefined, undefined], [l]: [undefined, undefined] });
+  assert.deepEqual([manager.isMuted(a), manager.isMuted(w)], [true, false], "the folder on again leaves the session's own mark");
+  await ask({ sessionId: a }, "mute", { muted: false });
+
+  // A session made after its folder was muted, as a broker started later lists it.
+  await ask({ cwd: app }, "mute", { muted: true });
+  const later = nextId();
+  transcript(later, app);
+  const next = setup(t);
+  assert.deepEqual((await next.manager.list()).find((s) => s.id === later)?.folderMuted, true);
+  assert.equal(next.manager.isMuted(later), true);
+  await next.ask({ cwd: app }, "mute", { muted: false });
+  assert.deepEqual([...logged, ...next.logged], [], "nothing goes to the audit log");
+});
+
+test("Claude's notification from a session of a muted folder goes nowhere, one from another folder goes", async (t) => {
+  const { manager, ask } = setup(t);
+  const [a, l] = [nextId(), nextId()];
+  transcript(a, app);
+  transcript(l, lib);
+  await manager.list();
+  await ask({ cwd: app }, "mute", { muted: true });
+  const sub = { endpoint: "https://push.example.com/1", keys: { p256dh: "", auth: "" }, device: "phone", createdAt: 0, prefs: { ...DEFAULT_PREFS } };
+  const notifier = new Notifier(manager, { isWatching: () => false, remoteActivity: () => undefined } as never, {
+    subscriptions: () => [sub],
+    deliver: () => {},
+    timing: { ownedMs: 10, secondMs: 2, recheckMs: 20, doneMs: 15, retryMs: [10], recentMs: 150 },
+    log: () => {},
+  });
+  assert.equal(notifier.claudeCall(a, "toolu_l1a", "끝"), "off");
+  assert.equal(notifier.claudeCall(l, "toolu_l1b", "끝"), "sent");
+  notifier.close();
+  await ask({ cwd: app }, "mute", { muted: false });
+});
+
+class FakeWrapper {
+  frames: Record<string, unknown>[] = [];
+  sock: net.Socket;
+  constructor(sock: net.Socket) {
+    this.sock = sock;
+    const split = new LineSplitter((line) => {
+      const f = parseLine(line);
+      if (f) this.frames.push(f);
+    });
+    sock.on("data", (c: Buffer) => split.push(c));
+  }
+  send(frame: Record<string, unknown>): void {
+    this.sock.write(JSON.stringify(frame) + "\n");
+  }
+}
+
+test("a wrapper whose session's folder is muted hears that Claude's notifications reach no device, and again when it is not", async (t) => {
+  const { manager, ask } = setup(t);
+  const sid = nextId();
+  transcript(sid, tree);
+  await manager.list();
+  const server = new LinkServer(path.join(fs.mkdtempSync(path.join(os.tmpdir(), "ccrc-link-")), "link.sock"));
+  t.after(() => server.close());
+  server.on("link", (link) => manager.attachLink(link));
+  await server.listen();
+  const sock = net.createConnection(server.socketPath);
+  await new Promise((r) => sock.once("connect", r));
+  t.after(() => sock.destroy());
+  const w = new FakeWrapper(sock);
+  const pushFrames = () => w.frames.filter((f) => f.t === "claude_push").map((f) => [f.on, f.watching]);
+  manager.setClaudePush(true);
+  w.send({ t: "hello", v: 1, wpid: 1, cwd: tree, args: ["--resume", sid], sessionId: sid, caps: ["claude_push"] });
+  await until(() => pushFrames().length === 1, "told at hello");
+  await ask({ cwd: app }, "mute", { muted: true });
+  await until(() => pushFrames().length === 2, "told as its folder is muted");
+  await ask({ cwd: app }, "mute", { muted: false });
+  await until(() => pushFrames().length === 3, "and as it is not");
+  assert.deepEqual(pushFrames(), [
+    [true, false],
+    [false, false],
+    [true, false],
+  ]);
 });
 
 test("search leaves hidden sessions out, by themselves or with their folder", async () => {

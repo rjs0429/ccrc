@@ -386,6 +386,10 @@ export const g1: Record<string, string> = {
   "테스트 알림 보내기": "Send test notification",
   "테스트 알림을 보냈습니다": "Test notification sent",
   "알림 끄기": "Turn off notifications",
+  "알림 끈 세션·폴더": "Sessions and folders with notifications off",
+  "알림을 끈 세션이나 폴더가 없습니다": "No session or folder has notifications off",
+  "목록이나 폴더 탭에서 길게 눌러 끕니다. 답을 기다리는 요청은 계속 알립니다.":
+    "Turn them off with a long press in the list or the folder tab. Requests waiting for an answer still notify you.",
   "알림 준비가 끝나지 않았습니다. 앱을 다시 열어 보세요": "Notifications didn't get ready. Try reopening the app",
   "알림 권한이 거부되었습니다": "Notification permission was denied",
   "알림을 허용하지 않았습니다": "Notifications weren't allowed",
