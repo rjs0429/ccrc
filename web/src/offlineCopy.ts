@@ -131,14 +131,18 @@ export function copied(items: DisplayItem[], o: { hasMore: boolean; gapBefore?: 
 }
 
 // A copy written again goes on into what the last copy held before its first item, within the limits, so that a
-// conversation opened with less of it on the phone keeps what was saved.
+// conversation opened with less of it on the phone keeps what was saved. They meet at the new one's first item, the next
+// item the same where both have one; the part taken never repeats an item of the new one.
 export function grown(prev: { items: DisplayItem[]; cut: boolean } | undefined, next: { items: DisplayItem[]; cut: boolean }, limits = AUTO_LIMITS): { items: DisplayItem[]; cut: boolean } {
-  if (!prev || !next.cut || !next.items.length) return next;
+  if (!prev || !next.cut || !next.items.length || next.items.length >= limits.items) return next;
   const at = prev.items.findIndex((i) => i.id === next.items[0].id);
   if (at < 1) return next;
+  const after = prev.items[at + 1];
+  if (after && next.items.length > 1 && after.id !== next.items[1].id) return next;
+  const ids = new Set(next.items.map((i) => i.id));
   let size = next.items.reduce((n, i) => n + chars(i), 0);
   let from = at;
-  while (from > 0 && next.items.length + at - from < limits.items) {
+  while (from > 0 && next.items.length + at - from < limits.items && !ids.has(prev.items[from - 1].id)) {
     const n = chars(prev.items[from - 1]);
     if (size + n > limits.chars) break;
     size += n;

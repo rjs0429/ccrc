@@ -134,3 +134,25 @@ test("a copy goes on from the last one only where they meet", () => {
   assert.deepEqual(ids(r.items), ids(talk(0, 60)), "what followed in the last copy is not taken");
   assert.equal(r.cut, true, "the last copy did not hold the start");
 });
+
+test("a copy goes on from the last one only where the item after the meeting one is the same too", () => {
+  const next = { items: [reply("note-1"), ...talk(50, 60)], cut: true };
+  const other = { items: [...talk(0, 20), reply("note-1"), user("x9")], cut: true };
+  assert.equal(grown(other, next), next, "the same id on another item: not taken");
+  const ending = { items: [...talk(0, 20), reply("note-1")], cut: true };
+  assert.deepEqual(ids(grown(ending, next).items), ids([...talk(0, 20), reply("note-1"), ...talk(50, 60)]), "the last copy ends at the meeting item");
+});
+
+test("the part taken from the last copy stops before an item the new one holds", () => {
+  const next = { items: talk(50, 60), cut: true };
+  const prev = { items: [...talk(0, 10), user("i55"), ...talk(40, 55)], cut: true };
+  const g = grown(prev, next);
+  assert.deepEqual(ids(g.items), ids([...talk(40, 60)]));
+  assert.equal(g.cut, true);
+});
+
+test("a new copy already at the item limit is written as it is", () => {
+  const next = copied(talk(0, 300), { hasMore: true }, PIN_LIMITS);
+  assert.equal(next.items.length, PIN_ITEMS);
+  assert.equal(grown({ items: talk(0, 300), cut: true }, next, PIN_LIMITS), next);
+});
