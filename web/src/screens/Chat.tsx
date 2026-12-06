@@ -40,7 +40,7 @@ import { selectedIn } from "../components/streamSelection.ts";
 import type { FileTarget } from "../components/viewer/FileViewer.tsx";
 import { brokerSessionsBlocked, closedText, errorText, hostLabel, inboxNotes, needsAnswer, sessionTitle, shortPath } from "../labels.ts";
 import { api } from "../api.ts";
-import { nameLayer, nav, renameLayer, useLayerState, useReviver } from "../nav.ts";
+import { layered, nameLayer, nav, renameLayer, useLayerState, useReviver } from "../nav.ts";
 import { call, composerInsert, dropParked, fieldHidden, focusDone, getState, joinParked, listMoved, loadMore, onReading, openAt, openSettingsFrom, parkedFor, refreshChat, requestShown, send, sendMessage, toast, trimChat, useApp, type ListMoved } from "../state.ts";
 import { withEarlier } from "../chatItems.ts";
 import { markShown, newest, type PeerSent } from "../peerSent.ts";
@@ -792,8 +792,9 @@ export function Chat({ sessionId }: { sessionId: string }) {
     trimSoon();
   };
 
-  // Once the list has rested at its bottom a while (not held, read or put back where the page placed it), it drops the
-  // items before its last KEEP_ITEMS; the render that drops them keeps it at the bottom.
+  // Once the list has rested at its bottom a while (not held, read, put back where the page placed it or under a sheet
+  // that may list its items), it drops the items before its last KEEP_ITEMS; the render that drops them keeps it at the
+  // bottom.
   const trimSoon = () => {
     if (trimTimer.current === undefined && (getState().chat?.items.length ?? 0) > TRIM_AT) trimTimer.current = window.setTimeout(trimNow, TRIM_WAIT_MS);
   };
@@ -801,7 +802,8 @@ export function Chat({ sessionId }: { sessionId: string }) {
     trimTimer.current = undefined;
     const el = listRef.current;
     if (!el || !pinned.current || gapBelow(el) >= PIN_PX || reading.current) return;
-    if (scrolling.current || glide.current || rising.current || fingers.current || turning.current || place.current || backTimer.current !== undefined || !still()) return trimSoon();
+    if (scrolling.current || glide.current || rising.current || fingers.current || turning.current || place.current || backTimer.current !== undefined || !still() || layered())
+      return trimSoon();
     trimming.current = true;
     if (!trimChat(sessionId, KEEP_ITEMS)) trimming.current = false;
   };

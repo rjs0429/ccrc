@@ -484,6 +484,11 @@ export function dismissTop(): void {
   if (top) dismiss(top);
 }
 
+// Whether a sheet, viewer or menu lies over the screen.
+export function layered(): boolean {
+  return live.length > 0;
+}
+
 // What the screen kept under key when it was left, for the screen coming back to it.
 export function kept(key: string): unknown {
   const st: unknown = history.state;
