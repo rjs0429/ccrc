@@ -581,7 +581,7 @@ does the file.
   keeps the end of the last ones it showed in its browser's storage (IndexedDB, 160KB each at most), and the app
   itself in its service worker's cache. How many it keeps is the phone's setting (Account and security > "Kept
   automatically", 0 to 20, 5 by default). Up to ten sessions pinned with "Save offline" in the menu a long press opens
-  stay besides them, saved at once and again each time they open (400KB each at most); which ones are pinned, with their
+  (or a conversation's menu > More) stay besides them, saved at once and again each time they open (400KB each at most); which ones are pinned, with their
   titles and folders, is kept in the browser's local storage. Settings > Account and security > "Saved for offline"
   lists what the phone holds, with each one's size, to remove or unpin one or all. A conversation saved again goes on
   into what its last copy held before it. The copy holds what was said and tool calls by name and summary; tool input
