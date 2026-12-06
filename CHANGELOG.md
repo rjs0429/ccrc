@@ -30,6 +30,16 @@ your version and the new one, and the lines under "Breaking" separately.
 - A folder's notifications can be turned off too, from the menu a long press on it opens in the folder tab: every
   session of the folder, those to come included, is told of as a muted one. Settings > Notifications and input lists
   the muted sessions and folders, each to turn on again.
+- Temporary sessions, in the broker (the phone's screens for them follow): a session that starts in an empty folder
+  of its own in memory (or on disk under `/tmp`), with a Claude Code folder of its own, so it reads none of your
+  settings, instructions or memory, cannot read or write outside its folders, runs its commands in Claude Code's
+  sandbox with your sign-in hidden from them, and is erased with its folder when ended or at the next boot. "Memory read
+  only" gives it folders to read and copies of your instructions and the folders' memory; "Try out" lays a layer of its
+  own over a folder at the same path, so it can change and build it while the folder stays as it is, and the changes
+  are listed with diffs to apply file by file or take as a patch. Notifications of a temporary session say only
+  "Temporary session" and what kind they are, and the audit log keeps only its start, end and copy-outs. It needs
+  bubblewrap and socat (`ccrc setup` says how to install them), and trying out folders needs user namespaces with
+  overlay; `ccrc doctor` reports both. README "Temporary sessions" lists what stays and what it does not prevent.
 
 ### Fixed
 

@@ -6,6 +6,7 @@ import { Doctor } from "../doctor.ts";
 import { brokerVersion, isInstalled, readInstallInfo } from "../install.ts";
 import { paths } from "../paths.ts";
 import { inBrokerService } from "../service-cgroup.ts";
+import { tempAvailability } from "../sessions/temp-session.ts";
 import { SetupUsageError, runSetup, type Ctx, type SetupOptions, type Where } from "./engine.ts";
 import { TerminalPrompt, realRunner, withDefaults } from "./io.ts";
 import { STEPS, STEP_IDS } from "./steps.ts";
@@ -96,7 +97,7 @@ async function ping(port: number): Promise<string | null | undefined> {
 
 function realCtx(o: SetupOptions): Ctx {
   const prompt = new TerminalPrompt();
-  const doctor = new Doctor();
+  const doctor = new Doctor({ temp: tempAvailability });
   return {
     o,
     at: where(),

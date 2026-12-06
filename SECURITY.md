@@ -32,6 +32,23 @@ lies in or holds Claude Code's folder or one of ccrc's) or opening a window, swi
 `bypassPermissions` remotely, or another local user reaching the wrapper socket. A page sending out what it can read in its own folder
 (through WebRTC, or a web link it fills in that you tap) is a known limit, described under "HTML pages" in the README.
 
+Temporary sessions are in scope too: a temporary session reading or writing outside its working folders and the
+folders given to it, reading a blocked file, your sign-in or your Claude Code folder, changing a tried-out folder other
+than through an apply you made, an apply or copy-out writing outside the folder it names or through a link, or what it
+leaves on the machine beyond what is listed below. What stays and what it does not prevent (also in the README):
+
+- Conversations go to Anthropic's servers as in any session. A temporary session is about leaving nothing on this
+  computer.
+- The `usage-cache.json` (usage figures) of the shared sign-in folder is updated.
+- The broker's log keeps only the session id, its start and end, and that files were copied out or applied; never
+  contents, titles or paths.
+- Memory (tmpfs) can go to swap when RAM runs short.
+- With the internet allowed, commands can send things out.
+- What you paste or attach goes into the conversation.
+
+Claude Code's own sandbox and read and write rules, which temporary sessions rely on, are Anthropic's: a way around them
+that ccrc does not cause goes to Anthropic.
+
 Out of scope: Claude Code, the Claude Agent SDK and the VS Code extension (report those to Anthropic, see
 <https://code.claude.com/docs/en/legal-and-compliance>), Tailscale, and attacks that need someone who is already
 signed in to your machine as you.

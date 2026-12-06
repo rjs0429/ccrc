@@ -461,26 +461,34 @@ export class TempSessions {
   available(): TempAvailability {
     const now = Date.now();
     if (this.availability && now - this.availability.at < AVAILABILITY_MS) return this.availability.value;
-    const linux = process.platform === "linux";
-    const sandbox = process.platform === "darwin" || (linux && onPath("bwrap") && onPath("socat"));
-    const sandboxWhy = sandbox ? undefined : linux ? "bwrap and socat are needed for Claude Code's sandbox" : "Claude Code's sandbox does not run on this system";
-    const probe = sandbox && linux ? (() => {
-      try {
-        return probeLayers(ownBase(tempPaths.memory));
-      } catch (e) {
-        return { ok: false, why: e instanceof Error ? e.message : String(e) };
-      }
-    })() : { ok: false, why: linux ? sandboxWhy : "needs Linux" };
-    const why = { ...(sandboxWhy ? { sandbox: sandboxWhy } : {}), ...(probe.ok ? {} : { tryout: probe.why ?? "user namespaces are not available" }) };
-    const value: TempAvailability = {
-      sandbox,
-      tryout: probe.ok,
-      ...(Object.keys(why).length ? { why } : {}),
-      free: { memory: freeBytes(tempPaths.memory), disk: freeBytes(tempPaths.disk) },
-    };
+    const value = tempAvailability();
     this.availability = { at: now, value };
     return value;
   }
+}
+
+// Whether temporary sessions can start here: Claude Code's command sandbox, and for tried-out folders a test run of the
+// launcher on an empty folder.
+export function tempAvailability(): TempAvailability {
+  const linux = process.platform === "linux";
+  const sandbox = process.platform === "darwin" || (linux && onPath("bwrap") && onPath("socat"));
+  const sandboxWhy = sandbox ? undefined : linux ? "bwrap and socat are needed for Claude Code's sandbox" : "Claude Code's sandbox does not run on this system";
+  const probe = (): { ok: boolean; why?: string } => {
+    if (!linux) return { ok: false, why: "needs Linux" };
+    try {
+      return probeLayers(ownBase(tempPaths.memory));
+    } catch (e) {
+      return { ok: false, why: e instanceof Error ? e.message : String(e) };
+    }
+  };
+  const layers = sandbox ? probe() : { ok: false, why: sandboxWhy };
+  const why = { ...(sandboxWhy ? { sandbox: sandboxWhy } : {}), ...(layers.ok ? {} : { tryout: layers.why ?? "user namespaces are not available" }) };
+  return {
+    sandbox,
+    tryout: layers.ok,
+    ...(Object.keys(why).length ? { why } : {}),
+    free: { memory: freeBytes(tempPaths.memory), disk: freeBytes(tempPaths.disk) },
+  };
 }
 
 function dirsOf(layers: Layer[], work: string): string[] {

@@ -1,7 +1,8 @@
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { REMOTE_SSH_DETAIL, SEND_FILES_CLI, type DoctorCheck, type DoctorResult, type HealthInfo } from "./admin-protocol.ts";
+import { REMOTE_SSH_DETAIL, SEND_FILES_CLI, TEMP_NO_SANDBOX, TEMP_NO_TRYOUT, TEMP_READY, type DoctorCheck, type DoctorResult, type HealthInfo } from "./admin-protocol.ts";
+import type { TempAvailability } from "./protocol.ts";
 import { bundledClaude, extensionFolders, versionBelow, type CliChoice } from "./claude-cli.ts";
 import { ensureDir, paths, writeFileAtomic } from "./config.ts";
 import { brokerVersion } from "./install.ts";
@@ -44,6 +45,8 @@ export interface DoctorOptions {
   startDelayMs: number;
   // The Claude Code a broker session starting now runs.
   brokerCli?: () => CliChoice;
+  // Whether temporary sessions can start, and try out folders.
+  temp?: () => TempAvailability;
 }
 
 function defaults(): DoctorOptions {
@@ -81,6 +84,13 @@ function cliKey(c: HealthInfo["brokerCli"]): string | undefined {
 function brokerCheck(c: NonNullable<HealthInfo["brokerCli"]>): DoctorCheck {
   if (c.path && !fs.existsSync(c.path)) return { name: "broker_cli", ok: false, detail: `missing ${c.source}` };
   return { name: "broker_cli", ok: true, ...(versionBelow(c.version, SEND_FILES_CLI) ? { warn: true } : {}), detail: cliKey(c) };
+}
+
+// Temporary sessions are optional, so what keeps them from starting or trying out folders only warns.
+function tempCheck(t: TempAvailability): DoctorCheck {
+  if (!t.sandbox) return { name: "temp_sessions", ok: true, warn: true, detail: `${TEMP_NO_SANDBOX}: ${t.why?.sandbox ?? ""}` };
+  if (!t.tryout) return { name: "temp_sessions", ok: true, warn: true, detail: `${TEMP_NO_TRYOUT}: ${t.why?.tryout ?? ""}` };
+  return { name: "temp_sessions", ok: true, detail: TEMP_READY };
 }
 
 function isResult(v: unknown): v is DoctorResult {
@@ -262,6 +272,7 @@ export class Doctor {
     const broker = await this.brokerCli();
     if (broker) checks.push(brokerCheck(broker));
     if (this.wrapperSetting().on && this.hasRemoteSsh()) checks.push({ name: "remote_ssh", ok: true, warn: true, detail: REMOTE_SSH_DETAIL });
+    if (this.o.temp) checks.push(tempCheck(this.o.temp()));
     const result: DoctorResult = {
       ok: checks.every((c) => c.ok),
       at: new Date().toISOString(),

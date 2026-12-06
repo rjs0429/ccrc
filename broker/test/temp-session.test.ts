@@ -212,6 +212,27 @@ test("a temporary session's notifications say only what kind they are", () => {
   assert.equal(tempPayload({ ...p, tag: "s1:claude" }, "en").body, "New notification");
 });
 
+test("the audit log keeps of a temporary session only its start, end and copy-outs, with who and which", async () => {
+  const { Audit } = await import("../src/audit.ts");
+  const file = path.join(home, "audit-temp.jsonl");
+  const audit = new Audit(file);
+  audit.bare = (id) => id === "T";
+  audit.log("new_session", { device: "phone", sessionId: "T", temp: "isolated", cwd: "/secret/place" });
+  audit.log("send", { device: "phone", sessionId: "T", chars: 12 });
+  audit.log("file_read", { device: "phone", sessionId: "T", path: "/secret/place/x" });
+  audit.log("call", { device: "phone", sessionId: "T", op: "temp_apply" });
+  audit.log("send", { device: "phone", sessionId: "U", chars: 3 });
+  const lines = fs.readFileSync(file, "utf8").trim().split("\n").map((l) => {
+    const { ts: _ts, ...rest } = JSON.parse(l);
+    return rest;
+  });
+  assert.deepEqual(lines, [
+    { event: "new_session", device: "phone", sessionId: "T", temp: "isolated" },
+    { event: "call", device: "phone", sessionId: "T", op: "temp_apply" },
+    { event: "send", device: "phone", sessionId: "U", chars: 3 },
+  ]);
+});
+
 function layerOf(name: string) {
   const root = fs.mkdtempSync(path.join(home, `${name}-`));
   const folder = path.join(root, "orig");

@@ -78,6 +78,10 @@ export const g2: Record<string, string> = {
   "정상 종료": "Clean exit",
   "원격 세션 CLI": "Remote session CLI",
   "Remote-SSH 창": "Remote-SSH windows",
+  "임시 세션": "Temporary sessions",
+  "샌드박스와 고쳐 보기 준비됨": "Sandbox and folder try-out ready",
+  "임시 세션을 시작할 수 없음": "Temporary sessions cannot start",
+  "폴더를 고쳐 볼 수 없음": "Folders cannot be tried out",
   'Remote-SSH 창에도 이 래퍼 경로가 들어갈 수 있습니다. 원격마다 원격 설정에 "claudeCode.claudeProcessWrapper": "" 를 넣으세요':
     'Remote-SSH windows may get this wrapper path too. In each remote\'s settings, set "claudeCode.claudeProcessWrapper": ""',
   "전역 설치": "Global install",

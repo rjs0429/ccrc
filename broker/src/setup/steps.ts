@@ -597,6 +597,27 @@ const phone: Step = {
   },
 };
 
+// Temporary sessions run their commands in Claude Code's sandbox, which on Linux needs bubblewrap and socat; trying out
+// folders also needs user namespaces with overlay, which ccrc doctor reports on.
+const sandbox: Step = {
+  id: "sandbox",
+  title: "bubblewrap and socat, for the command sandbox of temporary sessions",
+  human: true,
+  informs: true,
+  skip: () => (process.platform === "linux" ? undefined : "the sandbox needs nothing more here"),
+  async check(ctx) {
+    const missing = ["bwrap", "socat"].filter((c) => !ctx.run.which(c));
+    return missing.length ? { ok: false, detail: `${missing.join(" and ")} not on PATH` } : { ok: true };
+  },
+  plan: () => ["show how to install bubblewrap and socat; without them temporary sessions do not start"],
+  async apply(ctx) {
+    ctx.out("Temporary sessions run Claude Code's commands in its sandbox, which needs bubblewrap (bwrap) and socat:");
+    ctx.out("  Debian, Ubuntu: sudo apt install bubblewrap socat");
+    ctx.out("  Fedora: sudo dnf install bubblewrap socat");
+    ctx.out("  Arch: sudo pacman -S bubblewrap socat");
+  },
+};
+
 const doctor: Step = {
   id: "doctor",
   title: "Compatibility check with VS Code's Claude Code",
@@ -613,6 +634,6 @@ const doctor: Step = {
   },
 };
 
-export const STEPS: readonly Step[] = [sshKeygen, claude, tailscaleInstall, tailscaleLogin, tailscaleOperator, https, devices, account, config, service, serve, vscode, phone, doctor];
+export const STEPS: readonly Step[] = [sshKeygen, claude, tailscaleInstall, tailscaleLogin, tailscaleOperator, https, devices, account, config, service, serve, vscode, phone, sandbox, doctor];
 export const STEP_IDS = STEPS.map((s) => s.id);
 export { phoneUrl, brokerPort };

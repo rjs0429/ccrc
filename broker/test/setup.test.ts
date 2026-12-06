@@ -161,6 +161,7 @@ function machine(world: World, o: { extension?: boolean; vscode?: boolean } = {}
       if (cmd === "qrencode") return world.qrencode ? "/usr/bin/qrencode" : undefined;
       if (cmd === "ssh-keygen") return world.sshKeygen ? "/usr/bin/ssh-keygen" : undefined;
       if (cmd === "apt-get") return "/usr/bin/apt-get";
+      if (cmd === "bwrap" || cmd === "socat") return `/usr/bin/${cmd}`;
       return undefined;
     },
     async run(cmd, args) {
@@ -339,6 +340,7 @@ test("a full run on a new machine does every step, and a second run finds nothin
     serve: "done",
     vscode: "done",
     phone: "shown",
+    sandbox: "ok",
     doctor: "done",
   });
   const attached = m.calls.filter((c) => c.startsWith("attached "));

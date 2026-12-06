@@ -74,6 +74,9 @@ advice. Change it any time with `ccrc config set brokerSessions <value>`; a runn
   the base tools and downloads Node.js 22 (npm included) into ccrc's own folder when none is found; some distributions
   package npm apart from Node.js. Nothing needs root except the base tools, Tailscale and, if your system asks for it,
   `loginctl enable-linger`.
+- For temporary sessions (optional): bubblewrap (`bwrap`) and `socat`, which Claude Code's command sandbox needs, and
+  for trying out folders, user namespaces with overlay (util-linux `unshare` 2.38 or newer). `ccrc setup` says how to
+  install the first two and `ccrc doctor` whether both work.
 
 ## Install
 
@@ -481,6 +484,7 @@ while setup runs, setup writes it into the service unit too.
 | `~/.local/state/ccrc/uploads/` | Phone attachments, kept 24 hours |
 | `~/.local/state/ccrc/*.json`, `turns/`, `cli/`, `doctor/` | Working state: archived, unread, muted and hidden sessions, hidden and muted folders, sessions brought back from VS Code's archive, recent remote activity, start settings, model and context window lists, the last compatibility check, cut-off turns |
 | `$XDG_RUNTIME_DIR/ccrc/link.sock` | Wrapper and broker socket |
+| `$XDG_RUNTIME_DIR/ccrc/temp/<id>/`, `/tmp/ccrc-<uid>/temp/<id>/` | A temporary session, in memory or on disk: `work/` it starts in, `claude/` its own Claude Code folder (transcript, file checkpoints, copies of instructions and memory), `layers/` the changes of tried-out folders, `policy.json` its rules and the boot it belongs to (0700). Removed when the session is ended and erased; what an earlier boot left is removed when the broker starts |
 
 The config and state folders (`~/.config/ccrc`, `~/.local/state/ccrc`) are private to you (0700) and the files in them
 0600; the install folder (`~/.local/share/ccrc`) holds code and Node.js and has the usual permissions. After changing
@@ -551,6 +555,27 @@ does the file.
   as a message from another session, with the peer token Claude Code publishes for its sessions, so Claude Code's rules
   for those apply: it approves nothing, runs no command and changes no settings, and a session that skips permission
   prompts holds it.
+- **Temporary sessions.** Claude Code starts in an empty folder of the session's own (in memory under
+  `$XDG_RUNTIME_DIR`, or on disk under `/tmp`) with a Claude Code folder of its own (`CLAUDE_CONFIG_DIR`), so it reads
+  none of your settings, hooks, plugins, MCP servers, instructions or memory unless its rules copy them in, and its
+  transcript stays in its folder. Its file tools may not read or write outside its working folders
+  (`blockReadsOutsideWorkingDirectories`, `blockWritesOutsideWorkingDirectories`), its commands run in Claude Code's
+  sandbox with no way out of it (`allowUnsandboxedCommands: false`), and the folder of your sign-in is hidden from them.
+  Folders given to it are read where they lie, with their secret files, `HANDOFF.md` files and memory folders blocked;
+  your Claude Code folder and ccrc's folders are always blocked. A tried-out folder gets a layer of the session's own
+  laid over it at the same path, in a user and mount namespace only the session's process sees: the session changes the
+  layer and the folder stays as it is. Changes reach the folder only when you apply them from the phone, file by file:
+  never a link, never through a linked folder, never the files of `.git`, and a file changed in the folder meanwhile
+  only when you insist. The session's folder goes when it is ended and erased, or at the next boot. What stays and what
+  this does not prevent:
+  - Conversations go to Anthropic's servers as in any session. A temporary session is about leaving nothing on this
+    computer.
+  - The `usage-cache.json` (usage figures) of the shared sign-in folder is updated.
+  - The broker's log keeps only the session id, its start and end, and that files were copied out or applied; never
+    contents, titles or paths.
+  - Memory (tmpfs) can go to swap when RAM runs short.
+  - With the internet allowed, commands can send things out.
+  - What you paste or attach goes into the conversation.
 - **Audit log.** Logins, failed logins, denied devices, messages sent, answers, mode and model changes, file reads,
   git changes read, side questions, conversation exports, new sessions, forks, hand-overs to VS Code and turns the
   broker ran on after VS Code closed, the phone's changes to `vscodeArchive` and `continueAfterVscode`, MCP sign-ins (by server, never the address they end on) and passkeys registered, confirmed,
