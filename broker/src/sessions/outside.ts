@@ -17,9 +17,12 @@ export interface OutsideTiming {
   lookMs: number;
   // How often it is read anyway: a process can end without removing its file, and the folder can go unwatched.
   pollMs: number;
+  // How long after the start a wait in VS Code is not told: longer than a wrapper waits between tries to reach the
+  // broker, as a tab whose wrapper comes back tells its requests itself.
+  graceMs: number;
 }
 
-const TIMING: OutsideTiming = { lookMs: 300, pollMs: 5000 };
+const TIMING: OutsideTiming = { lookMs: 300, pollMs: 5000, graceMs: 20_000 };
 
 // Follows the registry files (live.ts) for sessions open in another program that start or stop waiting for an answer
 // there. skip: sessions the broker drives, whose requests reach the phone as its own. changed: a session started
@@ -29,6 +32,7 @@ export class OutsideWaits {
   private watcher?: fs.FSWatcher;
   private soonTimer?: NodeJS.Timeout;
   private poller?: NodeJS.Timeout;
+  private startedAt = 0;
   private skip: (sessionId: string) => boolean;
   private changed: (sessionId: string, wait?: OutsideWaitInfo) => void;
   private timing: OutsideTiming;
@@ -51,6 +55,7 @@ export class OutsideWaits {
 
   start(): void {
     if (this.poller) return;
+    this.startedAt = Date.now();
     this.poller = setInterval(() => this.look(), this.timing.pollMs);
     this.poller.unref();
     this.look();
@@ -99,6 +104,7 @@ export class OutsideWaits {
     }
     for (const [id, wait] of now) {
       if (this.known.get(id)?.key === wait.key) continue;
+      if (wait.host === "VS Code" && Date.now() - this.startedAt < this.timing.graceMs) continue;
       this.known.set(id, wait);
       this.changed(id, wait);
     }

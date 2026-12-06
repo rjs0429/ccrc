@@ -243,6 +243,23 @@ test("a process that ends without removing its file stops waiting at the next lo
   register(A, { status: "idle" });
 });
 
+test("a wait in VS Code is told only once a wrapper had time to come back to a broker that started anew", async (t) => {
+  t.after(register(B, { ...waiting("permission prompt", 30), entrypoint: "claude-vscode" }));
+  const seen: [string, OutsideWaitInfo | undefined][] = [];
+  const waits = new OutsideWaits(
+    () => false,
+    (id, wait) => seen.push([id, wait]),
+    { lookMs: 10, pollMs: 40, graceMs: 200 },
+  );
+  t.after(() => waits.stop());
+  waits.start();
+  assert.equal(waits.now(true).get(B)?.host, "VS Code", "the list shows it waiting");
+  await sleep(100);
+  assert.equal(seen.length, 0, "not told within the grace");
+  await until(() => seen.length === 1, "told after it");
+  assert.deepEqual(seen[0], [B, { what: "permission", host: "VS Code", background: false, key: `${process.pid} permission 30` }]);
+});
+
 // The notifier against a manager of sessions open elsewhere: what each waits for, as the registry says now.
 class FakeManager extends EventEmitter {
   sessions: SessionSummary[] = [];
