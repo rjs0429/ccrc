@@ -1,15 +1,38 @@
-import type { SessionSummary } from "../../broker/src/protocol.ts";
+import type { DisplayItem, SessionSummary } from "../../broker/src/protocol.ts";
 import type { Me } from "./api.ts";
 import { getPrefs } from "./prefs.ts";
-import { COPY_IDLE_MINUTES, COPY_SESSIONS, Contact, confirmByOf, copied, copyUntil, passwordChanged, usable, type CopyLogin, type SavedChat } from "./offlineCopy.ts";
+import {
+  AUTO_LIMITS,
+  COPY_IDLE_MINUTES,
+  Contact,
+  PIN_LIMITS,
+  PIN_MAX,
+  autoCount,
+  confirmByOf,
+  copied,
+  copyRows,
+  copyUntil,
+  dropped,
+  grown,
+  passwordChanged,
+  readPins,
+  usable,
+  type CopyLimits,
+  type CopyLogin,
+  type CopyPin,
+  type CopyRow,
+  type SavedChat,
+} from "./offlineCopy.ts";
 import type { Chat } from "./state.ts";
 
-// The phone's copy of recent conversations in IndexedDB, and in localStorage until when it may show. It belongs to the
-// login it was made under: whatever ends that login, or sets its password again, drops it.
+// The phone's copy of recent conversations in IndexedDB, and in localStorage until when it may show and which
+// conversations are pinned. It belongs to the login it was made under: whatever ends that login, or sets its password
+// again, drops it, the pins too.
 const DB = "ccrc-copy";
 const STORE = "chats";
 const BY_TIME = "savedAt";
 const LOGIN_KEY = "ccrc.copyLogin";
+const PINS_KEY = "ccrc.copyPins";
 // Each answer of the broker moves the copy's end; writing it down at most this often leaves it a little short of the
 // login's.
 const WRITE_MS = 30_000;
@@ -73,7 +96,10 @@ function changed(): void {
 
 let signedIn = false;
 // The items and title last kept, so a chat that changed only in what the copy leaves out is not written again.
-let lastKept: { items: Chat["items"]; title: string } | undefined;
+let lastKept: { items: Chat["items"]; title: string; pinned: boolean } | undefined;
+// The copy last written, which the next one of the same conversation goes on from.
+let held: SavedChat | undefined;
+let pins = loadPins();
 let idleMinutes = COPY_IDLE_MINUTES;
 // When a passkey has to confirm the login again, by this page's clock.
 let confirmBy: number | undefined;
@@ -202,33 +228,139 @@ export function flushContact(): void {
   writeLogin();
 }
 
-// Keeps the end of the chat on screen, as the newest of the copy.
+// Pins go with the login written down beside them: without it they are dropped.
+function loadPins(): CopyPin[] {
+  try {
+    if (readLogin()) return readPins(localStorage.getItem(PINS_KEY));
+    localStorage.removeItem(PINS_KEY);
+  } catch {}
+  return [];
+}
+
+// Another tab of this browser pinned or unpinned a conversation, or dropped the copy.
+window.addEventListener("storage", (e) => {
+  if (e.key !== PINS_KEY && e.key !== null && !(e.key === LOGIN_KEY && e.newValue === null)) return;
+  pins = loadPins();
+  lastKept = undefined;
+  held = undefined;
+  changed();
+});
+
+function savePins(next: CopyPin[]): void {
+  pins = next;
+  try {
+    if (next.length) localStorage.setItem(PINS_KEY, JSON.stringify(next));
+    else localStorage.removeItem(PINS_KEY);
+  } catch {}
+}
+
+export function copyPinned(sessionId: string): boolean {
+  return pins.some((p) => p.sessionId === sessionId);
+}
+
+export function copyPinsFull(): boolean {
+  return pins.length >= PIN_MAX;
+}
+
+// Deletes, in the transaction, the copies beyond the device's count of those not pinned.
+async function trimIn(store: IDBObjectStore): Promise<string[]> {
+  const keys = (await answer(store.index(BY_TIME).getAllKeys())) as string[];
+  const gone = dropped(keys, new Set(pins.map((p) => p.sessionId)), autoCount(getPrefs().copySessions));
+  for (const key of gone) store.delete(key);
+  return gone;
+}
+
+function forgot(ids: readonly string[]): void {
+  if (!ids.length) return;
+  if (held && ids.includes(held.sessionId)) held = undefined;
+  lastKept = undefined;
+}
+
+// Keeps the end of the chat on screen, as the newest of the copy; a pinned chat keeps more of it.
 export function keepCopy(chat: Chat, summary?: SessionSummary): Promise<void> {
   if (!signedIn || !shows() || !chat.loaded) return Promise.resolve();
+  const pinned = copyPinned(chat.sessionId);
+  if (!pinned && !autoCount(getPrefs().copySessions)) return Promise.resolve();
   const title = summary?.title || chat.state?.title || "";
-  if (lastKept?.items === chat.items && lastKept.title === title) return Promise.resolve();
-  lastKept = { items: chat.items, title };
-  const { items, cut } = copied(chat.items, { hasMore: chat.hasMore, gapBefore: chat.gap?.before });
-  if (!items.length) return Promise.resolve();
-  const rec: SavedChat = {
-    sessionId: chat.sessionId,
-    title,
-    cwd: chat.state?.cwd ?? summary?.cwd ?? "",
-    ...(summary?.branch ? { branch: summary.branch } : {}),
-    savedAt: Date.now(),
-    items,
-    cut,
-  };
+  if (lastKept?.items === chat.items && lastKept.title === title && lastKept.pinned === pinned) return Promise.resolve();
+  lastKept = { items: chat.items, title, pinned };
+  const limits = pinned ? PIN_LIMITS : AUTO_LIMITS;
+  const fresh = copied(chat.items, { hasMore: chat.hasMore, gapBefore: chat.gap?.before }, limits);
+  if (!fresh.items.length) return Promise.resolve();
+  return write({ sessionId: chat.sessionId, title, cwd: chat.state?.cwd ?? summary?.cwd ?? "", ...(summary?.branch ? { branch: summary.branch } : {}) }, fresh, limits);
+}
+
+// Keeps the end of a pinned conversation the phone does not show, as the broker gave it. asked: when it was asked for;
+// a copy saved since then is newer and stays.
+export function keepPinned(meta: CopyMeta, items: DisplayItem[], hasMore: boolean, asked: number): Promise<void> {
+  if (!signedIn || !shows() || !copyPinned(meta.sessionId)) return Promise.resolve();
+  const fresh = copied(items, { hasMore }, PIN_LIMITS);
+  if (!fresh.items.length) return Promise.resolve();
+  return write(meta, fresh, PIN_LIMITS, asked);
+}
+
+type CopyMeta = Pick<SavedChat, "sessionId" | "title" | "cwd" | "branch">;
+
+function write(meta: CopyMeta, fresh: Pick<SavedChat, "items" | "cut">, limits: CopyLimits, since?: number): Promise<void> {
   writeLogin();
   return queued(async () => {
     const t = (await open()).transaction(STORE, "readwrite");
     const store = t.objectStore(STORE);
+    const prev = held?.sessionId === meta.sessionId ? held : await answer(store.get(meta.sessionId) as IDBRequest<SavedChat | undefined>);
+    if (since !== undefined && prev && prev.savedAt >= since) return false;
+    const rec: SavedChat = { ...meta, savedAt: Date.now(), ...grown(prev, fresh, limits) };
     store.put(rec);
-    const keys = await answer(store.index(BY_TIME).getAllKeys());
-    for (const key of keys.slice(0, Math.max(0, keys.length - COPY_SESSIONS))) store.delete(key);
+    const gone = await trimIn(store);
+    await finished(t);
+    held = rec;
+    forgot(gone);
+    return true;
+  })
+    .then((wrote) => {
+      if (wrote) changed();
+    })
+    .catch(() => {});
+}
+
+// Drops the copies beyond the device's count of those not pinned, as after the count or a pin changed.
+export function trimCopies(): Promise<void> {
+  return queued(async () => {
+    const t = (await open()).transaction(STORE, "readwrite");
+    const gone = await trimIn(t.objectStore(STORE));
+    await finished(t);
+    return gone;
+  })
+    .then((gone) => {
+      forgot(gone);
+      if (gone.length) changed();
+    })
+    .catch(() => {});
+}
+
+// Pins a conversation so it stays in the copy besides the device's count and is written again each time it shows, or
+// lets it go back among the others; false when PIN_MAX are pinned already.
+export function setCopyPinned(session: { id: string; title?: string; cwd?: string }, on: boolean): boolean {
+  if (on === copyPinned(session.id)) return true;
+  if (on && copyPinsFull()) return false;
+  if (on) writeLogin();
+  savePins(on ? [{ sessionId: session.id, title: session.title ?? "", cwd: session.cwd ?? "", at: Date.now() }, ...pins] : pins.filter((p) => p.sessionId !== session.id));
+  lastKept = undefined;
+  changed();
+  if (!on) void trimCopies();
+  return true;
+}
+
+// Deletes one conversation's copy; a pinned one is written again when it next shows.
+export function forgetCopy(sessionId: string): Promise<void> {
+  return queued(async () => {
+    const t = (await open()).transaction(STORE, "readwrite");
+    t.objectStore(STORE).delete(sessionId);
     await finished(t);
   })
-    .then(changed)
+    .then(() => {
+      forgot([sessionId]);
+      changed();
+    })
     .catch(() => {});
 }
 
@@ -256,21 +388,27 @@ export function savedCopy(sessionId: string): Promise<SavedChat | undefined> {
   }).catch(() => undefined);
 }
 
-// How many conversations are kept and their size in bytes, for the settings screen.
-export function copySize(): Promise<{ count: number; bytes: number }> {
+// The conversations kept and pinned with their size in bytes, for the settings screen.
+export function copyList(): Promise<CopyRow[]> {
   return queued(async () => {
     const all = await answer((await open()).transaction(STORE).objectStore(STORE).getAll() as IDBRequest<SavedChat[]>);
-    return { count: all.length, bytes: all.reduce((n, c) => n + new Blob([JSON.stringify(c)]).size, 0) };
-  }).catch(() => ({ count: 0, bytes: 0 }));
+    return copyRows(
+      all.map((c) => ({ ...c, bytes: new Blob([JSON.stringify(c)]).size })),
+      pins,
+    );
+  }).catch(() => copyRows([], pins));
 }
 
 function drop(): Promise<void> {
   try {
     localStorage.removeItem(LOGIN_KEY);
   } catch {}
+  savePins([]);
   written = 0;
   lastKept = undefined;
+  held = undefined;
   return queued(async () => {
+    held = undefined;
     const t = (await open()).transaction(STORE, "readwrite");
     t.objectStore(STORE).clear();
     await finished(t);

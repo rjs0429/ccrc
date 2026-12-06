@@ -38,6 +38,14 @@ your version and the new one, and the lines under "Breaking" separately.
   refused, as written and as the folder it really is, and the reason shows under the entry line. The change goes into
   `config.json`, the other keys as they are; additions, removals and refusals go to the audit log. A file the viewer
   refuses for lying outside these folders offers to add its folder; once it is added, the link opens it.
+- The phone's copy for reading while the laptop is away keeps as many of the last conversations opened as Settings >
+  Account and security > "Kept automatically" says (0 to 20, 5 by default; 0 keeps pinned ones only). "Save offline" in
+  the menu a long press on a session opens pins up to ten sessions besides them: each is saved at once and again
+  whenever it opens, with more of its end, and the app opened offline lists them first. "Saved for offline" below lists what the phone
+  holds with when it was saved and its size, to remove or unpin one, or remove all. A conversation saved again goes on
+  into what its last copy held before it, so opening it with less loaded no longer shortens its copy. The pins go with
+  the copy on logout, a password set again or the copy's time running out. The switch is now named "Save conversations
+  on the phone".
 
 ### Changed
 

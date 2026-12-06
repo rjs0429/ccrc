@@ -436,8 +436,8 @@ column, and unknown keys are only warned about. A running broker takes in change
 | `fileRoots` | `[]` | Folders (and below) whose files the phone's file viewer opens from every session, besides each session's own folders and Claude Code's `additionalDirectories`: an outputs folder, say. Absolute paths or `~/...`, never `/`, the home folder or a folder holding it (refused in the file). An entry that is, lies in or holds Claude Code's folder or ccrc's config, state or data folder, or is a secret folder (`.ssh`, say), as written or as its real folder, is left out (`ccrc status` says why). Set on the machine (`ccrc config set fileRoots '["~/work/outputs"]'`) or in the phone's settings (Account and security), which add and remove them under the rules in [Security model](#security-model) |
 | `stepUpMinutes` | `15` | A remote device adds a `fileRoots` folder only within this many minutes of confirming its login with a passkey; past that it confirms again first. The machine itself is never asked |
 
-Other settings (notifications, Enter to send, Thinking shown expanded, the app's language, the phone's copy of recent
-conversations, Claude Code's own settings) are changed in the phone's settings screen.
+Other settings (notifications, Enter to send, Thinking shown expanded, the app's language, the phone's copy of
+conversations and how many it keeps, Claude Code's own settings) are changed in the phone's settings screen.
 
 ### Environment variables
 
@@ -578,8 +578,13 @@ does the file.
   besides the ids of the sessions the app icon counts, unless "Show tool names" is on for the device: then also the tool
   or file name, or the text of a notification Claude sends.
 - **The phone's copy.** So that recent conversations can be read while the machine is off or out of reach, the phone
-  keeps the end of the last five it showed in its browser's storage (IndexedDB, 160KB each at most), and the app
-  itself in its service worker's cache. The copy holds what was said and tool calls by name and summary; tool input
+  keeps the end of the last ones it showed in its browser's storage (IndexedDB, 160KB each at most), and the app
+  itself in its service worker's cache. How many it keeps is the phone's setting (Account and security > "Kept
+  automatically", 0 to 20, 5 by default). Up to ten sessions pinned with "Save offline" in the menu a long press opens
+  stay besides them, saved at once and again each time they open (400KB each at most); which ones are pinned, with their
+  titles and folders, is kept in the browser's local storage. Settings > Account and security > "Saved for offline"
+  lists what the phone holds, with each one's size, to remove or unpin one or all. A conversation saved again goes on
+  into what its last copy held before it. The copy holds what was said and tool calls by name and summary; tool input
   and output, diffs, command output, thinking and pictures are not kept. It shows read only, and only as long as the
   phone's login would last without activity (`leaseIdleMinutes` from the last request or message of the phone's that
   the broker took in, less a minute), and with passkeys no longer than the login goes before the next confirmation.
@@ -588,10 +593,10 @@ does the file.
   It is deleted on logout, when that time runs out (also from a screen showing it), when a passkey has to confirm the
   login, at once when the password is changed (on the phone, or with `ccrc passwd` while the phone is connected), and
   otherwise when the phone next reaches the machine and learns that its login ended (`ccrc logout`, a login
-  elsewhere), that the password was changed or that the device is no longer allowed. The phone's settings (Account and
-  security > "Save recent conversations on the phone", on by default) turn it off and delete it. A lost phone that
-  cannot reach the machine shows the copy to whoever unlocks it until the time runs out: run `ccrc logout` on the
-  machine, and rely on the phone's lock.
+  elsewhere), that the password was changed or that the device is no longer allowed. The pins go with it each time.
+  The phone's settings (Account and security > "Save conversations on the phone", on by default) turn it off and
+  delete it. A lost phone that cannot reach the machine shows the copy to whoever unlocks it until the time runs out:
+  run `ccrc logout` on the machine, and rely on the phone's lock.
 
 ### What leaves your machine
 

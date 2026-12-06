@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import type { LangPref } from "./i18n/index.ts";
+import { COPY_SESSIONS } from "./offlineCopy.ts";
 
 // Preferences of this browser, kept in localStorage.
 export interface Prefs {
@@ -7,6 +8,8 @@ export interface Prefs {
   enterToSend: boolean;
   // The end of the last conversations shown stays on this browser, to read while the laptop cannot be reached.
   keepCopies: boolean;
+  // How many of the last conversations shown stay, besides the pinned ones (0 to COPY_SESSIONS_MAX).
+  copySessions: number;
   // Thinking shows open from the start, as it streams too; a box opened or closed by hand keeps that.
   thinkingOpen: boolean;
   // The language of the app, here and on the login screen.
@@ -14,7 +17,7 @@ export interface Prefs {
 }
 
 const KEY = "ccrc.prefs";
-const DEFAULTS: Prefs = { enterToSend: false, keepCopies: true, thinkingOpen: false, lang: "auto" };
+const DEFAULTS: Prefs = { enterToSend: false, keepCopies: true, copySessions: COPY_SESSIONS, thinkingOpen: false, lang: "auto" };
 const listeners = new Set<() => void>();
 
 function load(): Prefs {
