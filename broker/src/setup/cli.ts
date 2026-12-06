@@ -4,7 +4,7 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 import { Doctor } from "../doctor.ts";
 import { brokerVersion, isInstalled, readInstallInfo } from "../install.ts";
-import { paths } from "../paths.ts";
+import { paths, tempPaths } from "../paths.ts";
 import { inBrokerService } from "../service-cgroup.ts";
 import { tempAvailability } from "../sessions/temp-session.ts";
 import { SetupUsageError, runSetup, type Ctx, type SetupOptions, type Where } from "./engine.ts";
@@ -81,6 +81,7 @@ export function where(): Where {
     path: process.env.PATH || "/usr/local/bin:/usr/bin:/bin",
     keepEnv: Object.fromEntries(KEPT_ENV.flatMap((k) => (process.env[k] ? [[k, process.env[k]!]] : []))),
     version: brokerVersion(),
+    tempDirs: [tempPaths.memory, tempPaths.disk],
   };
 }
 

@@ -98,6 +98,7 @@ const READ_ONLY = [
   /auth status --json$/,
   /^systemctl --user is-(enabled|active) ccrc\.service$/,
   /^loginctl show-user \S+ --property=Linger --value$/,
+  /^bwrap --ro-bind \/ \/ --unshare-user --unshare-pid --unshare-net true$/,
 ];
 
 interface Machine {
@@ -199,6 +200,7 @@ function machine(world: World, o: { extension?: boolean; vscode?: boolean } = {}
         return ok();
       }
       if (cmd === "qrencode") return ok("[QR]\n");
+      if (cmd === "bwrap") return ok();
       if (line === "ssh-keygen -Y find-principals -f /dev/null -s /dev/null") {
         if (!world.sshKeygen) return fail("spawn ssh-keygen ENOENT", 127);
         return world.oldOpenSsh ? fail("unknown option -- Y\nusage: ssh-keygen [-q] [-b bits] [-t dsa | ecdsa | ed25519 | rsa]\n") : fail("Couldn't parse signature: missing header\n", 255);

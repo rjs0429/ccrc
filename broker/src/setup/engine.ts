@@ -46,6 +46,8 @@ export interface Where {
   // Environment the service keeps, such as CCRC_CONFIG_DIR.
   keepEnv: Record<string, string>;
   version?: string;
+  // The roots temporary sessions live under, in memory and on disk.
+  tempDirs?: string[];
 }
 
 export interface DoctorPort {
