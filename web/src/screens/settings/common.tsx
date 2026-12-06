@@ -19,7 +19,7 @@ export function ListRow({
   wrap,
   ...marks
 }: { lead?: ReactNode; title: ReactNode; detail?: string; action: string; onAction: () => void; danger?: boolean; wrap?: boolean; [mark: `data-${string}`]: string | undefined }) {
-  const cut = wrap ? "" : " truncate";
+  const cut = wrap ? " break-words" : " truncate";
   return (
     <div className="flex items-center gap-3 border-b border-line px-3.5 py-2.5 last:border-0" {...marks}>
       {lead}

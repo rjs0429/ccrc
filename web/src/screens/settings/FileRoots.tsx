@@ -157,6 +157,7 @@ export function FileRootsSection({ again = 0 }: { again?: number }) {
               lead={<Icon.folder className="size-5 shrink-0 text-muted" />}
               title={baseName(r.path ?? r.entry)}
               detail={detail(r)}
+              wrap={Boolean(r.unused || r.missing)}
               action={t("빼기")}
               onAction={() => void remove(r)}
             />
