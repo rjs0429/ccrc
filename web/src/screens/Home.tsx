@@ -271,10 +271,18 @@ function FolderRow({ g, onOpen, onActions }: { g: FolderGroup; onOpen: () => voi
   return g.hidden ? <Undo row={row} label={t("보이기")} onClick={() => setFolderHidden(g.cwd, false)} /> : row;
 }
 
-// The foot of the list, where what is hidden is kept; a dot tells of an unread session among them.
+// The foot of the list, where what is hidden is kept; a dot tells of an unread session among them. The view it opens
+// starts at its top, its chip and hidden folders in sight.
 function HiddenFoot({ n, unread, onOpen }: { n: number; unread: boolean; onOpen: () => void }) {
   return (
-    <button onClick={onOpen} className="flex min-h-11 w-full items-center justify-center gap-1.5 py-4 text-sm text-muted" data-hidden-foot>
+    <button
+      onClick={(e) => {
+        e.currentTarget.closest("main")?.scrollTo({ top: 0 });
+        onOpen();
+      }}
+      className="flex min-h-11 w-full items-center justify-center gap-1.5 py-4 text-sm text-muted"
+      data-hidden-foot
+    >
       <Icon.eyeOff className="size-4" />
       {t("숨김 {n}", { n })}
       {unread && <span className="size-2 rounded-full bg-accent" data-hidden-unread />}
