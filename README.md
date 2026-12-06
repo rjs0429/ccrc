@@ -480,6 +480,7 @@ while setup runs, setup writes it into the service unit too.
 | `~/.local/state/ccrc/update-check.json` | The last new-release check |
 | `~/.local/state/ccrc/install.log`, `wrapper.log` | Logs of `install.sh` and the wrapper (no conversation content); past 1 MB `wrapper.log` moves to `wrapper.log.1` |
 | `~/.local/state/ccrc/uploads/` | Phone attachments, kept 24 hours |
+| `~/.local/state/ccrc/settings-history.jsonl`, `settings-seen.json` | Settings history: each change of the Claude Code settings the phone shows, of the ccrc settings it sets (file folders, the VS Code switches) and of passkeys, from which device or found made on the laptop, with the values before and after. No `env` values or other keys; passkeys by device name only. The newest 300 within 180 days are kept. `settings-seen.json` holds the values last seen, to tell the laptop's changes |
 | `~/.local/state/ccrc/*.json`, `turns/`, `cli/`, `doctor/` | Working state: archived, unread, muted and hidden sessions, hidden and muted folders, sessions brought back from VS Code's archive, recent remote activity, start settings, model and context window lists, the last compatibility check, cut-off turns |
 | `$XDG_RUNTIME_DIR/ccrc/link.sock` | Wrapper and broker socket |
 
@@ -489,7 +490,10 @@ or revoking the API key, also delete the update and rollback backups that still 
 (`~/.local/state/ccrc/backup/update-*`, `rollback-*`). Editing Claude Code's settings from the phone saves each change
 at once and backs the file up next to it as `settings.json.ccrc-<time>.bak`, once per ten minutes of editing: the copy
 from before ccrc first changed the file stays, and so do the last ten. ccrc's file viewer treats them as secret, as it
-does the file.
+does the file. A setting changed from the phone shows what it was and what it is now in its row, with Undo, until you
+leave the screen; the history button at the top of the screen lists earlier changes, those made on the laptop too, each
+to undo, and can bring the screen's keys back to the first backup. An undo never overwrites a value changed since
+elsewhere: it says so and leaves it.
 
 ## Security model
 

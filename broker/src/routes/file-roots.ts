@@ -93,10 +93,14 @@ export async function registerFileRoots(app: FastifyInstance, d: RouteDeps): Pro
     const { add, remove } = req.body ?? {};
     const entry = add ?? remove;
     if ((add === undefined) === (remove === undefined) || typeof entry !== "string" || !entry || entry.length > ENTRY_MAX) return reply.code(400).send({ error: "invalid" });
+    let before: string[] = [];
+    const recorded = (after: string[]) => d.changes.record("ccrc", req.device, [{ key: "fileRoots", before, after }]);
     try {
+      d.changes.lookCcrc();
       if (typeof remove === "string") {
         const target = fileRootPath(remove);
         const kept = write(req, reply, (list) => {
+          before = list;
           const left = list.filter((e) => e !== remove && (!target || fileRootPath(e) !== target));
           if (left.length === list.length) throw new Unchanged("not_listed");
           return left;
@@ -104,7 +108,7 @@ export async function registerFileRoots(app: FastifyInstance, d: RouteDeps): Pro
         if (!Array.isArray(kept)) return kept;
         d.manager.setFileRoots(kept);
         d.audit.log("file_root_removed", { device: req.device, path: logged(target ?? remove) });
-        return await listed(req);
+        return { ...(await listed(req)), entries: recorded(kept) };
       }
       const written = writtenRefusal(entry);
       if (written) return refuse(req, reply, entry, written);
@@ -113,13 +117,14 @@ export async function registerFileRoots(app: FastifyInstance, d: RouteDeps): Pro
       const checked = newRootCheck(entry);
       if ("refused" in checked) return refuse(req, reply, entry, checked.refused);
       const list = write(req, reply, (current) => {
+        before = current;
         if (current.some((e) => fileRootPath(e) === checked.path)) throw new Unchanged("already");
         return [...current, fileRootEntry(checked.path)];
       });
       if (!Array.isArray(list)) return list;
       d.manager.setFileRoots(list);
       d.audit.log("file_root_added", { device: req.device, path: logged(checked.path) });
-      return await listed(req);
+      return { ...(await listed(req)), entries: recorded(list) };
     } catch (e) {
       if (!(e instanceof Unchanged)) throw e;
       if (e.reason === "not_listed") return reply.code(404).send({ error: "not_listed" });

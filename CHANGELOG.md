@@ -46,6 +46,19 @@ your version and the new one, and the lines under "Breaking" separately.
   into what its last copy held before it, so opening it with less loaded no longer shortens its copy. The pins go with
   the copy on logout, a password set again or the copy's time running out. The switch is now named "Save conversations
   on the phone".
+- Undo where the change was made. A setting changed in the phone's settings (Claude Code, notifications and input,
+  language, the VS Code switches, file folders, passkeys) shows "✓ before → after · Undo" under its row until you
+  leave the screen or change it again, and a failed save shows in red there. Archiving, hiding or muting a session or
+  a folder from the home list leaves its row in place with "Archived · Undo" and the like. The success toasts are gone;
+  toasts now tell of failures and of results off the screen. The history button at the top of the Claude Code, the
+  notifications and input, and the account and security settings lists earlier changes, the laptop's own edits as
+  "Changed on the laptop", each with Undo while nothing has changed it since; the Claude Code list can bring its keys
+  back to the first backup. An undo is a change too, kept and undone in turn. An undo that would overwrite a value
+  changed elsewhere meanwhile leaves it and says so in a band under the header. Putting back a removed file folder asks
+  a remote device for a recent passkey, as adding one does, and brings back every entry the removal took; a removed
+  passkey comes back from the same login within ten minutes, and undoing a registration removes the passkey, with the
+  password. The changes are kept in `settings-history.jsonl` in the state folder (values before and after of those
+  keys only, no `env` values; passkeys by device name), the newest 300 within 180 days.
 
 ### Changed
 

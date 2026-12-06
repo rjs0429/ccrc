@@ -73,9 +73,28 @@ interface Loaded {
   raw: string;
   exists: boolean;
   mode: number;
+  mtimeMs?: number;
   hash: string;
   data?: Obj;
   problem?: "not_json" | "not_object";
+}
+
+// A key a write changed, with its value before and after (undefined: not set).
+export interface KeyChange {
+  key: string;
+  before: unknown;
+  after: unknown;
+}
+
+// The keys the screen edits that a settings object holds, model Effort keys included.
+function shownValues(data: Obj): Obj {
+  const values: Obj = {};
+  const models = isObject(data.modelSettings) ? Object.keys(data.modelSettings).filter(isModelName) : [];
+  for (const f of [...CLAUDE_SETTING_FIELDS, ...models.map((m) => settingField(modelEffortKey(m))!)]) {
+    const v = getKey(data, f.key);
+    if (v !== undefined) values[f.key] = v;
+  }
+  return values;
 }
 
 export function claudeSettingsFile(): string {
@@ -175,9 +194,16 @@ export class ClaudeSettings {
     return this.view(this.load());
   }
 
-  // Applies the changes ({key: value, or null to remove}) when the file still has the hash they were
-  // made against, and returns the keys that changed.
-  update(changes: unknown, baseHash: unknown, now = Date.now()): { view: ClaudeSettingsView; changed: string[] } {
+  // The view and when the file last changed.
+  readDated(): { view: ClaudeSettingsView; at?: number } {
+    const l = this.load();
+    return { view: this.view(l), at: l.mtimeMs };
+  }
+
+  // Applies the changes ({key: value, or null to remove}) when the file still has the hash they were made against, and
+  // returns the keys that changed. `restore` names keys set back to a value the file held before, which need not fit
+  // the screen's choices.
+  update(changes: unknown, baseHash: unknown, now = Date.now(), restore: ReadonlySet<string> = new Set()): { view: ClaudeSettingsView; changed: string[]; changes: KeyChange[] } {
     if (!isObject(changes) || typeof baseHash !== "string") throw new SettingsError(400, "invalid");
     const keys = Object.keys(changes);
     if (!keys.length) throw new SettingsError(400, "invalid");
@@ -186,27 +212,64 @@ export class ClaudeSettings {
     if (cur.hash !== baseHash) throw new SettingsError(409, "changed");
     if (!cur.data) throw new SettingsError(422, cur.problem ?? "not_json");
     const next = structuredClone(cur.data);
-    const changed: string[] = [];
+    const made: KeyChange[] = [];
     for (const key of keys) {
       const before = getKey(cur.data, key);
-      const value = checkValue(settingField(key)!, changes[key], before);
+      const value = restore.has(key) ? (changes[key] ?? undefined) : checkValue(settingField(key)!, changes[key], before);
       if (JSON.stringify(value) === JSON.stringify(before)) continue;
       setKey(next, key, value);
-      changed.push(key);
+      made.push({ key, before, after: value });
     }
-    if (!changed.length) return { view: this.view(cur), changed };
+    const changed = made.map((c) => c.key);
+    if (!made.length) return { view: this.view(cur), changed, changes: made };
     this.write(cur, next, now);
-    return { view: this.read(), changed };
+    return { view: this.read(), changed, changes: made };
+  }
+
+  // The oldest backup, the file as it was before ccrc first changed it: when it was made and the screen's keys in it.
+  firstBackup(): { at: number; values: Obj } | { at: number; problem: "not_json" | "not_object" } | undefined {
+    const dir = path.dirname(this.file);
+    const prefix = `${path.basename(this.file)}.ccrc-`;
+    let names: string[];
+    try {
+      names = fs.readdirSync(dir).filter((n) => n.startsWith(prefix) && BACKUP_STAMP.test(n));
+    } catch {
+      return undefined;
+    }
+    const first = names.sort()[0];
+    if (!first) return undefined;
+    const at = stampTime(first)!;
+    const raw = fs.readFileSync(path.join(dir, first), "utf8");
+    if (!raw.trim()) return { at, values: {} };
+    try {
+      const v: unknown = JSON.parse(raw);
+      return isObject(v) ? { at, values: shownValues(v) } : { at, problem: "not_object" };
+    } catch {
+      return { at, problem: "not_json" };
+    }
+  }
+
+  // How many backups lie beside the file.
+  backupCount(): number {
+    const prefix = `${path.basename(this.file)}.ccrc-`;
+    try {
+      return fs.readdirSync(path.dirname(this.file)).filter((n) => n.startsWith(prefix) && BACKUP_STAMP.test(n)).length;
+    } catch {
+      return 0;
+    }
   }
 
   private load(): Loaded {
     let raw = "";
     let exists = true;
     let mode = 0o600;
+    let mtimeMs: number | undefined;
     try {
       const fd = fs.openSync(this.file, "r");
       try {
-        mode = fs.fstatSync(fd).mode & 0o777;
+        const st = fs.fstatSync(fd);
+        mode = st.mode & 0o777;
+        mtimeMs = st.mtimeMs;
         raw = fs.readFileSync(fd, "utf8");
       } finally {
         fs.closeSync(fd);
@@ -216,28 +279,26 @@ export class ClaudeSettings {
       exists = false;
     }
     const hash = createHash("sha256").update(raw).digest("hex");
-    if (!raw.trim()) return { raw, exists, mode, hash, data: {} };
+    const base = { raw, exists, mode, mtimeMs, hash };
+    if (!raw.trim()) return { ...base, data: {} };
     try {
       const v: unknown = JSON.parse(raw);
-      return isObject(v) ? { raw, exists, mode, hash, data: v } : { raw, exists, mode, hash, problem: "not_object" };
+      return isObject(v) ? { ...base, data: v } : { ...base, problem: "not_object" };
     } catch {
-      return { raw, exists, mode, hash, problem: "not_json" };
+      return { ...base, problem: "not_json" };
     }
   }
 
   private view(l: Loaded): ClaudeSettingsView {
     const base = { path: this.file, exists: l.exists, hash: l.hash };
     if (!l.data) return { ...base, problem: l.problem, values: {}, rest: {}, notes: [] };
-    const values: Obj = {};
+    const values = shownValues(l.data);
     const notes: { key: string; reason: SettingNoteReason }[] = [];
     const rest = structuredClone(l.data);
-    const models = isObject(l.data.modelSettings) ? Object.keys(l.data.modelSettings).filter(isModelName) : [];
-    for (const f of [...CLAUDE_SETTING_FIELDS, ...models.map((m) => settingField(modelEffortKey(m))!)]) {
-      const v = getKey(l.data, f.key);
-      if (v === undefined) continue;
-      values[f.key] = v;
-      if (f.kind !== "rules" && f.kind !== "dirs" && !fits(f, v)) notes.push({ key: f.key, reason: "value" });
-      setKey(rest, f.key, undefined);
+    for (const [key, v] of Object.entries(values)) {
+      const f = settingField(key)!;
+      if (f.kind !== "rules" && f.kind !== "dirs" && !fits(f, v)) notes.push({ key, reason: "value" });
+      setKey(rest, key, undefined);
     }
     for (const key of Object.keys(rest)) {
       if (COMMAND_KEYS.has(key)) notes.push({ key, reason: "command" });

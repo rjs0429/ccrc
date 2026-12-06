@@ -180,8 +180,8 @@ test("the file is read again when another process changes it, and a passkey can 
   assert.equal(other.find(p.id.slice(0, 6))?.id, p.id);
   assert.equal(other.find(""), undefined);
   await new Promise((r) => setTimeout(r, 20));
-  assert.equal(other.remove(p.id), true);
-  assert.equal(other.remove(p.id), false);
+  assert.equal(other.remove(p.id)?.id, p.id);
+  assert.equal(other.remove(p.id), undefined);
   assert.deepEqual(keys.list(), []);
 });
 
@@ -196,7 +196,7 @@ test("the watch tells when a first passkey comes or the last one goes, also by a
   registered(keys);
   assert.equal(look(), false, "a second one");
   await new Promise((r) => setTimeout(r, 20));
-  assert.equal(new Passkeys(file).remove(first.id), true);
+  assert.equal(new Passkeys(file).remove(first.id)?.id, first.id);
   assert.equal(look(), false, "one of two removed, as `ccrc passkey remove`");
   await new Promise((r) => setTimeout(r, 20));
   assert.equal(new Passkeys(file).reset(), 1);

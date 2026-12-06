@@ -9,7 +9,7 @@ import fastifyStatic from "@fastify/static";
 import type { Audit } from "./audit.ts";
 import { checkCredentials, setCredentials } from "./auth.ts";
 import { setConfigKey } from "./config.ts";
-import type { ClaudeSettings } from "./claude-settings.ts";
+import { ClaudeSettings } from "./claude-settings.ts";
 import { DeviceGate } from "./devices.ts";
 import type { Doctor } from "./doctor.ts";
 import type { UpdateCheck } from "./update-check.ts";
@@ -27,9 +27,11 @@ import { registerHealth } from "./routes/health.ts";
 import { registerPasskeys } from "./routes/passkeys.ts";
 import { registerPush } from "./routes/push.ts";
 import { registerSearch } from "./routes/search.ts";
+import { SettingsChanges, registerSettingsHistory } from "./routes/settings-history.ts";
 import { registerUploads } from "./routes/upload.ts";
 import type { SessionManager } from "./sessions/manager.ts";
 import type { SessionSearch } from "./sessions/search.ts";
+import type { SettingsHistory } from "./settings-history.ts";
 import type { Store } from "./store.ts";
 import type { Uploads } from "./uploads.ts";
 
@@ -75,6 +77,8 @@ export interface ServerDeps {
   version?: () => string | undefined;
   // The phones' passkeys; without them no login waits for one.
   passkeys?: Passkeys;
+  // Where settings changes are kept to be undone; without it none are.
+  history?: SettingsHistory;
 }
 
 
@@ -290,11 +294,14 @@ export async function buildServer(d: ServerDeps) {
 
   // The config keys the phone sets: whether sessions VS Code archived count as archived in the list, and whether a turn
   // VS Code left goes on in the broker.
+  const claudeSettings = d.claudeSettings ?? new ClaudeSettings();
+  const changes = new SettingsChanges({ ...d, claudeSettings, requireAuth });
   const switches = { vscodeArchive: "/api/options/vscode-archive", continueAfterVscode: "/api/options/continue-after-vscode" } as const;
   for (const [key, url] of Object.entries(switches) as [keyof typeof switches, string][]) {
     app.post<{ Body: { on?: unknown } }>(url, { preHandler: requireAuth }, async (req, reply) => {
       const on = req.body?.on;
       if (typeof on !== "boolean") return reply.code(400).send({ error: "invalid" });
+      const before = changes.lookCcrc()[key];
       try {
         setConfigKey(key, on);
       } catch (e) {
@@ -304,15 +311,17 @@ export async function buildServer(d: ServerDeps) {
       if (key === "vscodeArchive") d.manager.setVscodeArchive(on);
       else d.manager.setContinueAfterVscode(on);
       d.audit.log("config", { device: req.device, key, value: on });
-      return { [key]: on };
+      const [entry] = changes.record("ccrc", req.device, before === on ? [] : [{ key, before, after: on }]);
+      return { [key]: on, ...(entry ? { entry } : {}) };
     });
   }
 
-  const routes = { ...d, requireAuth };
+  const routes = { ...d, claudeSettings, requireAuth, changes };
   if (d.passkeys) await registerPasskeys(app, { ...routes, passkeys: d.passkeys, requireLogin });
   await registerUploads(app, routes);
   await registerPush(app, routes);
   await registerClaudeSettings(app, routes);
+  await registerSettingsHistory(app, routes);
   await registerAudit(app, routes);
   await registerHealth(app, routes);
   await registerFiles(app, routes);

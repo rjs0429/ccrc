@@ -314,10 +314,11 @@ setup 이 돌 때 `CCRC_CONFIG_DIR`, `CCRC_STATE_DIR`, `CCRC_DATA_DIR`, `CLAUDE_
 | `~/.local/state/ccrc/update-check.json` | 마지막 새 릴리스 확인 |
 | `~/.local/state/ccrc/install.log`, `wrapper.log` | `install.sh` 와 래퍼의 로그(대화 내용은 없다). `wrapper.log` 는 1MB 를 넘으면 `wrapper.log.1` 로 옮긴다 |
 | `~/.local/state/ccrc/uploads/` | 휴대폰 첨부. 24시간 둔다 |
+| `~/.local/state/ccrc/settings-history.jsonl`, `settings-seen.json` | 설정 변경 기록: 휴대폰이 보이는 Claude Code 설정, 휴대폰이 바꾸는 ccrc 설정(파일 열 폴더, VS Code 스위치), 패스키가 바뀔 때마다 어느 기기에서 바꿨는지(노트북에서 바뀐 것은 그렇다고), 전 값과 후 값. `env` 값과 다른 키는 남기지 않고, 패스키는 기기 이름만 남긴다. 180일 안의 가장 새 300개를 둔다. `settings-seen.json` 은 노트북에서 바뀐 것을 가리려고 마지막으로 본 값을 둔다 |
 | `~/.local/state/ccrc/*.json`, `turns/`, `cli/`, `doctor/` | 작업 상태: 보관한 세션, 읽지 않은 세션, 알림을 끈 세션, 숨긴 세션과 폴더, 알림을 끈 폴더, VS Code 보관에서 꺼낸 세션, 최근 원격 활동, 시작 설정, 모델과 context window 목록, 마지막 호환성 점검, 끊긴 턴 |
 | `$XDG_RUNTIME_DIR/ccrc/link.sock` | 래퍼와 브로커의 소켓 |
 
-설정 폴더와 상태 폴더(`~/.config/ccrc`, `~/.local/state/ccrc`)는 나만 열 수 있고(0700) 그 안의 파일은 0600 이다. 설치 폴더(`~/.local/share/ccrc`)에는 코드와 Node.js 가 있고 권한은 여느 폴더와 같다. API 키를 바꾸거나 폐기했다면, 옛 키가 아직 든 업데이트·되돌리기 백업(`~/.local/state/ccrc/backup/update-*`, `rollback-*`)도 지운다. 휴대폰에서 Claude Code 설정을 고치면 바꿀 때마다 바로 저장하고, 고치는 10분마다 한 번 파일 옆에 `settings.json.ccrc-<time>.bak` 으로 백업한다. ccrc 가 처음 파일을 바꾸기 전의 사본과 마지막 10개가 남는다. ccrc 파일 뷰어는 이 백업을 원본 파일처럼 비밀 파일로 다룬다.
+설정 폴더와 상태 폴더(`~/.config/ccrc`, `~/.local/state/ccrc`)는 나만 열 수 있고(0700) 그 안의 파일은 0600 이다. 설치 폴더(`~/.local/share/ccrc`)에는 코드와 Node.js 가 있고 권한은 여느 폴더와 같다. API 키를 바꾸거나 폐기했다면, 옛 키가 아직 든 업데이트·되돌리기 백업(`~/.local/state/ccrc/backup/update-*`, `rollback-*`)도 지운다. 휴대폰에서 Claude Code 설정을 고치면 바꿀 때마다 바로 저장하고, 고치는 10분마다 한 번 파일 옆에 `settings.json.ccrc-<time>.bak` 으로 백업한다. ccrc 가 처음 파일을 바꾸기 전의 사본과 마지막 10개가 남는다. ccrc 파일 뷰어는 이 백업을 원본 파일처럼 비밀 파일로 다룬다. 휴대폰에서 바꾼 설정은 화면을 떠날 때까지 그 행에 전 값과 후 값, 되돌리기 단추가 남는다. 화면 위 기록 단추는 노트북에서 바뀐 것까지 지난 변경을 보이고 줄마다 되돌리며, 화면의 키를 처음 백업으로 되돌릴 수도 있다. 되돌리기는 그사이 다른 곳에서 바뀐 값을 덮지 않고 그렇다고 알린다.
 
 ## 보안 모델
 

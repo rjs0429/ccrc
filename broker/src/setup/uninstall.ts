@@ -77,6 +77,8 @@ const OWN: Record<Kind, { names: string[]; patterns: RegExp[] }> = {
       "hidden.json",
       "hidden-folders.json",
       "muted-folders.json",
+      "settings-history.jsonl",
+      "settings-seen.json",
       "models.json",
       "update-check.json",
       "install.log",
@@ -84,7 +86,7 @@ const OWN: Record<Kind, { names: string[]; patterns: RegExp[] }> = {
       "wrapper.log.1",
       "link.sock",
     ],
-    patterns: [/^[a-z-]+\.json\.\d+\.tmp$/],
+    patterns: [/^[a-z-]+\.jsonl?\.\d+\.tmp$/],
   },
 };
 
