@@ -396,6 +396,19 @@ export function Home() {
     if (sessions && filter === "hidden" && !hiddenHere.length) setFilter("all");
   }, [sessions, filter, hiddenHere.length]);
 
+  // The chosen view's chip is scrolled into sight: the archived and hidden ones stand at the row's end, past a narrow screen.
+  const chipRow = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const row = chipRow.current;
+    const chip = row?.querySelector("[aria-pressed='true']");
+    if (!row || !chip) return;
+    const pad = parseFloat(getComputedStyle(row).paddingLeft) || 0;
+    const r = row.getBoundingClientRect();
+    const c = chip.getBoundingClientRect();
+    if (c.right > r.right - pad) row.scrollLeft += c.right - r.right + pad;
+    else if (c.left < r.left + pad) row.scrollLeft -= r.left + pad - c.left;
+  }, [filter, tab, searching, !sessions]);
+
   const openFolder = (g: FolderGroup) => {
     setFolder(g.cwd);
     if (!g.count && (filter === "all" || filter === "hidden")) setFilter("archived");
@@ -500,7 +513,7 @@ export function Home() {
 
         {sessions && !searching && tab === "sessions" && (
           <>
-            <div className={CHIPS}>
+            <div ref={chipRow} className={CHIPS}>
               {(
                 [
                   ["all", t("전체")],
@@ -514,6 +527,7 @@ export function Home() {
                 <button
                   key={f}
                   onClick={() => setFilter(f)}
+                  aria-pressed={filter === f}
                   className={`shrink-0 rounded-full border px-3 py-1 text-[13px] ${filter === f ? "border-accent bg-accent-soft" : "border-line text-muted"}`}
                 >
                   {label}
