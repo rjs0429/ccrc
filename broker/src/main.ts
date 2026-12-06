@@ -95,7 +95,7 @@ async function serve(): Promise<void> {
   for (const r of retagTranscripts()) console.log(`ccrc: ${r.file} now lists in VS Code (original in ${r.backup})`);
   const manager = new SessionManager(config, audit);
   manager.pruneArchived();
-  manager.loadTemps();
+  await manager.loadTemps();
   audit.bare = (sessionId) => manager.isTemp(sessionId);
   logUnusedFileRoots(config.fileRoots ?? []);
   const uploads = new Uploads(path.join(paths.stateDir, "uploads"));
@@ -106,7 +106,7 @@ async function serve(): Promise<void> {
   manager.remoteReachable = () => hub.connected || push.reaches(leases.current()?.device);
   manager.remoteWatching = () => hub.connected;
   manager.holdLang = () => push.lang(leases.current()?.device) ?? envLang(process.env);
-  const doctor = new Doctor({ brokerCli: () => manager.cli.peek(), temp: () => manager.tempAvailable() });
+  const doctor = new Doctor({ brokerCli: () => manager.cli.peek(), temp: () => manager.tempAvailable(true) });
   doctor.start();
   const updates = new UpdateCheck({
     config,

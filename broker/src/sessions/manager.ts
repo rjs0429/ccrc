@@ -60,7 +60,7 @@ import { exportMarkdown, timeZone } from "./export.ts";
 import { additionalDirectories } from "./file-read.ts";
 import { searchFiles } from "./files.ts";
 import { brokerChanges, claudeChanges } from "./git-changes.ts";
-import { forkPoint, lastCwd, loadHistory, projectDirName, transcriptPath, turnPoint } from "./history.ts";
+import { forkPoint, lastCwd, loadHistory, projectDirName, transcriptPath, transcriptTitle, turnPoint } from "./history.ts";
 import { inboxInfo, inboxLine, inboxToken, inboundSetting, lastPermissionMode, postToInbox, usableSocket } from "./inbox.ts";
 import { liveProcesses, type LiveProcess } from "./live.ts";
 import { fastEnded, modelCaps } from "./model-caps.ts";
@@ -82,7 +82,7 @@ import { WrappedSession } from "./wrapped.ts";
 import { claudeSignInDir, tempPaths } from "../paths.ts";
 import { isSecretPath } from "./secret-paths.ts";
 import { applyLayer, copyOut, layerChanges, layerDiff, layerPatch, listFiles, safeRelative, type Layer } from "./temp-layers.ts";
-import { TempError, TempSessions, tempRules, type TempEntry } from "./temp-session.ts";
+import { TempError, TempSessions, freeBytes, gitHiddenFolders, tempRules, type TempEntry } from "./temp-session.ts";
 
 const CATALOG_MS = 3000;
 // The error a start the brokerSessions setting refuses fails with, alone when the setting is "off".
@@ -133,7 +133,13 @@ const TEMP_WATCH_MS = 15_000;
 const TEMP_START_MS = 60_000;
 // What a temporary session does not do: nothing of it goes to a store, a copy or another program.
 const TEMP_REFUSED = new Set<CallOp>(["archive", "hide", "mute", "fork", "export", "worktree_remove", "inbox_send"]);
+// What only its running Claude Code answers for it: once stopped, the broker would read the original folders instead.
+const TEMP_RUNNING_ONLY = new Set<CallOp>(["git_changes", "agent_changes"]);
+// What takes files out of it, only once nothing of the session runs.
+const TEMP_TAKES = new Set<CallOp>(["temp_copy", "temp_changes", "temp_diff", "temp_apply", "temp_patch"]);
 const TEMP_COPY_MAX = 500;
+// The free space under which a place counts as full for the temporary sessions in it.
+const TEMP_FREE_LEAST = 64 * 1024 * 1024;
 
 export interface ManagerTiming {
   handoffTurnMs: number;
@@ -270,6 +276,8 @@ export class SessionManager extends EventEmitter {
   // Temporary sessions, kept out of every store above: their marks live with them and go with their folders.
   private temps = new TempSessions();
   private tempWatch: NodeJS.Timeout;
+  private tempTitles = new Map<string, { at: number; title: string }>();
+  private tempMeasuring = new Set<string>();
   private hiddenFolders = new ArchiveStore(path.join(paths.stateDir, "hidden-folders.json"), Date.now, path.isAbsolute);
   private mutedFolders = new ArchiveStore(path.join(paths.stateDir, "muted-folders.json"), Date.now, path.isAbsolute);
   private claudePush = false;
@@ -502,7 +510,7 @@ export class SessionManager extends EventEmitter {
       out.push(summary(s));
     }
     for (const o of out) Object.assign(o, this.placeMarks(o));
-    this.tempListed(out);
+    await this.tempListed(out);
     return out.sort((a, b) => b.lastModified - a.lastModified);
   }
 
@@ -1085,8 +1093,9 @@ export class SessionManager extends EventEmitter {
     if (this.claiming.has(sessionId)) throw Error("session is opening in VS Code");
     const running = await this.running(sessionId);
     if (running) return this.renameRunning(running, title);
-    const info = await this.info(sessionId);
-    const file = info?.cwd ? transcriptPath(sessionId, info.cwd) : undefined;
+    const temp = this.temps.get(sessionId);
+    const cwd = temp ? temp.cwd : (await this.info(sessionId))?.cwd;
+    const file = cwd ? transcriptPath(sessionId, cwd) : undefined;
     if (!file) throw Error("unknown session");
     // Checked again after the last wait, then written without one, so no start here comes in between.
     const now = this.controlled(sessionId);
@@ -1241,6 +1250,7 @@ export class SessionManager extends EventEmitter {
   // The web client's requests about one session (CallMap in protocol.ts); progress hears how a long one goes.
   async call(sessionId: string, op: CallOp, args: Record<string, unknown>, progress?: (p: SideProgress) => void): Promise<unknown> {
     if (op.startsWith("temp_") || (this.temps.has(sessionId) && (TEMP_REFUSED.has(op) || op === "mark_unread"))) return this.tempCall(sessionId, op, args);
+    if (this.temps.has(sessionId) && TEMP_RUNNING_ONLY.has(op) && !this.liveSession(sessionId)) throw Error("not for a temporary session that is not running");
     switch (op) {
       case "files":
         return searchFiles(await this.cwdOf(sessionId), typeof args.query === "string" ? args.query : "");
@@ -1497,6 +1507,7 @@ export class SessionManager extends EventEmitter {
 
   // The conversation as Claude Code keeps it in the transcript, whether a process runs it or not.
   async exportConversation(sessionId: string, args: Record<string, unknown>): Promise<ExportInfo> {
+    if (this.temps.has(sessionId)) throw Error("not for a temporary session");
     const cwd = await this.cwdOf(sessionId);
     const items = await loadHistory(sessionId, cwd);
     if (!items.length) throw Error("nothing to export");
@@ -1506,10 +1517,14 @@ export class SessionManager extends EventEmitter {
   }
 
   // What reading a linked file needs: the folder the session started in, the one it last worked in,
-  // its running Claude Code process if there is one, and the file roots every session may read.
-  async fileAccess(sessionId: string): Promise<{ start: string; latest?: string; session?: SessionCore; fileRoots: string[] }> {
+  // its running Claude Code process if there is one, and the file roots every session may read. A temporary session
+  // reads only its own folders and those it was given, and once stopped its tried-out folders as their layers show them.
+  async fileAccess(sessionId: string): Promise<{ start: string; latest?: string; session?: SessionCore; fileRoots: string[]; own?: string[]; layers?: Layer[] }> {
     const temp = this.temps.get(sessionId);
-    if (temp) return { start: temp.cwd, session: this.liveSession(sessionId), fileRoots: [temp.work, ...temp.rules.folders.map((f) => f.path)] };
+    if (temp) {
+      const session = this.liveSession(sessionId);
+      return { start: temp.cwd, session, own: [temp.cwd, ...temp.dirs], fileRoots: [temp.work, ...temp.rules.folders.map((f) => f.path)], ...(session ? {} : { layers: temp.layers }) };
+    }
     const start = await this.cwdOf(sessionId);
     const latest = await lastCwd(sessionId, start);
     return { start, latest: latest !== start ? latest : undefined, session: this.liveSession(sessionId), fileRoots: this.fileRoots() };
@@ -1617,6 +1632,7 @@ export class SessionManager extends EventEmitter {
 
   async closeAll(): Promise<void> {
     clearInterval(this.sweeper);
+    clearInterval(this.tempWatch);
     this.outside.stop();
     for (const id of [...this.left.keys()]) this.cancelLeft(id);
     await Promise.all([...this.owned.values()].map((s) => s.close("shutdown")));
@@ -1998,17 +2014,30 @@ export class SessionManager extends EventEmitter {
     this.outside.soon();
   }
 
-  // Temporary sessions (temp-session.ts). main.ts loads those of this boot once the broker starts.
-  loadTemps(): void {
-    this.temps.load();
+  // Temporary sessions (temp-session.ts). main.ts loads those of this boot once the broker starts, each held again to
+  // the folders a new one may be given, and has whether they can start here measured.
+  async loadTemps(): Promise<void> {
+    const known = await this.knownFolders();
+    this.temps.load((p) => this.tempFolder(p, known));
+    void this.temps.available();
   }
 
   isTemp(sessionId: string): boolean {
     return this.temps.has(sessionId);
   }
 
-  tempAvailable(): TempAvailability {
-    return this.temps.available();
+  tempAvailable(fresh = false): Promise<TempAvailability> {
+    return this.temps.available(fresh);
+  }
+
+  private async knownFolders(): Promise<Set<string>> {
+    return new Set((await this.infos().catch(() => [])).map((i) => i.cwd).filter((c): c is string => Boolean(c)));
+  }
+
+  // Whether a temporary session's Claude Code may still touch its folders: it runs, starts, or has not yet ended.
+  private tempRunning(sessionId: string): boolean {
+    const s = this.owned.get(sessionId);
+    return this.starting.has(sessionId) || Boolean(s && (!s.closed || !s.exited));
   }
 
   // A folder a temporary session may be given, or copy files into: one new sessions may start in or a file root, by its
@@ -2040,13 +2069,14 @@ export class SessionManager extends EventEmitter {
   // leaves nothing behind.
   async createTemp(req: unknown, opts: { model?: string; mode?: PermissionModeName; effort?: EffortName; ultracode?: boolean; fast?: boolean; thinking?: boolean }): Promise<BrokerSession> {
     const env = this.launchEnv();
-    const av = this.temps.available();
+    const av = await this.temps.available();
     if (!av.sandbox) throw Error(`temporary sessions cannot start here: ${av.why?.sandbox ?? ""}`);
-    const known = new Set((await this.infos()).map((i) => i.cwd).filter((c): c is string => Boolean(c)));
+    const known = await this.knownFolders();
     const rules = tempRules(req, (p) => this.tempFolder(p, known));
     if (rules.folders.some((f) => f.mode === "tryout") && !av.tryout) throw Error(`folders cannot be tried out here: ${av.why?.tryout ?? ""}`);
+    const hidden = await gitHiddenFolders(rules);
     const cli = await this.claude();
-    const e = this.temps.make(randomUUID(), rules);
+    const e = this.temps.make(randomUUID(), hidden.length ? { ...rules, gitHidden: hidden } : rules);
     const s = this.startTemp(e, { ...opts, mode: opts.mode ?? "acceptEdits", claudePath: cli.path, env });
     this.logCli(s.id, cli);
     try {
@@ -2100,8 +2130,9 @@ export class SessionManager extends EventEmitter {
     return true;
   }
 
-  // Running ones get their mark; stopped ones of this boot are listed without a process. None is hidden or archived.
-  private tempListed(out: SessionSummary[]): void {
+  // Running ones get their mark; stopped ones of this boot are listed without a process. None is hidden or archived, and
+  // each is named as its own transcript names it.
+  private async tempListed(out: SessionSummary[]): Promise<void> {
     const listed = new Set(out.map((o) => o.id));
     for (const e of this.temps.all()) {
       if (listed.has(e.id)) continue;
@@ -2109,13 +2140,29 @@ export class SessionManager extends EventEmitter {
       const at = file ? fs.statSync(file, { throwIfNoEntry: false })?.mtimeMs : undefined;
       out.push({ id: e.id, title: "", cwd: e.cwd, lastModified: Math.round(at ?? e.createdAt), createdAt: e.createdAt, state: "inactive" });
     }
-    for (const o of out) {
-      const temp = this.temps.mark(o.id);
-      if (!temp) continue;
-      for (const k of ["hidden", "folderHidden", "archived", "vscodeArchived", "folderMissing"] as const) delete o[k];
-      o.temp = temp;
-      if (this.temps.get(o.id)?.unread) o.unread = true;
-    }
+    await Promise.all(
+      out.map(async (o) => {
+        const e = this.temps.get(o.id);
+        const temp = this.temps.mark(o.id);
+        if (!e || !temp) return;
+        for (const k of ["hidden", "folderHidden", "archived", "vscodeArchived", "folderMissing"] as const) delete o[k];
+        o.temp = temp;
+        if (e.unread) o.unread = true;
+        if (!o.title) o.title = await this.tempTitle(e);
+      }),
+    );
+  }
+
+  // A temporary session's name, from its transcript, read again only when the transcript changed.
+  private async tempTitle(e: TempEntry): Promise<string> {
+    const file = transcriptPath(e.id, e.cwd);
+    const at = file ? fs.statSync(file, { throwIfNoEntry: false })?.mtimeMs : undefined;
+    if (!file || at === undefined) return "";
+    const had = this.tempTitles.get(e.id);
+    if (had?.at === at) return had.title;
+    const title = await transcriptTitle(e.id, e.cwd).catch(() => "");
+    this.tempTitles.set(e.id, { at, title });
+    return title;
   }
 
   // Stops the session; erase takes its folder, layers and transcript with it.
@@ -2124,6 +2171,7 @@ export class SessionManager extends EventEmitter {
     if (erase) {
       this.temps.erase(sessionId);
       this.ended.delete(sessionId);
+      this.tempTitles.delete(sessionId);
     }
     this.emit("changed");
     return { erased: erase };
@@ -2143,15 +2191,14 @@ export class SessionManager extends EventEmitter {
       if (!Array.isArray(v) || !v.length || v.length > TEMP_COPY_MAX || v.some((p) => typeof p !== "string")) throw Error("invalid request");
       return v as string[];
     };
+    if (TEMP_TAKES.has(op) && this.tempRunning(sessionId)) throw Error("stop the temporary session first");
     switch (op) {
       case "mark_unread":
         if (typeof args.unread !== "boolean") throw Error("invalid request");
         this.tempUnread(sessionId, args.unread);
         return { unread: args.unread };
-      case "temp_info": {
-        const s = this.owned.get(sessionId);
-        return this.temps.info(e, Boolean(s && !s.closed));
-      }
+      case "temp_info":
+        return this.temps.info(e, Boolean(this.liveSession(sessionId)));
       case "temp_end":
         if (args.erase !== undefined && typeof args.erase !== "boolean") throw Error("invalid request");
         return this.endTemp(sessionId, args.erase ?? e.rules.erase === "end");
@@ -2159,21 +2206,23 @@ export class SessionManager extends EventEmitter {
         return listFiles(e.work);
       case "temp_copy": {
         if (typeof args.to !== "string" || args.to.length > 4096 || (args.overwrite !== undefined && typeof args.overwrite !== "boolean")) throw Error("invalid request");
-        const known = new Set((await this.infos()).map((i) => i.cwd).filter((c): c is string => Boolean(c)));
-        return copyOut(e.work, named(args.paths), this.tempFolder(args.to, known), args.overwrite === true);
+        return copyOut(e.work, named(args.paths), this.tempFolder(args.to, await this.knownFolders()), args.overwrite === true);
       }
       case "temp_changes": {
-        const all = await Promise.all(e.layers.map((l) => layerChanges(l, e.createdAt)));
+        const all = await Promise.all(e.layers.map((l) => layerChanges(l, this.temps.since(e, l.n))));
         return { changes: all.flatMap((c) => c.changes), ...(all.some((c) => c.truncated) ? { truncated: true } : {}) };
       }
       case "temp_diff": {
         const rel = safeRelative(args.path);
         if (!rel) throw Error("invalid request");
-        return layerDiff(this.tempLayer(e, args.layer), rel, e.createdAt);
+        const l = this.tempLayer(e, args.layer);
+        return layerDiff(l, rel, this.temps.since(e, l.n));
       }
-      case "temp_apply":
+      case "temp_apply": {
         if (args.force !== undefined && typeof args.force !== "boolean") throw Error("invalid request");
-        return applyLayer(this.tempLayer(e, args.layer), named(args.paths), e.createdAt, args.force === true);
+        const l = this.tempLayer(e, args.layer);
+        return applyLayer(l, named(args.paths), this.temps.since(e, l.n), args.force === true, (rel, at) => this.temps.applied(e, l.n, rel, at));
+      }
       case "temp_patch":
         return layerPatch(this.tempLayer(e, args.layer), named(args.paths));
       default:
@@ -2181,17 +2230,24 @@ export class SessionManager extends EventEmitter {
     }
   }
 
-  // A running temporary session that outgrew its space has its turn stopped and says so in its mark until it shrinks.
+  // A running temporary session that outgrew its space, or whose place is nearly full, has its turn stopped and says so
+  // in its mark until it shrinks. Each folder is measured in a child process, one measure at a time.
   private watchTemps(): void {
     for (const e of this.temps.all()) {
       const s = this.owned.get(e.id);
-      if (!s || s.closed) continue;
-      const full = this.temps.usage(e).used > e.limit;
-      if (full === Boolean(e.full)) continue;
-      e.full = full;
-      if (full && s.busy) void s.interrupt().catch(() => {});
-      s.emit("state");
-      this.emit("changed");
+      if (!s || s.closed || this.tempMeasuring.has(e.id)) continue;
+      this.tempMeasuring.add(e.id);
+      void this.temps
+        .usage(e)
+        .then((u) => {
+          const full = Boolean(u.over) || u.used > e.limit || freeBytes(e.root) < TEMP_FREE_LEAST;
+          if (full === Boolean(e.full) || s.closed) return;
+          e.full = full;
+          if (full && s.busy) void s.interrupt().catch(() => {});
+          s.emit("state");
+          this.emit("changed");
+        })
+        .finally(() => this.tempMeasuring.delete(e.id));
     }
   }
 }

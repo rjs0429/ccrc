@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { getSessionMessages, type SessionStore, type SessionStoreEntry } from "@anthropic-ai/claude-agent-sdk";
+import { getSessionInfo, getSessionMessages, type SessionStore, type SessionStoreEntry } from "@anthropic-ai/claude-agent-sdk";
 import { paths } from "../paths.ts";
 import type { DisplayItem } from "../protocol.ts";
 import { ItemBuilder, type RawMessage } from "./items.ts";
@@ -45,6 +45,15 @@ export function transcriptPath(sessionId: string, cwd?: string): string | undefi
     }
   } catch {}
   return undefined;
+}
+
+// A temporary session's name as session lists give one: its last given or generated title, else its last prompt or
+// summary, else its first prompt.
+export async function transcriptTitle(sessionId: string, cwd: string): Promise<string> {
+  const file = transcriptPath(sessionId, cwd);
+  if (!file || !tempClaudeDir(sessionId)) return "";
+  const info = await getSessionInfo(sessionId, { dir: cwd, sessionStore: fileStore(file) });
+  return info ? info.customTitle || info.summary || info.firstPrompt || "" : "";
 }
 
 const TAIL_BYTES = 256 * 1024;

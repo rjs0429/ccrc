@@ -1079,8 +1079,8 @@ export type ServerMsg =
 // of the user's settings, instructions or memory unless asked to, writes nowhere else, and goes with its whole folder when
 // ended or at the next boot. A chip names a set of rules; "custom" takes them one by one from the request.
 export type TempChip = "isolated" | "memory" | "tryout" | "custom";
-// What it may read besides its own folder: nothing, the folders given, or everything that is not blocked.
-export type TempRead = "temp" | "allow" | "most";
+// What it may read besides its own folder: nothing, or the folders given.
+export type TempRead = "temp" | "allow";
 // A folder given to it: read where it lies, or tried out, the session's changes going to a layer of its own laid over
 // the folder at the same path while the folder itself stays as it was. Tryout needs user namespaces (TempAvailability).
 // as: the path a folder read was given by, when it reaches the folder through a link, which the session reads it by too.
@@ -1091,8 +1091,9 @@ export interface TempFolder {
 }
 
 // new_session's temp. folders: "memory" reads them, "tryout" tries out the first, "custom" as each says. block: paths or
-// file names the session may not read, beside those always blocked; keep: false turns off one of the blocks that are on
-// unless turned off (HANDOFF.md files, memory folders, ccrc's own folders). memory "copy": the user's instructions and
+// file names the session may not read, beside those always blocked (secrets, the sign-in, Claude Code's and ccrc's
+// folders); keep: false turns off one of the blocks that are on unless turned off (HANDOFF.md files, memory folders),
+// for custom only. memory "copy": the user's instructions and
 // the folders' instructions and memory go in as copies the session may change, the originals staying as they are.
 // place: where the session's folder and layers are kept, in memory (default) or on disk for large work.
 export interface TempRequest {
@@ -1100,7 +1101,7 @@ export interface TempRequest {
   folders?: TempFolder[];
   read?: TempRead;
   block?: string[];
-  keep?: { handoff?: boolean; memory?: boolean; ccrc?: boolean };
+  keep?: { handoff?: boolean; memory?: boolean };
   memory?: "none" | "copy";
   mcp?: boolean;
   net?: boolean;
@@ -1109,7 +1110,8 @@ export interface TempRequest {
 }
 
 // The rules a temporary session runs by, as the broker settled them: folders by their real paths, blocked as the rule
-// sheet lists them (paths, and file names blocked in every folder it reads).
+// sheet lists them (paths, and file names blocked in every folder it reads, in any case). gitHidden: folders whose git
+// keeps a blocked or secret file, so their .git is hidden too and git does not work in them.
 export interface TempRules {
   chip: TempChip;
   read: TempRead;
@@ -1120,6 +1122,7 @@ export interface TempRules {
   net: boolean;
   erase: "end" | "reboot";
   place: "memory" | "disk";
+  gitHidden?: string[];
 }
 
 // A temporary session's mark in the list and in its live state. full: its folder outgrew the space it may use, and the
@@ -1139,7 +1142,8 @@ export interface LiveState {
 }
 
 // The rule sheet: the rules, the session's own folder, the bytes and files it holds, how much it may hold and how much
-// the place it is kept has left, and whether Claude Code runs.
+// the place it is kept has left, whether Claude Code runs, and the folders of programs its commands read (the broker's
+// Node and the home folder's folders on its PATH).
 export interface TempInfo extends TempRules {
   work: string;
   used: number;
@@ -1148,22 +1152,32 @@ export interface TempInfo extends TempRules {
   free: number;
   createdAt: number;
   running: boolean;
+  tools: string[];
 }
 
 // What /api/options says of temporary sessions on this machine: whether one can start at all (Claude Code's command
-// sandbox), whether folders can be tried out, why not, and the free bytes of each place.
+// sandbox), whether folders can be tried out, why not (a line in English, and a code the phone words), and the free
+// bytes of each place.
 export interface TempAvailability {
   sandbox: boolean;
   tryout: boolean;
   why?: { sandbox?: string; tryout?: string };
+  code?: { sandbox?: TempWhy; tryout?: TempWhy };
   free: { memory: number; disk: number };
 }
 
-// A file of the session's own folder, path relative to it; link: a symbolic link, which is never copied out.
+// Why temporary sessions or tried-out folders do not work here: a program is not installed (bwrap, socat or unshare),
+// unshare is older than util-linux 2.38, AppArmor keeps programs from making user namespaces, the system has none,
+// overlay does not mount in one, it is not Linux, or another failure.
+export type TempWhy = "missing" | "old_unshare" | "apparmor" | "no_userns" | "no_overlay" | "not_linux" | "failed";
+
+// A file of the session's own folder, path relative to it; link: a symbolic link, which is never copied out; sensitive:
+// a file that makes programs run or decides what they may do (as TempChange's), shown with a warning.
 export interface TempFile {
   path: string;
   size: number;
   link?: boolean;
+  sensitive?: boolean;
 }
 
 // A file a tried-out folder holds otherwise than the original, path relative to the folder. ignored: the folder's git
@@ -1205,8 +1219,11 @@ export interface CallMap {
   temp_info: { args: Record<string, never>; data: TempInfo };
   // Stops its Claude Code; erase (by default when its rules say "end") removes its folder, layers and transcript too.
   temp_end: { args: { erase?: boolean }; data: { erased: boolean } };
-  // The files of its own folder, which GET /api/sessions/:id/file?path=…&download=1 hands to the phone.
+  // The files of its own folder (git's own folders left out), which GET /api/sessions/:id/file?path=…&download=1 hands to
+  // the phone.
   temp_files: { args: Record<string, never>; data: { files: TempFile[]; truncated?: boolean } };
+  // The calls below take files out of the session, so they answer only once its Claude Code has stopped (temp_end with
+  // erase false, or after the session ended); while it runs they fail with "stop the temporary session first".
   // Copies files of its own folder into a folder the phone may open (a file root or a folder new sessions start in).
   temp_copy: { args: { paths: string[]; to: string; overwrite?: boolean }; data: TempDone };
   // The changes of its tried-out folders, one file's diff, applying files to the original, and a patch of them.

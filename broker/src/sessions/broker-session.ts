@@ -200,6 +200,11 @@ export class BrokerSession extends SessionCore {
     return temp ? { ...super.state(), temp } : super.state();
   }
 
+  // Whether its Claude Code process has ended, or never started.
+  get exited(): boolean {
+    return !this.child || this.child.exitCode !== null || this.child.signalCode !== null;
+  }
+
   start(opts: StartOptions): void {
     this.permissionMode = opts.mode;
     this.effort = opts.effort;

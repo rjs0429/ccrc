@@ -46,7 +46,7 @@ export interface DoctorOptions {
   // The Claude Code a broker session starting now runs.
   brokerCli?: () => CliChoice;
   // Whether temporary sessions can start, and try out folders.
-  temp?: () => TempAvailability;
+  temp?: () => Promise<TempAvailability>;
 }
 
 function defaults(): DoctorOptions {
@@ -272,7 +272,7 @@ export class Doctor {
     const broker = await this.brokerCli();
     if (broker) checks.push(brokerCheck(broker));
     if (this.wrapperSetting().on && this.hasRemoteSsh()) checks.push({ name: "remote_ssh", ok: true, warn: true, detail: REMOTE_SSH_DETAIL });
-    if (this.o.temp) checks.push(tempCheck(this.o.temp()));
+    if (this.o.temp) checks.push(tempCheck(await this.o.temp()));
     const result: DoctorResult = {
       ok: checks.every((c) => c.ok),
       at: new Date().toISOString(),
