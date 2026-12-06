@@ -10,10 +10,10 @@ export function SectionTitle({ children }: { children: ReactNode }) {
 // A row of a list in a box: what it is, a line more, and its action at the end.
 export function ListRow({ lead, title, detail, action, onAction }: { lead?: ReactNode; title: string; detail?: string; action: string; onAction: () => void }) {
   return (
-    <div className="flex items-center gap-3 border-b border-line py-1 pr-1 pl-3.5 last:border-0">
+    <div className="flex items-center gap-3 border-b border-line px-3.5 py-2.5 last:border-0">
       {lead}
-      <span className="min-w-0 flex-1 py-1.5">
-        <span className="block truncate text-[15px]">{title}</span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-[15px] font-medium">{title}</span>
         {detail && <span className="block truncate text-xs text-muted">{detail}</span>}
       </span>
       <button onClick={onAction} className="min-h-11 shrink-0 rounded-lg px-3 text-sm font-medium text-accent active:bg-surface-2">
