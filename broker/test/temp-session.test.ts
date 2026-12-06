@@ -426,6 +426,25 @@ test("a temporary session starts in its own folder by its rules, is listed with 
   assert.deepEqual(copied.done, ["out.txt"]);
   await assert.rejects(manager.call(id, "temp_copy", { paths: ["out.txt"], to: path.join(home, ".claude") }), /not allowed/);
 
+  const entry = (manager as unknown as { temps: { get(id: string): { limit: number } } }).temps.get(id);
+  const limit = entry.limit;
+  entry.limit = 1;
+  (manager as unknown as { watchTemps(): void }).watchTemps();
+  assert.equal((await manager.list()).find((s) => s.id === id)?.temp?.full, true, "a session past its space is marked full");
+  entry.limit = limit;
+  (manager as unknown as { watchTemps(): void }).watchTemps();
+  assert.equal((await manager.list()).find((s) => s.id === id)?.temp?.full, undefined);
+  const { registerSearch } = await import("../src/routes/search.ts");
+  const Fastify = (await import("fastify")).default;
+  const app = Fastify();
+  await registerSearch(app, { manager, requireAuth: async () => {} } as never);
+  (manager as unknown as { owned: Map<string, { title?: string }> }).owned.get(id)!.title = "searchable temp";
+  assert.equal((await manager.list()).find((s) => s.id === id)?.title, "searchable temp");
+  const found = await app.inject({ method: "POST", url: "/api/search", payload: { q: "searchable" } });
+  assert.equal(found.statusCode, 200);
+  assert.ok(!found.body.includes(id), "search leaves temporary sessions out");
+  await app.close();
+
   assert.deepEqual(await manager.call(id, "temp_end", { erase: false }), { erased: false });
   await until(() => !(manager as unknown as { owned: Map<string, unknown> }).owned.has(id), "stopped");
   const stopped = (await manager.list()).find((s) => s.id === id)!;
