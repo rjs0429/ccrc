@@ -299,6 +299,8 @@ later give each such session an inbox socket for messages from your other sessio
   settings tell.
 - Attachments, model and mode changes, stopping a turn and answering its prompts stay with the program that runs it.
   A session whose registry names another inbox format than ccrc knows (`peerProtocol` 1) stays view-only.
+- While such a session waits for an answer there (a permission prompt, input or another dialog), the list shows it as
+  needing input, and its conversation ends with a card that says what it waits for and where to answer it.
 
 ## Update and roll back
 

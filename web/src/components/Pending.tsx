@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { fieldProblem, type FieldProblem } from "../../../broker/src/elicit.ts";
-import type { Answer, DialogInfo, ElicitField, ElicitInfo, ElicitValue, PendingRequest } from "../../../broker/src/protocol.ts";
+import type { Answer, DialogInfo, ElicitField, ElicitInfo, ElicitValue, OutsideWait, PendingRequest } from "../../../broker/src/protocol.ts";
 import { k, t, tc } from "../i18n/index.ts";
-import { allowAlwaysLabel, creditsText, dialogLabel, modelLabel, peerHoldText, refusalText } from "../labels.ts";
+import { allowAlwaysLabel, creditsText, dialogLabel, modelLabel, outsideWaitText, peerHoldText, refusalText } from "../labels.ts";
 import { useApp } from "../state.ts";
 import { Switch } from "../screens/settings/common.tsx";
 import { LineMarks, Markdown } from "./Markdown.tsx";
@@ -19,7 +19,7 @@ interface QuestionInput {
   options?: { label: string; description?: string }[];
 }
 
-function Card({ title, sub, children, ...rest }: { title: string; sub?: string; children: React.ReactNode; "data-elicitation"?: string; "data-dialog"?: string }) {
+function Card({ title, sub, children, ...rest }: { title: string; sub?: string; children: React.ReactNode; "data-elicitation"?: string; "data-dialog"?: string; "data-outside-wait"?: string }) {
   return (
     <div className="rounded-2xl border border-accent/40 bg-surface p-3.5 shadow-sm" {...rest}>
       <div className="text-xs font-semibold tracking-wide text-accent">{title}</div>
@@ -608,6 +608,16 @@ function ElicitationCard({ info, reply }: { info: ElicitInfo; reply: Reply }) {
           </div>
         </>
       )}
+    </Card>
+  );
+}
+
+// A session open in another program waits for an answer there; the phone only says so.
+export function OutsideWaitCard({ wait, host }: { wait: OutsideWait; host?: string }) {
+  const text = outsideWaitText(wait, host);
+  return (
+    <Card title={text.title} sub={text.where} data-outside-wait={wait}>
+      <div className="rounded-xl bg-surface-2 px-3 py-2.5 text-sm text-muted">{text.answer}</div>
     </Card>
   );
 }

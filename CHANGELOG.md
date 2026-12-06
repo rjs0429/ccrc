@@ -20,7 +20,8 @@ your version and the new one, and the lines under "Breaking" separately.
   folder says: a permission prompt, input or another dialog. The phone can't answer it; the notification says where to.
   A terminal or VS Code session waits the phone's delay for VS Code sessions first, a background session is told at
   once, and a muted session is told too. The app icon counts the session while it waits, and the notification closes
-  once it no longer does.
+  once it no longer does. The list shows it as needing input, in the Needs input view and its count too, and its
+  conversation ends with a card that says what it waits for and where to answer it.
 
 ### Fixed
 

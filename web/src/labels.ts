@@ -1,4 +1,4 @@
-import type { BrokerSessionsInfo, EffortName, InboxInfo, ModelOption, NoteCode, SessionSummary } from "../../broker/src/protocol.ts";
+import type { BrokerSessionsInfo, EffortName, InboxInfo, ModelOption, NoteCode, OutsideWait, SessionSummary } from "../../broker/src/protocol.ts";
 import { clock, dateTime, monthDay } from "./i18n/format.ts";
 import { k, locale, t, tc } from "./i18n/index.ts";
 
@@ -591,4 +591,26 @@ const FAST_REASON: Record<string, string> = {
 export function fastReasonText(reason?: string): string | undefined {
   if (!reason || reason === "sdk_opt_in_required") return undefined;
   return Object.hasOwn(FAST_REASON, reason) ? t(FAST_REASON[reason]) : t("지금은 쓸 수 없습니다 ({reason})", { reason });
+}
+
+// What a session open in another program waits for there, which only that program answers.
+export function outsideWait(s: Pick<SessionSummary, "state" | "liveStatus" | "waitingFor">): OutsideWait | undefined {
+  return s.state === "live" && s.liveStatus === "waiting" ? (s.waitingFor ?? "other") : undefined;
+}
+
+// A session the "Needs input" view and its count take in: a request the phone answers, or a wait in another program.
+export function needsAnswer(s: SessionSummary): boolean {
+  return Boolean(s.pendingCount) || Boolean(outsideWait(s));
+}
+
+const OUTSIDE_WAIT: Record<OutsideWait, string> = { permission: k("권한 요청"), input: k("입력 요청"), dialog: k("확인 요청"), other: k("응답 대기") };
+
+// The read-only card of such a wait: what it is, where it waits and where to answer it.
+export function outsideWaitText(wait: OutsideWait, host?: string): { title: string; where: string; answer: string } {
+  const title = t(OUTSIDE_WAIT[wait]);
+  if (host === "Terminal") return { title, where: t("터미널에서 답을 기다립니다"), answer: t("휴대폰에서는 답할 수 없습니다. 노트북의 터미널에서 답하세요.") };
+  if (host === "Background") return { title, where: t("백그라운드 세션이 답을 기다립니다"), answer: t("휴대폰에서는 답할 수 없습니다. 노트북에서 claude agents로 이 세션을 열어 답하세요.") };
+  if (host === "VS Code") return { title, where: t("VS Code에서 답을 기다립니다"), answer: t("휴대폰에서는 답할 수 없습니다. VS Code에서 답하세요.") };
+  const where = host ? t("{host}에서 답을 기다립니다", { host: hostLabel(host) }) : t("다른 곳에서 답을 기다립니다");
+  return { title, where, answer: t("휴대폰에서는 답할 수 없습니다. 이 세션이 열린 곳에서 답하세요.") };
 }

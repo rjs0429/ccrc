@@ -9,7 +9,7 @@ import { UpdateBanner } from "../components/UpdateBanner.tsx";
 import { TitleText } from "../components/TitleText.tsx";
 import { useLongPress } from "../components/useLongPress.ts";
 import { t, tc } from "../i18n/index.ts";
-import { baseName, brokerSessionsBlocked, hostLabel, relTime, sessionTitle, shortPath } from "../labels.ts";
+import { baseName, brokerSessionsBlocked, hostLabel, needsAnswer, outsideWait, relTime, sessionTitle, shortPath } from "../labels.ts";
 import { kept, nav, useKept, useLayerState } from "../nav.ts";
 import { loggedOut, openAt, refreshAll, refreshSessions, useApp } from "../state.ts";
 import { toTop } from "../topTap.ts";
@@ -147,6 +147,7 @@ function status(s: SessionSummary): { text: string; dot: string } {
   }
   if (s.state === "live") {
     const only = s.inbox ? "" : ` · ${t("보기만")}`;
+    if (outsideWait(s)) return { text: `${t("입력 필요 · {host}", { host })}${only}`, dot: "bg-warn" };
     return s.busy ? { text: `${t("{host}에서 작업 중", { host })}${only}`, dot: "bg-info animate-pulse" } : { text: `${t("{host}에서 열림", { host })}${only}`, dot: "bg-info" };
   }
   return { text: s.folderMissing ? t("폴더 없음") : "", dot: "border border-line" };
@@ -167,7 +168,7 @@ function SessionRow({ s, view, onActions }: { s: SessionSummary; view: Filter; o
       <span className={`mt-1.5 size-2.5 shrink-0 rounded-full ${st.dot}`} />
       <span className="min-w-0 flex-1">
         {/* The sr-only text after the title is absolutely placed; this line contains and clips it, so it cannot widen the page. */}
-        <span className={`relative block truncate text-[15px] ${s.pendingCount || s.unread ? "font-semibold" : "font-medium"}`}>
+        <span className={`relative block truncate text-[15px] ${needsAnswer(s) || s.unread ? "font-semibold" : "font-medium"}`}>
           <TitleText text={sessionTitle(s)} />
           {s.unread && <span className="sr-only"> · {t("읽지 않음")}</span>}
           {s.muted && <span className="sr-only"> · {t("알림 꺼짐")}</span>}
@@ -203,7 +204,7 @@ interface FolderGroup {
 
 function inView(s: SessionSummary, filter: Filter): boolean {
   if (filter === "running") return s.state !== "inactive";
-  if (filter === "waiting") return Boolean(s.pendingCount);
+  if (filter === "waiting") return needsAnswer(s);
   if (filter === "unread") return Boolean(s.unread);
   return filter === "archived" ? Boolean(s.archived) : !s.archived;
 }
@@ -305,7 +306,7 @@ export function Home() {
     return [...map.values()].sort((a, b) => b.last - a.last);
   }, [sessions]);
 
-  const waiting = (sessions ?? []).filter((s) => s.pendingCount).length;
+  const waiting = (sessions ?? []).filter(needsAnswer).length;
   const unread = (sessions ?? []).filter((s) => s.unread).length;
   const archived = (sessions ?? []).filter((s) => s.archived).length;
   const target = actions ? sessions?.find((s) => s.id === actions) : undefined;
