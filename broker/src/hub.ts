@@ -154,6 +154,8 @@ export class Hub {
   private deniedLogged = new Map<string, number>();
   private drafts = new Map<string, { at: number; started: Promise<string> }>();
   private sends = new Map<string, { at: number; done: Promise<void> }>();
+  // Uploads made again for a temporary session's message, which go once sent or when the session ends.
+  private tempUploads = new Map<string, Set<string>>();
   private windows = new WeakMap<WebSocket, WindowTag>();
   // What the window follows of the session it shows, sent to it as it changes.
   private follows: Follows;
@@ -353,7 +355,7 @@ export class Hub {
 
   private async startSession(msg: Extract<ClientMsg, { t: "new_session" }>, ids: string[], text: string, device: string): Promise<string> {
     const blocks = ids.length ? await this.uploads.blocks(ids.map((a) => str(a, 64))) : undefined;
-    if (msg.temp !== undefined) return this.startTemp(msg, blocks, text, device, ids.length);
+    if (msg.temp !== undefined) return this.startTemp(msg, blocks, text, device, ids.map((a) => str(a, 64)));
     const worktree = msg.worktree === undefined ? undefined : worktreeArg(msg.worktree);
     const s = await this.manager.create(str(msg.cwd, 4096), {
       model: msg.model === undefined ? undefined : str(msg.model),
@@ -379,8 +381,9 @@ export class Hub {
     return s.id;
   }
 
-  // A temporary session is logged with its chip and nothing of its folders.
-  private async startTemp(msg: Extract<ClientMsg, { t: "new_session" }>, blocks: ContentBlock[] | undefined, text: string, device: string, attachments: number): Promise<string> {
+  // A temporary session is logged with its chip and nothing of its folders. What it was sent leaves the uploads at once.
+  private async startTemp(msg: Extract<ClientMsg, { t: "new_session" }>, blocks: ContentBlock[] | undefined, text: string, device: string, ids: string[]): Promise<string> {
+    const attachments = ids.length;
     if (msg.worktree !== undefined) throw Error("invalid request");
     const s = await this.manager.createTemp(msg.temp, {
       model: msg.model === undefined ? undefined : str(msg.model),
@@ -393,17 +396,30 @@ export class Hub {
     this.audit.log("new_session", { device, sessionId: s.id, temp: msg.temp?.chip, ...(attachments ? { attachments } : {}) });
     this.noteRemoteActivity(s.id);
     s.send(text, blocks);
+    await this.uploads.take(ids);
     return s.id;
   }
 
   private async deliver(sessionId: string, text: string, ids: unknown[], device: string): Promise<void> {
-    const blocks = ids.length ? await this.uploads.blocks(ids.map((a) => str(a, 64))) : undefined;
+    const named = ids.map((a) => str(a, 64));
+    const blocks = ids.length ? await this.uploads.blocks(named) : undefined;
     const wasControlled = this.manager.isControlled(sessionId);
     this.audit.log("send", { device, sessionId, chars: text.length, ...(ids.length ? { attachments: ids.length } : {}) });
     this.noteRemoteActivity(sessionId);
     await this.manager.send(sessionId, text, blocks);
+    if (named.length && this.manager.isTemp(sessionId)) {
+      await this.uploads.take(named);
+      for (const id of named) this.tempUploads.get(sessionId)?.delete(id);
+    }
     if (!wasControlled && this.viewing === sessionId) await this.setView(sessionId);
     this.changed();
+  }
+
+  // What was uploaded again for a temporary session and not sent goes when it ends.
+  private async takeTempUploads(sessionId: string): Promise<void> {
+    const kept = this.tempUploads.get(sessionId);
+    this.tempUploads.delete(sessionId);
+    if (kept?.size) await this.uploads.take([...kept]);
   }
 
   // A message that failed is forgotten, so the page may send it again.
@@ -663,6 +679,7 @@ export class Hub {
         if (this.viewing === sessionId) await this.setView(sessionId);
         this.changed();
       }
+      if (msg.op === "temp_end") await this.takeTempUploads(sessionId);
       reply({ ok: true, data });
     } catch (e) {
       reply({ ok: false, error: e instanceof Error ? e.message : String(e) });
@@ -702,6 +719,11 @@ export class Hub {
     const blocks = file ? await messageBlocks(file, messageId.toLowerCase()) : undefined;
     if (!blocks) return { files: [], gone: true };
     const files = await this.uploads.again(blocks, MAX_ATTACHMENTS);
+    if (this.manager.isTemp(sessionId)) {
+      const kept = this.tempUploads.get(sessionId) ?? new Set<string>();
+      for (const f of files) if ("upload" in f) kept.add(f.upload.id);
+      this.tempUploads.set(sessionId, kept);
+    }
     const made = files.filter((f) => "upload" in f).length;
     if (made) this.audit.log("reattach", { device: this.device, sessionId, messageId, files: made });
     return { files };
