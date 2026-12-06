@@ -60,14 +60,14 @@ function transcript(sessionId: string, text: string): void {
   fs.writeFileSync(path.join(dir, `${sessionId}.jsonl`), JSON.stringify({ ...row, message: { role: "user", content: text } }) + "\n");
 }
 
-test("a registry file tells what a waiting session waits for; a status without it, or of another shape, counts as none", () => {
+test("a registry file tells what a waiting session waits for; a menu open there, a status without it, or of another shape, counts as none", () => {
   const dir = tempDir("ccrc-registry-");
   const cases: [Record<string, unknown>, { status?: string; waitingFor?: string; statusAt?: number }][] = [
     [waiting("permission prompt", 7), { status: "waiting", waitingFor: "permission", statusAt: 7 }],
     [waiting("worker request"), { status: "waiting", waitingFor: "permission", statusAt: 1 }],
     [waiting("sandbox request"), { status: "waiting", waitingFor: "permission", statusAt: 1 }],
     [waiting("input needed"), { status: "waiting", waitingFor: "input", statusAt: 1 }],
-    [waiting("dialog open"), { status: "waiting", waitingFor: "dialog", statusAt: 1 }],
+    [waiting("dialog open"), { status: "waiting", statusAt: 1 }],
     [waiting("goal proposal"), { status: "waiting", waitingFor: "dialog", statusAt: 1 }],
     [waiting("a word from a later Claude Code"), { status: "waiting", waitingFor: "other", statusAt: 1 }],
     [{ status: "waiting" }, {}],
@@ -138,6 +138,13 @@ test("a terminal session waiting shows in the list, the badge's sessions and its
     assert.deepEqual(manager.waitingSessions(), []);
     assert.equal((await manager.list()).find((s) => s.id === A)?.waitingFor, undefined);
     assert.equal((await manager.snapshot(A)).state.waitingFor, undefined);
+
+    register(A, waiting("dialog open", 3));
+    liveProcesses({ fresh: true });
+    const menu = (await manager.list()).find((s) => s.id === A)!;
+    assert.deepEqual([menu.liveStatus, menu.waitingFor, menu.busy], ["waiting", undefined, false], "a menu open at the terminal is no wait");
+    assert.deepEqual(manager.waitingSessions(), []);
+    assert.equal((await manager.snapshot(A)).state.waitingFor, undefined);
   } finally {
     stopA();
     stopB();
@@ -159,7 +166,7 @@ test("following the registry folder tells when a session starts, waits anew and 
     register(C, waiting("permission prompt", 10));
     await sleep(500);
     assert.deepEqual(events.map(([, w]) => w?.what), ["permission"], "the same wait is told once");
-    register(C, waiting("dialog open", 11));
+    register(C, waiting("goal proposal", 11));
     await until(() => events.length === 2, "a new wait");
     assert.equal(events[1][1]?.what, "dialog");
     register(C, { status: "waiting", statusUpdatedAt: 12 });
@@ -167,16 +174,22 @@ test("following the registry folder tells when a session starts, waits anew and 
     assert.deepEqual(events[2], [C, undefined]);
     register(C, waiting("input needed", 13));
     await until(() => events.length === 4, "waits again");
-    register(C, { status: "idle", statusUpdatedAt: 14 });
-    await until(() => events.length === 5, "answered");
-    register(C, { ...waiting("input needed", 15), kind: "bg" });
-    await until(() => events.length === 6, "a background session");
-    assert.deepEqual(events[5][1], { what: "input", host: "Background", background: true, key: `${process.pid} input 15` });
+    register(C, waiting("dialog open", 14));
+    await until(() => events.length === 5, "a menu opened there, as /model, is no wait");
+    assert.deepEqual(events[4], [C, undefined]);
+    assert.deepEqual(manager.waitingSessions(), []);
+    register(C, waiting("input needed", 15));
+    await until(() => events.length === 6, "waits once more");
+    register(C, { status: "idle", statusUpdatedAt: 16 });
+    await until(() => events.length === 7, "answered");
+    register(C, { ...waiting("input needed", 17), kind: "bg" });
+    await until(() => events.length === 8, "a background session");
+    assert.deepEqual(events[7][1], { what: "input", host: "Background", background: true, key: `${process.pid} input 17` });
   } finally {
     stop();
   }
-  await until(() => events.length === 7, "its process ended");
-  assert.deepEqual(events[6], [C, undefined]);
+  await until(() => events.length === 9, "its process ended");
+  assert.deepEqual(events[8], [C, undefined]);
 });
 
 test("a session a VS Code tab takes over leaves the waits at once; the wait in its terminal is the tab's to show", async (t) => {

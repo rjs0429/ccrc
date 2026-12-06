@@ -219,12 +219,14 @@ A session's own notifications can be turned off (a long press on it in the list,
 Requests that wait for an answer, and a copy's first message, are still told.
 
 A session open elsewhere that ccrc does not drive (`claude` in a terminal, a background session, a VS Code tab without
-the wrapper) is told when it waits for an answer there: Claude Code writes what it waits for (a permission prompt, input
-or another dialog) into the file it keeps for the session in its `sessions` folder. The phone can't answer it; the
-notification says where to (the terminal, `claude agents` for a background session, VS Code). A terminal or VS Code
-session waits the phone's delay for VS Code sessions first, as you may be at its screen; a background session is told
-at once. Muted sessions are told too. The app icon counts the session while it waits. Claude Code does not document
-these fields, so a version that writes them differently sends no such notification.
+the wrapper) is told when it waits for an answer there: Claude Code writes what it waits for (a permission prompt, a
+question or another request) into the file it keeps for the session in its `sessions` folder. A menu open there, such as
+`/model`, is not told: Claude Code writes it as it writes a dialog that pauses a turn (such as the choices at a usage
+limit), so neither is. The phone can't answer it; the notification says where to (the terminal, `claude agents` for a
+background session, VS Code). A terminal or VS Code session first waits as long as the phone's VS Code session
+notifications setting says, as you may be at its screen; a background session is told at once. Muted sessions are told
+too. The app icon counts the session while it waits. Claude Code does not document these fields, so a version that
+writes them differently sends no such notification.
 
 Android with Chrome should work the same way, but has not been tested.
 
@@ -299,8 +301,8 @@ later give each such session an inbox socket for messages from your other sessio
   settings tell.
 - Attachments, model and mode changes, stopping a turn and answering its prompts stay with the program that runs it.
   A session whose registry names another inbox format than ccrc knows (`peerProtocol` 1) stays view-only.
-- While such a session waits for an answer there (a permission prompt, input or another dialog), the list shows it as
-  needing input, and its conversation ends with a card that says what it waits for and where to answer it.
+- While such a session waits for an answer there (a permission prompt, a question or another request), the list shows it
+  as needing input, and its conversation ends with a card that says what it waits for and where to answer it.
 
 ## Update and roll back
 

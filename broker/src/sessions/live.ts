@@ -38,9 +38,10 @@ const WAITS: Record<string, OutsideWait> = {
   "worker request": "permission",
   "sandbox request": "permission",
   "input needed": "input",
-  "dialog open": "dialog",
   "goal proposal": "dialog",
 };
+// Written for a menu the user opened there (/model) as for a dialog that pauses a turn: not a wait for an answer.
+const MENU = "dialog open";
 
 let cache: { at: number; list: LiveProcess[] } | undefined;
 
@@ -60,6 +61,7 @@ function statusOf(r: Record<string, unknown>): Pick<LiveProcess, "status" | "wai
   const at = typeof r.statusUpdatedAt === "number" && Number.isFinite(r.statusUpdatedAt) ? { statusAt: r.statusUpdatedAt } : {};
   if (r.status === "waiting") {
     if (typeof r.waitingFor !== "string") return {};
+    if (r.waitingFor === MENU) return { status: r.status, ...at };
     return { status: r.status, waitingFor: Object.hasOwn(WAITS, r.waitingFor) ? WAITS[r.waitingFor] : "other", ...at };
   }
   return typeof r.status === "string" ? { status: r.status, ...at } : {};

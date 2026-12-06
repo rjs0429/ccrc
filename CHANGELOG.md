@@ -17,9 +17,9 @@ your version and the new one, and the lines under "Breaking" separately.
   an answer still are. The list shows a struck-out bell on it.
 - A session open elsewhere that ccrc does not drive (`claude` in a terminal, a background session, a VS Code tab without
   the wrapper) is notified when it waits for an answer there, as the file Claude Code keeps for it in its `sessions`
-  folder says: a permission prompt, input or another dialog. The phone can't answer it; the notification says where to.
-  A terminal or VS Code session waits the phone's delay for VS Code sessions first, a background session is told at
-  once, and a muted session is told too. The app icon counts the session while it waits, and the notification closes
+  folder says: a permission prompt, a question or another request, not a menu open there such as `/model`. The phone
+  can't answer it; the notification says where to. A terminal or VS Code session first waits as long as the VS Code
+  session notifications setting says, a background session is told at once, and a muted session is told too. The app icon counts the session while it waits, and the notification closes
   once it no longer does. The list shows it as needing input, in the Needs input view and its count too, and its
   conversation ends with a card that says what it waits for and where to answer it.
 

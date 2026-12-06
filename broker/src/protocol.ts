@@ -24,7 +24,8 @@ export interface SessionSummary {
   state: SessionState;
   // Where the session's process runs ("ccrc", "VS Code", "Terminal", ...).
   host?: string;
-  // Open in another program: "busy", "idle" or "waiting" as its registry file says; "waiting" comes with waitingFor.
+  // Open in another program: "busy", "idle" or "waiting" as its registry file says; waitingFor comes with a wait for an
+  // answer, not with a menu open there.
   liveStatus?: string;
   waitingFor?: OutsideWait;
   busy?: boolean;

@@ -595,7 +595,7 @@ export function fastReasonText(reason?: string): string | undefined {
 
 // What a session open in another program waits for there, which only that program answers.
 export function outsideWait(s: Pick<SessionSummary, "state" | "liveStatus" | "waitingFor">): OutsideWait | undefined {
-  return s.state === "live" && s.liveStatus === "waiting" ? (s.waitingFor ?? "other") : undefined;
+  return s.state === "live" && s.liveStatus === "waiting" ? s.waitingFor : undefined;
 }
 
 // A session the "Needs input" view and its count take in: a request the phone answers, or a wait in another program.
