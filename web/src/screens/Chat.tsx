@@ -785,6 +785,7 @@ export function Chat({ sessionId }: { sessionId: string }) {
     else {
       if (!(turning.current && keepMark())) keepAnchor(force || tapped);
       if (!reading.current) pinned.current = gapBelow(el) < PIN_PX;
+      seenGap.current = gapBelow(el);
     }
   };
 
@@ -1365,19 +1366,21 @@ export function Chat({ sessionId }: { sessionId: string }) {
     joining.current = null;
     if (chat.focus) return;
     lookSoon();
+    const came = (id?: string, before?: string) => id !== before && (before === undefined || items.some((i) => i.id === before));
     if (was && was.snaps !== now.snaps) {
       const before = seenGap.current;
-      // A snapshot places the list now: a way up stops where it is.
+      // A snapshot places the list now: a way up stops where it is. One that adds items at the end is followed as they are.
       if (rising.current) endGlide();
       if (scrolling.current) {
         if (keepAnchor(true)) owed.current.hold = true;
         else lost(before);
-      } else if (glide.current || (pinned.current && nearEnd() && !reading.current)) {
+      } else if (glide.current || ((pinned.current || (stick.current && came(now.last, was.last))) && nearEnd() && !reading.current)) {
         toBottom("snapshot");
         follow(true);
       } else {
         dropPlace();
         if (!keepAnchor(true)) lost(before);
+        else seenGap.current = gapBelow(el);
       }
       loadParts(false);
       return;
@@ -1389,7 +1392,6 @@ export function Chat({ sessionId }: { sessionId: string }) {
       toBottom("open");
       follow(true);
     } else {
-      const came = (id?: string, before?: string) => id !== before && (before === undefined || items.some((i) => i.id === before));
       const added =
         came(now.last, was.last) ||
         came(now.said, was.said) ||
@@ -1458,10 +1460,12 @@ export function Chat({ sessionId }: { sessionId: string }) {
     };
     document.addEventListener("visibilitychange", hidden);
     document.addEventListener("selectionchange", selected);
-    // A snapshot sent again keeps what the list reads, unless it shows the end of the conversation.
+    // A snapshot sent again keeps what the list reads, unless it shows the end of the conversation or follows it.
     const unregister = onReading(() => {
       const el = listRef.current;
-      if (!el?.clientHeight || glide.current || ((pinned.current || gapBelow(el) < PIN_PX) && !reading.current)) return undefined;
+      if (!el?.clientHeight || glide.current) return undefined;
+      const gap = gapBelow(el);
+      if ((pinned.current || gap < PIN_PX || (stick.current && gap < NEAR_BOTTOM_PX)) && !reading.current) return undefined;
       takeAnchor();
       return anchors.current.map((a) => a.id);
     });

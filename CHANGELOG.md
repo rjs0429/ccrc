@@ -41,6 +41,9 @@ your version and the new one, and the lines under "Breaking" separately.
 - A line on what a viewed page blocked that comes after the page showed (a picture the page adds later, a font it loads
   late) is drawn over the page's top instead of pushing the page down. Lines there when the page shows stand above it
   as before.
+- A conversation followed at its end that the phone left a little above its bottom, as iOS may when the app comes back,
+  goes to the end when it reconnects with what Claude wrote meanwhile, instead of jumping there with the next message.
+  With nothing new it stays where it is.
 
 ## [0.8.6] - 2026-11-30
 
