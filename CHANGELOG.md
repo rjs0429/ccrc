@@ -15,6 +15,10 @@ your version and the new one, and the lines under "Breaking" separately.
 - A session's notifications can be turned off, from the menu a long press on it opens or from More in its conversation's
   menu: the ends of its turns, notifications Claude sends and files it sends are no longer told, requests that wait for
   an answer still are. The list shows a struck-out bell on it.
+- Sessions and folders can be hidden, from the menu a long press on one opens in the list or the folder tab. They leave
+  the home list, the folder tab and search for "Hidden" at the foot of the list, where they open and come back; a hidden
+  folder's sessions to come are hidden too. Hidden sessions still notify, count on the app icon and show in the "Needs
+  input" view.
 
 ### Fixed
 

@@ -39,6 +39,12 @@ export function worktreeOf(cwd: string): { root: string; name: string; path: str
   return m ? { root: m[1], name: m[2].replaceAll("+", "/"), path: `${m[1]}/.claude/worktrees/${m[2]}` } : undefined;
 }
 
+// The folder the home list groups a session under, and hides it or turns its notifications off with: a worktree's
+// repository.
+export function groupFolder(cwd: string): string {
+  return worktreeOf(cwd)?.root ?? cwd;
+}
+
 // ccrc-MMDD-xxxx: the day and four random letters or digits.
 export function suggestWorktreeName(now = new Date(), random = Math.random): string {
   const day = `${String(now.getMonth() + 1).padStart(2, "0")}${String(now.getDate()).padStart(2, "0")}`;

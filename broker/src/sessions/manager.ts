@@ -45,7 +45,7 @@ import {
   type WorktreeStatus,
 } from "../protocol.ts";
 import { cleanTitle } from "../titles.ts";
-import { worktreeBranch, worktreeNameProblem, worktreeOf, worktreePath } from "../worktree-names.ts";
+import { groupFolder, worktreeBranch, worktreeNameProblem, worktreeOf, worktreePath } from "../worktree-names.ts";
 import { HOLD_TEXT, envLang, holderKind } from "../wrapper/hold.ts";
 import { CONTINUE_ENV, TurnStore } from "../wrapper/turns.ts";
 import { ArchiveStore, transcriptIds } from "./archive-store.ts";
@@ -249,6 +249,8 @@ export class SessionManager extends EventEmitter {
   private vscodeArchive = new VscodeArchive(path.join(paths.stateDir, "vscode-unarchived.json"), () => path.join(paths.vscodeUserDir, "User", "globalStorage", "state.vscdb"));
   private unread = new UnreadStore(path.join(paths.stateDir, "unread.json"));
   private muted = new ArchiveStore(path.join(paths.stateDir, "muted.json"));
+  private hidden = new ArchiveStore(path.join(paths.stateDir, "hidden.json"));
+  private hiddenFolders = new ArchiveStore(path.join(paths.stateDir, "hidden-folders.json"), Date.now, path.isAbsolute);
   private claudePush = false;
   private watched: string | null = null;
   // Wrappers that can hear of Claude's notifications, with what each was last told.
@@ -450,6 +452,7 @@ export class SessionManager extends EventEmitter {
       if (listed.has(s.id) || (s.kind === "attached" && !s.builder.items.length && !s.busy)) continue;
       out.push(summary(s));
     }
+    for (const o of out) Object.assign(o, this.placeMarks(o));
     return out.sort((a, b) => b.lastModified - a.lastModified);
   }
 
@@ -1121,7 +1124,33 @@ export class SessionManager extends EventEmitter {
     return { ...(this.unread.has(sessionId) ? { unread: true } : {}), ...(this.isMuted(sessionId) ? { muted: true } : {}) };
   }
 
-  // Sessions whose transcript is gone, as Claude Code removes old ones, leave the archive, the unread and the muted ones.
+  async setHidden(sessionId: string, on: boolean): Promise<{ hidden: boolean }> {
+    if (!this.controlled(sessionId) && !(await this.info(sessionId))) throw Error("unknown session");
+    if (this.hidden.set(sessionId, on)) this.emit("changed");
+    return { hidden: on };
+  }
+
+  // A folder's mark holds for every session grouped under it, those to come too; one no session is in can only be cleared.
+  async setFolderHidden(folder: string, on: boolean): Promise<{ hidden: boolean }> {
+    if (on && !(await this.knownFolder(folder))) throw Error("unknown folder");
+    if (this.hiddenFolders.set(folder, on)) this.emit("changed");
+    return { hidden: on };
+  }
+
+  private async knownFolder(folder: string): Promise<boolean> {
+    const isIn = (cwd?: string) => Boolean(cwd) && groupFolder(cwd!) === folder;
+    return [...this.owned.values(), ...this.wrapped.values()].some((s) => isIn(s.cwd)) || (await this.infos()).some((i) => isIn(i.cwd));
+  }
+
+  private placeMarks(o: SessionSummary): { hidden?: true; folderHidden?: true } {
+    return {
+      ...(this.hidden.has(o.id) ? { hidden: true } : {}),
+      ...(o.cwd && this.hiddenFolders.has(groupFolder(o.cwd)) ? { folderHidden: true } : {}),
+    };
+  }
+
+  // Sessions whose transcript is gone, as Claude Code removes old ones, leave the archive, the unread, the muted and the
+  // hidden ones; a folder's marks go once no session is listed in it.
   pruneArchived(): void {
     const ids = transcriptIds(paths.claudeProjectsDir);
     if (!ids) return;
@@ -1129,6 +1158,16 @@ export class SessionManager extends EventEmitter {
     this.vscodeArchive.prune((id) => ids.has(id));
     this.unread.prune((id) => ids.has(id));
     this.muted.prune((id) => ids.has(id));
+    this.hidden.prune((id) => ids.has(id));
+    void this.pruneFolders(ids.size > 0).catch(() => {});
+  }
+
+  // An empty list beside transcripts on disk is a list that could not be read.
+  private async pruneFolders(transcripts: boolean): Promise<void> {
+    const infos = await this.infos();
+    if (!infos.length && transcripts) return;
+    const kept = new Set(infos.map((i) => groupFolder(i.cwd ?? "")));
+    this.hiddenFolders.prune((folder) => kept.has(folder));
   }
 
   // The web client's requests about one session (CallMap in protocol.ts); progress hears how a long one goes.
@@ -1200,6 +1239,8 @@ export class SessionManager extends EventEmitter {
         return this.setUnread(sessionId, args.unread === true);
       case "mute":
         return this.setMuted(sessionId, args.muted === true);
+      case "hide":
+        return this.setHidden(sessionId, args.hidden === true);
       case "export":
         return this.exportConversation(sessionId, args);
       case "usage_causes":

@@ -6,15 +6,18 @@ const KEEP_SESSIONS = 5000;
 const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // The sessions archived in ccrc and when, oldest first. Claude Code's transcripts carry no shared archive mark, so
-// like VS Code and claude.ai ccrc keeps its own list; a file that cannot be read is an empty list.
+// like VS Code and claude.ai ccrc keeps its own list; a file that cannot be read is an empty list. `valid` tells the
+// keys kept from the file: session ids, or folders for a list of folders.
 export class ArchiveStore {
   private file: string;
   private now: () => number;
+  private valid: (key: string) => boolean;
   private loaded?: Map<string, number>;
 
-  constructor(file: string, now: () => number = Date.now) {
+  constructor(file: string, now: () => number = Date.now, valid: (key: string) => boolean = (key) => SESSION_ID.test(key)) {
     this.file = file;
     this.now = now;
+    this.valid = valid;
   }
 
   has(sessionId: string): boolean {
@@ -53,7 +56,7 @@ export class ArchiveStore {
     try {
       const saved = JSON.parse(fs.readFileSync(this.file, "utf8")) as unknown;
       if (!saved || typeof saved !== "object" || Array.isArray(saved)) return this.loaded;
-      const valid = Object.entries(saved as Record<string, unknown>).filter((e): e is [string, number] => SESSION_ID.test(e[0]) && typeof e[1] === "number" && Number.isFinite(e[1]));
+      const valid = Object.entries(saved as Record<string, unknown>).filter((e): e is [string, number] => this.valid(e[0]) && typeof e[1] === "number" && Number.isFinite(e[1]));
       for (const [id, at] of valid.sort((a, b) => a[1] - b[1])) this.loaded.set(id, at);
     } catch {}
     return this.loaded;

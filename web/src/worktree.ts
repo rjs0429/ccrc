@@ -1,6 +1,8 @@
-import { worktreeBranch, worktreeOf, type WorktreeNameProblem } from "../../broker/src/worktree-names.ts";
+import { groupFolder, worktreeBranch, worktreeOf, type WorktreeNameProblem } from "../../broker/src/worktree-names.ts";
 import { k } from "./i18n/index.ts";
 import { baseName } from "./labels.ts";
+
+export { groupFolder };
 
 // A session's folder as a line names it: the repository and the worktree for one in a worktree Claude Code made.
 export function placeLabel(cwd: string): string {
@@ -13,11 +15,6 @@ export function shownBranch(cwd: string, branch?: string): string | undefined {
   if (!branch || branch === "HEAD") return undefined;
   const wt = worktreeOf(cwd);
   return wt && branch === worktreeBranch(wt.name) ? undefined : branch;
-}
-
-// The folder Home groups a session under: a worktree's repository.
-export function groupFolder(cwd: string): string {
-  return worktreeOf(cwd)?.root ?? cwd;
 }
 
 // The folder the new-session screen lists for a session's: a worktree's repository when the broker offers that folder
