@@ -35,6 +35,8 @@ your version and the new one, and the lines under "Breaking" separately.
 
 - A reply streaming to the phone comes as the text it adds, not as all of it again every 80 ms. A page and a broker of
   this version know each other by it; an older page or broker gets and sends the whole text as before.
+- As a reply streams in, the phone draws only the reply again, not the conversation above it, and of the reply only its
+  last Markdown block.
 
 ### Fixed
 

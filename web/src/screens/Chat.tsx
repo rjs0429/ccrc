@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { commandName, dialogResult, isDialogCommand, parseCommand } from "../../../broker/src/dialog-commands.ts";
 import type { DisplayItem, ModelOption, QueuedMessage } from "../../../broker/src/protocol.ts";
@@ -35,7 +35,7 @@ import { UsageSheet } from "../components/sheets/Usage.tsx";
 import { WorktreeSheet } from "../components/sheets/Worktree.tsx";
 import { Choice, Icon, Sheet, Skeleton, SkeletonBubbles, Spinner, Tile, Tiles } from "../components/ui.tsx";
 import { FileLinks, FileRoots } from "../components/fileLinks.ts";
-import { dayLines, streamLine } from "../components/stamps.ts";
+import { dayLines, streamLine, type Day } from "../components/stamps.ts";
 import { selectedIn } from "../components/streamSelection.ts";
 import type { FileTarget } from "../components/viewer/FileViewer.tsx";
 import { brokerSessionsBlocked, closedText, errorText, hostLabel, inboxNotes, needsAnswer, sessionTitle, shortPath } from "../labels.ts";
@@ -225,9 +225,26 @@ function JumpButton({ unseen, onClick }: { unseen: boolean; onClick: () => void 
   );
 }
 
+// What Claude is writing, under the list's items, drawn apart from them as it grows; drawn: told the length of what it
+// shows after each change before the browser paints, -1 as it goes. The list puts it in and takes it out itself, so that
+// it leaves in the same change of the list's children as its item comes.
+const LiveStream = memo(function LiveStream({ sessionId, days, drawn }: { sessionId: string; days: Map<string, Day>; drawn: (length: number) => void }) {
+  const stream = useApp((s) => (s.streaming?.sessionId === sessionId ? s.streaming.stream : undefined));
+  const length = stream ? stream.text.length : -1;
+  useLayoutEffect(() => drawn(length), [length, drawn]);
+  useLayoutEffect(() => () => drawn(-1), [drawn]);
+  if (!stream) return null;
+  return (
+    <>
+      <DateLine day={streamLine(days, stream)} />
+      <StreamPreview text={stream.text} thinking={stream.thinking} />
+    </>
+  );
+});
+
 export function Chat({ sessionId }: { sessionId: string }) {
   const chat = useApp((s) => (s.chat?.sessionId === sessionId ? s.chat : undefined));
-  const stream = useApp((s) => (s.streaming?.sessionId === sessionId ? s.streaming.stream : undefined));
+  const streaming = useApp((s) => s.streaming?.sessionId === sessionId);
   const summary = useApp((s) => s.sessions?.find((x) => x.id === sessionId));
   const models = useApp((s) => s.options?.models ?? NO_MODELS);
   const brokerOff = brokerSessionsBlocked(useApp((s) => s.options?.brokerSessions));
@@ -297,6 +314,8 @@ export function Chat({ sessionId }: { sessionId: string }) {
   const ends = useRef<{ snaps?: number; first?: string; gap?: string; last?: string; said?: string; stream: number; pending: number; queued: number } | null>(
     null,
   );
+  // The length of what Claude is writing as LiveStream last drew it (-1: nothing).
+  const streamLength = useRef(-1);
   // Whether the browser itself keeps what is in view in place through changes above it (CSS scroll anchoring).
   const anchoring = useRef<boolean>(undefined);
   // From a finger or wheel on the list until it rests, the user scrolls it, and nothing here moves it or puts in a
@@ -1357,7 +1376,7 @@ export function Chat({ sessionId }: { sessionId: string }) {
       gap: chat.gap && `${chat.gap.before} ${chat.gap.skipped}`,
       last: items.at(-1)?.id,
       said: lastSaid(items),
-      stream: stream ? stream.text.length : -1,
+      stream: streamLength.current,
       pending: chat.pending.length,
       queued: queued.length + (peer ? peerWaiting.length : 0),
     };
@@ -1414,6 +1433,29 @@ export function Chat({ sessionId }: { sessionId: string }) {
     }
     loadParts(false);
   });
+
+  // What Claude is writing grew without the list drawing again: it is new at the end, as an item that came.
+  const streamGrew = useRef((_length: number) => {});
+  streamGrew.current = (length: number) => {
+    const was = streamLength.current;
+    streamLength.current = length;
+    const el = listRef.current;
+    const e = ends.current;
+    if (!el || !e || !chat?.loaded) return;
+    e.stream = length;
+    if (chat.focus || length <= was) return;
+    lookSoon();
+    catchUp();
+    note("end");
+    if (glide.current || (stick.current && nearEnd() && !reading.current)) {
+      if (!scrolling.current) toBottom("follow");
+      else {
+        owed.current.follow = true;
+        if (holding()) shownHeld();
+      }
+    } else unfollowed();
+  };
+  const streamDrawn = useCallback((length: number) => streamGrew.current(length), []);
 
   // The list's width changed, as on a rotation: the text read at its top stays there at each step and once more when the
   // width has settled; the item in view stands in for text that left the list.
@@ -1703,13 +1745,8 @@ export function Chat({ sessionId }: { sessionId: string }) {
                     </div>
                   </Fragment>
                 ))}
-                {stream && (
-                  <>
-                    <DateLine day={streamLine(days, stream)} />
-                    <StreamPreview text={stream.text} thinking={stream.thinking} />
-                  </>
-                )}
-                {busy && !stream && !chat?.pending.length && (
+                {streaming && <LiveStream sessionId={sessionId} days={days} drawn={streamDrawn} />}
+                {busy && !streaming && !chat?.pending.length && (
                   <div className="flex items-center gap-2 text-sm text-muted">
                     <Spinner className="size-3.5" /> {t("작업 중…")}
                   </div>

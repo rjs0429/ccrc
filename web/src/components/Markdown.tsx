@@ -1,9 +1,10 @@
-import { createContext, createElement, memo, useContext, useState } from "react";
+import { Fragment, createContext, createElement, memo, useContext, useState } from "react";
 import ReactMarkdown, { type Components, type ExtraProps } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import rehypeHighlight from "rehype-highlight";
 import { t } from "../i18n/index.ts";
 import { FileImages, FileLinks, isWebLink, urlTransform } from "./fileLinks.ts";
+import { mdBlocks } from "./mdBlocks.ts";
 import { ImageViewer } from "./UserAttachments.tsx";
 
 function Link({ href, children }: { href?: string; children?: React.ReactNode }) {
@@ -78,19 +79,45 @@ function lined(tag: (typeof BLOCKS)[number]) {
 
 const lineComponents: Components = { ...components, ...Object.fromEntries(BLOCKS.map((t) => [t, lined(t)])) };
 
+const Drawn = memo(function Drawn({ text, lines }: { text: string; lines?: boolean }) {
+  return (
+    <ReactMarkdown
+      remarkPlugins={[remarkGfm]}
+      rehypePlugins={[[rehypeHighlight, { detect: false, ignoreMissing: true }]]}
+      components={lines ? lineComponents : components}
+      urlTransform={urlTransform}
+    >
+      {text}
+    </ReactMarkdown>
+  );
+});
+
 // Markdown is always text to read, so it selects on a touch screen too. lines: each block names the lines of the text it
 // was drawn from (data-line, data-end).
 export const Markdown = memo(function Markdown({ text, className = "", lines }: { text: string; className?: string; lines?: boolean }) {
   return (
     <div className={`md selectable ${className}`}>
-      <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
-        rehypePlugins={[[rehypeHighlight, { detect: false, ignoreMissing: true }]]}
-        components={lines ? lineComponents : components}
-        urlTransform={urlTransform}
-      >
-        {text}
-      </ReactMarkdown>
+      <Drawn text={text} lines={lines} />
+    </div>
+  );
+});
+
+// The Markdown of a reply still being written: each block it has finished is drawn once, and only the last one again as
+// the text grows. A line break stands between blocks as between those of the whole text.
+export const StreamMarkdown = memo(function StreamMarkdown({ text, className = "" }: { text: string; className?: string }) {
+  let at = 0;
+  return (
+    <div className={`md selectable ${className}`}>
+      {mdBlocks(text).map((block, n) => {
+        const key = at;
+        at += block.length;
+        return (
+          <Fragment key={key}>
+            {n > 0 && "\n"}
+            <Drawn text={block} />
+          </Fragment>
+        );
+      })}
     </div>
   );
 });
