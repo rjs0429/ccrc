@@ -1083,9 +1083,11 @@ export type TempChip = "isolated" | "memory" | "tryout" | "custom";
 export type TempRead = "temp" | "allow" | "most";
 // A folder given to it: read where it lies, or tried out, the session's changes going to a layer of its own laid over
 // the folder at the same path while the folder itself stays as it was. Tryout needs user namespaces (TempAvailability).
+// as: the path a folder read was given by, when it reaches the folder through a link, which the session reads it by too.
 export interface TempFolder {
   path: string;
   mode: "read" | "tryout";
+  as?: string;
 }
 
 // new_session's temp. folders: "memory" reads them, "tryout" tries out the first, "custom" as each says. block: paths or

@@ -92,7 +92,11 @@ export function tempRules(req: unknown, folderOf: (p: string) => string): TempRu
             ? [{ path: given[0].path, mode: "tryout" as const }, ...given.slice(1).map((f) => ({ path: f.path, mode: "read" as const }))]
             : bad("tryout needs a folder")
           : given;
-  const real = folders.map((f) => ({ ...f, path: folderOf(f.path) }));
+  const real = folders.map((f) => {
+    const p = folderOf(f.path);
+    const as = path.isAbsolute(f.path) ? path.normalize(f.path).replace(/(.)\/$/, "$1") : p;
+    return { ...f, path: p, ...(as !== p && f.mode === "read" && !as.split("/").includes("..") ? { as } : {}) };
+  });
   for (const [i, f] of real.entries()) {
     if (f.mode === "tryout" && unlayerable(f.path)) bad("folder path cannot be tried out");
     if (real.some((g, j) => j !== i && overlap(f.path, g.path))) bad("folders overlap");
@@ -138,8 +142,9 @@ function alwaysBlocked(signIn: string): string[] {
 // reads, commands in the sandbox with no way out of it, the sign-in hidden from them, the blocks as deny rules and
 // sandbox read denials.
 export function tempSettings(rules: TempRules, signIn: string): Settings {
-  const reads = rules.folders.filter((f) => f.mode === "read").flatMap((f) => spellings(f.path));
-  const scoped = [...rules.folders.map((f) => f.path), ...(rules.read === "most" ? [paths.home] : [])];
+  const named = rules.folders.flatMap((f) => [f.path, ...(f.as ? [f.as] : [])]);
+  const reads = rules.folders.filter((f) => f.mode === "read").flatMap((f) => [...spellings(f.path), ...(f.as ? [f.as] : [])]);
+  const scoped = [...named, ...(rules.read === "most" ? [paths.home] : [])];
   const names = rules.blocked.filter((b) => !path.isAbsolute(b)).map((b) => (b.endsWith("/") ? `**/${b}**` : `**/${b}`));
   const denyPaths = [
     ...alwaysBlocked(signIn),
@@ -147,7 +152,7 @@ export function tempSettings(rules: TempRules, signIn: string): Settings {
     ...(rules.read === "most" ? HOME_SECRETS.map((s) => path.join(paths.home, s)) : []),
   ];
   const globs = scoped.flatMap((f) => [...SECRET_GLOBS, ...names].map((g) => `${f}/${g}`));
-  const sandboxGlobs = rules.folders.flatMap((f) => [...SECRET_GLOBS, ...names].map((g) => `${f.path}/${g}`));
+  const sandboxGlobs = named.flatMap((f) => [...SECRET_GLOBS, ...names].map((g) => `${f}/${g}`));
   const unique = (list: string[]) => [...new Set(list)];
   return {
     permissions: {
@@ -388,9 +393,18 @@ export class TempSessions {
   // What Claude Code starts with: where, its environment, and the options that keep it in.
   launch(e: TempEntry): { cwd: string; env: Record<string, string>; settings: Settings; dirs: string[]; mcpServers: Record<string, McpServerConfig>; wrap?: (command: string, args: string[]) => { command: string; args: string[] } } {
     const signIn = claudeSignInDir();
+    // The sandbox shows a folder read only at its real path, so a PATH entry that reaches one through a link goes by
+    // the real path.
+    const search = (process.env.PATH ?? "")
+      .split(":")
+      .map((d) => {
+        const real = d ? realOrSelf(d) : d;
+        return e.rules.folders.some((f) => inside(real, f.path)) ? real : d;
+      })
+      .join(":");
     return {
       cwd: e.cwd,
-      env: { CLAUDE_CONFIG_DIR: e.claude, CLAUDE_SECURESTORAGE_CONFIG_DIR: signIn.value, CLAUDE_CODE_SKIP_PROMPT_HISTORY: "1" },
+      env: { CLAUDE_CONFIG_DIR: e.claude, CLAUDE_SECURESTORAGE_CONFIG_DIR: signIn.value, ...(process.env.PATH ? { PATH: search } : {}) },
       settings: tempSettings(e.rules, signIn.dir),
       dirs: e.dirs,
       mcpServers: e.rules.mcp ? userMcpServers() : {},

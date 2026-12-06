@@ -128,6 +128,17 @@ test("the flag settings keep file tools and commands in, hide the sign-in and tu
   assert.ok(!closed.permissions.deny.some((d: string) => d.includes("HANDOFF.md")), "a default block turned off is gone");
 });
 
+test("a folder read through a link is read by both spellings", () => {
+  const link = path.join(home, "proj-link");
+  fs.symlinkSync(proj, link);
+  const rules = tempRules({ chip: "memory", folders: [{ path: `${link}/`, mode: "read" }] }, (p) => fs.realpathSync(p));
+  assert.deepEqual(rules.folders, [{ path: proj, mode: "read", as: link }]);
+  const s = tempSettings(rules, claudeSignInDir().dir) as Record<string, any>;
+  assert.deepEqual(s.permissions.blockReadsExemptPaths, [proj, link]);
+  assert.deepEqual(s.sandbox.filesystem.allowRead, [proj, link]);
+  assert.ok(s.sandbox.filesystem.denyRead.includes(`${link}/**/.env`) && s.permissions.deny.includes(`Read(/${link}/**/.env)`));
+});
+
 test("the sign-in folder comes from the environment, then the user's settings, then the Claude Code folder", () => {
   const saved = process.env.CLAUDE_SECURESTORAGE_CONFIG_DIR;
   try {
@@ -386,7 +397,7 @@ test("a temporary session starts in its own folder by its rules, is listed with 
   const id = started.sessionId;
   const root = path.join(home, "run", "temp", id);
   const [line] = await until(() => fs.existsSync(envFile) && fs.readFileSync(envFile, "utf8").split("\n").filter(Boolean), "env line");
-  assert.equal(line, `${path.join(root, "work")}|${path.join(root, "claude")}|${process.env.CLAUDE_SECURESTORAGE_CONFIG_DIR}|1`);
+  assert.equal(line, `${path.join(root, "work")}|${path.join(root, "claude")}|${process.env.CLAUDE_SECURESTORAGE_CONFIG_DIR}|`, "the transcript is kept: in the session's folder");
   const args = (fs.readFileSync(process.env.FAKE_REQUESTS!, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)).find((r) => r.args)?.args ?? []) as string[];
   assert.ok(args.includes("--setting-sources=user") || args.join(" ").includes("--setting-sources user"), args.join(" "));
   assert.ok(args.includes("--strict-mcp-config"));
