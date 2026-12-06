@@ -521,7 +521,8 @@ does the file.
   current login with a passkey within `stepUpMinutes` (HTTP 403 `step_up_required` otherwise); the phone then asks
   for Face ID and tries again. The broker decides, by the login and the device that confirmed it. A remote device
   with no passkey of its own, also when none is registered at all, registers one first (password, then Face ID),
-  which confirms it. The machine itself is never asked. Removing a folder asks for nothing.
+  which confirms it; a device that has one confirms with it, and registering another confirms nothing. The machine
+  itself is never asked. Removing a folder asks for nothing.
 - **No remote bypass.** The phone cannot switch any session to `bypassPermissions`: the broker refuses it, and the
   wrapper refuses any request or answer that would. The wrapper accepts only an allowlist of control requests from
   the broker.

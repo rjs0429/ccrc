@@ -240,7 +240,7 @@ async function setup() {
   };
   const post = (headers: Record<string, string>, payload: Record<string, unknown>) => app.inject({ method: "POST", url: "/api/file-roots", headers, payload });
   const onDisk = () => readConfig(paths.configFile).raw;
-  return { app, leases, passkeys, state, audits, login, post, onDisk };
+  return { app, store, leases, passkeys, state, audits, login, post, onDisk };
 }
 
 const until = async (what: () => boolean) => {
@@ -333,4 +333,31 @@ test("a confirmation counts for the device that gave it, a phone without a passk
   assert.deepEqual((await t.app.inject({ method: "GET", url: "/api/file-roots", headers: local })).json().local, true);
   assert.deepEqual((await t.post(local, { add: "~/.claude" })).json(), { error: "refused", reason: "claude" }, "the laptop is held to the same rules");
   assert.equal((await t.app.inject({ method: "POST", url: "/api/file-roots", headers: { origin: "http://localhost:80" }, payload: { remove: "/opt/laptop-set" } })).statusCode, 401);
+});
+
+test("a device with a passkey of its own confirms with it: the password and another new passkey do not", async () => {
+  const t = await setup();
+  const ph = await t.login();
+  const pk = (url: string, payload: Record<string, unknown> = {}) => t.app.inject({ method: "POST", url, headers: ph, payload });
+  const register = async (key: Authenticator) => {
+    const o = await pk("/api/passkeys/register/options", { password: PASSWORD });
+    assert.equal(o.statusCode, 200);
+    return pk("/api/passkeys/register", { credential: key.create(o.json().options, ORIGIN) });
+  };
+  const own = new Authenticator();
+  assert.equal((await register(own)).statusCode, 200);
+  // The login holds (passkeyHours), the recent passkey has run out; saved, as the password check reads the state again.
+  t.leases.current()!.verifiedAt = Date.now() - 20 * 60_000;
+  t.store.save();
+  assert.equal((await t.post(ph, { add: "~/work/out" })).statusCode, 403);
+  assert.equal((await pk("/api/passkeys/step-up/options")).json().enroll, undefined, "no enrolling is offered");
+  const before = t.leases.current()!.verifiedAt;
+  assert.equal((await register(new Authenticator())).statusCode, 200, "a second passkey may still be registered");
+  assert.equal(t.leases.current()!.verifiedAt, before, "registering it confirms nothing");
+  const refused = await t.post(ph, { add: "~/work/out" });
+  assert.deepEqual([refused.statusCode, refused.json().error], [403, "step_up_required"]);
+  assert.equal(t.state.changes, 0);
+  const so = (await pk("/api/passkeys/step-up/options")).json();
+  assert.equal((await pk("/api/passkeys/step-up", { credential: own.get(so.options, ORIGIN) })).statusCode, 200);
+  assert.equal((await t.post(ph, { add: "~/work/out" })).statusCode, 200, "its own passkey does");
 });

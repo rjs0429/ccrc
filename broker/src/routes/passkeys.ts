@@ -54,8 +54,9 @@ export async function registerPasskeys(app: FastifyInstance, d: PasskeyDeps): Pr
   const lease = (): StoredLease | undefined => d.leases.current();
   const due = (req: FastifyRequest): boolean => d.passkeys.due(lease(), req.device);
 
-  // A login still to be confirmed registers a passkey only from a device with none of its own, which confirms it (each
-  // device enrolls once, with the password); a device that has one confirms with it.
+  // A device's first passkey confirms the login (each device enrolls once, with the password); a device that has one
+  // confirms with it, also after registering another. A login still to be confirmed registers one only from a device
+  // with none of its own.
   const enrolling = (req: FastifyRequest, reply: FastifyReply): boolean => {
     if (!due(req) || !d.passkeys.hasOwn(req.device)) return true;
     reply.code(401).send({ error: "passkey_required" });
@@ -117,9 +118,10 @@ export async function registerPasskeys(app: FastifyInstance, d: PasskeyDeps): Pr
   app.post<{ Body: { credential?: unknown } }>("/api/passkeys/register", login, async (req, reply) => {
     if (!enrolling(req, reply)) return reply;
     const l = lease()!;
+    const first = !d.passkeys.hasOwn(req.device);
     try {
       const p = d.passkeys.register(l, req.body?.credential, req.device);
-      d.leases.verified(req.device);
+      if (first) d.leases.verified(req.device);
       d.audit.log("passkey_registered", { device: req.device, passkey: p.id.slice(0, 12), backedUp: Boolean(p.backedUp) });
       return { passkey: view(p, p.rpId, req.device) };
     } catch (e) {
