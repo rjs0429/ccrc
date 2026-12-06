@@ -53,6 +53,15 @@ your version and the new one, and the lines under "Breaking" separately.
   secret folder, as written or as its real folder, is left out as one holding the home folder is; `ccrc status` and
   the broker's log say why. An HTML page in a secret folder reads only itself.
 
+### Changed
+
+- A reply streaming to the phone comes as the text it adds, not as all of it again every 80 ms. A page and a broker of
+  this version know each other by it; an older page or broker gets and sends the whole text as before.
+- As a reply streams in, the phone draws only the reply again, not the conversation above it, and of the reply only its
+  last Markdown block.
+- A conversation resting at its end that holds more than 400 items keeps only its last 300 a second later; scrolling up
+  loads the rest again as before. Nothing is dropped while you read further up or a sheet is open.
+
 ### Fixed
 
 - What an agent's transcript gained just as the system's file watch broke shows on the phone at once, not with its next
@@ -63,6 +72,9 @@ your version and the new one, and the lines under "Breaking" separately.
 - A line on what a viewed page blocked that comes after the page showed (a picture the page adds later, a font it loads
   late) is drawn over the page's top instead of pushing the page down. Lines there when the page shows stand above it
   as before.
+- A conversation followed at its end that the phone left a little above its bottom, as iOS may when the app comes back,
+  goes to the end when it reconnects with what Claude wrote meanwhile, instead of jumping there with the next message.
+  With nothing new it stays where it is.
 
 ## [0.8.6] - 2026-11-30
 

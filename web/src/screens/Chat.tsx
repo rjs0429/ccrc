@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { commandName, dialogResult, isDialogCommand, parseCommand } from "../../../broker/src/dialog-commands.ts";
 import type { DisplayItem, ModelOption, QueuedMessage } from "../../../broker/src/protocol.ts";
@@ -35,13 +35,13 @@ import { UsageSheet } from "../components/sheets/Usage.tsx";
 import { WorktreeSheet } from "../components/sheets/Worktree.tsx";
 import { Choice, Icon, Sheet, Skeleton, SkeletonBubbles, Spinner, Tile, Tiles } from "../components/ui.tsx";
 import { FileLinks, FileRoots } from "../components/fileLinks.ts";
-import { dayLines, streamLine } from "../components/stamps.ts";
+import { dayLines, streamLine, type Day } from "../components/stamps.ts";
 import { selectedIn } from "../components/streamSelection.ts";
 import type { FileTarget } from "../components/viewer/FileViewer.tsx";
 import { brokerSessionsBlocked, closedText, errorText, hostLabel, inboxNotes, needsAnswer, sessionTitle, shortPath } from "../labels.ts";
 import { api } from "../api.ts";
-import { nameLayer, nav, renameLayer, useLayerState, useReviver } from "../nav.ts";
-import { call, composerInsert, dropParked, fieldHidden, focusDone, getState, joinParked, listMoved, loadMore, onReading, openAt, openSettingsFrom, parkedFor, refreshChat, requestShown, send, sendMessage, toast, useApp, type ListMoved } from "../state.ts";
+import { layered, nameLayer, nav, renameLayer, useLayerState, useReviver } from "../nav.ts";
+import { call, composerInsert, dropParked, fieldHidden, focusDone, getState, joinParked, listMoved, loadMore, onReading, openAt, openSettingsFrom, parkedFor, refreshChat, requestShown, send, sendMessage, toast, trimChat, useApp, type ListMoved } from "../state.ts";
 import { withEarlier } from "../chatItems.ts";
 import { markShown, newest, type PeerSent } from "../peerSent.ts";
 import { takeSent } from "../sentPreviews.ts";
@@ -105,6 +105,11 @@ const BACK_STILL_MS = 200;
 const BACK_WAIT_MS = 4000;
 const BACK_MAX = 3;
 const BACK_LOOK_MS = 800;
+// A list that rests at its bottom for TRIM_WAIT_MS holding more than TRIM_AT items keeps only the last KEEP_ITEMS; the part
+// before them loads again as its top nears.
+const TRIM_AT = 400;
+const KEEP_ITEMS = 300;
+const TRIM_WAIT_MS = 1000;
 // The field typed into further than this out of the visible area for FIELD_HIDDEN_MS while the keyboard is up is recorded.
 const FIELD_SLACK_PX = 8;
 const FIELD_HIDDEN_MS = 300;
@@ -225,8 +230,26 @@ function JumpButton({ unseen, onClick }: { unseen: boolean; onClick: () => void 
   );
 }
 
+// What Claude is writing, under the list's items, drawn apart from them as it grows; drawn: told the length of what it
+// shows after each change before the browser paints, -1 as it goes. The list puts it in and takes it out itself, so that
+// it leaves in the same change of the list's children as its item comes.
+const LiveStream = memo(function LiveStream({ sessionId, days, drawn }: { sessionId: string; days: Map<string, Day>; drawn: (length: number) => void }) {
+  const stream = useApp((s) => (s.streaming?.sessionId === sessionId ? s.streaming.stream : undefined));
+  const length = stream ? stream.text.length : -1;
+  useLayoutEffect(() => drawn(length), [length, drawn]);
+  useLayoutEffect(() => () => drawn(-1), [drawn]);
+  if (!stream) return null;
+  return (
+    <>
+      <DateLine day={streamLine(days, stream)} />
+      <StreamPreview text={stream.text} thinking={stream.thinking} />
+    </>
+  );
+});
+
 export function Chat({ sessionId }: { sessionId: string }) {
   const chat = useApp((s) => (s.chat?.sessionId === sessionId ? s.chat : undefined));
+  const streaming = useApp((s) => s.streaming?.sessionId === sessionId);
   const summary = useApp((s) => s.sessions?.find((x) => x.id === sessionId));
   const models = useApp((s) => s.options?.models ?? NO_MODELS);
   const brokerOff = brokerSessionsBlocked(useApp((s) => s.options?.brokerSessions));
@@ -296,6 +319,8 @@ export function Chat({ sessionId }: { sessionId: string }) {
   const ends = useRef<{ snaps?: number; first?: string; gap?: string; last?: string; said?: string; stream: number; pending: number; queued: number } | null>(
     null,
   );
+  // The length of what Claude is writing as LiveStream last drew it (-1: nothing).
+  const streamLength = useRef(-1);
   // Whether the browser itself keeps what is in view in place through changes above it (CSS scroll anchoring).
   const anchoring = useRef<boolean>(undefined);
   // From a finger or wheel on the list until it rests, the user scrolls it, and nothing here moves it or puts in a
@@ -335,6 +360,8 @@ export function Chat({ sessionId }: { sessionId: string }) {
   // When the list last moved but for the page's own writes and smooth scrolls.
   const stirAt = useRef(-Infinity);
   const joinTimer = useRef<number | undefined>(undefined);
+  const trimTimer = useRef<number | undefined>(undefined);
+  const trimming = useRef(false);
   // The place a write iOS may undo gave the list: an item (id) that many px below the list's top, or the bottom (no id),
   // with the list's sizes then, where it stood before the write (from) and how far the write took it, until when an undo
   // is looked for.
@@ -762,6 +789,23 @@ export function Chat({ sessionId }: { sessionId: string }) {
     follow(true);
     note("land");
     joinWaiting();
+    trimSoon();
+  };
+
+  // Once the list has rested at its bottom a while (not held, read, put back where the page placed it or under a sheet
+  // that may list its items), it drops the items before its last KEEP_ITEMS; the render that drops them keeps it at the
+  // bottom.
+  const trimSoon = () => {
+    if (trimTimer.current === undefined && (getState().chat?.items.length ?? 0) > TRIM_AT) trimTimer.current = window.setTimeout(trimNow, TRIM_WAIT_MS);
+  };
+  const trimNow = () => {
+    trimTimer.current = undefined;
+    const el = listRef.current;
+    if (!el || !pinned.current || gapBelow(el) >= PIN_PX || reading.current) return;
+    if (scrolling.current || glide.current || rising.current || fingers.current || turning.current || place.current || backTimer.current !== undefined || !still() || layered())
+      return trimSoon();
+    trimming.current = true;
+    if (!trimChat(sessionId, KEEP_ITEMS)) trimming.current = false;
   };
 
   // After any change of size: the bottom while the list is pinned there, else the item in view where it was, or while
@@ -785,6 +829,7 @@ export function Chat({ sessionId }: { sessionId: string }) {
     else {
       if (!(turning.current && keepMark())) keepAnchor(force || tapped);
       if (!reading.current) pinned.current = gapBelow(el) < PIN_PX;
+      seenGap.current = gapBelow(el);
     }
   };
 
@@ -1007,6 +1052,7 @@ export function Chat({ sessionId }: { sessionId: string }) {
       if (held) hold();
     }
     if (!joinWaiting()) loadParts(false);
+    trimSoon();
   };
 
   // Text selected in the list holds it from where it is. Once nothing there is selected, the list follows again from
@@ -1355,7 +1401,7 @@ export function Chat({ sessionId }: { sessionId: string }) {
       gap: chat.gap && `${chat.gap.before} ${chat.gap.skipped}`,
       last: items.at(-1)?.id,
       said: lastSaid(items),
-      stream: chat.stream ? chat.stream.text.length : -1,
+      stream: streamLength.current,
       pending: chat.pending.length,
       queued: queued.length + (peer ? peerWaiting.length : 0),
     };
@@ -1363,23 +1409,28 @@ export function Chat({ sessionId }: { sessionId: string }) {
     ends.current = now;
     const gap = joining.current;
     joining.current = null;
+    const trim = trimming.current;
+    trimming.current = false;
     if (chat.focus) return;
     lookSoon();
+    const came = (id?: string, before?: string) => id !== before && (before === undefined || items.some((i) => i.id === before));
     if (was && was.snaps !== now.snaps) {
       const before = seenGap.current;
-      // A snapshot places the list now: a way up stops where it is.
+      // A snapshot places the list now: a way up stops where it is. One that adds items at the end is followed as they are.
       if (rising.current) endGlide();
       if (scrolling.current) {
         if (keepAnchor(true)) owed.current.hold = true;
         else lost(before);
-      } else if (glide.current || (pinned.current && nearEnd() && !reading.current)) {
+      } else if (glide.current || ((pinned.current || (stick.current && came(now.last, was.last))) && nearEnd() && !reading.current)) {
         toBottom("snapshot");
         follow(true);
       } else {
         dropPlace();
         if (!keepAnchor(true)) lost(before);
+        else seenGap.current = gapBelow(el);
       }
       loadParts(false);
+      trimSoon();
       return;
     }
     catchUp();
@@ -1389,7 +1440,6 @@ export function Chat({ sessionId }: { sessionId: string }) {
       toBottom("open");
       follow(true);
     } else {
-      const came = (id?: string, before?: string) => id !== before && (before === undefined || items.some((i) => i.id === before));
       const added =
         came(now.last, was.last) ||
         came(now.said, was.said) ||
@@ -1405,12 +1455,37 @@ export function Chat({ sessionId }: { sessionId: string }) {
         }
       } else {
         if (added) unfollowed();
-        if (now.first !== was.first && gap !== null && !added && !rising.current) keepJoin(gap);
+        if (trim && now.first !== was.first && !added) toBottom("trim");
+        else if (now.first !== was.first && gap !== null && !added && !rising.current) keepJoin(gap);
         else hold(now.first !== was.first || now.gap !== was.gap);
       }
     }
     loadParts(false);
+    trimSoon();
   });
+
+  // What Claude is writing grew without the list drawing again: it is new at the end, as an item that came.
+  const streamGrew = useRef((_length: number) => {});
+  streamGrew.current = (length: number) => {
+    const was = streamLength.current;
+    streamLength.current = length;
+    const el = listRef.current;
+    const e = ends.current;
+    if (!el || !e || !chat?.loaded) return;
+    e.stream = length;
+    if (chat.focus || length <= was) return;
+    lookSoon();
+    catchUp();
+    note("end");
+    if (glide.current || (stick.current && nearEnd() && !reading.current)) {
+      if (!scrolling.current) toBottom("follow");
+      else {
+        owed.current.follow = true;
+        if (holding()) shownHeld();
+      }
+    } else unfollowed();
+  };
+  const streamDrawn = useCallback((length: number) => streamGrew.current(length), []);
 
   // The list's width changed, as on a rotation: the text read at its top stays there at each step and once more when the
   // width has settled; the item in view stands in for text that left the list.
@@ -1458,10 +1533,12 @@ export function Chat({ sessionId }: { sessionId: string }) {
     };
     document.addEventListener("visibilitychange", hidden);
     document.addEventListener("selectionchange", selected);
-    // A snapshot sent again keeps what the list reads, unless it shows the end of the conversation.
+    // A snapshot sent again keeps what the list reads, unless it shows the end of the conversation or follows it.
     const unregister = onReading(() => {
       const el = listRef.current;
-      if (!el?.clientHeight || glide.current || ((pinned.current || gapBelow(el) < PIN_PX) && !reading.current)) return undefined;
+      if (!el?.clientHeight || glide.current) return undefined;
+      const gap = gapBelow(el);
+      if ((pinned.current || gap < PIN_PX || (stick.current && gap < NEAR_BOTTOM_PX)) && !reading.current) return undefined;
       takeAnchor();
       return anchors.current.map((a) => a.id);
     });
@@ -1478,6 +1555,7 @@ export function Chat({ sessionId }: { sessionId: string }) {
       clearTimeout(glideTimer.current);
       clearTimeout(holdTimer.current);
       clearTimeout(joinTimer.current);
+      clearTimeout(trimTimer.current);
       clearTimeout(backTimer.current);
       clearTimeout(reportTimer.current);
     };
@@ -1698,13 +1776,8 @@ export function Chat({ sessionId }: { sessionId: string }) {
                     </div>
                   </Fragment>
                 ))}
-                {chat?.stream && (
-                  <>
-                    <DateLine day={streamLine(days, chat.stream)} />
-                    <StreamPreview text={chat.stream.text} thinking={chat.stream.thinking} />
-                  </>
-                )}
-                {busy && !chat?.stream && !chat?.pending.length && (
+                {streaming && <LiveStream sessionId={sessionId} days={days} drawn={streamDrawn} />}
+                {busy && !streaming && !chat?.pending.length && (
                   <div className="flex items-center gap-2 text-sm text-muted">
                     <Spinner className="size-3.5" /> {t("작업 중…")}
                   </div>

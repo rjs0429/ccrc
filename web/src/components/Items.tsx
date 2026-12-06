@@ -6,7 +6,7 @@ import { clock, noteText } from "../labels.ts";
 import { usePrefs } from "../prefs.ts";
 import { useApp } from "../state.ts";
 import { DiffView, PatchStats } from "./diff/DiffView.tsx";
-import { Markdown } from "./Markdown.tsx";
+import { Markdown, StreamMarkdown } from "./Markdown.tsx";
 import { NoticeLine } from "./NoticeLine.tsx";
 import { ContextView } from "./sheets/Context.tsx";
 import { UsageView } from "./sheets/Usage.tsx";
@@ -571,7 +571,7 @@ function StreamReply({ text }: { text: string }) {
   const [ref, shown] = useHeld(text);
   return (
     <div ref={ref} className={ITEM_ROOM}>
-      <Markdown text={shown} className={`text-[15px] ${SELECTABLE}`} />
+      <StreamMarkdown text={shown} className={`text-[15px] ${SELECTABLE}`} />
       <div className={`${REPLY_LINE} caret text-[15px]`} />
     </div>
   );

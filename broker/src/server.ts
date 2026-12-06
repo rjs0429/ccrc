@@ -16,7 +16,7 @@ import type { UpdateCheck } from "./update-check.ts";
 import type { Hub, WindowTag } from "./hub.ts";
 import type { Leases } from "./lease.ts";
 import { PASSKEY_CLOSE, type Passkeys } from "./passkeys.ts";
-import { BUILD_META, PERMISSION_MODES, VIEW_PREFIX } from "./protocol.ts";
+import { BUILD_META, PAGE_CAPS, PERMISSION_MODES, VIEW_PREFIX } from "./protocol.ts";
 import type { Push } from "./push/index.ts";
 import { registerAttachments } from "./routes/attachments.ts";
 import { registerAudit } from "./routes/audit.ts";
@@ -108,6 +108,11 @@ const WINDOW_ID = /^[A-Za-z0-9-]{8,64}$/;
 function windowTag(q: { w?: unknown; n?: unknown }): WindowTag | undefined {
   const seq = Number(q.n);
   return typeof q.w === "string" && WINDOW_ID.test(q.w) && typeof q.n === "string" && Number.isSafeInteger(seq) && seq >= 0 ? { id: q.w, seq } : undefined;
+}
+
+// What a page says it does in /ws?c=, of what this broker knows.
+function pageCaps(q: { c?: unknown }): string[] {
+  return typeof q.c === "string" ? q.c.split(",").filter((c) => PAGE_CAPS.includes(c)) : [];
 }
 
 // The build index.html names, read again whenever the file changes, as a build may replace it while the broker runs.
@@ -320,7 +325,7 @@ export async function buildServer(d: ServerDeps) {
   await registerAttachments(app, routes);
   await registerSearch(app, routes, d.search);
 
-  app.get<{ Querystring: { w?: string; n?: string } }>("/ws", { websocket: true }, (socket, req) => {
+  app.get<{ Querystring: { w?: string; n?: string; c?: string } }>("/ws", { websocket: true }, (socket, req) => {
     const t = token(req);
     if (!t || !d.leases.validate(t)) {
       socket.close(4001, "unauthorized");
@@ -330,7 +335,7 @@ export async function buildServer(d: ServerDeps) {
       socket.close(PASSKEY_CLOSE, "passkey required");
       return;
     }
-    d.hub.attach(socket, req.device, t, windowTag(req.query));
+    d.hub.attach(socket, req.device, t, windowTag(req.query), pageCaps(req.query));
   });
 
   if (fs.existsSync(path.join(d.webDir, "index.html"))) {

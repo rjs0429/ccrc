@@ -1,4 +1,5 @@
-import type { DisplayItem, HistoryPage, SnapshotGap } from "../../broker/src/protocol.ts";
+import type { DisplayItem, HistoryPage, ServerMsg, SnapshotGap } from "../../broker/src/protocol.ts";
+import { contextCall } from "../../broker/src/sessions/pages.ts";
 
 // The part of a conversation a chat holds: its items from the first loaded on (or a far-back part, a gap and the latest
 // part), whether more comes before them, and the agent and to-do calls of the parts not loaded, in order, the last
@@ -60,11 +61,40 @@ export function joined(c: Held, part: "earlier" | "gap", page: HistoryPage): Par
   return { items: [...c.items.slice(0, at), ...fresh, ...c.items.slice(at)], gap, ...aside };
 }
 
+// The held part with only its last `keep` items, the part before them to load again: the calls the agent chip, the agent
+// map and the to-do panel read go to the earlier calls in their order, and a gap among the items dropped closes.
+export function trimmed(c: Held, keep: number): Partial<Held> | undefined {
+  const cut = c.items.length - keep;
+  if (cut <= 0) return undefined;
+  const calls = (from: number, to: number) => c.items.slice(from, to).filter(contextCall);
+  const earlier = c.earlier ?? [];
+  const inGap = Math.min(c.earlierInGap ?? 0, earlier.length);
+  const before = earlier.slice(0, earlier.length - inGap);
+  const gapCalls = earlier.slice(earlier.length - inGap);
+  const gapAt = c.gap ? c.items.findIndex((i) => i.id === c.gap!.before) : -1;
+  const kept = gapAt >= cut;
+  const next = kept || gapAt < 0 ? [...before, ...calls(0, cut), ...gapCalls] : [...before, ...calls(0, gapAt), ...gapCalls, ...calls(gapAt, cut)];
+  return {
+    items: c.items.slice(cut),
+    hasMore: true,
+    gap: kept ? c.gap : undefined,
+    earlier: next.length ? next : undefined,
+    earlierInGap: kept && inGap ? inGap : undefined,
+  };
+}
+
 // What Claude is writing now. ended: a thought or reply that has ended and stays on screen until its item comes.
 export interface Streamed {
   text: string;
   thinking: boolean;
   ended?: boolean;
+}
+
+// The text a stream message gives: its whole text, or the stream on screen with the text it adds; undefined when the
+// stream on screen is not the text it adds to.
+export function streamText(cur: Streamed | undefined, msg: Extract<ServerMsg, { t: "stream" }>): string | undefined {
+  if ("text" in msg) return msg.text;
+  return cur && !cur.ended && cur.thinking === msg.thinking && cur.text.length === msg.at ? cur.text + msg.add : undefined;
 }
 
 // What a stream message makes of the stream on screen. A thought or reply that ends stays until what comes next (its
