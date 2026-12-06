@@ -38,7 +38,7 @@ your version and the new one, and the lines under "Breaking" separately.
 - As a reply streams in, the phone draws only the reply again, not the conversation above it, and of the reply only its
   last Markdown block.
 - A conversation resting at its end that holds more than 400 items keeps only its last 300 a second later; scrolling up
-  loads the rest again as before. Nothing is dropped while you read further up.
+  loads the rest again as before. Nothing is dropped while you read further up or a sheet is open.
 
 ### Fixed
 
