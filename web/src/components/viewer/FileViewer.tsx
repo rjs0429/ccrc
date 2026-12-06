@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import type { FileView, SentRef } from "../../../../broker/src/protocol.ts";
 import { ApiError, request } from "../../api.ts";
 import { k, t } from "../../i18n/index.ts";
@@ -346,19 +346,20 @@ interface BodyProps {
   // A picture dragged down at 1x closes the file, and what dim holds fades as it goes.
   onDrop: () => void;
   dim?: readonly RefObject<HTMLElement | null>[];
-  // An HTML page's view URL, or why there is none, whether it is the page shown before loading anew, and what its
-  // frame says.
+  // An HTML page's view URL, or why there is none, whether it is the page shown before loading anew, the lines on what
+  // it blocked, and what its frame says.
   page: { url?: string; error?: string; again: boolean };
+  notes?: ReactNode;
   onFrame: (m: FrameMessage) => void;
   cwd: string;
 }
 
-function Body({ view, raw, big, url, openUrl, onOpen, onLink, image, onDrop, dim, page, onFrame, cwd }: BodyProps) {
+function Body({ view, raw, big, url, openUrl, onOpen, onLink, image, onDrop, dim, page, notes, onFrame, cwd }: BodyProps) {
   const text = view.text ?? "";
   if (view.kind === "folder") return <FolderList view={view} onOpen={(p) => onLink(pathHref(p))} />;
   if (view.kind === "html" && !raw) {
     if (page.error) return <LoadError error={page.error} where={shown(view.path, cwd)} />;
-    if (page.url) return <HtmlFrame key={page.url} url={page.url} title={view.name} again={page.again} onMessage={onFrame} />;
+    if (page.url) return <HtmlFrame key={page.url} url={page.url} title={view.name} again={page.again} notes={notes} onMessage={onFrame} />;
     if (!page.again) return <PageOutline className="min-h-0 flex-1" />;
     return (
       <div className="flex justify-center py-10 text-muted">
@@ -571,6 +572,27 @@ export default function FileViewer({
   const guessed = loaded ? undefined : linkPath(current, cwd);
   const showing = framed && moved ? moved : view?.path;
   const title = (framed && moved ? moved.split("/").pop() : view?.name) ?? current.href.split(/[?#]/)[0].split("/").pop() ?? current.href;
+  const notes = blocked && (
+    <>
+      {blocked.n > 0 && !external && (
+        <div className="flex items-start gap-3 border-b border-line bg-surface-2 px-safe-3 py-1.5 text-xs" data-blocked>
+          <span className="min-w-0 flex-1 text-muted short:truncate">
+            <span className="text-fg">{t("외부 자료 {n}개를 막았습니다", { n: blocked.n })}</span>
+            {blocked.hosts.length > 0 && ` · ${blocked.hosts.join(", ")}`}
+            <span className="block short:hidden">{t("불러오면 그 사이트의 스크립트도 이 페이지처럼 페이지 폴더의 파일을 읽습니다.")}</span>
+          </span>
+          <button onClick={() => setExternal(true)} className="shrink-0 py-0.5 font-medium text-accent">
+            {t("불러오기")}
+          </button>
+        </div>
+      )}
+      {blocked.out > 0 && (
+        <div className="truncate border-b border-line bg-surface-2 px-safe-3 py-1.5 text-xs text-muted" data-outside>
+          {t("페이지 폴더 밖의 자료 {n}개는 읽지 않았습니다", { n: blocked.out })}
+        </div>
+      )}
+    </>
+  );
 
   return (
     <div className="fixed inset-0 z-50 flex flex-col" role="dialog" aria-label={t("파일 보기")}>
@@ -638,23 +660,6 @@ export default function FileViewer({
           </div>
         )}
         {outline && <MetaOutline toggles={outline.toggles} />}
-        {framed && blocked && blocked.n > 0 && !external && (
-          <div className="flex items-start gap-3 border-t border-line bg-surface-2 px-safe-3 py-1.5 text-xs" data-blocked>
-            <span className="min-w-0 flex-1 text-muted short:truncate">
-              <span className="text-fg">{t("외부 자료 {n}개를 막았습니다", { n: blocked.n })}</span>
-              {blocked.hosts.length > 0 && ` · ${blocked.hosts.join(", ")}`}
-              <span className="block short:hidden">{t("불러오면 그 사이트의 스크립트도 이 페이지처럼 페이지 폴더의 파일을 읽습니다.")}</span>
-            </span>
-            <button onClick={() => setExternal(true)} className="shrink-0 py-0.5 font-medium text-accent">
-              {t("불러오기")}
-            </button>
-          </div>
-        )}
-        {framed && blocked && blocked.out > 0 && (
-          <div className="truncate border-t border-line bg-surface-2 px-safe-3 py-1.5 text-xs text-muted" data-outside>
-            {t("페이지 폴더 밖의 자료 {n}개는 읽지 않았습니다", { n: blocked.out })}
-          </div>
-        )}
         {view?.fallback && <div className="border-t border-line bg-surface-2 px-safe-3 py-1.5 text-xs text-warn">{t(FALLBACK_TEXT[view.fallback])}</div>}
         {view?.sent?.changed && (
           <div className="border-t border-line bg-surface-2 px-safe-3 py-1.5 text-xs text-warn" data-sent-changed>
@@ -690,6 +695,7 @@ export default function FileViewer({
             onDrop={stack.length > 1 ? dismissTop : dismiss}
             dim={stack.length > 1 ? undefined : [backdrop, header]}
             page={page}
+            notes={notes}
             onFrame={onFrame}
             cwd={cwd}
           />

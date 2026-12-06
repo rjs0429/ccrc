@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { VIEW_SANDBOX, type SentRef } from "../../../../broker/src/protocol.ts";
 import { ApiError, request } from "../../api.ts";
 import { t } from "../../i18n/index.ts";
@@ -112,7 +112,9 @@ const SHOW_BY_MS = 1000;
 // An HTML page in a sandboxed frame of its own origin ("null"), shown once it has loaded, in outline till then or under
 // a spinner when it loads `again`; only its own messages are taken. A touch inside the frame never reaches the app, so
 // a strip along the left edge keeps the swipe back. Give each URL a frame of its own (key).
-export function HtmlFrame({ url, title, again, onMessage }: { url: string; title: string; again?: boolean; onMessage: (m: FrameMessage) => void }) {
+// notes: lines on the page above it. Those there when the page shows keep their room; what comes later is drawn over
+// the page's top, so a page once shown never moves.
+export function HtmlFrame({ url, title, again, notes, onMessage }: { url: string; title: string; again?: boolean; notes?: ReactNode; onMessage: (m: FrameMessage) => void }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const handler = useRef(onMessage);
   handler.current = onMessage;
@@ -123,6 +125,11 @@ export function HtmlFrame({ url, title, again, onMessage }: { url: string; title
     setShown(true);
     requestAnimationFrame(() => requestAnimationFrame(() => setReady(true)));
   };
+  const noted = useRef<HTMLDivElement>(null);
+  const [room, setRoom] = useState<number>();
+  useLayoutEffect(() => {
+    if (ready && room === undefined) setRoom(noted.current?.getBoundingClientRect().height ?? 0);
+  }, [ready, room]);
   useEffect(() => {
     let timer: number | undefined;
     const on = (e: MessageEvent) => {
@@ -140,16 +147,23 @@ export function HtmlFrame({ url, title, again, onMessage }: { url: string; title
     };
   }, []);
   return (
-    <div className={`pb-safe relative flex min-h-0 flex-1 flex-col px-safe-0 ${ready ? "bg-white" : ""}`} data-html-view>
-      <iframe
-        ref={frame}
-        src={url}
-        title={title}
-        sandbox={VIEW_SANDBOX}
-        referrerPolicy="no-referrer"
-        onLoad={show}
-        className={`min-h-0 w-full flex-1 border-0 bg-white [color-scheme:light] ${shown ? "" : "opacity-0"}`}
-      />
+    <div className={`pb-safe relative flex min-h-0 flex-1 flex-col ${ready ? "bg-white" : ""}`} data-html-view>
+      <div className="relative shrink-0" style={room === undefined ? undefined : { height: room }}>
+        <div ref={noted} className={room === undefined ? "" : "absolute inset-x-0 top-0 z-10"} data-page-notes>
+          {notes}
+        </div>
+      </div>
+      <div className="flex min-h-0 flex-1 flex-col px-safe-0">
+        <iframe
+          ref={frame}
+          src={url}
+          title={title}
+          sandbox={VIEW_SANDBOX}
+          referrerPolicy="no-referrer"
+          onLoad={show}
+          className={`min-h-0 w-full flex-1 border-0 bg-white [color-scheme:light] ${shown ? "" : "opacity-0"}`}
+        />
+      </div>
       {!ready &&
         (again ? (
           <div className="absolute inset-0 flex justify-center bg-bg py-10 text-muted" aria-busy="true" data-page-loading>
