@@ -30,6 +30,17 @@ export interface HistoryEntry {
   big?: true;
 }
 
+// How an entry stands now. stands: it can be taken back; changed: the key changed again since; fixed: it is not taken
+// back here (too large, a passkey registration, or a removal past its time).
+export type HistoryState = "stands" | "changed" | "fixed";
+export type HistoryView = HistoryEntry & { state: HistoryState };
+
+// What a passkey entry names of it.
+export interface PasskeyMark {
+  device: string;
+  createdAt: number;
+}
+
 export type NewEntry = Omit<HistoryEntry, "id" | "at">;
 type Values = Record<string, unknown>;
 type Seen = Partial<Record<HistoryArea, { at: number; values: Values }>>;

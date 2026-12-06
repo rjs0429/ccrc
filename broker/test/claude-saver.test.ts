@@ -228,3 +228,29 @@ test("a read that a write overlapped is dropped; a read while idle shows the fil
   await settled();
   assert.equal(saver.value("theme"), "auto");
 });
+
+test("an undo through the history goes in the queue's turn, takes the value before from its entry, and a refusal leaves the file's value", async () => {
+  const file = new FakeFile({ theme: "dark" });
+  const results: SaveResult[] = [];
+  let refuse = false;
+  const io: SaverIo = {
+    ...file.io(),
+    undo: async (id) => {
+      if (refuse) throw new Conflict("changed");
+      const before = file.values.theme;
+      delete file.values.theme;
+      file.hash++;
+      return { entries: [{ id: `u-${id}`, at: 1, area: "claude", key: "theme", before, undoes: id }], view: file.view() };
+    },
+  };
+  const saver = new SettingsSaver(file.view(), io, (r) => results.push(r));
+  file.edit({ theme: "light" });
+  const r = await saver.undo("theme", "e1", undefined);
+  assert.deepEqual(r, { t: "saved", key: "theme", before: "light", after: undefined, undo: true, entry: { id: "u-e1", at: 1, area: "claude", key: "theme", before: "light", undoes: "e1" } });
+  assert.equal(saver.value("theme"), undefined);
+  refuse = true;
+  file.edit({ theme: "auto" });
+  assert.deepEqual(await saver.undo("theme", "e2", "dark"), { t: "changed", key: "theme" });
+  assert.equal(saver.value("theme"), "auto", "the file was read again");
+  assert.deepEqual(results.map((x) => x.t), ["saved", "changed"]);
+});

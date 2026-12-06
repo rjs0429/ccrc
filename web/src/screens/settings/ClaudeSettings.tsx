@@ -12,14 +12,16 @@ import {
   type SettingField,
 } from "../../../../broker/src/admin-protocol.ts";
 import type { ModelOption } from "../../../../broker/src/protocol.ts";
-import { ApiError, request } from "../../api.ts";
+import { ApiError, api, request, type HistoryEntry } from "../../api.ts";
+import { setLine, showBand, useLines, type Line } from "../../components/frame/changes.ts";
+import { ChangeLine, Shift, changedMark } from "../../components/frame/Frame.tsx";
 import { Button, Choice, Icon, Sheet, Skeleton, SkeletonBlock, SkeletonLine, SkeletonRows, Spinner, screenRows } from "../../components/ui.tsx";
-import { k, t, tc } from "../../i18n/index.ts";
+import { k, t } from "../../i18n/index.ts";
 import { EFFORT_LABEL, modeHints, shortPath } from "../../labels.ts";
 import { useLayerState } from "../../nav.ts";
 import { loggedOut, toast, useApp, type SettingsPart } from "../../state.ts";
 import { ERRORS, PROBLEM, choiceLabels, effortModels, failureText, inheritedEffort, isDefaultModel, modelName, valueText } from "./claudeLabels.ts";
-import { SettingsSaver, same, type SaveResult } from "./claudeSaver.ts";
+import { SettingsSaver, same, stored, type SaveResult } from "./claudeSaver.ts";
 import { SectionTitle, Segmented } from "./common.tsx";
 
 type TextField = Extract<SettingField, { kind: "text" }>;
@@ -69,7 +71,7 @@ const DEFAULT_MODEL_HINT = k("Claude Code가 모델 이름으로 읽어 모델�
 const labelText = (key: string) => (Object.hasOwn(LABEL, key) ? t(LABEL[key]) : key);
 const hintText = (key: string) => (Object.hasOwn(HINT, key) ? t(HINT[key]) : undefined);
 
-function labelOf(key: string): string {
+export function labelOf(key: string): string {
   const model = effortKeyModel(key);
   return model ? `Effort · ${modelName(model)}` : labelText(key);
 }
@@ -85,22 +87,63 @@ function failed(e: unknown): void {
   toast(t("설정을 읽지 못했습니다: {error}", { error: errorText(e) }));
 }
 
+const lineId = (key: string) => `claude:${key}`;
+// The last thing asked of each key, for a failed row's retry.
+const asks = new Map<string, () => void>();
+
+// A change in the row's words: a list by the items it gained and lost, any other key by its value before and after.
+export function claudeShift(key: string, before: unknown, after: unknown, models: ModelOption[]): ReactNode {
+  if (LISTS.includes(key)) return listShift(before, after);
+  return <Shift before={valueText(key, before, models)} after={valueText(key, after, models)} />;
+}
+
+export function listShift(before: unknown, after: unknown): string {
+  const b = Array.isArray(before) ? before.map(String) : [];
+  const a = Array.isArray(after) ? after.map(String) : [];
+  return [...a.filter((x) => !b.includes(x)).map((x) => `+ ${x}`), ...b.filter((x) => !a.includes(x)).map((x) => `− ${x}`)].join(" · ");
+}
+
+// A save shows in its row; a failure there and in a toast, a value changed elsewhere meanwhile there and in the band.
 function report(saver: SettingsSaver, r: SaveResult): void {
   const label = labelOf(r.key);
   if (r.t === "saved") {
-    if (r.undo) return toast(t("되돌렸습니다 · {label}", { label }));
-    return toast(t("저장했습니다 · {label}", { label }), { label: tc("settings toast", "되돌리기"), run: () => saver.set(r.key, r.before, true) });
+    const undo = () => takeBack(saver, r);
+    return setLine(lineId(r.key), { state: "done", before: r.before, after: r.after, undo });
   }
-  if (r.t === "changed") return toast(t("그사이 설정 파일에서 바뀐 값을 보입니다 · {label}", { label }));
+  if (r.t === "changed") {
+    setLine(lineId(r.key), { state: "conflict", error: t("그사이 다른 곳에서 바뀐 값을 그대로 둡니다") });
+    return showBand({ tone: "warn", text: t("그사이 노트북이나 다른 기기에서 바뀌어 덮지 않았습니다 · {label}", { label }) });
+  }
   if (r.error instanceof ApiError && r.error.status === 401) return loggedOut("expired");
-  toast(t("저장하지 못했습니다 · {label}: {error}", { label, error: errorText(r.error) }));
+  const error = errorText(r.error);
+  setLine(lineId(r.key), { state: "failed", error: t("저장하지 못했습니다: {error}", { error }), retry: asks.get(r.key) });
+  toast(t("저장하지 못했습니다 · {label}: {error}", { label, error }));
+}
+
+// Takes a saved change back through its history entry, or by writing the value from before it.
+function takeBack(saver: SettingsSaver, r: Extract<SaveResult, { t: "saved" }>): void {
+  const run = () => {
+    if (!r.entry) return saver.set(r.key, r.before, true);
+    setLine(lineId(r.key), { state: "busy", before: r.before, after: r.after });
+    void saver.undo(r.key, r.entry.id, r.before);
+  };
+  asks.set(r.key, run);
+  run();
 }
 
 const io = {
   read: () => request<ClaudeSettingsView>("GET", "/api/claude-settings"),
-  write: (changes: Record<string, unknown>, baseHash: string) => request<ClaudeSettingsView>("PUT", "/api/claude-settings", { changes, baseHash }),
+  write: (changes: Record<string, unknown>, baseHash: string) => request<ClaudeSettingsView & { entries?: HistoryEntry[] }>("PUT", "/api/claude-settings", { changes, baseHash }),
   conflict: (e: unknown) => e instanceof ApiError && e.status === 409,
+  undo: (id: string) => api.undoChange(id),
 };
+
+export const claudeSaver = (): SettingsSaver | undefined => shared;
+
+// Marks a key's row with a change made outside its own controls, such as going back to the first backup.
+export function markClaude(r: { key: string; before: unknown; after: unknown; entry: HistoryEntry }): void {
+  if (shared) report(shared, { t: "saved", undo: false, ...r });
+}
 
 // One for the app's whole run, so a save still going when the screen is left carries on and the next visit sees it.
 let shared: SettingsSaver | undefined;
@@ -110,12 +153,29 @@ export function reloadClaudeSettings(): Promise<void> {
   return shared ? shared.reload().catch(failed) : Promise.resolve();
 }
 
-function Row({ setting, label, hint, busy, onClick, children }: { setting: string; label: string; hint?: string; busy?: boolean; onClick?: () => void; children: ReactNode }) {
+// A setting's row; a change made on this screen shows in place of its hint.
+function Row({
+  setting,
+  label,
+  hint,
+  busy,
+  line,
+  onClick,
+  children,
+}: {
+  setting: string;
+  label: string;
+  hint?: string;
+  busy?: boolean;
+  line?: { line: Line; text: ReactNode };
+  onClick?: () => void;
+  children: ReactNode;
+}) {
   const body = (
     <>
       <span className="min-w-0 flex-1">
         <span className="block text-[15px]">{label}</span>
-        {hint && <span className="block text-xs text-muted">{hint}</span>}
+        {line ? <ChangeLine line={line.line} text={line.text} /> : hint && <span className="block text-xs text-muted">{hint}</span>}
       </span>
       {busy && (
         <span className="shrink-0 text-muted" role="img" aria-label={t("저장하는 중")} data-saving>
@@ -125,12 +185,31 @@ function Row({ setting, label, hint, busy, onClick, children }: { setting: strin
       {children}
     </>
   );
-  return onClick ? (
+  const changed = changedMark(line?.line);
+  // A row holding a change line has buttons of its own in it, so it opens as a button role instead of a button element.
+  return onClick && !line ? (
     <button onClick={onClick} className="flex w-full items-center gap-3 px-3.5 py-2.5 text-left" data-setting={setting}>
       {body}
     </button>
+  ) : onClick ? (
+    <div
+      role="button"
+      tabIndex={0}
+      onClick={onClick}
+      onKeyDown={(e) => {
+        if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
+          e.preventDefault();
+          onClick();
+        }
+      }}
+      className="flex cursor-pointer items-center gap-3 px-3.5 py-2.5 text-left"
+      data-setting={setting}
+      data-changed={changed}
+    >
+      {body}
+    </div>
   ) : (
-    <div className="flex items-center gap-3 px-3.5 py-2.5" data-setting={setting}>
+    <div className="flex items-center gap-3 px-3.5 py-2.5" data-setting={setting} data-changed={changed}>
       {body}
     </div>
   );
@@ -188,7 +267,7 @@ function TextInput({ field, label, value, onSave }: { field: TextField; label: s
   );
 }
 
-function ListEditor({ field, items, busy, onChange }: { field: string; items: string[]; busy: boolean; onChange: (items: string[]) => void }) {
+function ListEditor({ field, items, busy, line, onChange }: { field: string; items: string[]; busy: boolean; line?: { line: Line; text: ReactNode }; onChange: (items: string[]) => void }) {
   const [text, setText] = useState("");
   const dirs = field === "permissions.additionalDirectories";
   const entry = text.trim();
@@ -199,7 +278,7 @@ function ListEditor({ field, items, busy, onChange }: { field: string; items: st
     setText("");
   };
   return (
-    <div className="rounded-xl bg-surface p-3.5" data-list={field}>
+    <div className="rounded-xl bg-surface p-3.5" data-list={field} data-changed={changedMark(line?.line)}>
       <div className="flex items-center gap-2">
         <span className="flex-1 text-[15px]">{labelText(field)}</span>
         {busy && (
@@ -208,7 +287,7 @@ function ListEditor({ field, items, busy, onChange }: { field: string; items: st
           </span>
         )}
       </div>
-      <div className="text-xs text-muted">{hintText(field)}</div>
+      {line ? <ChangeLine line={line.line} text={line.text} /> : <div className="text-xs text-muted">{hintText(field)}</div>}
       {items.length > 0 && (
         <ul className="mt-2 divide-y divide-line border-y border-line">
           {items.map((item, i) => (
@@ -340,6 +419,7 @@ export function ClaudeSettingsSection({ part }: { part?: SettingsPart }) {
   const models = useApp((s) => s.options?.models) ?? NO_MODELS;
   const [saver, setSaver] = useState(shared);
   const [, rerender] = useReducer((n: number) => n + 1, 0);
+  const lines = useLines("claude:");
   const [sheet, setSheet] = useLayerState<string>("claude-settings");
 
   useEffect(() => {
@@ -383,7 +463,17 @@ export function ClaudeSettingsSection({ part }: { part?: SettingsPart }) {
 
   const view = saver.view;
   const value = (key: string) => saver.value(key);
-  const set = (key: string, v: unknown) => saver.set(key, v);
+  const set = (key: string, v: unknown) => {
+    const run = () => saver.set(key, v);
+    asks.set(key, run);
+    run();
+  };
+  // A row keeps its line while the value is the one its change left; a change made elsewhere since takes it away.
+  const lineOfKey = (key: string): { line: Line; text: ReactNode } | undefined => {
+    const l = lines.get(key);
+    if (!l || (l.state === "done" && !saver.busy(key) && !same(stored(value(key)), stored(l.after)))) return undefined;
+    return { line: l, text: LISTS.includes(key) ? listShift(l.before, l.after) : claudeShift(key, l.before, l.after, models) };
+  };
   const list = (key: string) => (Array.isArray(value(key)) ? (value(key) as unknown[]).map(String) : []);
   const odd = new Set(view.notes.filter((n) => n.reason === "value").map((n) => n.key));
   const hintOf = (key: string, base?: string) => (odd.has(key) && same(value(key), view.values[key]) ? t("여기서 고를 수 없는 값입니다") : base);
@@ -419,7 +509,7 @@ export function ClaudeSettingsSection({ part }: { part?: SettingsPart }) {
               const hint = f.key === "model" && isDefaultModel(v) ? t(DEFAULT_MODEL_HINT) : hintOf(f.key, f.key === "alwaysThinkingEnabled" ? thinkingHint(models) : hintText(f.key));
               if (f.kind === "bool") {
                 return (
-                  <Row key={f.key} setting={f.key} label={labelText(f.key)} hint={hint} busy={busy}>
+                  <Row key={f.key} setting={f.key} label={labelText(f.key)} hint={hint} busy={busy} line={lineOfKey(f.key)}>
                     <Segmented
                       value={v === true ? "on" : v === false ? "off" : "default"}
                       options={[
@@ -434,13 +524,13 @@ export function ClaudeSettingsSection({ part }: { part?: SettingsPart }) {
               }
               if (f.kind === "text" && f.key !== "model") {
                 return (
-                  <Row key={f.key} setting={f.key} label={labelText(f.key)} hint={hint} busy={busy}>
+                  <Row key={f.key} setting={f.key} label={labelText(f.key)} hint={hint} busy={busy} line={lineOfKey(f.key)}>
                     <TextInput field={f} label={labelText(f.key)} value={v} onSave={(text) => set(f.key, text)} />
                   </Row>
                 );
               }
               return (
-                <Row key={f.key} setting={f.key} label={labelText(f.key)} hint={hint} busy={busy} onClick={() => setSheet(f.key)}>
+                <Row key={f.key} setting={f.key} label={labelText(f.key)} hint={hint} busy={busy} line={lineOfKey(f.key)} onClick={() => setSheet(f.key)}>
                   <span className="flex min-w-0 items-center gap-1 text-sm text-muted">
                     <span className="truncate">{valueText(f.key, v, models)}</span>
                     <Icon.chevronRight className="size-4 shrink-0" />
@@ -457,7 +547,7 @@ export function ClaudeSettingsSection({ part }: { part?: SettingsPart }) {
                   const key = modelEffortKey(model);
                   const inherited = inheritedEffort(model, value(key), legacy);
                   return (
-                    <Row key={key} setting={key} label={`Effort · ${modelName(model)}`} hint={hintOf(key)} busy={saver.busy(key)} onClick={() => setSheet(key)}>
+                    <Row key={key} setting={key} label={`Effort · ${modelName(model)}`} hint={hintOf(key)} busy={saver.busy(key)} line={lineOfKey(key)} onClick={() => setSheet(key)}>
                       <span className="flex min-w-0 items-center gap-1 text-sm text-muted">
                         <span className="truncate">{inherited ? t("{level} (이전 모델 공통)", { level: EFFORT_LABEL[inherited] }) : valueText(key, value(key), models)}</span>
                         <Icon.chevronRight className="size-4 shrink-0" />
@@ -466,7 +556,14 @@ export function ClaudeSettingsSection({ part }: { part?: SettingsPart }) {
                   );
                 })}
                 {legacy !== undefined && (
-                  <Row setting={LEGACY_EFFORT} label={labelText(LEGACY_EFFORT)} hint={hintOf(LEGACY_EFFORT, legacyHint)} busy={saver.busy(LEGACY_EFFORT)} onClick={() => setSheet(LEGACY_EFFORT)}>
+                  <Row
+                    setting={LEGACY_EFFORT}
+                    label={labelText(LEGACY_EFFORT)}
+                    hint={hintOf(LEGACY_EFFORT, legacyHint)}
+                    busy={saver.busy(LEGACY_EFFORT)}
+                    line={lineOfKey(LEGACY_EFFORT)}
+                    onClick={() => setSheet(LEGACY_EFFORT)}
+                  >
                     <span className="flex min-w-0 items-center gap-1 text-sm text-muted">
                       <span className="truncate">{valueText(LEGACY_EFFORT, legacy, models)}</span>
                       <Icon.chevronRight className="size-4 shrink-0" />
@@ -478,13 +575,13 @@ export function ClaudeSettingsSection({ part }: { part?: SettingsPart }) {
           )}
           <div id="claude-permissions" className="scroll-mt-4 space-y-2">
             {LISTS.map((key) => (
-              <ListEditor key={key} field={key} items={list(key)} busy={saver.busy(key)} onChange={(items) => set(key, items)} />
+              <ListEditor key={key} field={key} items={list(key)} busy={saver.busy(key)} line={lineOfKey(key)} onChange={(items) => set(key, items)} />
             ))}
           </div>
           <Rest view={view} />
           <p className="px-1 text-xs leading-relaxed text-muted" data-claude-note>
             {t(
-              "바꾸면 바로 저장합니다. 처음 고치기 전의 파일과 최근 10개를 같은 폴더에 백업합니다(10분 안에 이어 바꾼 것은 하나로). 새로 시작하는 세션부터 적용되고, 열려 있는 세션은 모델과 Effort를 그대로 씁니다.",
+              "바꾸면 바로 저장합니다. 바꾼 행에서 바로 되돌리고, 지난 변경은 위의 기록 단추에서 되돌립니다. 처음 고치기 전의 파일과 최근 10개를 같은 폴더에 백업합니다(10분 안에 이어 바꾼 것은 하나로). 새로 시작하는 세션부터 적용되고, 열려 있는 세션은 모델과 Effort를 그대로 씁니다.",
             )}
           </p>
         </>

@@ -5,20 +5,21 @@ import { ConfigError, changeConfigKey, setConfigKey } from "../config.ts";
 import { fileRootPath, newRootCheck } from "../file-roots.ts";
 import type { StoredPasskey } from "../passkeys.ts";
 import { LOGGED_PATH_MAX } from "../sessions/file-read.ts";
-import { HISTORY_AREAS, changeEntry, same, stands, undone, type HistoryArea, type HistoryEntry, type SettingsHistory } from "../settings-history.ts";
+import {
+  HISTORY_AREAS,
+  changeEntry,
+  same,
+  stands,
+  undone,
+  type HistoryArea,
+  type HistoryEntry,
+  type HistoryState,
+  type HistoryView,
+  type PasskeyMark,
+  type SettingsHistory,
+} from "../settings-history.ts";
 import { stepUpRequired } from "./passkeys.ts";
 import type { RouteDeps } from "./types.ts";
-
-// How an entry stands now. stands: it can be taken back; changed: the key changed again since; fixed: it is not taken
-// back here (too large, a passkey registration, or a removal past its time).
-export type HistoryState = "stands" | "changed" | "fixed";
-export type HistoryView = HistoryEntry & { state: HistoryState };
-
-// What a passkey entry names of it.
-export interface PasskeyMark {
-  device: string;
-  createdAt: number;
-}
 
 const LIST_MAX = 100;
 // A removed passkey stays this long in memory, for the login that removed it to put back.

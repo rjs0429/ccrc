@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { api, ApiError } from "../api.ts";
 import { CopyButton } from "../components/CopyButton.tsx";
+import { HistoryButton, ScreenBand } from "../components/frame/Frame.tsx";
 import { ScrollArea } from "../components/ScrollArea.tsx";
 import { Button, Icon, Row } from "../components/ui.tsx";
 import { k, t } from "../i18n/index.ts";
-import { nav } from "../nav.ts";
+import { nav, useLayerState } from "../nav.ts";
 import { forgetCopies } from "../offline.ts";
 import { getPrefs } from "../prefs.ts";
 import { loadDevice, turnOff } from "../push.ts";
@@ -14,6 +15,7 @@ import { ClaudeSettingsSection, reloadClaudeSettings } from "./settings/ClaudeSe
 import { CopySection } from "./settings/Copy.tsx";
 import { FileRootsSection } from "./settings/FileRoots.tsx";
 import { HealthSection, ReloadSection } from "./settings/Health.tsx";
+import { SettingsHistory, hasHistory } from "./settings/history.tsx";
 import { LanguageRow } from "./settings/Language.tsx";
 import { MutedSection } from "./settings/Muted.tsx";
 import { NotificationsSection } from "./settings/Notifications.tsx";
@@ -39,6 +41,7 @@ export function Settings({ page, part }: { page?: SettingsPage; part?: SettingsP
     setRound((n) => n + 1);
     return Promise.all([refreshAll(), page === "claude" ? reloadClaudeSettings() : undefined]);
   };
+  const [history, setHistory] = useLayerState<"open">("settings-history");
 
   return (
     <div className="flex h-dvh flex-col">
@@ -48,8 +51,11 @@ export function Settings({ page, part }: { page?: SettingsPage; part?: SettingsP
             <Icon.back />
           </button>
           <div className="flex-1 text-[15px] font-semibold">{title}</div>
+          {hasHistory(page) && <HistoryButton onClick={() => setHistory("open")} />}
         </div>
+        <ScreenBand />
       </header>
+      {history && page && <SettingsHistory page={page} onChanged={() => void refresh()} onClose={() => setHistory(null)} />}
       <ScrollArea className="pb-safe px-safe-0" onRefresh={refresh}>
         <div className="mx-auto max-w-md space-y-6 px-4 py-5">
           {!page && (
