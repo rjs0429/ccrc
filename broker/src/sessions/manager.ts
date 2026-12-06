@@ -38,6 +38,7 @@ import {
   type SideTurn,
   type SnapshotPart,
   type StartSettings,
+  type TempAvailability,
   type UsageCauses,
   type UsageInfo,
   type WorktreeChoice,
@@ -78,6 +79,10 @@ import { UnreadStore } from "./unread-store.ts";
 import { VscodeArchive } from "./vscode-archive.ts";
 import { belowTop, gitFolderInfo, removeWorktree, uncommitted, worktreeState, worktreeStatus, worktreeTarget, type WorktreeTarget } from "./worktrees.ts";
 import { WrappedSession } from "./wrapped.ts";
+import { claudeSignInDir, tempPaths } from "../paths.ts";
+import { isSecretPath } from "./secret-paths.ts";
+import { applyLayer, copyOut, layerChanges, layerDiff, layerPatch, listFiles, safeRelative, type Layer } from "./temp-layers.ts";
+import { TempError, TempSessions, tempRules, type TempEntry } from "./temp-session.ts";
 
 const CATALOG_MS = 3000;
 // The error a start the brokerSessions setting refuses fails with, alone when the setting is "off".
@@ -123,6 +128,12 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const EFFORT_NAMES = new Set<unknown>(["low", "medium", "high", "xhigh", "max"]);
 // How a Claude Code without rewind_conversation answers it.
 const UNSUPPORTED = /^Unsupported control request subtype/;
+// How often a running temporary session's space is measured, and how long it may take to start before it is erased.
+const TEMP_WATCH_MS = 15_000;
+const TEMP_START_MS = 60_000;
+// What a temporary session does not do: nothing of it goes to a store, a copy or another program.
+const TEMP_REFUSED = new Set<CallOp>(["archive", "hide", "mute", "fork", "export", "worktree_remove", "inbox_send"]);
+const TEMP_COPY_MAX = 500;
 
 export interface ManagerTiming {
   handoffTurnMs: number;
@@ -256,6 +267,9 @@ export class SessionManager extends EventEmitter {
     (sessionId, wait) => this.outsideChanged(sessionId, wait),
   );
   private hidden = new ArchiveStore(path.join(paths.stateDir, "hidden.json"));
+  // Temporary sessions, kept out of every store above: their marks live with them and go with their folders.
+  private temps = new TempSessions();
+  private tempWatch: NodeJS.Timeout;
   private hiddenFolders = new ArchiveStore(path.join(paths.stateDir, "hidden-folders.json"), Date.now, path.isAbsolute);
   private mutedFolders = new ArchiveStore(path.join(paths.stateDir, "muted-folders.json"), Date.now, path.isAbsolute);
   private claudePush = false;
@@ -311,6 +325,8 @@ export class SessionManager extends EventEmitter {
     this.cli = new ClaudeCli({ setting: cfg.claudePath });
     this.sweeper = setInterval(() => void this.sweep().catch(() => {}), SWEEP_MS);
     this.sweeper.unref();
+    this.tempWatch = setInterval(() => this.watchTemps(), TEMP_WATCH_MS);
+    this.tempWatch.unref();
   }
 
   // The session the remote user has open, and whether it is in front of them now (watching).
@@ -328,16 +344,18 @@ export class SessionManager extends EventEmitter {
   }
 
   markUnread(sessionId: string): void {
+    if (this.tempUnread(sessionId, true)) return;
     if (this.unread.mark(sessionId)) this.emit("changed");
   }
 
   // at: when the user saw the session, as VS Code's message to it says.
   markRead(sessionId: string, at?: number): void {
+    if (this.tempUnread(sessionId, false)) return;
     if (this.unread.seen(sessionId, at)) this.emit("changed");
   }
 
   unreadSessions(): string[] {
-    return this.unread.ids();
+    return [...this.unread.ids(), ...this.temps.all().filter((e) => e.unread).map((e) => e.id)];
   }
 
   setClaudePush(on: boolean): void {
@@ -484,6 +502,7 @@ export class SessionManager extends EventEmitter {
       out.push(summary(s));
     }
     for (const o of out) Object.assign(o, this.placeMarks(o));
+    this.tempListed(out);
     return out.sort((a, b) => b.lastModified - a.lastModified);
   }
 
@@ -583,6 +602,7 @@ export class SessionManager extends EventEmitter {
   }
 
   private async idle(sessionId: string): Promise<{ items: DisplayItem[]; state: LiveState }> {
+    if (this.temps.has(sessionId)) return this.tempIdle(sessionId);
     const info = await this.listed(sessionId);
     if (!info?.cwd) throw Error("unknown session");
     const [items, state] = await Promise.all([loadHistory(sessionId, info.cwd), this.idleState(sessionId, info.cwd, titleOf(info))]);
@@ -735,6 +755,8 @@ export class SessionManager extends EventEmitter {
     if (pending) return pending;
     const goOn = this.cancelLeft(sessionId) || onLeft;
     const p = (async (): Promise<SessionCore> => {
+      const temp = this.temps.get(sessionId);
+      if (temp) return this.resumeTemp(temp);
       const env = this.launchEnv();
       const info = await this.info(sessionId);
       if (!info?.cwd) throw Error("unknown session");
@@ -851,6 +873,7 @@ export class SessionManager extends EventEmitter {
   // the same fork, which takes a first message the earlier request for it did not bring; one before the conversation's
   // first message gives a draft in the session's folder instead.
   fork(sourceId: string, req: ForkRequest): Promise<ForkResult> {
+    if (this.temps.has(sourceId)) return Promise.reject(Error("not for a temporary session"));
     if (!UUID.test(req.id) || req.id === sourceId || (req.before !== undefined && !UUID.test(req.before))) return Promise.reject(Error("invalid request"));
     const now = Date.now();
     for (const [id, f] of this.forks) if (now - f.at > FORK_KEEP_MS) this.forks.delete(id);
@@ -954,6 +977,7 @@ export class SessionManager extends EventEmitter {
     const id = typeof args.userMessageId === "string" ? args.userMessageId : "";
     const files = args.choice === "both";
     const s = this.controlled(sessionId);
+    if (this.temps.has(sessionId) && !(s instanceof BrokerSession && !s.closed)) throw Error("not for a temporary session that is not running");
     if (s instanceof BrokerSession && !s.closed) {
       try {
         return { mode: "in_place", ...(await s.rewindConversation(id, args.lastSeen, files)) };
@@ -1216,6 +1240,7 @@ export class SessionManager extends EventEmitter {
 
   // The web client's requests about one session (CallMap in protocol.ts); progress hears how a long one goes.
   async call(sessionId: string, op: CallOp, args: Record<string, unknown>, progress?: (p: SideProgress) => void): Promise<unknown> {
+    if (op.startsWith("temp_") || (this.temps.has(sessionId) && (TEMP_REFUSED.has(op) || op === "mark_unread"))) return this.tempCall(sessionId, op, args);
     switch (op) {
       case "files":
         return searchFiles(await this.cwdOf(sessionId), typeof args.query === "string" ? args.query : "");
@@ -1483,6 +1508,8 @@ export class SessionManager extends EventEmitter {
   // What reading a linked file needs: the folder the session started in, the one it last worked in,
   // its running Claude Code process if there is one, and the file roots every session may read.
   async fileAccess(sessionId: string): Promise<{ start: string; latest?: string; session?: SessionCore; fileRoots: string[] }> {
+    const temp = this.temps.get(sessionId);
+    if (temp) return { start: temp.cwd, session: this.liveSession(sessionId), fileRoots: [temp.work, ...temp.rules.folders.map((f) => f.path)] };
     const start = await this.cwdOf(sessionId);
     const latest = await lastCwd(sessionId, start);
     return { start, latest: latest !== start ? latest : undefined, session: this.liveSession(sessionId), fileRoots: this.fileRoots() };
@@ -1515,7 +1542,7 @@ export class SessionManager extends EventEmitter {
   }
 
   private async cwdOf(sessionId: string): Promise<string> {
-    const cwd = this.controlled(sessionId)?.cwd ?? (await this.info(sessionId))?.cwd;
+    const cwd = this.controlled(sessionId)?.cwd ?? this.temps.get(sessionId)?.cwd ?? (await this.info(sessionId))?.cwd;
     if (!cwd) throw Error("unknown session");
     return cwd;
   }
@@ -1969,6 +1996,203 @@ export class SessionManager extends EventEmitter {
     this.catalog = undefined;
     this.emit("changed");
     this.outside.soon();
+  }
+
+  // Temporary sessions (temp-session.ts). main.ts loads those of this boot once the broker starts.
+  loadTemps(): void {
+    this.temps.load();
+  }
+
+  isTemp(sessionId: string): boolean {
+    return this.temps.has(sessionId);
+  }
+
+  tempAvailable(): TempAvailability {
+    return this.temps.available();
+  }
+
+  // A folder a temporary session may be given, or copy files into: one new sessions may start in or a file root, by its
+  // real path, never the home folder nor one holding or inside Claude Code's, the sign-in's, ccrc's or the temporary
+  // sessions' own folders.
+  private tempFolder(p: string, known: Set<string>): string {
+    let dir: string;
+    try {
+      dir = fs.realpathSync(p);
+    } catch {
+      throw new TempError("folder does not exist");
+    }
+    if (!fs.statSync(dir).isDirectory()) throw new TempError("not a folder");
+    const real = (d: string) => {
+      try {
+        return fs.realpathSync(d);
+      } catch {
+        return d;
+      }
+    };
+    const allowed = known.has(dir) || [...this.cfg.roots, ...this.fileRoots()].some((r) => within(dir, real(r)));
+    if (!allowed) throw new TempError("folder is not allowed for new sessions");
+    const kept = [paths.claudeConfigDir, path.join(paths.home, ".claude"), claudeSignInDir().dir, paths.configDir, paths.stateDir, tempPaths.memory, tempPaths.disk].map(real);
+    if (within(real(paths.home), dir) || kept.some((k) => within(k, dir) || within(dir, k)) || isSecretPath(dir)) throw new TempError("folder is not allowed for a temporary session");
+    return dir;
+  }
+
+  // Starts a temporary session: its folder is laid out, Claude Code starts in it by the rules, and a start that fails
+  // leaves nothing behind.
+  async createTemp(req: unknown, opts: { model?: string; mode?: PermissionModeName; effort?: EffortName; ultracode?: boolean; fast?: boolean; thinking?: boolean }): Promise<BrokerSession> {
+    const env = this.launchEnv();
+    const av = this.temps.available();
+    if (!av.sandbox) throw Error(`temporary sessions cannot start here: ${av.why?.sandbox ?? ""}`);
+    const known = new Set((await this.infos()).map((i) => i.cwd).filter((c): c is string => Boolean(c)));
+    const rules = tempRules(req, (p) => this.tempFolder(p, known));
+    if (rules.folders.some((f) => f.mode === "tryout") && !av.tryout) throw Error(`folders cannot be tried out here: ${av.why?.tryout ?? ""}`);
+    const cli = await this.claude();
+    const e = this.temps.make(randomUUID(), rules);
+    const s = this.startTemp(e, { ...opts, mode: opts.mode ?? "acceptEdits", claudePath: cli.path, env });
+    this.logCli(s.id, cli);
+    try {
+      await s.started(TEMP_START_MS);
+    } catch (err) {
+      await s.close("failed");
+      this.temps.erase(e.id);
+      this.emit("changed");
+      throw err;
+    }
+    return s;
+  }
+
+  private startTemp(e: TempEntry, opts: StartOptions, history: DisplayItem[] = [], title?: string): BrokerSession {
+    const l = this.temps.launch(e);
+    const s = new BrokerSession(e.id, l.cwd, history, title);
+    s.tempMark = () => this.temps.mark(e.id);
+    this.adopt(s);
+    s.start({ ...opts, env: { ...opts.env, ...l.env }, isolated: { settings: l.settings, mcpServers: l.mcpServers, dirs: l.dirs, ...(l.wrap ? { wrap: l.wrap } : {}) } });
+    return s;
+  }
+
+  // A stopped temporary session goes on from its own transcript, by the same rules.
+  private async resumeTemp(e: TempEntry): Promise<SessionCore> {
+    const env = this.launchEnv();
+    const history = await loadHistory(e.id, e.cwd).catch(() => []);
+    const cli = await this.claude();
+    const now = this.controlled(e.id);
+    if (now) return now;
+    const s = this.startTemp(e, { resume: true, mode: "acceptEdits", claudePath: cli.path, env }, history);
+    this.logCli(s.id, cli);
+    return s;
+  }
+
+  private async tempIdle(sessionId: string): Promise<{ items: DisplayItem[]; state: LiveState }> {
+    const e = this.temps.get(sessionId)!;
+    const items = await loadHistory(sessionId, e.cwd).catch(() => []);
+    const unsent = this.ended.get(sessionId)?.unsent ?? [];
+    const temp = this.temps.mark(sessionId);
+    return { items: unsent.length ? [...items, ...unsent] : items, state: { sessionId, cwd: e.cwd, state: "inactive", busy: false, ...(temp ? { temp } : {}) } };
+  }
+
+  // A temporary session's unread mark is kept only with it; true when the session is one.
+  private tempUnread(sessionId: string, on: boolean): boolean {
+    const e = this.temps.get(sessionId);
+    if (!e) return false;
+    if (Boolean(e.unread) !== on) {
+      e.unread = on;
+      this.emit("changed");
+    }
+    return true;
+  }
+
+  // Running ones get their mark; stopped ones of this boot are listed without a process. None is hidden or archived.
+  private tempListed(out: SessionSummary[]): void {
+    const listed = new Set(out.map((o) => o.id));
+    for (const e of this.temps.all()) {
+      if (listed.has(e.id)) continue;
+      const file = transcriptPath(e.id, e.cwd);
+      const at = file ? fs.statSync(file, { throwIfNoEntry: false })?.mtimeMs : undefined;
+      out.push({ id: e.id, title: "", cwd: e.cwd, lastModified: Math.round(at ?? e.createdAt), createdAt: e.createdAt, state: "inactive" });
+    }
+    for (const o of out) {
+      const temp = this.temps.mark(o.id);
+      if (!temp) continue;
+      for (const k of ["hidden", "folderHidden", "archived", "vscodeArchived", "folderMissing"] as const) delete o[k];
+      o.temp = temp;
+      if (this.temps.get(o.id)?.unread) o.unread = true;
+    }
+  }
+
+  // Stops the session; erase takes its folder, layers and transcript with it.
+  private async endTemp(sessionId: string, erase: boolean): Promise<{ erased: boolean }> {
+    await this.owned.get(sessionId)?.close("temp_end");
+    if (erase) {
+      this.temps.erase(sessionId);
+      this.ended.delete(sessionId);
+    }
+    this.emit("changed");
+    return { erased: erase };
+  }
+
+  private tempLayer(e: TempEntry, n: unknown): Layer {
+    const l = typeof n === "number" ? e.layers[n] : undefined;
+    if (!l) throw Error("invalid request");
+    return l;
+  }
+
+  private async tempCall(sessionId: string, op: CallOp, args: Record<string, unknown>): Promise<unknown> {
+    const e = this.temps.get(sessionId);
+    if (!e) throw Error("not a temporary session");
+    if (TEMP_REFUSED.has(op)) throw Error("not for a temporary session");
+    const named = (v: unknown): string[] => {
+      if (!Array.isArray(v) || !v.length || v.length > TEMP_COPY_MAX || v.some((p) => typeof p !== "string")) throw Error("invalid request");
+      return v as string[];
+    };
+    switch (op) {
+      case "mark_unread":
+        if (typeof args.unread !== "boolean") throw Error("invalid request");
+        this.tempUnread(sessionId, args.unread);
+        return { unread: args.unread };
+      case "temp_info": {
+        const s = this.owned.get(sessionId);
+        return this.temps.info(e, Boolean(s && !s.closed));
+      }
+      case "temp_end":
+        if (args.erase !== undefined && typeof args.erase !== "boolean") throw Error("invalid request");
+        return this.endTemp(sessionId, args.erase ?? e.rules.erase === "end");
+      case "temp_files":
+        return listFiles(e.work);
+      case "temp_copy": {
+        if (typeof args.to !== "string" || args.to.length > 4096 || (args.overwrite !== undefined && typeof args.overwrite !== "boolean")) throw Error("invalid request");
+        const known = new Set((await this.infos()).map((i) => i.cwd).filter((c): c is string => Boolean(c)));
+        return copyOut(e.work, named(args.paths), this.tempFolder(args.to, known), args.overwrite === true);
+      }
+      case "temp_changes": {
+        const all = await Promise.all(e.layers.map((l) => layerChanges(l, e.createdAt)));
+        return { changes: all.flatMap((c) => c.changes), ...(all.some((c) => c.truncated) ? { truncated: true } : {}) };
+      }
+      case "temp_diff": {
+        const rel = safeRelative(args.path);
+        if (!rel) throw Error("invalid request");
+        return layerDiff(this.tempLayer(e, args.layer), rel, e.createdAt);
+      }
+      case "temp_apply":
+        if (args.force !== undefined && typeof args.force !== "boolean") throw Error("invalid request");
+        return applyLayer(this.tempLayer(e, args.layer), named(args.paths), e.createdAt, args.force === true);
+      case "temp_patch":
+        return layerPatch(this.tempLayer(e, args.layer), named(args.paths));
+      default:
+        throw Error("unknown request");
+    }
+  }
+
+  // A running temporary session that outgrew its space has its turn stopped and says so in its mark until it shrinks.
+  private watchTemps(): void {
+    for (const e of this.temps.all()) {
+      const s = this.owned.get(e.id);
+      if (!s || s.closed) continue;
+      const full = this.temps.usage(e).used > e.limit;
+      if (full === Boolean(e.full)) continue;
+      e.full = full;
+      if (full && s.busy) void s.interrupt().catch(() => {});
+      s.emit("state");
+      this.emit("changed");
+    }
   }
 }
 

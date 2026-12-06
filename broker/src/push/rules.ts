@@ -9,7 +9,7 @@ import type { OutsideWaitInfo } from "../sessions/outside.ts";
 import { HOLD_TEXT, holderKind } from "../wrapper/hold.ts";
 import { sessionTag, settled } from "./attention.ts";
 import type { Subscription } from "./subscriptions.ts";
-import { PUSH_TEXT } from "./text.ts";
+import { PUSH_TEXT, TEMP_PUSH_TEXT } from "./text.ts";
 import type { PushAttention, PushPayload } from "./types.ts";
 
 export type Urgency = "high" | "normal";
@@ -177,7 +177,7 @@ export class Notifier {
   }
 
   private deliver(sub: Subscription, sessionId: string, payload: PushPayload, urgency: Urgency, requestId?: string): void {
-    this.d.deliver(sub, this.stamp(payload), urgency);
+    this.d.deliver(sub, this.stamp(this.manager.isTemp?.(sessionId) ? tempPayload(payload, sub.prefs.lang) : payload), urgency);
     this.last.delete(sub.endpoint);
     this.last.set(sub.endpoint, { sessionId, ...(requestId ? { requestId } : {}), at: Date.now() });
     for (const old of [...this.last.keys()].slice(0, -SENT_SESSIONS_KEEP)) this.last.delete(old);
@@ -456,4 +456,12 @@ export class Notifier {
   private fail(e: unknown): void {
     this.d.log(`push: notification rule failed: ${e instanceof Error ? e.message : String(e)}`);
   }
+}
+
+// A temporary session's notification keeps only what kind it is, read from its tag.
+export function tempPayload(payload: PushPayload, lang: Lang): PushPayload {
+  const words = TEMP_PUSH_TEXT[lang];
+  const kind = payload.tag.slice(payload.tag.lastIndexOf(":") + 1);
+  const body = kind === "end" ? words.answered : ["permission", "question", "plan", "dialog", "elicitation"].includes(kind) ? words.asks : words.other;
+  return { ...payload, title: words.title, body };
 }

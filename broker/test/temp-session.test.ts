@@ -1,0 +1,406 @@
+import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { after, test } from "node:test";
+
+// A home, Claude Code folder, state folder and temporary-session root of the test's own.
+const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "ccrc-home-")));
+process.env.HOME = home;
+process.env.CLAUDE_CONFIG_DIR = path.join(home, ".claude");
+process.env.CCRC_STATE_DIR = path.join(home, "state");
+process.env.CCRC_CONFIG_DIR = path.join(home, "config");
+process.env.CCRC_TEMP_DIR = path.join(home, "run", "temp");
+process.env.CCRC_TEMP_DISK_DIR = path.join(home, "disk", "temp");
+process.env.CLAUDE_SECURESTORAGE_CONFIG_DIR = path.join(home, "accounts", "active");
+const envFile = path.join(home, "env.txt");
+process.env.FAKE_REQUESTS = path.join(home, "requests.jsonl");
+fs.mkdirSync(path.join(home, ".claude", "sessions"), { recursive: true });
+fs.mkdirSync(path.join(home, "run"), { mode: 0o700 });
+fs.mkdirSync(path.join(home, "disk"), { mode: 0o700 });
+
+const { SessionManager } = await import("../src/sessions/manager.ts");
+const { TempSessions, tempRules, tempSettings } = await import("../src/sessions/temp-session.ts");
+const { applyLayer, copyOut, launchCommand, layerChanges, layerDiff, layerPatch, listFiles, probeLayers, safeRelative } = await import("../src/sessions/temp-layers.ts");
+const { transcriptPath, projectDirName } = await import("../src/sessions/history.ts");
+const { tempPayload } = await import("../src/push/rules.ts");
+const { claudeSignInDir } = await import("../src/paths.ts");
+const { Hub } = await import("../src/hub.ts");
+const { Uploads } = await import("../src/uploads.ts");
+type Audit = import("../src/audit.ts").Audit;
+type Leases = import("../src/lease.ts").Leases;
+type ServerMsg = import("../src/protocol.ts").ServerMsg;
+type Rules = import("../src/protocol.ts").TempRules;
+
+const work = path.join(home, "work");
+const proj = path.join(work, "proj");
+const other = path.join(work, "other");
+fs.mkdirSync(path.join(proj, "sub"), { recursive: true });
+fs.mkdirSync(other, { recursive: true });
+const asIs = (p: string) => p;
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+after(() => {
+  for (const d of fs.readdirSync(path.join(home, "run", "temp"), { withFileTypes: true }).filter((e) => e.isDirectory())) fs.chmodSync(path.join(home, "run", "temp", d.name), 0o700);
+  fs.rmSync(home, { recursive: true, force: true });
+});
+
+async function until<T>(fn: () => T | undefined | false, what: string, ms = 5000): Promise<T> {
+  const end = Date.now() + ms;
+  for (;;) {
+    const v = fn();
+    if (v !== undefined && v !== false) return v;
+    if (Date.now() > end) throw Error(`timed out: ${what}`);
+    await sleep(20);
+  }
+}
+
+test("each chip settles its rules, and only custom takes them one by one", () => {
+  const iso = tempRules({ chip: "isolated", folders: [{ path: proj, mode: "read" }], mcp: true, net: false }, asIs);
+  assert.deepEqual(
+    { read: iso.read, folders: iso.folders, memory: iso.memory, mcp: iso.mcp, net: iso.net, erase: iso.erase, place: iso.place },
+    { read: "temp", folders: [], memory: "none", mcp: false, net: true, erase: "end", place: "memory" },
+  );
+  const mem = tempRules({ chip: "memory", folders: [{ path: proj, mode: "tryout" }] }, asIs);
+  assert.deepEqual(mem.folders, [{ path: proj, mode: "read" }], "memory reads its folders");
+  assert.deepEqual([mem.read, mem.memory, mem.erase], ["allow", "copy", "reboot"]);
+  const tryout = tempRules({ chip: "tryout", folders: [{ path: proj, mode: "read" }, { path: other, mode: "tryout" }], place: "disk" }, asIs);
+  assert.deepEqual(tryout.folders, [
+    { path: proj, mode: "tryout" },
+    { path: other, mode: "read" },
+  ]);
+  assert.equal(tryout.place, "disk");
+  const custom = tempRules({ chip: "custom", read: "most", memory: "copy", mcp: true, net: false, erase: "reboot", keep: { handoff: false }, block: ["*.log", "/srv/x/"] }, asIs);
+  assert.deepEqual([custom.read, custom.memory, custom.mcp, custom.net, custom.erase], ["most", "copy", true, false, "reboot"]);
+  assert.ok(!custom.blocked.includes("HANDOFF.md") && custom.blocked.includes("memory/") && custom.blocked.includes("*.log") && custom.blocked.includes("/srv/x"));
+  assert.ok(tempRules({ chip: "isolated" }, asIs).blocked.includes("HANDOFF.md"), "a chip keeps every default block");
+});
+
+test("a temp request that asks for what it may not have is refused", () => {
+  const refused = (req: unknown, what: RegExp) => assert.throws(() => tempRules(req, asIs), what);
+  refused({ chip: "secret" }, /invalid temp request/);
+  refused({ chip: "tryout" }, /tryout needs a folder/);
+  refused({ chip: "custom", folders: [{ path: proj, mode: "read" }], read: "temp" }, /folders need/);
+  refused({ chip: "custom", folders: [{ path: proj, mode: "read" }, { path: path.join(proj, "sub"), mode: "read" }] }, /folders overlap/);
+  refused({ chip: "custom", folders: [{ path: "/a,b", mode: "tryout" }] }, /cannot be tried out/);
+  refused({ chip: "custom", block: ["/a/../etc"] }, /invalid block entry/);
+  refused({ chip: "custom", block: ["a/b"] }, /invalid block entry/);
+  refused({ chip: "custom", block: ["**"] }, /invalid block entry/);
+  refused({ chip: "custom", mcp: "yes" }, /invalid mcp/);
+  refused({ chip: "custom", folders: Array.from({ length: 9 }, (_, i) => ({ path: `/f${i}`, mode: "read" })) }, /too many folders/);
+  assert.throws(() => tempRules({ chip: "memory", folders: [{ path: proj, mode: "read" }] }, () => { throw Error("folder is not allowed"); }), /not allowed/);
+});
+
+test("the flag settings keep file tools and commands in, hide the sign-in and turn blocks into rules", () => {
+  const signIn = claudeSignInDir().dir;
+  const iso = tempSettings(tempRules({ chip: "isolated" }, asIs), signIn) as Record<string, any>;
+  assert.equal(iso.permissions.blockReadsOutsideWorkingDirectories, true);
+  assert.equal(iso.permissions.blockWritesOutsideWorkingDirectories, true);
+  assert.deepEqual(iso.permissions.blockReadsExemptPaths, []);
+  assert.ok(iso.permissions.workingDirectoriesExclude.includes(signIn) && iso.permissions.workingDirectoriesExclude.includes(path.join(home, ".claude")));
+  assert.ok(iso.permissions.deny.includes(`Read(/${path.join(home, ".claude")}/**)`));
+  assert.deepEqual(
+    { enabled: iso.sandbox.enabled, fail: iso.sandbox.failIfUnavailable, out: iso.sandbox.allowUnsandboxedCommands, auto: iso.sandbox.autoAllowBashIfSandboxed },
+    { enabled: true, fail: true, out: false, auto: true },
+  );
+  assert.deepEqual(iso.sandbox.credentials.files, [{ path: signIn, mode: "deny" }]);
+  assert.ok(iso.sandbox.credentials.envVars.some((v: { name: string }) => v.name === "ANTHROPIC_API_KEY"));
+  assert.ok(iso.sandbox.filesystem.denyRead.includes(signIn));
+  assert.equal(iso.sandbox.network, undefined, "the network asks host by host");
+  assert.equal(iso.autoMemoryEnabled, false);
+
+  const mem = tempSettings(tempRules({ chip: "memory", folders: [{ path: proj, mode: "read" }] }, asIs), signIn) as Record<string, any>;
+  assert.deepEqual(mem.permissions.blockReadsExemptPaths, [proj]);
+  assert.deepEqual(mem.permissions.allow, [`Read(/${proj}/**)`]);
+  assert.deepEqual(mem.sandbox.filesystem.allowRead, [proj]);
+  for (const g of ["**/HANDOFF.md", "**/memory/**", "**/.env", "**/.ssh/**", "**/*.pem"]) {
+    assert.ok(mem.permissions.deny.includes(`Read(/${proj}/${g})`), `deny rule ${g}`);
+    assert.ok(mem.sandbox.filesystem.denyRead.includes(`${proj}/${g}`), `sandbox denial ${g}`);
+  }
+  assert.equal(mem.autoMemoryEnabled, true);
+
+  const closed = tempSettings(tempRules({ chip: "custom", net: false, read: "most", keep: { handoff: false } }, asIs), signIn) as Record<string, any>;
+  assert.equal(closed.permissions.blockReadsOutsideWorkingDirectories, false, "most reads all but what is blocked");
+  assert.deepEqual(closed.sandbox.network, { strictAllowlist: true, allowedDomains: [] });
+  assert.ok(closed.permissions.deny.includes("WebFetch") && closed.permissions.deny.includes("WebSearch"));
+  assert.ok(closed.sandbox.filesystem.denyRead.includes(path.join(home, ".ssh")), "the home folder's secrets stay hidden");
+  assert.ok(!closed.permissions.deny.some((d: string) => d.includes("HANDOFF.md")), "a default block turned off is gone");
+});
+
+test("the sign-in folder comes from the environment, then the user's settings, then the Claude Code folder", () => {
+  const saved = process.env.CLAUDE_SECURESTORAGE_CONFIG_DIR;
+  try {
+    assert.deepEqual(claudeSignInDir(), { value: saved, dir: saved });
+    delete process.env.CLAUDE_SECURESTORAGE_CONFIG_DIR;
+    fs.writeFileSync(path.join(home, ".claude", "settings.json"), JSON.stringify({ env: { CLAUDE_SECURESTORAGE_CONFIG_DIR: "~/accounts/x" } }));
+    assert.deepEqual(claudeSignInDir(), { value: path.join(home, "accounts/x"), dir: path.join(home, "accounts/x") });
+    fs.writeFileSync(path.join(home, ".claude", "settings.json"), JSON.stringify({ language: "korean" }));
+    assert.deepEqual(claudeSignInDir(), { value: path.join(home, ".claude"), dir: path.join(home, ".claude") });
+    const cfg = process.env.CLAUDE_CONFIG_DIR;
+    delete process.env.CLAUDE_CONFIG_DIR;
+    assert.deepEqual(claudeSignInDir(), { value: "", dir: path.join(home, ".claude") }, "a default install keeps its sign-in where Claude Code looks by default");
+    process.env.CLAUDE_CONFIG_DIR = cfg;
+  } finally {
+    process.env.CLAUDE_SECURESTORAGE_CONFIG_DIR = saved;
+  }
+});
+
+test("a session's folder holds copies of instructions and memory, comes back on the same boot and goes on another", () => {
+  fs.writeFileSync(path.join(home, ".claude", "settings.json"), JSON.stringify({ language: "korean", hooks: { Stop: [] } }));
+  fs.writeFileSync(path.join(home, ".claude", "CLAUDE.md"), "global rules\n@~/notes/extra.md\n@~/.ssh/id_rsa\n");
+  fs.mkdirSync(path.join(home, "notes"), { recursive: true });
+  fs.writeFileSync(path.join(home, "notes", "extra.md"), "imported text\n");
+  fs.mkdirSync(path.join(home, ".ssh"), { recursive: true });
+  fs.writeFileSync(path.join(home, ".ssh", "id_rsa"), "KEY\n");
+  fs.writeFileSync(path.join(work, "CLAUDE.md"), "workspace rules\n");
+  fs.writeFileSync(path.join(proj, "CLAUDE.md"), "project rules\n");
+  const memory = path.join(home, ".claude", "projects", projectDirName(proj), "memory");
+  fs.mkdirSync(memory, { recursive: true });
+  fs.writeFileSync(path.join(memory, "MEMORY.md"), "- [a](a.md)\n");
+  fs.writeFileSync(path.join(memory, "a.md"), "remembered\n");
+  let boot = "boot-1";
+  const temps = new TempSessions(() => boot);
+  const id = "7e7e7e7e-0000-4000-8000-000000000001";
+  const e = temps.make(id, tempRules({ chip: "memory", folders: [{ path: proj, mode: "read" }] }, asIs));
+  assert.equal(e.root, path.join(home, "run", "temp", id));
+  assert.equal(fs.statSync(e.root).mode & 0o777, 0o700);
+  assert.equal(e.cwd, e.work);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(e.claude, "settings.json"), "utf8")), { language: "korean" }, "only the language goes over");
+  const md = fs.readFileSync(path.join(e.claude, "CLAUDE.md"), "utf8");
+  for (const s of ["# Copied from ~/.claude/CLAUDE.md", "global rules", "imported text", "workspace rules", "project rules", "# Copied from ~/work/proj/CLAUDE.md"]) assert.ok(md.includes(s), s);
+  assert.ok(!md.includes("KEY"), "a secret is not imported");
+  const copied = path.join(e.claude, "projects", projectDirName(e.cwd), "memory");
+  assert.equal(fs.readFileSync(path.join(copied, "a.md"), "utf8"), "remembered\n");
+  assert.equal(fs.readFileSync(path.join(copied, "MEMORY.md"), "utf8"), "- [a](a.md)\n");
+  const policy = JSON.parse(fs.readFileSync(path.join(e.root, "policy.json"), "utf8"));
+  assert.equal(policy.bootId, "boot-1");
+
+  const transcript = path.join(e.claude, "projects", projectDirName(e.cwd), `${id}.jsonl`);
+  fs.writeFileSync(transcript, "");
+  assert.equal(transcriptPath(id, e.cwd), transcript, "its transcript is read from its own folder");
+
+  fs.mkdirSync(path.join(home, "run", "temp", "not-a-session"));
+  const again = new TempSessions(() => boot);
+  again.load();
+  assert.deepEqual(again.all().map((x) => [x.id, x.cwd, x.rules.chip]), [[id, e.work, "memory"]]);
+  assert.ok(!fs.existsSync(path.join(home, "run", "temp", "not-a-session")), "what is not a session goes");
+  boot = "boot-2";
+  const later = new TempSessions(() => boot);
+  later.load();
+  assert.deepEqual(later.all(), []);
+  assert.ok(!fs.existsSync(e.root), "a folder of an earlier boot goes");
+  assert.equal(transcriptPath(id, e.cwd), undefined);
+});
+
+test("erase takes the folder; an unsafe base folder is refused", () => {
+  const temps = new TempSessions(() => "b");
+  const id = "7e7e7e7e-0000-4000-8000-000000000002";
+  const e = temps.make(id, tempRules({ chip: "isolated", place: "disk" }, asIs));
+  assert.equal(e.root, path.join(home, "disk", "temp", id));
+  temps.erase(id);
+  assert.ok(!fs.existsSync(e.root) && !temps.has(id));
+  fs.chmodSync(path.join(home, "disk", "temp"), 0o755);
+  assert.throws(() => temps.make("7e7e7e7e-0000-4000-8000-000000000003", tempRules({ chip: "isolated", place: "disk" }, asIs)), /unsafe temp folder/);
+  fs.chmodSync(path.join(home, "disk", "temp"), 0o700);
+});
+
+test("a temporary session's notifications say only what kind they are", () => {
+  const p = { title: "secret project", body: "Bash · rm -rf x", tag: "s1:permission", data: { url: "/#/s/s1" } };
+  assert.deepEqual(tempPayload(p, "ko"), { ...p, title: "임시 세션", body: "권한을 묻습니다" });
+  assert.equal(tempPayload({ ...p, tag: "s1:end" }, "en").body, "Claude answered");
+  assert.equal(tempPayload({ ...p, tag: "s1:claude" }, "en").body, "New notification");
+});
+
+function layerOf(name: string) {
+  const root = fs.mkdtempSync(path.join(home, `${name}-`));
+  const folder = path.join(root, "orig");
+  const upper = path.join(root, "upper");
+  fs.mkdirSync(path.join(folder, "src"), { recursive: true });
+  fs.mkdirSync(path.join(upper, "src"), { recursive: true });
+  return { n: 0, folder, upper, work: path.join(root, "w") };
+}
+
+test("a layer's changes list added and changed files, mark the sensitive and the original changed meanwhile, and skip git's", async () => {
+  const l = layerOf("chg");
+  fs.writeFileSync(path.join(l.folder, "src", "a.ts"), "one\n");
+  fs.writeFileSync(path.join(l.folder, "src", "same.ts"), "same\n");
+  fs.writeFileSync(path.join(l.folder, "late.ts"), "old\n");
+  const since = Date.now();
+  await sleep(20);
+  fs.writeFileSync(path.join(l.folder, "late.ts"), "user edit\n");
+  fs.writeFileSync(path.join(l.upper, "src", "a.ts"), "two\n");
+  fs.writeFileSync(path.join(l.upper, "src", "same.ts"), "same\n");
+  fs.writeFileSync(path.join(l.upper, "late.ts"), "claude edit\n");
+  fs.writeFileSync(path.join(l.upper, "new.ts"), "new\n");
+  fs.mkdirSync(path.join(l.upper, ".claude"));
+  fs.writeFileSync(path.join(l.upper, ".claude", "settings.json"), "{}");
+  fs.mkdirSync(path.join(l.upper, ".git", "hooks"), { recursive: true });
+  fs.writeFileSync(path.join(l.upper, ".git", "hooks", "post-checkout"), "evil");
+  fs.symlinkSync("/etc/passwd", path.join(l.upper, "link"));
+  const { changes } = await layerChanges(l, since);
+  const by = Object.fromEntries(changes.map((c) => [c.path, c]));
+  assert.deepEqual(Object.keys(by).sort(), [".claude/settings.json", "late.ts", "link", "new.ts", "src/a.ts"]);
+  assert.equal(by["src/a.ts"].change, "changed");
+  assert.equal(by["new.ts"].change, "added");
+  assert.equal(by[".claude/settings.json"].sensitive, true);
+  assert.equal(by["late.ts"].originalChanged, true);
+  assert.equal(by["link"].link, true);
+  const d = layerDiff(l, "src/a.ts", since);
+  assert.deepEqual([d.before, d.after, d.change], ["one\n", "two\n", "changed"]);
+  const patch = await layerPatch(l, ["src/a.ts", "new.ts", "link"]);
+  assert.match(patch.patch, /--- a\/src\/a\.ts\n\+\+\+ b\/src\/a\.ts/);
+  assert.match(patch.patch, /--- \/dev\/null\n\+\+\+ b\/new\.ts/);
+  assert.deepEqual(patch.skipped, ["link"]);
+});
+
+test("applying puts only regular files in the original, refuses links, git's files and a changed original unless forced", async () => {
+  const l = layerOf("apply");
+  fs.writeFileSync(path.join(l.folder, "late.ts"), "old\n");
+  const since = Date.now();
+  await sleep(20);
+  fs.writeFileSync(path.join(l.folder, "late.ts"), "user edit\n");
+  fs.writeFileSync(path.join(l.upper, "late.ts"), "claude edit\n");
+  fs.mkdirSync(path.join(l.upper, "deep", "er"), { recursive: true });
+  fs.writeFileSync(path.join(l.upper, "deep", "er", "x.ts"), "x\n");
+  fs.symlinkSync("/etc/passwd", path.join(l.upper, "link"));
+  const outside = fs.mkdtempSync(path.join(home, "outside-"));
+  fs.symlinkSync(outside, path.join(l.folder, "jump"));
+  fs.mkdirSync(path.join(l.upper, "jump"));
+  fs.writeFileSync(path.join(l.upper, "jump", "y.ts"), "y\n");
+  const r = applyLayer(l, ["deep/er/x.ts", "link", ".git/config", "late.ts", "jump/y.ts", "../x", "missing.ts"], since, false);
+  assert.deepEqual(r.done, ["deep/er/x.ts"]);
+  assert.deepEqual(
+    Object.fromEntries(r.refused.map((x) => [x.path, x.why])),
+    { link: "link", ".git/config": "git", "late.ts": "original_changed", "jump/y.ts": "link", "../x": "invalid", "missing.ts": "not_found" },
+  );
+  assert.equal(fs.readFileSync(path.join(l.folder, "deep", "er", "x.ts"), "utf8"), "x\n");
+  assert.deepEqual(fs.readdirSync(outside), [], "nothing is written through a linked folder");
+  assert.deepEqual(applyLayer(l, ["late.ts"], since, true).done, ["late.ts"]);
+  assert.equal(fs.readFileSync(path.join(l.folder, "late.ts"), "utf8"), "claude edit\n");
+});
+
+test("copying out takes regular files of the session's folder, never links, and keeps what is there unless told", () => {
+  const from = fs.mkdtempSync(path.join(home, "from-"));
+  const to = fs.mkdtempSync(path.join(home, "to-"));
+  fs.mkdirSync(path.join(from, "d"));
+  fs.writeFileSync(path.join(from, "d", "r.txt"), "result\n");
+  fs.symlinkSync(path.join(home, ".ssh", "id_rsa"), path.join(from, "key"));
+  fs.symlinkSync(path.join(home, ".ssh"), path.join(from, "keys"));
+  fs.writeFileSync(path.join(to, "taken.txt"), "mine\n");
+  fs.writeFileSync(path.join(from, "taken.txt"), "theirs\n");
+  assert.deepEqual(
+    listFiles(from).files.map((f) => [f.path, f.link ?? false]),
+    [
+      ["d/r.txt", false],
+      ["key", true],
+      ["keys", true],
+      ["taken.txt", false],
+    ],
+  );
+  const r = copyOut(from, ["d/r.txt", "key", "keys/id_rsa", "taken.txt"], to, false);
+  assert.deepEqual(r.done, ["d/r.txt"]);
+  assert.deepEqual(Object.fromEntries(r.refused.map((x) => [x.path, x.why])), { key: "link", "keys/id_rsa": "invalid", "taken.txt": "exists" });
+  assert.equal(fs.readFileSync(path.join(to, "d", "r.txt"), "utf8"), "result\n");
+  assert.deepEqual(copyOut(from, ["taken.txt"], to, true).done, ["taken.txt"]);
+  assert.equal(safeRelative("a/.git/x"), undefined);
+  assert.equal(safeRelative("a//b"), undefined);
+  assert.equal(safeRelative("a/b"), "a/b");
+});
+
+test("the launcher lays the layers on in a namespace of their own and starts in the folder", { skip: process.platform !== "linux" || !probeLayers(path.join(home, "run", "temp")).ok }, async () => {
+  const l = layerOf("ns");
+  fs.mkdirSync(l.work);
+  fs.writeFileSync(path.join(l.folder, "a.txt"), "orig\n");
+  const run = launchCommand([l], l.folder, "sh", ["-c", "echo changed > a.txt && echo made > b.txt && cat a.txt && id -u"]);
+  const { spawnSync } = await import("node:child_process");
+  const r = spawnSync(run.command, run.args, { cwd: "/", encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout, `changed\n${os.userInfo().uid}\n`);
+  assert.equal(fs.readFileSync(path.join(l.folder, "a.txt"), "utf8"), "orig\n", "the original stays");
+  assert.ok(!fs.existsSync(path.join(l.folder, "b.txt")));
+  assert.equal(fs.readFileSync(path.join(l.upper, "b.txt"), "utf8"), "made\n");
+});
+
+// The fake Claude Code behind a script that notes the environment and folder it started in.
+const fakeCli = path.join(home, "claude-wrap.sh");
+fs.writeFileSync(
+  fakeCli,
+  `#!/bin/sh\necho "$PWD|$CLAUDE_CONFIG_DIR|$CLAUDE_SECURESTORAGE_CONFIG_DIR|$CLAUDE_CODE_SKIP_PROMPT_HISTORY" >> ${envFile}\nexec ${process.execPath} ${new URL("./fixtures/fake-claude.mjs", import.meta.url).pathname} "$@"\n`,
+  { mode: 0o755 },
+);
+
+class FakeSocket extends EventEmitter {
+  readonly OPEN = 1;
+  readyState = 1;
+  sent: ServerMsg[] = [];
+  send(data: string): void {
+    this.sent.push(JSON.parse(data) as ServerMsg);
+  }
+  ping(): void {}
+  close(): void {
+    this.readyState = 3;
+  }
+  terminate(): void {}
+}
+
+test("a temporary session starts in its own folder by its rules, is listed with its mark, refuses what it does not do and goes when ended", async (t) => {
+  const config = { host: "127.0.0.1", port: 0, allowedDevices: [], allowLocal: true, claudePath: fakeCli, roots: [work], leaseIdleMinutes: 1, sessionIdleMinutes: 1 };
+  const logged: [string, Record<string, unknown>][] = [];
+  const audit = { log: (event: string, detail: Record<string, unknown>) => logged.push([event, detail]) } as unknown as Audit;
+  const manager = new SessionManager(config, audit);
+  manager.windowProbe = async () => undefined;
+  (manager as unknown as { temps: { available: () => unknown } }).temps.available = () => ({ sandbox: true, tryout: false, free: { memory: 1, disk: 1 } });
+  const leases = Object.assign(new EventEmitter(), { validate: () => true }) as unknown as Leases;
+  const hub = new Hub(manager, leases, audit, new Uploads(fs.mkdtempSync(path.join(home, "up-"))));
+  const ws = new FakeSocket();
+  hub.attach(ws as never, "phone", "token");
+  const say = (m: Record<string, unknown>) => ws.emit("message", JSON.stringify(m));
+  t.after(async () => {
+    hub.close();
+    await manager.closeAll();
+  });
+  say({ t: "new_session", cwd: "", text: "hi", temp: { chip: "memory", folders: [{ path: proj, mode: "read" }] }, draftId: "d-temp" });
+  const started = await until(() => ws.sent.find((m): m is Extract<ServerMsg, { t: "session_started" }> => m.t === "session_started"), "session_started");
+  const id = started.sessionId;
+  const root = path.join(home, "run", "temp", id);
+  const [line] = await until(() => fs.existsSync(envFile) && fs.readFileSync(envFile, "utf8").split("\n").filter(Boolean), "env line");
+  assert.equal(line, `${path.join(root, "work")}|${path.join(root, "claude")}|${process.env.CLAUDE_SECURESTORAGE_CONFIG_DIR}|1`);
+  const args = (fs.readFileSync(process.env.FAKE_REQUESTS!, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)).find((r) => r.args)?.args ?? []) as string[];
+  assert.ok(args.includes("--setting-sources=user") || args.join(" ").includes("--setting-sources user"), args.join(" "));
+  assert.ok(args.includes("--strict-mcp-config"));
+  const settings = JSON.parse(args[args.indexOf("--settings") + 1]) as Rules & Record<string, any>;
+  assert.equal(settings.permissions.blockReadsOutsideWorkingDirectories, true);
+  assert.deepEqual(settings.permissions.blockReadsExemptPaths, [proj]);
+  assert.equal(logged.find(([e]) => e === "new_session")?.[1].temp, "memory");
+  assert.ok(!JSON.stringify(logged).includes(proj), "the log names no folder");
+
+  const listed = (await manager.list()).find((s) => s.id === id)!;
+  assert.deepEqual(listed.temp, { chip: "memory", erase: "reboot" });
+  assert.equal((manager as unknown as { owned: Map<string, { state(): { temp?: unknown } }> }).owned.get(id)!.state().temp !== undefined, true);
+  for (const op of ["archive", "hide", "mute", "export"] as const) await assert.rejects(manager.call(id, op, { archived: true, hidden: true, muted: true }), /not for a temporary session/);
+  await assert.rejects(manager.fork(id, { id: "8e8e8e8e-0000-4000-8000-000000000001" }), /not for a temporary session/);
+  await manager.call(id, "mark_unread", { unread: true });
+  assert.ok(manager.unreadSessions().includes(id));
+  assert.ok(!fs.existsSync(path.join(home, "state", "unread.json")) || !fs.readFileSync(path.join(home, "state", "unread.json"), "utf8").includes(id), "the mark is not stored");
+  const info = (await manager.call(id, "temp_info", {})) as { running: boolean; work: string; limit: number };
+  assert.equal(info.running, true);
+  assert.equal(info.work, path.join(root, "work"));
+  fs.writeFileSync(path.join(root, "work", "out.txt"), "result\n");
+  assert.deepEqual(((await manager.call(id, "temp_files", {})) as { files: { path: string }[] }).files.map((f) => f.path), ["out.txt"]);
+  const access = await manager.fileAccess(id);
+  assert.deepEqual(access.fileRoots, [path.join(root, "work"), proj]);
+  const copied = (await manager.call(id, "temp_copy", { paths: ["out.txt"], to: other })) as { done: string[] };
+  assert.deepEqual(copied.done, ["out.txt"]);
+  await assert.rejects(manager.call(id, "temp_copy", { paths: ["out.txt"], to: path.join(home, ".claude") }), /not allowed/);
+
+  assert.deepEqual(await manager.call(id, "temp_end", { erase: false }), { erased: false });
+  await until(() => !(manager as unknown as { owned: Map<string, unknown> }).owned.has(id), "stopped");
+  const stopped = (await manager.list()).find((s) => s.id === id)!;
+  assert.equal(stopped.state, "inactive");
+  assert.deepEqual(stopped.temp, { chip: "memory", erase: "reboot" });
+  assert.ok(fs.existsSync(root), "a session erased at reboot keeps its folder when stopped");
+  assert.deepEqual(await manager.call(id, "temp_end", { erase: true }), { erased: true });
+  assert.ok(!fs.existsSync(root));
+  assert.ok(!(await manager.list()).some((s) => s.id === id));
+});

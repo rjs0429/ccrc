@@ -5,6 +5,7 @@ import {
   query,
   type CanUseTool,
   type HookCallback,
+  type McpServerConfig,
   type ModelInfo,
   type OnElicitation,
   type OnUserDialog,
@@ -25,6 +26,8 @@ import type {
   UsageCauses,
   UsageInfo,
   EffortName,
+  LiveState,
+  TempMark,
   McpAuthStart,
   McpServerInfo,
   PermissionModeName,
@@ -102,6 +105,9 @@ export interface StartOptions {
   fork?: { from: string; at?: string };
   // Laid over the session's environment, for its sign-in; an undefined value leaves the variable out.
   env?: Record<string, string | undefined>;
+  // A temporary session (temp-session.ts): the flag settings it runs by instead of the user's settings files, the MCP
+  // servers it gets and no others, the other folders it may write, and the command line it starts through.
+  isolated?: { settings: Settings; mcpServers: Record<string, McpServerConfig>; dirs: string[]; wrap?: (command: string, args: string[]) => { command: string; args: string[] } };
 }
 
 class InputQueue {
@@ -181,9 +187,17 @@ export class BrokerSession extends SessionCore {
   // The main conversation's calls of this turn whose PreToolUse hook was asked.
   private hookAsked = new Set<string>();
 
+  // A temporary session's mark, as its live state shows it.
+  tempMark?: () => TempMark | undefined;
+
   constructor(id: string, cwd: string, history: DisplayItem[] = [], title?: string) {
     super(id, cwd, history, title);
     this.decidesHeld = true;
+  }
+
+  state(): LiveState {
+    const temp = this.tempMark?.();
+    return temp ? { ...super.state(), temp } : super.state();
   }
 
   start(opts: StartOptions): void {
@@ -200,6 +214,7 @@ export class BrokerSession extends SessionCore {
     };
     // The first message waits for the settings applied after start, so its turn already runs with them.
     let ready = () => {};
+    const own = opts.isolated;
     if (opts.later) this.input.held = timed(new Promise<void>((r) => (ready = r)), LATER_WAIT_MS).catch(() => {});
     this.q = query({
       prompt: this.input.messages(),
@@ -214,9 +229,12 @@ export class BrokerSession extends SessionCore {
         permissionMode: opts.mode,
         model: opts.model,
         effort: opts.effort,
-        ...(Object.keys(flags).length ? { settings: flags } : {}),
+        ...(Object.keys(flags).length || own ? { settings: { ...own?.settings, ...flags } } : {}),
         ...(opts.thinking === false ? { thinking: { type: "disabled" as const } } : {}),
-        settingSources: ["user", "project", "local"],
+        settingSources: own ? ["user"] : ["user", "project", "local"],
+        ...(own
+          ? { strictMcpConfig: true, mcpServers: own.mcpServers, ...(Object.keys(own.mcpServers).length ? { mcpServersDelivery: "initialize" as const } : {}), additionalDirectories: own.dirs }
+          : {}),
         systemPrompt: { type: "preset", preset: "claude_code" },
         includePartialMessages: true,
         forwardSubagentText: true,
@@ -232,7 +250,8 @@ export class BrokerSession extends SessionCore {
         supportedDialogKinds: BROKER_DIALOGS,
         hooks: { PreToolUse: [{ hooks: [this.parkHook] }], PostToolUse: [{ matcher: "PushNotification", hooks: [this.pushHook] }] },
         spawnClaudeCodeProcess: (o) => {
-          const child = spawn(o.command, o.args, { cwd: o.cwd, env: o.env, signal: o.signal, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+          const run = own?.wrap ? own.wrap(o.command, o.args) : { command: o.command, args: o.args };
+          const child = spawn(run.command, run.args, { cwd: own?.wrap ? "/" : o.cwd, env: o.env, signal: o.signal, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
           child.stderr!.setEncoding("utf8");
           child.stderr!.on("data", (data: string) => this.noteStderr(data));
           this.child = child;

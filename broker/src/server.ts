@@ -285,6 +285,7 @@ export async function buildServer(d: ServerDeps) {
     vscodeArchive: d.manager.vscodeArchiveOn(),
     continueAfterVscode: d.manager.continueAfterVscode(),
     fileRoots: d.manager.fileRoots(),
+    temp: d.manager.tempAvailable?.(),
   }));
 
   // The config keys the phone sets: whether sessions VS Code archived count as archived in the list, and whether a turn

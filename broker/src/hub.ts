@@ -25,7 +25,7 @@ import {
 } from "./protocol.ts";
 import { RemoteActivity } from "./remote-activity.ts";
 import { messageBlocks } from "./sessions/attachments.ts";
-import type { SideProgress } from "./sessions/core.ts";
+import type { ContentBlock, SideProgress } from "./sessions/core.ts";
 import { Follows } from "./sessions/follow.ts";
 import type { SessionManager } from "./sessions/manager.ts";
 import { HISTORY_CHANGED } from "./sessions/pages.ts";
@@ -45,6 +45,8 @@ export const CHANGING_CALLS = new Set<CallOp>(["mcp_toggle", "mcp_reconnect", "r
 CHANGING_CALLS.add("background");
 // Of an MCP sign-in only the server is recorded: the address it ended on carries its authorization code.
 CHANGING_CALLS.add("mcp_authenticate").add("mcp_oauth_callback");
+// Of a temporary session's end, copy and apply only that they happened: no paths.
+CHANGING_CALLS.add("temp_end").add("temp_copy").add("temp_apply");
 // The longest session name taken as typed; it is then cut to the length Claude Code keeps.
 const TITLE_ARG_MAX = 2000;
 // A folder call refused for a folder is recorded once in this long.
@@ -351,6 +353,7 @@ export class Hub {
 
   private async startSession(msg: Extract<ClientMsg, { t: "new_session" }>, ids: string[], text: string, device: string): Promise<string> {
     const blocks = ids.length ? await this.uploads.blocks(ids.map((a) => str(a, 64))) : undefined;
+    if (msg.temp !== undefined) return this.startTemp(msg, blocks, text, device, ids.length);
     const worktree = msg.worktree === undefined ? undefined : worktreeArg(msg.worktree);
     const s = await this.manager.create(str(msg.cwd, 4096), {
       model: msg.model === undefined ? undefined : str(msg.model),
@@ -371,6 +374,23 @@ export class Hub {
       ...(msg.thinking === false ? { thinking: false } : {}),
       ...(ids.length ? { attachments: ids.length } : {}),
     });
+    this.noteRemoteActivity(s.id);
+    s.send(text, blocks);
+    return s.id;
+  }
+
+  // A temporary session is logged with its chip and nothing of its folders.
+  private async startTemp(msg: Extract<ClientMsg, { t: "new_session" }>, blocks: ContentBlock[] | undefined, text: string, device: string, attachments: number): Promise<string> {
+    if (msg.worktree !== undefined) throw Error("invalid request");
+    const s = await this.manager.createTemp(msg.temp, {
+      model: msg.model === undefined ? undefined : str(msg.model),
+      mode: msg.mode,
+      effort: msg.effort,
+      ultracode: msg.ultracode === true,
+      fast: msg.fast === true,
+      ...(msg.thinking === false ? { thinking: false } : {}),
+    });
+    this.audit.log("new_session", { device, sessionId: s.id, temp: msg.temp?.chip, ...(attachments ? { attachments } : {}) });
     this.noteRemoteActivity(s.id);
     s.send(text, blocks);
     return s.id;

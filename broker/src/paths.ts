@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -76,4 +77,30 @@ export const paths = {
   },
   codeRoot,
   webDir: path.join(codeRoot, "web", "dist") + "/",
+};
+
+// Where Claude Code keeps its sign-in, as a session given its own CLAUDE_CONFIG_DIR has to be told: value is what
+// CLAUDE_SECURESTORAGE_CONFIG_DIR is set to (empty: the default ~/.claude, which also keeps the macOS keychain item's
+// name), dir the folder it names. Claude Code reads the sign-in and writes a refreshed one there.
+export function claudeSignInDir(): { value: string; dir: string } {
+  const named = (v: string): { value: string; dir: string } => ({ value: v, dir: v || path.join(home(), ".claude") });
+  const own = env().CLAUDE_SECURESTORAGE_CONFIG_DIR;
+  if (own !== undefined) return named(own);
+  try {
+    const set = (JSON.parse(fs.readFileSync(path.join(paths.claudeConfigDir, "settings.json"), "utf8")) as { env?: Record<string, unknown> }).env?.CLAUDE_SECURESTORAGE_CONFIG_DIR;
+    if (typeof set === "string") return named(set.replace(/^~(?=$|\/)/, home()));
+  } catch {}
+  return named(env().CLAUDE_CONFIG_DIR ?? "");
+}
+
+// The roots temporary sessions live under: in memory (the runtime folder, gone at logout or reboot) or on disk (/tmp,
+// emptied at boot), one folder per user either way.
+export const tempPaths = {
+  get memory(): string {
+    const run = paths.runtimeDir;
+    return env().CCRC_TEMP_DIR || (run ? path.join(run, "ccrc", "temp") : this.disk);
+  },
+  get disk(): string {
+    return env().CCRC_TEMP_DISK_DIR || path.join(os.tmpdir(), `ccrc-${os.userInfo().uid}`, "temp");
+  },
 };

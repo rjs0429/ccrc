@@ -1,9 +1,28 @@
 import fs from "node:fs";
 import path from "node:path";
-import { getSessionMessages } from "@anthropic-ai/claude-agent-sdk";
+import { getSessionMessages, type SessionStore, type SessionStoreEntry } from "@anthropic-ai/claude-agent-sdk";
 import { paths } from "../paths.ts";
 import type { DisplayItem } from "../protocol.ts";
 import { ItemBuilder, type RawMessage } from "./items.ts";
+import { tempClaudeDir } from "./temp-dirs.ts";
+
+// Serves one transcript file to the SDK's reader, for a session whose transcript lies outside the user's Claude Code folder.
+function fileStore(file: string): SessionStore {
+  return {
+    append: async () => {},
+    load: async (key) => {
+      if (key.subpath) return null;
+      const lines = (await fs.promises.readFile(file, "utf8")).split("\n");
+      return lines.flatMap((l) => {
+        try {
+          return l.trim() ? [JSON.parse(l) as SessionStoreEntry] : [];
+        } catch {
+          return [];
+        }
+      });
+    },
+  };
+}
 
 const TRAILING_COMMANDS = 50;
 
@@ -13,7 +32,8 @@ export function projectDirName(cwd: string): string {
 
 export function transcriptPath(sessionId: string, cwd?: string): string | undefined {
   const name = `${sessionId}.jsonl`;
-  const projects = paths.claudeProjectsDir;
+  const temp = tempClaudeDir(sessionId);
+  const projects = temp ? path.join(temp, "projects") : paths.claudeProjectsDir;
   if (cwd) {
     const guess = path.join(projects, projectDirName(cwd), name);
     if (fs.existsSync(guess)) return guess;
@@ -223,7 +243,7 @@ function untilRewind(messages: Message[], r: Rows): Message[] {
 
 async function read(sessionId: string, cwd: string): Promise<{ messages: Message[]; rows: Rows }> {
   const file = transcriptPath(sessionId, cwd);
-  const messages = await getSessionMessages(sessionId, { includeSystemMessages: true });
+  const messages = await getSessionMessages(sessionId, { includeSystemMessages: true, ...(file && tempClaudeDir(sessionId) ? { sessionStore: fileStore(file) } : {}) });
   const r = file ? await rows(file, new Set(messages.map((m) => m.uuid))) : noRows();
   return { messages: untilRewind(messages, r), rows: r };
 }
