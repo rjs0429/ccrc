@@ -1600,6 +1600,8 @@ export class SessionManager extends EventEmitter {
       const ended = this.ended.get(id);
       const unsent = ended?.reason === "handed_off" ? ended.unsent : [];
       this.adopt(s);
+      // Whether its folder mutes it is known from here on, also for a session the broker has not listed yet.
+      this.tellPush(link);
       for (const h of early) {
         guarded(lineKind(h.from, h.v), () => {
           if (h.from === "out") s.onOut(h.v as Record<string, unknown>, h.at);

@@ -282,6 +282,33 @@ test("a wrapper whose session's folder is muted hears that Claude's notification
   ]);
 });
 
+test("a wrapper that says hello before the broker has listed any session still hears its session's folder is muted", async (t) => {
+  const first = setup(t);
+  const sid = nextId();
+  transcript(sid, app);
+  await first.ask({ cwd: app }, "mute", { muted: true });
+  // A broker just started, as wrappers come back to it: nothing has listed sessions yet.
+  const manager = new SessionManager(config);
+  t.after(async () => {
+    await manager.setFolderMuted(app, false);
+    await manager.closeAll();
+  });
+  const server = new LinkServer(path.join(fs.mkdtempSync(path.join(os.tmpdir(), "ccrc-link-")), "link.sock"));
+  t.after(() => server.close());
+  server.on("link", (link) => manager.attachLink(link));
+  await server.listen();
+  const sock = net.createConnection(server.socketPath);
+  await new Promise((r) => sock.once("connect", r));
+  t.after(() => sock.destroy());
+  const w = new FakeWrapper(sock);
+  const lastOn = () => w.frames.filter((f) => f.t === "claude_push").at(-1)?.on;
+  manager.setClaudePush(true);
+  w.send({ t: "hello", v: 1, wpid: 1, cwd: app, args: ["--resume", sid], sessionId: sid, caps: ["claude_push"] });
+  await until(() => lastOn() === false, "told its folder mutes it");
+  await manager.setFolderMuted(app, false);
+  await until(() => lastOn() === true, "and that it no longer does");
+});
+
 test("search leaves hidden sessions out, by themselves or with their folder", async () => {
   const s = (id: string, title: string, extra: Partial<Summary> = {}): Summary => ({ id, title, cwd: app, lastModified: 1, state: "inactive", ...extra });
   const [a, b, c] = [nextId(), nextId(), nextId()];
