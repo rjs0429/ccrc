@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { fileRootProblem } from "./file-roots.ts";
 import { paths } from "./paths.ts";
 import { UPDATE_CHANNELS, type UpdateChannel } from "./releases.ts";
 
@@ -45,8 +46,11 @@ export interface Config {
   // hours. Unset only where a config is made in code, which means 18.
   passkeyHours?: number;
   // Folders whose files the phone's viewer opens for every session, besides each session's own folders; set on this
-  // machine only. Never / nor the home folder or one above it (see fileRootProblem). Unset means none.
+  // machine or added from a phone. Never / nor the home folder or one above it (see file-roots.ts). Unset means none.
   fileRoots?: string[];
+  // A remote device does what asks for a recent passkey (adding a file root) only within this many minutes of its last
+  // passkey confirmation. Unset only where a config is made in code, which means 15.
+  stepUpMinutes?: number;
 }
 
 export const FOLLOW_VSCODE = "vscode";
@@ -70,32 +74,8 @@ function defaults(): Config {
     vscodeArchive: false,
     passkeyHours: 18,
     fileRoots: [],
+    stepUpMinutes: 15,
   };
-}
-
-// A fileRoots entry as a folder: ~ is the home folder, and anything else has to be absolute.
-export function fileRootPath(entry: string, home = paths.home): string | undefined {
-  const p = entry === "~" ? home : entry.startsWith("~/") ? path.join(home, entry.slice(2)) : entry;
-  return path.isAbsolute(p) && !p.includes("\0") ? path.resolve(p) : undefined;
-}
-
-// Why an entry cannot be a file root: it is not an absolute folder, or it holds the whole home folder.
-export function fileRootProblem(entry: string, home = paths.home): string | undefined {
-  const p = fileRootPath(entry, home);
-  if (!p) return "not an absolute path";
-  const rel = path.relative(p, path.resolve(home));
-  return p === "/" || rel === "" || !rel.startsWith("..") ? "the home folder or a folder holding it" : undefined;
-}
-
-// Why the broker leaves out an entry: as written or as the folder it really is (links followed), it is not a file root.
-export function fileRootUnused(entry: string, home = paths.home): string | undefined {
-  const p = fileRootPath(entry, home);
-  if (!p) return "not an absolute path";
-  try {
-    return fileRootProblem(fs.realpathSync(p), fs.realpathSync(home)) && "its real folder holds the home folder";
-  } catch {
-    return fileRootProblem(p, home);
-  }
 }
 
 // What a config file starts as when there is none.
@@ -158,6 +138,7 @@ const KEYS: Record<string, { ok: (v: unknown) => boolean; expected: string; rest
     ok: (v) => isTexts(v) && (v as string[]).every((s) => !fileRootProblem(s)),
     expected: "a list of absolute folders (~/... for one in the home folder), none of them / or the home folder or a folder holding it",
   },
+  stepUpMinutes: { ok: isPositive, expected: "a number of minutes above 0" },
 };
 
 export const CONFIG_KEYS = Object.keys(KEYS);
@@ -326,6 +307,39 @@ export function setConfigKey(key: string, value: unknown, file = paths.configFil
   const next = { ...raw, [key]: value };
   checkConfig(applyMigrations(next, file).config, file);
   writeConfig(next, file);
+}
+
+const CHANGE_TRIES = 5;
+
+function textOf(file: string): string | undefined {
+  try {
+    return fs.readFileSync(file, "utf8");
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw e;
+  }
+}
+
+// Changes one key of the config file from the value the file holds, the others left as they are, and returns the value
+// written. The new file takes the old one's place only while the old one still reads as it did, else the file is read
+// and changed again, so an edit made meanwhile on the machine stays. Throws ConfigError for a file that cannot be used.
+export function changeConfigKey<T>(key: string, change: (current: unknown) => T, file = paths.configFile): T {
+  for (let i = 0; i < CHANGE_TRIES; i++) {
+    const before = textOf(file);
+    const raw = before === undefined ? (newConfig() as unknown as Obj) : parseConfigText(before, file);
+    const value = change(raw[key]);
+    const next = { ...raw, [key]: value };
+    checkConfig(applyMigrations(next, file).config, file);
+    ensureDir(path.dirname(file));
+    const tmp = `${file}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(next, null, 2) + "\n", { mode: 0o600 });
+    if (textOf(file) === before) {
+      fs.renameSync(tmp, file);
+      return value;
+    }
+    fs.rmSync(tmp, { force: true });
+  }
+  throw new ConfigError(`${file} kept changing while ccrc wrote it`);
 }
 
 // The config, made with the defaults of a new install when there is no file. Warnings go to stderr.

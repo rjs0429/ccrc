@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { checkCredentials } from "../auth.ts";
-import { PasskeyError, type Passkeys, type StoredPasskey } from "../passkeys.ts";
+import { DEFAULT_STEP_UP_MINUTES, PasskeyError, type Passkeys, type StoredPasskey } from "../passkeys.ts";
 import type { StoredLease } from "../store.ts";
 import { WebAuthnError, passkeyOrigin } from "../webauthn.ts";
 import type { RouteDeps } from "./types.ts";
@@ -36,6 +36,15 @@ function view(p: StoredPasskey, rpId: string, device: string): PasskeyView {
     here: p.rpId === rpId,
     mine: p.device === device,
   };
+}
+
+// Refuses a request from a device that has to confirm the login with a passkey again first (Passkeys.stepUpDue), with
+// 403 "step_up_required"; the page then confirms through /api/passkeys/step-up and asks again. Without passkeys set up
+// in the server every remote device is refused.
+export function stepUpRequired(d: Pick<RouteDeps, "passkeys" | "leases">, req: FastifyRequest, reply: FastifyReply): boolean {
+  const due = d.passkeys ? d.passkeys.stepUpDue(d.leases.current(), req.device) : req.device !== "local";
+  if (due) reply.code(403).send({ error: "step_up_required", minutes: d.passkeys?.stepUpMinutes ?? DEFAULT_STEP_UP_MINUTES });
+  return due;
 }
 
 // Registering and removing a passkey asks for the password again, so a phone left logged in cannot change them.
@@ -110,7 +119,7 @@ export async function registerPasskeys(app: FastifyInstance, d: PasskeyDeps): Pr
     const l = lease()!;
     try {
       const p = d.passkeys.register(l, req.body?.credential, req.device);
-      d.leases.verified();
+      d.leases.verified(req.device);
       d.audit.log("passkey_registered", { device: req.device, passkey: p.id.slice(0, 12), backedUp: Boolean(p.backedUp) });
       return { passkey: view(p, p.rpId, req.device) };
     } catch (e) {
@@ -136,11 +145,37 @@ export async function registerPasskeys(app: FastifyInstance, d: PasskeyDeps): Pr
   app.post<{ Body: { credential?: unknown } }>("/api/passkeys/verify", login, async (req, reply) => {
     try {
       const p = d.passkeys.verify(lease()!, req.body?.credential);
-      d.leases.verified();
+      d.leases.verified(req.device);
       d.audit.log("passkey_verified", { device: req.device, passkey: p.id.slice(0, 12) });
       return { ok: true };
     } catch (e) {
       return fail(req, reply, e, "verify");
+    }
+  });
+
+  // The confirmation stepUpRequired asks for, of a login already confirmed: fresh when none is needed now; enroll and
+  // options as for the login's.
+  app.post("/api/passkeys/step-up/options", auth, async (req, reply) => {
+    if (!d.passkeys.stepUpDue(lease(), req.device)) return { fresh: true };
+    const w = passkeyOrigin(req.headers.origin);
+    if (!w) return reply.code(400).send({ error: "insecure_origin" });
+    const enroll = !d.passkeys.hasOwn(req.device);
+    try {
+      return { options: d.passkeys.verifyOptions(lease()!, w, Date.now(), "step_up"), ...(enroll ? { enroll } : {}) };
+    } catch (e) {
+      if (enroll && e instanceof PasskeyError && e.message === "none_here") return { enroll };
+      return fail(req, reply, e, "step_up");
+    }
+  });
+
+  app.post<{ Body: { credential?: unknown } }>("/api/passkeys/step-up", auth, async (req, reply) => {
+    try {
+      const p = d.passkeys.verify(lease()!, req.body?.credential, Date.now(), "step_up");
+      d.leases.verified(req.device);
+      d.audit.log("passkey_verified", { device: req.device, passkey: p.id.slice(0, 12), step: "step_up" });
+      return { ok: true };
+    } catch (e) {
+      return fail(req, reply, e, "step_up");
     }
   });
 

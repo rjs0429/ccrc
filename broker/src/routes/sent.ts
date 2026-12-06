@@ -1,9 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
-import { fileRootProblem, paths } from "../config.ts";
+import { wideFolder } from "../file-roots.ts";
 import { SENT_MAX_BYTES, type FileView, type SentFile, type SentRef } from "../protocol.ts";
-import { LOGGED_PATH_MAX, MAX_TEXT_BYTES, inside, isSecretPath, kindOf, looksBinary, servedType } from "../sessions/file-read.ts";
+import { LOGGED_PATH_MAX, MAX_TEXT_BYTES, isSecretPath, kindOf, looksBinary, servedType } from "../sessions/file-read.ts";
 import { SentError, openSent, type OpenedSent } from "../sessions/sent-files.ts";
 import { rawHeaders } from "./raw.ts";
 import type { RouteDeps } from "./types.ts";
@@ -50,20 +50,6 @@ export interface SentScope {
 export interface SentServer {
   raw(req: FastifyRequest, reply: FastifyReply, sessionId: string, ref: SentRef, download: boolean, extra?: Record<string, unknown>): Promise<unknown>;
   scope(sessionId: string, ref: SentRef): Promise<SentScope | undefined>;
-}
-
-// Folders a page never reads whole: Claude Code's, which holds every session's transcript, and ccrc's own.
-const keptFolders = (): string[] => [path.join(paths.home, ".claude"), paths.claudeConfigDir, paths.configDir, paths.stateDir, paths.dataDir];
-
-// Whether a folder is /, the home folder or one holding it, or one of keptFolders or one in or holding any of them, by
-// its path or its real path.
-export async function wideFolder(folder: string): Promise<boolean> {
-  const real = await fs.promises.realpath(folder).catch(() => folder);
-  const home = await fs.promises.realpath(paths.home).catch(() => paths.home);
-  if (fileRootProblem(folder) || fileRootProblem(real, home)) return true;
-  const kept = await Promise.all(keptFolders().map(async (k) => [path.resolve(k), await fs.promises.realpath(k).catch(() => path.resolve(k))]));
-  const mine = [path.resolve(folder), real];
-  return kept.flat().some((k) => mine.some((f) => k === f || inside(k, f) || inside(f, k)));
 }
 
 // The files Claude sent with SendUserFile, found by the call that sent them, never by a path the phone gives. They open

@@ -12,7 +12,6 @@ import {
   applyMigrations,
   brokerSessionsOf,
   checkConfig,
-  fileRootUnused,
   loadConfig,
   newConfig,
   paths,
@@ -20,6 +19,7 @@ import {
   writeConfig,
 } from "./config.ts";
 import { DeviceGate } from "./devices.ts";
+import { fileRootUnused } from "./file-roots.ts";
 import { Doctor } from "./doctor.ts";
 import { Hub } from "./hub.ts";
 import { brokerVersion, installKind } from "./install.ts";
@@ -27,7 +27,7 @@ import { Leases } from "./lease.ts";
 import { linkSocketPath } from "./link/protocol.ts";
 import { LinkServer } from "./link/server.ts";
 import { migrateConfigFile } from "./migrate.ts";
-import { DEFAULT_HOURS, Passkeys, passkeysWatch } from "./passkeys.ts";
+import { DEFAULT_HOURS, DEFAULT_STEP_UP_MINUTES, Passkeys, passkeysWatch } from "./passkeys.ts";
 import { watchProcessErrors } from "./process-errors.ts";
 import { Push } from "./push/index.ts";
 import { PUSH_TEXT } from "./push/text.ts";
@@ -117,6 +117,7 @@ async function serve(): Promise<void> {
   await links.listen();
   const gate = new DeviceGate(config.allowedDevices, config.allowLocal);
   const passkeys = new Passkeys(paths.passkeysFile, config.passkeyHours ?? DEFAULT_HOURS);
+  passkeys.setStepUpMinutes(config.stepUpMinutes ?? DEFAULT_STEP_UP_MINUTES);
   hub.passkeyDue = (device) => passkeys.due(leases.current(), device);
   leases.on("revoked", (reason: string) => audit.log("lease_revoked", { reason }));
   watchConfig(paths.configFile, config, {
@@ -124,6 +125,7 @@ async function serve(): Promise<void> {
       gate.update(c.allowedDevices, c.allowLocal);
       leases.setIdleMinutes(c.leaseIdleMinutes);
       passkeys.setHours(c.passkeyHours ?? DEFAULT_HOURS);
+      passkeys.setStepUpMinutes(c.stepUpMinutes ?? DEFAULT_STEP_UP_MINUTES);
       if (changed.includes("leaseIdleMinutes") || changed.includes("passkeyHours")) hub.loginChanged();
       if (["brokerSessions", "roots", "vscodeArchive", "continueAfterVscode", "fileRoots"].some((k) => changed.includes(k))) manager.emit("options_changed");
       if (changed.includes("fileRoots")) logUnusedFileRoots(c.fileRoots ?? []);

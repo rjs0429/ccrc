@@ -5,6 +5,7 @@ import { promisify } from "node:util";
 import zlib from "node:zlib";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { DeviceGate } from "../devices.ts";
+import { wideFolder } from "../file-roots.ts";
 import { VIEW_PREFIX, VIEW_SANDBOX } from "../protocol.ts";
 import {
   LOGGED_PATH_MAX,
@@ -21,7 +22,7 @@ import {
 } from "../sessions/file-read.ts";
 import type { Access, ReadFile } from "./files.ts";
 import { rawHeaders } from "./raw.ts";
-import { sentRef, wideFolder, type SentScope, type SentServer } from "./sent.ts";
+import { sentRef, type SentScope, type SentServer } from "./sent.ts";
 import type { RouteDeps } from "./types.ts";
 
 const IDLE_MS = 10 * 60_000;
