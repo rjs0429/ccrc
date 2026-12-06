@@ -1,4 +1,4 @@
-import type { SessionSummary } from "../../broker/src/protocol.ts";
+import type { DisplayItem, SessionSummary } from "../../broker/src/protocol.ts";
 import type { Me } from "./api.ts";
 import { getPrefs } from "./prefs.ts";
 import {
@@ -17,6 +17,7 @@ import {
   passwordChanged,
   readPins,
   usable,
+  type CopyLimits,
   type CopyLogin,
   type CopyPin,
   type CopyRow,
@@ -286,21 +287,38 @@ export function keepCopy(chat: Chat, summary?: SessionSummary): Promise<void> {
   const limits = pinned ? PIN_LIMITS : AUTO_LIMITS;
   const fresh = copied(chat.items, { hasMore: chat.hasMore, gapBefore: chat.gap?.before }, limits);
   if (!fresh.items.length) return Promise.resolve();
-  const sessionId = chat.sessionId;
-  const meta = { sessionId, title, cwd: chat.state?.cwd ?? summary?.cwd ?? "", ...(summary?.branch ? { branch: summary.branch } : {}) };
+  return write({ sessionId: chat.sessionId, title, cwd: chat.state?.cwd ?? summary?.cwd ?? "", ...(summary?.branch ? { branch: summary.branch } : {}) }, fresh, limits);
+}
+
+// Keeps the end of a pinned conversation the phone does not show, as the broker gave it. asked: when it was asked for;
+// a copy saved since then is newer and stays.
+export function keepPinned(meta: CopyMeta, items: DisplayItem[], hasMore: boolean, asked: number): Promise<void> {
+  if (!signedIn || !shows() || !copyPinned(meta.sessionId)) return Promise.resolve();
+  const fresh = copied(items, { hasMore }, PIN_LIMITS);
+  if (!fresh.items.length) return Promise.resolve();
+  return write(meta, fresh, PIN_LIMITS, asked);
+}
+
+type CopyMeta = Pick<SavedChat, "sessionId" | "title" | "cwd" | "branch">;
+
+function write(meta: CopyMeta, fresh: Pick<SavedChat, "items" | "cut">, limits: CopyLimits, since?: number): Promise<void> {
   writeLogin();
   return queued(async () => {
     const t = (await open()).transaction(STORE, "readwrite");
     const store = t.objectStore(STORE);
-    const prev = held?.sessionId === sessionId ? held : await answer(store.get(sessionId) as IDBRequest<SavedChat | undefined>);
+    const prev = held?.sessionId === meta.sessionId ? held : await answer(store.get(meta.sessionId) as IDBRequest<SavedChat | undefined>);
+    if (since !== undefined && prev && prev.savedAt >= since) return false;
     const rec: SavedChat = { ...meta, savedAt: Date.now(), ...grown(prev, fresh, limits) };
     store.put(rec);
     const gone = await trimIn(store);
     await finished(t);
     held = rec;
     forgot(gone);
+    return true;
   })
-    .then(changed)
+    .then((wrote) => {
+      if (wrote) changed();
+    })
     .catch(() => {});
 }
 
@@ -390,6 +408,7 @@ function drop(): Promise<void> {
   lastKept = undefined;
   held = undefined;
   return queued(async () => {
+    held = undefined;
     const t = (await open()).transaction(STORE, "readwrite");
     t.objectStore(STORE).clear();
     await finished(t);
