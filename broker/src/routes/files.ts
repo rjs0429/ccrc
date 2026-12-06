@@ -12,6 +12,7 @@ import {
   MAX_TEXT_BYTES,
   READ_STATUS as STATUS,
   ReadError,
+  type ReadErrorCode,
   additionalDirectories,
   isSecretPath,
   kindOf,
@@ -143,6 +144,13 @@ function fail(reply: FastifyReply, e: unknown): FastifyReply {
   return reply.code(STATUS[err.code]).send({ error: err.code });
 }
 
+// Why a link did not open, naming the file (or folder) it led to. outside: refused for lying, as written, outside
+// every folder the viewer opens, and not secret by its name, which adding its folder in the settings changes.
+function linkFailure(reply: FastifyReply, a: Access, code: ReadErrorCode, p: string, folder = false): FastifyReply {
+  const outside = code === "denied" && !lexicallyIn(a, p) && !isSecretPath(folder ? path.join(p, "_") : p);
+  return reply.code(STATUS[code]).send({ error: code, path: p, ...(folder ? { folder: true } : {}), ...(outside ? { outside: true } : {}) });
+}
+
 export async function registerFiles(app: FastifyInstance, d: RouteDeps): Promise<void> {
   const sent = await registerSent(app, d);
   const settings = () => d.claudeSettings?.file ?? claudeSettingsFile();
@@ -189,7 +197,7 @@ export async function registerFiles(app: FastifyInstance, d: RouteDeps): Promise
         const meant = path.resolve(bases[0], target.path);
         const code = lexicallyIn(a, meant) ? "not_found" : "denied";
         log(meant, code);
-        return reply.code(STATUS[code]).send({ error: code, path: meant });
+        return linkFailure(reply, a, code, meant);
       }
       let abs = found.abs;
       if ((await fs.promises.stat(abs).catch(() => undefined))?.isDirectory()) {
@@ -210,8 +218,9 @@ export async function registerFiles(app: FastifyInstance, d: RouteDeps): Promise
             };
             return view;
           } catch (e) {
-            log(abs, readFailure(e).code, "broker", { folder: true });
-            return fail(reply, e);
+            const code = readFailure(e).code;
+            log(abs, code, "broker", { folder: true });
+            return linkFailure(reply, a, code, abs, true);
           }
         }
         abs = index;
@@ -247,8 +256,9 @@ export async function registerFiles(app: FastifyInstance, d: RouteDeps): Promise
         log(abs, text !== undefined && r.truncated ? "truncated" : "ok", r.via);
         return view;
       } catch (e) {
-        log(abs, readFailure(e).code, a.session ? "claude" : "broker");
-        return fail(reply, e);
+        const code = readFailure(e).code;
+        log(abs, code, a.session ? "claude" : "broker");
+        return linkFailure(reply, a, code, abs);
       }
     },
   );

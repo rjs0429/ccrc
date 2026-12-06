@@ -38,7 +38,10 @@ const HOST_NAME = /^(?=.{1,253}(:|$))([a-z0-9-]{1,63}\.)*[a-z0-9-]{1,63}(:\d{1,5
 const COUNT_MAX = 999;
 const count = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.min(Math.floor(v), COUNT_MAX) : 0);
 
-type Loaded = { view: FileView } | { error: string; path?: string };
+// Why a file did not open, and the file (or folder) the broker found the link leads to; outside: refused for lying
+// outside every folder the viewer opens, which adding its folder changes.
+type Failed = { error: string; path?: string; folder?: boolean; outside?: boolean };
+type Loaded = { view: FileView } | Failed;
 
 const ERROR_TEXT: Record<string, string> = {
   not_found: k("파일을 찾을 수 없습니다."),
@@ -59,7 +62,7 @@ function loadErrorText(error: string, sent: boolean): string {
   return Object.hasOwn(ERROR_TEXT, error) ? t(ERROR_TEXT[error]) : t("파일을 읽지 못했습니다.");
 }
 
-// folder: the folder of a refused file the link names by an absolute path, which the settings can add.
+// folder: the folder of a refused file, which the settings can add.
 function LoadError({ error, sent = false, where, folder }: { error: string; sent?: boolean; where: string; folder?: string }) {
   return (
     <div className="selectable m-4 rounded-xl bg-surface-2 px-3 py-3 text-sm" data-load-error={error}>
@@ -77,8 +80,14 @@ function LoadError({ error, sent = false, where, folder }: { error: string; sent
   );
 }
 
-function linkedFolder(href: string): string | undefined {
-  const p = href.replace(/^file:\/\//i, "").split(/[?#]/)[0];
+// The folder to offer adding for a refused file: the one the broker found it in, or else the link's own when the
+// broker named no file and the link is absolute.
+function refusedFolder(failed: Failed, href: string): string | undefined {
+  if (failed.path) return failed.outside ? (failed.folder ? failed.path : dirName(failed.path)) : undefined;
+  let p = href.replace(/^file:\/\//i, "").split(/[?#]/)[0];
+  try {
+    p = decodeURIComponent(p);
+  } catch {}
   return p.startsWith("/") || p.startsWith("~/") ? dirName(p) : undefined;
 }
 
@@ -492,7 +501,7 @@ export default function FileViewer({
         if (!live) return;
         const body = e instanceof ApiError ? e.body : {};
         const error = !(e instanceof ApiError) ? "offline" : typeof body.error === "string" ? body.error : "failed";
-        setLoaded({ error, path: typeof body.path === "string" ? body.path : undefined });
+        setLoaded({ error, path: typeof body.path === "string" ? body.path : undefined, folder: body.folder === true, outside: body.outside === true });
         if (current.sent) onError?.(error);
       });
     return () => {
@@ -704,7 +713,7 @@ export default function FileViewer({
       >
         {outline && <FileOutline shape={outline.shape} />}
         {loaded && "error" in loaded && (
-          <LoadError error={loaded.error} sent={Boolean(sent)} where={loaded.path ? shown(loaded.path, cwd) : current.href} folder={linkedFolder(current.href)} />
+          <LoadError error={loaded.error} sent={Boolean(sent)} where={loaded.path ? shown(loaded.path, cwd) : current.href} folder={refusedFolder(loaded, current.href)} />
         )}
         {view && (
           <Body
