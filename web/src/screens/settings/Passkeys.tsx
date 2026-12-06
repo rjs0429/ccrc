@@ -6,7 +6,7 @@ import { tNode } from "../../i18n/react.ts";
 import { useLayerState } from "../../nav.ts";
 import { createPasskey, passkeyError, passkeysSupported } from "../../passkey.ts";
 import { meAgain, toast } from "../../state.ts";
-import { SectionTitle, dateTime, showError } from "./common.tsx";
+import { ListRow, SectionTitle, dateTime, showError } from "./common.tsx";
 
 const INPUT = "w-full rounded-xl border border-line bg-surface px-3.5 py-3 text-[16px] outline-none focus:border-accent";
 
@@ -191,27 +191,28 @@ export function PasskeySection({ again = 0 }: { again?: number }) {
           {list.passkeys.length > 0 && (
             <div className="overflow-hidden rounded-xl bg-surface">
               {list.passkeys.map((p) => (
-                <div key={p.id} className="flex items-center gap-3 border-b border-line px-3.5 py-2.5 last:border-0" data-passkey={p.id.slice(0, 12)}>
-                  <div className="min-w-0 flex-1">
-                    <div className="text-[15px] font-medium">
+                <ListRow
+                  key={p.id}
+                  data-passkey={p.id.slice(0, 12)}
+                  wrap
+                  title={
+                    <>
                       {p.device}
                       {p.mine && <span className="ml-1.5 text-xs font-normal text-muted">{t("이 기기")}</span>}
-                    </div>
-                    <div className="text-xs text-muted">
-                      {[
-                        t("{when} 등록", { when: when(p.createdAt) }),
-                        p.lastUsedAt ? t("마지막 사용 {when}", { when: when(p.lastUsedAt) }) : "",
-                        p.backedUp ? t("동기화됨") : "",
-                        p.here ? "" : t("다른 주소용"),
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </div>
-                  </div>
-                  <button onClick={() => setRemoving(p)} className="min-h-11 shrink-0 rounded-lg px-3 text-sm font-medium text-danger">
-                    {t("지우기")}
-                  </button>
-                </div>
+                    </>
+                  }
+                  detail={[
+                    t("{when} 등록", { when: when(p.createdAt) }),
+                    p.lastUsedAt ? t("마지막 사용 {when}", { when: when(p.lastUsedAt) }) : "",
+                    p.backedUp ? t("동기화됨") : "",
+                    p.here ? "" : t("다른 주소용"),
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                  action={t("지우기")}
+                  danger
+                  onAction={() => setRemoving(p)}
+                />
               ))}
             </div>
           )}

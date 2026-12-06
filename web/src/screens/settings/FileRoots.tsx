@@ -2,7 +2,7 @@ import { Icon } from "../../components/ui.tsx";
 import { t } from "../../i18n/index.ts";
 import { shortPath } from "../../labels.ts";
 import { useApp } from "../../state.ts";
-import { SectionTitle } from "./common.tsx";
+import { ListEmpty, SectionTitle } from "./common.tsx";
 
 // The folders the laptop's fileRoots lets every session's viewer open, as read only: they are set on the laptop.
 export function FileRootsSection() {
@@ -20,7 +20,7 @@ export function FileRootsSection() {
             </div>
           ))
         ) : (
-          <div className="px-3.5 py-3 text-[15px] text-muted">{t("더한 폴더가 없습니다")}</div>
+          <ListEmpty>{t("더한 폴더가 없습니다")}</ListEmpty>
         )}
       </div>
       <p className="px-1 text-xs break-keep text-pretty text-muted">
