@@ -14,6 +14,8 @@ export interface StoredLease {
   createdAt: number;
   lastSeen: number;
   verifiedAt?: number;
+  // The device whose passkey confirmed the login last.
+  verifiedBy?: string;
 }
 
 export interface StoredState {

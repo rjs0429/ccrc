@@ -30,6 +30,20 @@ your version and the new one, and the lines under "Breaking" separately.
 - A folder's notifications can be turned off too, from the menu a long press on it opens in the folder tab: every
   session of the folder, those to come included, is told of as a muted one. Settings > Notifications and input lists
   the muted sessions and folders, each to turn on again.
+- The folders the file viewer opens from every session (`fileRoots`) are added and removed in the phone's settings too
+  (Account and security). Adding one from a remote device asks for Face ID unless that device confirmed the login
+  with a passkey within `stepUpMinutes`, a new setting (15 minutes by default); a device without a passkey registers
+  one first. Removing asks for nothing. A folder that is not there or not a folder, `/`, the home folder or one
+  holding it, Claude Code's folder, ccrc's config, state or data folder (in one or holding one) or a secret folder is
+  refused, as written and as the folder it really is, and the reason shows under the entry line. The change goes into
+  `config.json`, the other keys as they are; additions, removals and refusals go to the audit log. A file the viewer
+  refuses for lying outside these folders offers to add its folder; once it is added, the link opens it.
+
+### Changed
+
+- A `fileRoots` entry that is, lies in or holds Claude Code's folder or ccrc's config, state or data folder, or is a
+  secret folder, as written or as its real folder, is left out as one holding the home folder is; `ccrc status` and
+  the broker's log say why. An HTML page in a secret folder reads only itself.
 
 ### Fixed
 

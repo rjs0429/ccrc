@@ -7,16 +7,27 @@ export function SectionTitle({ children }: { children: ReactNode }) {
   return <div className="text-sm font-semibold text-muted">{children}</div>;
 }
 
-// A row of a list in a box: what it is, a line more, and its action at the end.
-export function ListRow({ lead, title, detail, action, onAction }: { lead?: ReactNode; title: string; detail?: string; action: string; onAction: () => void }) {
+// A row of a list in a box: what it is, a line more, and its action at the end; a removal is danger. wrap: the title
+// and the line wrap in place of being cut short. data-* attributes go on the row.
+export function ListRow({
+  lead,
+  title,
+  detail,
+  action,
+  onAction,
+  danger,
+  wrap,
+  ...marks
+}: { lead?: ReactNode; title: ReactNode; detail?: string; action: string; onAction: () => void; danger?: boolean; wrap?: boolean; [mark: `data-${string}`]: string | undefined }) {
+  const cut = wrap ? " break-words" : " truncate";
   return (
-    <div className="flex items-center gap-3 border-b border-line px-3.5 py-2.5 last:border-0">
+    <div className="flex items-center gap-3 border-b border-line px-3.5 py-2.5 last:border-0" {...marks}>
       {lead}
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-[15px] font-medium">{title}</span>
-        {detail && <span className="block truncate text-xs text-muted">{detail}</span>}
+        <span className={`block${cut} text-[15px] font-medium`}>{title}</span>
+        {detail && <span className={`block${cut} text-xs text-muted`}>{detail}</span>}
       </span>
-      <button onClick={onAction} className="min-h-11 shrink-0 rounded-lg px-3 text-sm font-medium text-accent active:bg-surface-2">
+      <button onClick={onAction} className={`min-h-11 shrink-0 rounded-lg px-3 text-sm font-medium active:bg-surface-2 ${danger ? "text-danger" : "text-accent"}`}>
         {action}
       </button>
     </div>

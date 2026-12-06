@@ -3,28 +3,9 @@ import { api, ApiError } from "../api.ts";
 import { Button, Spinner } from "../components/ui.tsx";
 import { t } from "../i18n/index.ts";
 import { tNode } from "../i18n/react.ts";
-import { passkeyError, passkeysSupported, assertPasskey } from "../passkey.ts";
+import { OPTIONS_MS, assertPasskey, confirmFailure as failureText, passkeysSupported } from "../passkey.ts";
 import { loggedOut, startSession } from "../state.ts";
 import { AddSheet } from "./settings/Passkeys.tsx";
-
-// The broker's challenge is good for five minutes; one older than this is asked for again before the tap.
-const OPTIONS_MS = 4 * 60_000;
-
-function failureText(e: unknown): string {
-  if (!(e instanceof ApiError)) return passkeyError(e);
-  switch (e.body.error) {
-    case "none_here":
-      return t("이 주소로 등록된 패스키가 없습니다. 패스키를 등록한 주소로 여세요.");
-    case "challenge_expired":
-      return t("확인 시간이 지났습니다. 다시 시도하세요.");
-    case "passkey_invalid":
-      return t("패스키로 확인하지 못했습니다. 다시 시도하세요.");
-    case "insecure_origin":
-      return t("이 주소에서는 패스키를 쓸 수 없습니다. tailnet HTTPS 주소로 여세요.");
-    default:
-      return e.message;
-  }
-}
 
 // options: left out when no passkey is made for this host; enroll: this device has none of its own and may register one.
 type Ready = { at: number; options?: Record<string, unknown>; enroll: boolean };

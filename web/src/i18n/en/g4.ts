@@ -157,8 +157,9 @@ export const g4: Record<string, string> = {
   "링크 경로에 파일이 없어, 끝부분 경로가 같은 파일을 찾아 열었습니다.": "Nothing at the link's path, so this opened a file whose path ends the same way.",
   "파일을 읽지 못했습니다.": "Couldn't read the file.",
   "노트북에 연결되어 있어야 보입니다.": "Shows only while connected to the laptop.",
-  "세션 폴더 밖의 폴더는 노트북의 ccrc 설정 fileRoots에 넣으면 열립니다. 비밀 파일은 열지 않습니다.":
-    "A folder outside the session's folders opens once it's in fileRoots in ccrc's settings on the laptop. Secret files never open.",
+  '세션 폴더 밖의 폴더는 설정 > 계정과 보안의 "파일을 열 수 있는 폴더"에 넣으면 열립니다. 비밀 파일은 열지 않습니다.':
+    'A folder outside the session\'s folders opens once it\'s in "Folders the viewer can open" in Settings > Account and security. Secret files never open.',
+  "이 폴더 넣기…": "Add this folder…",
   "항목 {n}개": "{n|# item|# items}",
   "항목 {n}개+": "{n|#+ item|#+ items}",
   "브라우저로 열기": "Open in browser",

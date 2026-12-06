@@ -298,6 +298,22 @@ test("a live session's Claude Code reads the file and its refusal stands", async
   assert.deepEqual([b.statusCode, b.json().error], [403, "denied"]);
 });
 
+test("a refused link names the file it leads to, and whether adding its folder would open it", async () => {
+  const root = tree({ "proj/a.md": "x", "proj/.env": "K=v", "out/My Docs/보고서/report.md": "r", "out/list/x.md": "x" });
+  const proj = path.join(root, "proj");
+  const { get } = await server({ start: proj });
+  const q = (href: string) => `/api/sessions/s1/file?href=${encodeURIComponent(href)}`;
+  const report = path.join(root, "out/My Docs/보고서/report.md");
+  for (const href of [encodeURI(report), "../out/My Docs/보고서/report.md", "../out/My%20Docs/%EB%B3%B4%EA%B3%A0%EC%84%9C/report.md"]) {
+    const r = await get(q(href));
+    assert.deepEqual([r.statusCode, r.json()], [403, { error: "denied", path: report, outside: true }], href);
+  }
+  assert.deepEqual((await get(q("../out/none.md"))).json(), { error: "denied", path: path.join(root, "out/none.md"), outside: true }, "one not there reads the same");
+  assert.deepEqual((await get(q("../out/list"))).json(), { error: "denied", path: path.join(root, "out/list"), folder: true, outside: true });
+  assert.deepEqual((await get(q(".env"))).json(), { error: "denied", path: path.join(proj, ".env") }, "a secret file in the session's folder");
+  assert.deepEqual((await get(q("../../.ssh/id_ed25519"))).json(), { error: "denied", path: path.resolve(proj, "../../.ssh/id_ed25519") }, "a secret one outside");
+});
+
 test("a file outside the working directories is refused whatever its size", async () => {
   const proj = tree({ "a.md": "x" });
   const outside = tree({});

@@ -21,6 +21,7 @@ import type { Push } from "./push/index.ts";
 import { registerAttachments } from "./routes/attachments.ts";
 import { registerAudit } from "./routes/audit.ts";
 import { registerClaudeSettings } from "./routes/claude-settings.ts";
+import { registerFileRoots } from "./routes/file-roots.ts";
 import { registerFiles } from "./routes/files.ts";
 import { registerHealth } from "./routes/health.ts";
 import { registerPasskeys } from "./routes/passkeys.ts";
@@ -315,6 +316,7 @@ export async function buildServer(d: ServerDeps) {
   await registerAudit(app, routes);
   await registerHealth(app, routes);
   await registerFiles(app, routes);
+  await registerFileRoots(app, routes);
   await registerAttachments(app, routes);
   await registerSearch(app, routes, d.search);
 

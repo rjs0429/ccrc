@@ -1,0 +1,147 @@
+import fs from "node:fs";
+import path from "node:path";
+import { paths } from "./paths.ts";
+import { inside, isSecretPath } from "./sessions/secret-paths.ts";
+
+// Which folders may be opened whole: a fileRoots entry, a folder added from the phone, and the folder an HTML page
+// Claude sent reads. Every check goes by the path as written and by the folder it really is.
+
+// Why a folder cannot be one: not an absolute path; /, the home folder or a folder holding it; Claude Code's folder
+// (which holds every session's transcript) or ccrc's config, state or data folder, in one or holding one; a secret
+// folder (.ssh and the like); not there; not a folder.
+export type FolderRefusal = "relative" | "root" | "home" | "holds_home" | "claude" | "ccrc" | "secret" | "missing" | "not_folder";
+
+export const REFUSAL_TEXT: Record<FolderRefusal, string> = {
+  relative: "not an absolute path",
+  root: "the home folder or a folder holding it",
+  home: "the home folder or a folder holding it",
+  holds_home: "the home folder or a folder holding it",
+  claude: "Claude Code's folder, in it or holding it",
+  ccrc: "ccrc's config, state or data folder, in one or holding one",
+  secret: "a folder of secrets",
+  missing: "not there",
+  not_folder: "not a folder",
+};
+
+interface Kept {
+  at: string;
+  kind: "claude" | "ccrc";
+}
+
+const real = (p: string): string => {
+  try {
+    return fs.realpathSync(p);
+  } catch {
+    return p;
+  }
+};
+
+// Claude Code's and ccrc's own folders, as written and as they really are.
+function keptFolders(): Kept[] {
+  const named: [string, Kept["kind"]][] = [
+    [path.join(paths.home, ".claude"), "claude"],
+    [paths.claudeConfigDir, "claude"],
+    [paths.configDir, "ccrc"],
+    [paths.stateDir, "ccrc"],
+    [paths.dataDir, "ccrc"],
+  ];
+  return named.flatMap(([folder, kind]) => {
+    const at = path.resolve(folder);
+    const r = real(at);
+    return r === at ? [{ at, kind }] : [{ at, kind }, { at: r, kind }];
+  });
+}
+
+// A folder that is a secret one or lies in one, as a file in it would be refused.
+const secretFolder = (p: string): boolean => isSecretPath(p) || isSecretPath(path.join(p, "_"));
+
+function refusalOf(p: string, home: string, kept: Kept[]): FolderRefusal | undefined {
+  if (p === "/") return "root";
+  if (p === home) return "home";
+  if (inside(home, p)) return "holds_home";
+  for (const k of kept) if (k.at === p || inside(p, k.at) || inside(k.at, p)) return k.kind;
+  return secretFolder(p) ? "secret" : undefined;
+}
+
+// A fileRoots entry as a folder: ~ is the home folder, and anything else has to be absolute.
+export function fileRootPath(entry: string, home = paths.home): string | undefined {
+  const p = entry === "~" ? home : entry.startsWith("~/") ? path.join(home, entry.slice(2)) : entry;
+  return path.isAbsolute(p) && !p.includes("\0") ? path.resolve(p) : undefined;
+}
+
+// What config.json may hold in fileRoots: an absolute folder that is not /, the home folder or one holding it. The
+// other rules leave an entry out where it is used (fileRootUnused) instead of refusing the file.
+export function fileRootProblem(entry: string, home = paths.home): string | undefined {
+  const p = fileRootPath(entry, home);
+  if (!p) return REFUSAL_TEXT.relative;
+  const h = path.resolve(home);
+  return p === "/" || p === h || inside(h, p) ? REFUSAL_TEXT.holds_home : undefined;
+}
+
+// Why a folder may not be opened whole, by the path as written only: what the phone is told before anything on disk is
+// looked at.
+export function writtenRefusal(entry: string, home = paths.home): FolderRefusal | undefined {
+  const p = fileRootPath(entry, home);
+  return p ? refusalOf(p, path.resolve(home), keptFolders()) : "relative";
+}
+
+// Why a folder may not be opened whole, by its path and by the folder it really is (links followed); a folder that is
+// not there is judged by its path.
+export function folderRefusal(folder: string, home = paths.home): FolderRefusal | undefined {
+  const p = path.resolve(folder);
+  const h = path.resolve(home);
+  const kept = keptFolders();
+  return refusalOf(p, h, kept) ?? refusalOf(real(p), real(h), kept);
+}
+
+// Why a fileRoots entry is left out where it is used; undefined when it is used. A folder not there yet is used.
+export function entryRefusal(entry: string, home = paths.home): FolderRefusal | undefined {
+  const p = fileRootPath(entry, home);
+  return p ? folderRefusal(p, home) : "relative";
+}
+
+// How a fileRoots entry stands where it is used: unused and why, byLink when only the folder it really is gets it
+// refused, missing when it is used but no folder is there.
+export function entryStanding(entry: string, home = paths.home): { unused?: FolderRefusal; byLink?: true; missing?: true } {
+  const unused = entryRefusal(entry, home);
+  if (unused) return unused !== "relative" && !writtenRefusal(entry, home) ? { unused, byLink: true } : { unused };
+  try {
+    return fs.statSync(fileRootPath(entry, home)!).isDirectory() ? {} : { missing: true };
+  } catch {
+    return { missing: true };
+  }
+}
+
+// entryRefusal as text, for the log and `ccrc status`.
+export function fileRootUnused(entry: string, home = paths.home): string | undefined {
+  const r = entryRefusal(entry, home);
+  if (!r) return undefined;
+  return r === "relative" || writtenRefusal(entry, home) ? REFUSAL_TEXT[r] : `its real folder: ${REFUSAL_TEXT[r]}`;
+}
+
+// A folder the phone asks to add: refused as fileRootUnused would leave it out, or when it is not there or not a folder.
+// The path to keep is the one written, with ~, . and .. resolved and no trailing slash.
+export function newRootCheck(entry: string, home = paths.home): { path: string } | { refused: FolderRefusal } {
+  const p = fileRootPath(entry, home);
+  if (!p) return { refused: "relative" };
+  const r = folderRefusal(p, home);
+  if (r) return { refused: r };
+  let st: fs.Stats;
+  try {
+    st = fs.statSync(p);
+  } catch {
+    return { refused: "missing" };
+  }
+  return st.isDirectory() ? { path: p } : { refused: "not_folder" };
+}
+
+// How a folder is written in config.json: ~/... within the home folder, as the documentation writes them.
+export function fileRootEntry(p: string, home = paths.home): string {
+  const h = path.resolve(home);
+  return inside(p, h) ? `~/${path.relative(h, p)}` : p;
+}
+
+// Whether a page Claude sent reads its whole folder: not when the folder is one a file root could not be.
+export async function wideFolder(folder: string): Promise<boolean> {
+  return folderRefusal(folder) !== undefined;
+}

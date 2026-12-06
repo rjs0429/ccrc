@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { api, ApiError, type PasskeyList, type PasskeyView } from "../../api.ts";
 import { Button, Sheet, Skeleton, SkeletonBlock, SkeletonRows, SkeletonText } from "../../components/ui.tsx";
 import { k, t } from "../../i18n/index.ts";
@@ -6,7 +6,7 @@ import { tNode } from "../../i18n/react.ts";
 import { useLayerState } from "../../nav.ts";
 import { createPasskey, passkeyError, passkeysSupported } from "../../passkey.ts";
 import { meAgain, toast } from "../../state.ts";
-import { SectionTitle, dateTime, showError } from "./common.tsx";
+import { ListRow, SectionTitle, dateTime, showError } from "./common.tsx";
 
 const INPUT = "w-full rounded-xl border border-line bg-surface px-3.5 py-3 text-[16px] outline-none focus:border-accent";
 
@@ -30,8 +30,28 @@ function failure(e: unknown): string {
 
 const when = (ms: number) => dateTime(new Date(ms).toISOString());
 
-// Registering takes two taps: the password goes first, so the second tap can call WebAuthn at once, as Safari asks.
+// A passkey registered or removed anywhere on the page, the step-up sheet included, changes when the login is
+// confirmed next: the list reads them again and the phone's copy of the login follows.
+let changes = 0;
+const watchers = new Set<() => void>();
+const watch = (w: () => void) => (watchers.add(w), () => void watchers.delete(w));
+
+export function passkeysChanged(): void {
+  changes++;
+  for (const w of watchers) w();
+  void api.me().then(meAgain, () => {});
+}
+
 export function AddSheet({ onClose, onAdded }: { onClose: () => void; onAdded: () => void }) {
+  return (
+    <Sheet title={t("패스키 등록")} onClose={onClose}>
+      <AddPasskey onAdded={onAdded} />
+    </Sheet>
+  );
+}
+
+// Registering takes two taps: the password goes first, so the second tap can call WebAuthn at once, as Safari asks.
+export function AddPasskey({ onAdded }: { onAdded: () => void }) {
   const [password, setPassword] = useState("");
   const [options, setOptions] = useState<Record<string, unknown>>();
   const [error, setError] = useState<string>();
@@ -66,34 +86,32 @@ export function AddSheet({ onClose, onAdded }: { onClose: () => void; onAdded: (
   };
 
   return (
-    <Sheet title={t("패스키 등록")} onClose={onClose}>
-      <div className="space-y-3 px-1" data-passkey-add={options ? "create" : "password"}>
-        {!options ? (
-          <form
-            className="space-y-3"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void next();
-            }}
-          >
-            <p className="text-[15px]">{t("먼저 ccrc 비밀번호를 입력하세요.")}</p>
-            <input type="password" autoComplete="current-password" placeholder={t("비밀번호")} value={password} onChange={(e) => setPassword(e.target.value)} className={INPUT} />
-            {error && <div className="text-sm text-danger">{error}</div>}
-            <Button kind="primary" className="w-full" disabled={busy || !password}>
-              {busy ? t("확인 중…") : t("다음")}
-            </Button>
-          </form>
-        ) : (
-          <>
-            <p className="text-[15px]">{t("이 기기에 패스키를 만듭니다. Face ID(또는 이 기기의 암호)로 확인하세요.")}</p>
-            {error && <div className="text-sm text-danger">{error}</div>}
-            <Button kind="primary" className="w-full" disabled={busy} onClick={() => void register()}>
-              {busy ? t("등록 중…") : t("Face ID로 등록")}
-            </Button>
-          </>
-        )}
-      </div>
-    </Sheet>
+    <div className="space-y-3 px-1" data-passkey-add={options ? "create" : "password"}>
+      {!options ? (
+        <form
+          className="space-y-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void next();
+          }}
+        >
+          <p className="text-[15px]">{t("먼저 ccrc 비밀번호를 입력하세요.")}</p>
+          <input type="password" autoComplete="current-password" placeholder={t("비밀번호")} value={password} onChange={(e) => setPassword(e.target.value)} className={INPUT} />
+          {error && <div className="text-sm text-danger">{error}</div>}
+          <Button kind="primary" className="w-full" disabled={busy || !password}>
+            {busy ? t("확인 중…") : t("다음")}
+          </Button>
+        </form>
+      ) : (
+        <>
+          <p className="text-[15px]">{t("이 기기에 패스키를 만듭니다. Face ID(또는 이 기기의 암호)로 확인하세요.")}</p>
+          {error && <div className="text-sm text-danger">{error}</div>}
+          <Button kind="primary" className="w-full" disabled={busy} onClick={() => void register()}>
+            {busy ? t("등록 중…") : t("Face ID로 등록")}
+          </Button>
+        </>
+      )}
+    </div>
   );
 }
 
@@ -140,7 +158,7 @@ function RemoveSheet({ passkey, onClose, onRemoved }: { passkey: PasskeyView; on
 // The passkeys that confirm a remote login, on the account page; a new `again` reads them again in place.
 export function PasskeySection({ again = 0 }: { again?: number }) {
   const [list, setList] = useState<PasskeyList>();
-  const [round, setRound] = useState(0);
+  const round = useSyncExternalStore(watch, () => changes);
   const [adding, setAdding] = useLayerState<"add">("passkey");
   const [removing, setRemoving] = useState<PasskeyView>();
 
@@ -155,15 +173,10 @@ export function PasskeySection({ again = 0 }: { again?: number }) {
     };
   }, [round, again]);
 
-  const reload = () => {
+  const changed = () => {
     setAdding(null);
     setRemoving(undefined);
-    setRound((r) => r + 1);
-  };
-  // A passkey registered or removed changes when the login is confirmed next, which the phone's copy goes by.
-  const changed = () => {
-    reload();
-    void api.me().then(meAgain, () => {});
+    passkeysChanged();
   };
   const supported = passkeysSupported();
   const own = list?.passkeys.some((p) => p.mine && p.here);
@@ -191,27 +204,28 @@ export function PasskeySection({ again = 0 }: { again?: number }) {
           {list.passkeys.length > 0 && (
             <div className="overflow-hidden rounded-xl bg-surface">
               {list.passkeys.map((p) => (
-                <div key={p.id} className="flex items-center gap-3 border-b border-line px-3.5 py-2.5 last:border-0" data-passkey={p.id.slice(0, 12)}>
-                  <div className="min-w-0 flex-1">
-                    <div className="text-[15px] font-medium">
+                <ListRow
+                  key={p.id}
+                  data-passkey={p.id.slice(0, 12)}
+                  wrap
+                  title={
+                    <>
                       {p.device}
                       {p.mine && <span className="ml-1.5 text-xs font-normal text-muted">{t("이 기기")}</span>}
-                    </div>
-                    <div className="text-xs text-muted">
-                      {[
-                        t("{when} 등록", { when: when(p.createdAt) }),
-                        p.lastUsedAt ? t("마지막 사용 {when}", { when: when(p.lastUsedAt) }) : "",
-                        p.backedUp ? t("동기화됨") : "",
-                        p.here ? "" : t("다른 주소용"),
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </div>
-                  </div>
-                  <button onClick={() => setRemoving(p)} className="min-h-11 shrink-0 rounded-lg px-3 text-sm font-medium text-danger">
-                    {t("지우기")}
-                  </button>
-                </div>
+                    </>
+                  }
+                  detail={[
+                    t("{when} 등록", { when: when(p.createdAt) }),
+                    p.lastUsedAt ? t("마지막 사용 {when}", { when: when(p.lastUsedAt) }) : "",
+                    p.backedUp ? t("동기화됨") : "",
+                    p.here ? "" : t("다른 주소용"),
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                  action={t("지우기")}
+                  danger
+                  onAction={() => setRemoving(p)}
+                />
               ))}
             </div>
           )}

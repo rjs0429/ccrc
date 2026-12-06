@@ -4,6 +4,8 @@ import { ApiError, request } from "../../api.ts";
 import { k, t } from "../../i18n/index.ts";
 import { shortPath, sizeText } from "../../labels.ts";
 import { dismissTop, useLayer } from "../../nav.ts";
+import { proposeFileRoot } from "../../screens/settings/FileRoots.tsx";
+import { useApp } from "../../state.ts";
 import { FileImages, FileLinks } from "../fileLinks.ts";
 import { Markdown } from "../Markdown.tsx";
 import { Icon, Skeleton, SkeletonBlock, SkeletonDoc, SkeletonLine, SkeletonRows, SkeletonText, Spinner, screenRows } from "../ui.tsx";
@@ -36,7 +38,10 @@ const HOST_NAME = /^(?=.{1,253}(:|$))([a-z0-9-]{1,63}\.)*[a-z0-9-]{1,63}(:\d{1,5
 const COUNT_MAX = 999;
 const count = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.min(Math.floor(v), COUNT_MAX) : 0);
 
-type Loaded = { view: FileView } | { error: string; path?: string };
+// Why a file did not open, and the file (or folder) the broker found the link leads to; outside: refused for lying
+// outside every folder the viewer opens, which adding its folder changes.
+type Failed = { error: string; path?: string; folder?: boolean; outside?: boolean };
+type Loaded = { view: FileView } | Failed;
 
 const ERROR_TEXT: Record<string, string> = {
   not_found: k("파일을 찾을 수 없습니다."),
@@ -57,14 +62,33 @@ function loadErrorText(error: string, sent: boolean): string {
   return Object.hasOwn(ERROR_TEXT, error) ? t(ERROR_TEXT[error]) : t("파일을 읽지 못했습니다.");
 }
 
-function LoadError({ error, sent = false, where }: { error: string; sent?: boolean; where: string }) {
+// folder: the folder of a refused file, which the settings can add.
+function LoadError({ error, sent = false, where, folder }: { error: string; sent?: boolean; where: string; folder?: string }) {
   return (
     <div className="selectable m-4 rounded-xl bg-surface-2 px-3 py-3 text-sm" data-load-error={error}>
       <div className="text-danger">{loadErrorText(error, sent)}</div>
-      {error === "denied" && !sent && <div className="mt-1 text-xs text-muted">{t("세션 폴더 밖의 폴더는 노트북의 ccrc 설정 fileRoots에 넣으면 열립니다. 비밀 파일은 열지 않습니다.")}</div>}
+      {error === "denied" && !sent && (
+        <div className="mt-1 text-xs text-muted">{t("세션 폴더 밖의 폴더는 설정 > 계정과 보안의 \"파일을 열 수 있는 폴더\"에 넣으면 열립니다. 비밀 파일은 열지 않습니다.")}</div>
+      )}
       <div className="mt-1 font-mono text-xs break-all text-muted">{where}</div>
+      {error === "denied" && !sent && folder && (
+        <button onClick={() => proposeFileRoot(folder)} className="-mx-1 mt-1 min-h-11 rounded-lg px-1 text-sm font-medium text-accent" data-propose-root={folder}>
+          {t("이 폴더 넣기…")}
+        </button>
+      )}
     </div>
   );
+}
+
+// The folder to offer adding for a refused file: the one the broker found it in, or else the link's own when the
+// broker named no file and the link is absolute.
+function refusedFolder(failed: Failed, href: string): string | undefined {
+  if (failed.path) return failed.outside ? (failed.folder ? failed.path : dirName(failed.path)) : undefined;
+  let p = href.replace(/^file:\/\//i, "").split(/[?#]/)[0];
+  try {
+    p = decodeURIComponent(p);
+  } catch {}
+  return p.startsWith("/") || p.startsWith("~/") ? dirName(p) : undefined;
 }
 
 function dirName(p: string): string {
@@ -451,6 +475,13 @@ export default function FileViewer({
   // The page the frame shows when the page moved there itself, and why the frame got no page.
   const [moved, setMoved] = useState<string>();
   const [frameError, setFrameError] = useState<string>();
+  // A file refused for its folder is read again once the folders the viewer opens change.
+  const roots = useApp((s) => s.options?.fileRoots);
+  const [round, setRound] = useState(0);
+  const denied = loaded && "error" in loaded && loaded.error === "denied";
+  useEffect(() => {
+    if (denied) setRound((r) => r + 1);
+  }, [roots]);
 
   useEffect(() => {
     let live = true;
@@ -470,13 +501,13 @@ export default function FileViewer({
         if (!live) return;
         const body = e instanceof ApiError ? e.body : {};
         const error = !(e instanceof ApiError) ? "offline" : typeof body.error === "string" ? body.error : "failed";
-        setLoaded({ error, path: typeof body.path === "string" ? body.path : undefined });
+        setLoaded({ error, path: typeof body.path === "string" ? body.path : undefined, folder: body.folder === true, outside: body.outside === true });
         if (current.sent) onError?.(error);
       });
     return () => {
       live = false;
     };
-  }, [sessionId, current]);
+  }, [sessionId, current, round]);
 
   const view = loaded && "view" in loaded ? loaded.view : undefined;
 
@@ -681,7 +712,9 @@ export default function FileViewer({
         }
       >
         {outline && <FileOutline shape={outline.shape} />}
-        {loaded && "error" in loaded && <LoadError error={loaded.error} sent={Boolean(sent)} where={loaded.path ? shown(loaded.path, cwd) : current.href} />}
+        {loaded && "error" in loaded && (
+          <LoadError error={loaded.error} sent={Boolean(sent)} where={loaded.path ? shown(loaded.path, cwd) : current.href} folder={refusedFolder(loaded, current.href)} />
+        )}
         {view && (
           <Body
             view={view}

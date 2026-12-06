@@ -26,6 +26,7 @@ interface PasskeyFile {
 }
 
 export const DEFAULT_HOURS = 18;
+export const DEFAULT_STEP_UP_MINUTES = 15;
 // The WebSocket close code that tells the page a passkey has to confirm the login first.
 export const PASSKEY_CLOSE = 4003;
 const CHALLENGE_MS = 5 * 60_000;
@@ -33,7 +34,7 @@ const PASSKEYS_MAX = 10;
 // A confirmation dated this far ahead of the clock is not trusted.
 const SKEW_MS = 60_000;
 
-type Purpose = "register" | "verify";
+type Purpose = "register" | "verify" | "step_up";
 interface Challenge {
   challenge: Buffer;
   origin: string;
@@ -51,6 +52,7 @@ export class PasskeyError extends Error {}
 export class Passkeys {
   readonly file: string;
   private windowMs: number;
+  private stepUpMs = DEFAULT_STEP_UP_MINUTES * 60_000;
   private cache?: { mtimeMs: number; size: number; data: PasskeyFile };
   private pending = new Map<Purpose, Challenge>();
 
@@ -65,6 +67,14 @@ export class Passkeys {
 
   get hours(): number {
     return this.windowMs / 3600_000;
+  }
+
+  setStepUpMinutes(minutes: number): void {
+    this.stepUpMs = minutes * 60_000;
+  }
+
+  get stepUpMinutes(): number {
+    return this.stepUpMs / 60_000;
   }
 
   private read(): PasskeyFile {
@@ -120,6 +130,15 @@ export class Passkeys {
     if (!lease || device === "local" || !this.any()) return false;
     const at = lease.verifiedAt;
     return at === undefined || now - at >= this.windowMs || at > now + SKEW_MS;
+  }
+
+  // Whether something that asks for a recent passkey has to wait for one: on any device but this machine, unless this
+  // device confirmed this login with a passkey within stepUpMinutes. Without any passkey it always waits, and the
+  // device registers one, which confirms the login.
+  stepUpDue(lease: StoredLease | undefined, device: string, now = Date.now()): boolean {
+    if (device === "local") return false;
+    const at = lease?.verifiedAt;
+    return at === undefined || lease!.verifiedBy !== device || now - at >= this.stepUpMs || at > now + SKEW_MS;
   }
 
   // When the login next has to be confirmed; undefined when it does not.
@@ -186,11 +205,11 @@ export class Passkeys {
   }
 
   // What the phone passes to navigator.credentials.get(): the passkeys made for the page's host.
-  verifyOptions(lease: StoredLease, where: { origin: string; rpId: string }, now = Date.now()): Record<string, unknown> {
+  verifyOptions(lease: StoredLease, where: { origin: string; rpId: string }, now = Date.now(), purpose: "verify" | "step_up" = "verify"): Record<string, unknown> {
     const here = this.list().filter((p) => p.rpId === where.rpId);
     if (!here.length) throw new PasskeyError("none_here");
     return {
-      challenge: this.challenge("verify", lease, where.origin, where.rpId, now),
+      challenge: this.challenge(purpose, lease, where.origin, where.rpId, now),
       rpId: where.rpId,
       allowCredentials: here.map((p) => ({ type: "public-key", id: p.id, ...(p.transports?.length ? { transports: p.transports } : {}) })),
       userVerification: "required",
@@ -198,8 +217,8 @@ export class Passkeys {
     };
   }
 
-  verify(lease: StoredLease, body: unknown, now = Date.now()): StoredPasskey {
-    const c = this.take("verify", lease, now);
+  verify(lease: StoredLease, body: unknown, now = Date.now(), purpose: "verify" | "step_up" = "verify"): StoredPasskey {
+    const c = this.take(purpose, lease, now);
     const id = b64url((body as { id?: unknown } | null)?.id).toString("base64url");
     const data = this.read();
     const passkey = data.passkeys.find((p) => p.id === id && p.rpId === c.rpId);

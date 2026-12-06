@@ -410,9 +410,9 @@ const config: Step = {
   },
 };
 
-// fileRoots is set on this machine only and starts empty; setup only says how.
+// fileRoots starts empty; setup only says how to fill it.
 export const FILE_ROOTS_HINT =
-  "The phone's file viewer opens files in each session's own folders. To open another folder's files from every session (an outputs folder, say), list it in fileRoots: ccrc config set fileRoots '[\"~/work/outputs\"]'";
+  "The phone's file viewer opens files in each session's own folders. To open another folder's files from every session (an outputs folder, say), list it in fileRoots: ccrc config set fileRoots '[\"~/work/outputs\"]', or add it in the phone's settings (Account and security), which asks a remote device for a recent passkey";
 
 function claudePathFor(ctx: Ctx): string {
   const found = findClaude(ctx);
