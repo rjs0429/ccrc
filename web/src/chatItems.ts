@@ -1,4 +1,5 @@
 import type { DisplayItem, HistoryPage, ServerMsg, SnapshotGap } from "../../broker/src/protocol.ts";
+import { contextCall } from "../../broker/src/sessions/pages.ts";
 
 // The part of a conversation a chat holds: its items from the first loaded on (or a far-back part, a gap and the latest
 // part), whether more comes before them, and the agent and to-do calls of the parts not loaded, in order, the last
@@ -58,6 +59,28 @@ export function joined(c: Held, part: "earlier" | "gap", page: HistoryPage): Par
   if (at < 0) return {};
   const gap = page.more && c.gap ? { ...c.gap, skipped: Math.max(1, c.gap.skipped - fresh.length) } : undefined;
   return { items: [...c.items.slice(0, at), ...fresh, ...c.items.slice(at)], gap, ...aside };
+}
+
+// The held part with only its last `keep` items, the part before them to load again: the calls the agent chip, the agent
+// map and the to-do panel read go to the earlier calls in their order, and a gap among the items dropped closes.
+export function trimmed(c: Held, keep: number): Partial<Held> | undefined {
+  const cut = c.items.length - keep;
+  if (cut <= 0) return undefined;
+  const calls = (from: number, to: number) => c.items.slice(from, to).filter(contextCall);
+  const earlier = c.earlier ?? [];
+  const inGap = Math.min(c.earlierInGap ?? 0, earlier.length);
+  const before = earlier.slice(0, earlier.length - inGap);
+  const gapCalls = earlier.slice(earlier.length - inGap);
+  const gapAt = c.gap ? c.items.findIndex((i) => i.id === c.gap!.before) : -1;
+  const kept = gapAt >= cut;
+  const next = kept || gapAt < 0 ? [...before, ...calls(0, cut), ...gapCalls] : [...before, ...calls(0, gapAt), ...gapCalls, ...calls(gapAt, cut)];
+  return {
+    items: c.items.slice(cut),
+    hasMore: true,
+    gap: kept ? c.gap : undefined,
+    earlier: next.length ? next : undefined,
+    earlierInGap: kept && inGap ? inGap : undefined,
+  };
 }
 
 // What Claude is writing now. ended: a thought or reply that has ended and stays on screen until its item comes.

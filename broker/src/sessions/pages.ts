@@ -40,10 +40,11 @@ export function pageEnd(items: DisplayItem[], start: number, stop: number): numb
   return to;
 }
 
+export const contextCall = (i: DisplayItem): boolean => i.kind === "tool" && CONTEXT_TOOLS.has(i.name);
+
 function withEarlier(before: DisplayItem[], gap: DisplayItem[]): Pick<SnapshotPart, "earlier" | "earlierInGap"> {
-  const pick = (part: DisplayItem[]) => part.filter((i) => i.kind === "tool" && CONTEXT_TOOLS.has(i.name));
-  const a = pick(before);
-  const b = pick(gap);
+  const a = before.filter(contextCall);
+  const b = gap.filter(contextCall);
   return a.length || b.length ? { earlier: [...a, ...b], ...(b.length ? { earlierInGap: b.length } : {}) } : {};
 }
 

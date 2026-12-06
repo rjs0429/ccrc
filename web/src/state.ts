@@ -17,7 +17,7 @@ import {
 import { api, ApiError, onPasskeyDue, type Me, type Options } from "./api.ts";
 import { t } from "./i18n/index.ts";
 import { isIos, lastTap, recentRequest, syncAttention, syncPushLang } from "./push.ts";
-import { joined, placed, streamed, streamText, type Streamed } from "./chatItems.ts";
+import { joined, placed, streamed, streamText, trimmed, type Streamed } from "./chatItems.ts";
 import { listen, nav, parseRoute, type Route, type SettingsPage, type SettingsPart } from "./nav.ts";
 import { copyLoggedOut, copyLogin, copyPasskeyDue, copySignedIn, flushContact, keepCopy, noteHeard, noteLost, noteSent } from "./offline.ts";
 import { bindSent } from "./sentPreviews.ts";
@@ -973,6 +973,18 @@ export function dropParked(sessionId: string): void {
   if (p?.sessionId !== sessionId) return;
   parked = undefined;
   updateChat(sessionId, (c) => (c.loading === p.part ? { loading: undefined } : undefined));
+}
+
+// Drops the items before the last `keep` the chat holds, unless a part loads or waits for it; they load again as the
+// list nears its top. False when nothing was dropped.
+export function trimChat(sessionId: string, keep: number): boolean {
+  const c = state.chat;
+  if (c?.sessionId !== sessionId || !c.loaded || c.loading || c.focus || parkedFor(sessionId)) return false;
+  const patch = trimmed(c, keep);
+  if (!patch) return false;
+  note("trim", c.items.length - keep);
+  updateChat(sessionId, () => ({ ...patch, failed: undefined }));
+  return true;
 }
 
 function onServer(msg: ServerMsg): void {
