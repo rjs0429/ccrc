@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { VIEW_SANDBOX, type SentRef } from "../../../../broker/src/protocol.ts";
 import { ApiError, request } from "../../api.ts";
 import { t } from "../../i18n/index.ts";
@@ -112,8 +113,8 @@ const SHOW_BY_MS = 1000;
 // An HTML page in a sandboxed frame of its own origin ("null"), shown once it has loaded, in outline till then or under
 // a spinner when it loads `again`; only its own messages are taken. A touch inside the frame never reaches the app, so
 // a strip along the left edge keeps the swipe back. Give each URL a frame of its own (key).
-// notes: lines on the page above it. Those there when the page shows keep their room; what comes later is drawn over
-// the page's top, so a page once shown never moves.
+// notes: lines on the page above it. Those there when the page shows or the window's size changes keep their room; what
+// comes later is drawn over the page's top, so a page once shown moves only with the window.
 export function HtmlFrame({ url, title, again, notes, onMessage }: { url: string; title: string; again?: boolean; notes?: ReactNode; onMessage: (m: FrameMessage) => void }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const handler = useRef(onMessage);
@@ -130,6 +131,11 @@ export function HtmlFrame({ url, title, again, notes, onMessage }: { url: string
   useLayoutEffect(() => {
     if (ready && room === undefined) setRoom(noted.current?.getBoundingClientRect().height ?? 0);
   }, [ready, room]);
+  useEffect(() => {
+    const measure = () => flushSync(() => setRoom(undefined));
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, []);
   useEffect(() => {
     let timer: number | undefined;
     const on = (e: MessageEvent) => {
