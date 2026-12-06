@@ -52,9 +52,6 @@ your version and the new one, and the lines under "Breaking" separately.
 - A `fileRoots` entry that is, lies in or holds Claude Code's folder or ccrc's config, state or data folder, or is a
   secret folder, as written or as its real folder, is left out as one holding the home folder is; `ccrc status` and
   the broker's log say why. An HTML page in a secret folder reads only itself.
-
-### Changed
-
 - A reply streaming to the phone comes as the text it adds, not as all of it again every 80 ms. A page and a broker of
   this version know each other by it; an older page or broker gets and sends the whole text as before.
 - As a reply streams in, the phone draws only the reply again, not the conversation above it, and of the reply only its
