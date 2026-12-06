@@ -134,6 +134,7 @@ test("a terminal session waiting shows in the list, the badge's sessions and its
     assert.equal((await manager.snapshot(B)).state.waitingFor, undefined);
 
     register(A, { status: "busy", statusUpdatedAt: 2 });
+    assert.equal(manager.outsideWait(A, true), undefined, "read anew, not as last read");
     liveProcesses({ fresh: true });
     assert.deepEqual(manager.waitingSessions(), []);
     assert.equal((await manager.list()).find((s) => s.id === A)?.waitingFor, undefined);
@@ -362,6 +363,18 @@ test("the text names where to answer and what waits in each device's language, o
   assert.deepEqual(await told({ host: "VS Code", what: "input" }), ["VS Code에서 답변하기 · 입력 요청", "Answer in VS Code · Waiting for your input"]);
   assert.deepEqual(await told({ host: "SDK", what: "dialog" }), ["열린 곳에서 답변하기 · 확인 요청", "Answer where it's open · Waiting for your confirmation"]);
   assert.deepEqual(await told({ host: "Background", background: true, what: "other" }), ["claude agents에서 답변하기 · 답을 기다립니다", "Answer in claude agents · Waiting for your answer"]);
+  notifier.close();
+});
+
+test("the app finds the session a wait's notification told of while it still waits, as it finds a request", async () => {
+  const { manager, notifier } = pushSetup({ vscodeDelaySec: 0 });
+  const wait = manager.wait(A);
+  await sleep(40);
+  assert.deepEqual(notifier.recent(ENDPOINT), { sessionId: A, requestId: `outside ${wait.key}` });
+  manager.stop(A);
+  assert.equal(notifier.recent(ENDPOINT), undefined, "not once it stopped waiting");
+  manager.wait(A, { key: "a later wait" });
+  assert.equal(notifier.recent(ENDPOINT), undefined, "nor for a later wait not told yet");
   notifier.close();
 });
 

@@ -202,9 +202,9 @@ login screen follows it too. Notifications to the phone, conversations exported 
 sessions open elsewhere go by are in the same language.
 
 iOS sometimes opens the app from a notification without going where it points. When the app comes to the front
-within two minutes of a notification about a request that still waits for an answer and no notification's tap reaches
-it, it goes to that request itself, once per request (not from a new session's draft). A tap that does reach the app
-decides where it goes.
+within two minutes of a notification about a request that still waits for an answer (or a session open elsewhere that
+still waits there) and no notification's tap reaches it, it goes to that request itself, once per request (not from a
+new session's draft). A tap that does reach the app decides where it goes.
 
 A notification stays only while the app icon still counts its session: the end of a turn, Claude's notification, files
 sent and a copy's first message until the session is read (opened on the phone, or written to in VS Code), a request

@@ -369,8 +369,9 @@ export class SessionManager extends EventEmitter {
     this.outside.start();
   }
 
-  outsideWait(sessionId: string): OutsideWaitInfo | undefined {
-    return this.outside.now().get(sessionId);
+  // fresh: as the registry files say now, not as last read.
+  outsideWait(sessionId: string, fresh = false): OutsideWaitInfo | undefined {
+    return this.outside.now(fresh).get(sessionId);
   }
 
   // The list, the app icon's number and the conversation on the phone follow a wait that starts or ends.

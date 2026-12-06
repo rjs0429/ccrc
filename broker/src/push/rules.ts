@@ -63,6 +63,9 @@ export type ClaudeNotice = "sent" | "watching" | "off";
 
 const record = (v: unknown): Record<string, unknown> => (v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 
+// What a notification of a wait in another program goes by in place of a request's id, for the app to find its session.
+const outsideId = (wait?: OutsideWaitInfo) => (wait ? `outside ${wait.key}` : undefined);
+
 export interface NotifierDeps {
   subscriptions: () => Subscription[];
   deliver: (sub: Subscription, payload: PushPayload, urgency: Urgency) => void;
@@ -164,11 +167,13 @@ export class Notifier {
     return { ...payload, data: { ...payload.data, at: attention.at }, badge, attention };
   }
 
-  // The request the device's last notification was about, while that is recent and the request still waits.
+  // The request the device's last notification was about, or the wait in another program, while that is recent and
+  // still waits.
   recent(endpoint: string): { sessionId: string; requestId: string } | undefined {
     const l = this.last.get(endpoint);
-    if (!l?.requestId || Date.now() - l.at > this.d.timing.recentMs || !this.manager.pendingRequest(l.sessionId, l.requestId)) return undefined;
-    return { sessionId: l.sessionId, requestId: l.requestId };
+    if (!l?.requestId || Date.now() - l.at > this.d.timing.recentMs) return undefined;
+    const waits = l.requestId.startsWith("outside ") ? l.requestId === outsideId(this.manager.outsideWait(l.sessionId)) : this.manager.pendingRequest(l.sessionId, l.requestId);
+    return waits ? { sessionId: l.sessionId, requestId: l.requestId } : undefined;
   }
 
   private deliver(sub: Subscription, sessionId: string, payload: PushPayload, urgency: Urgency, requestId?: string): void {
@@ -322,10 +327,10 @@ export class Notifier {
     const { title } = await this.describe(sessionId);
     if (this.timers.get(key) !== timers) return;
     const notify = (endpoint: string) => {
-      if (this.manager.outsideWait(sessionId)?.key !== wait.key) return;
+      if (this.manager.outsideWait(sessionId, true)?.key !== wait.key) return;
       if (this.hub.isWatching(sessionId)) return this.arm(key, this.d.timing.recheckMs, () => notify(endpoint));
       const sub = this.d.subscriptions().find((s) => s.endpoint === endpoint);
-      if (sub) this.deliver(sub, sessionId, this.outsidePayload(sessionId, wait, title, sub.prefs.lang), "high");
+      if (sub) this.deliver(sub, sessionId, this.outsidePayload(sessionId, wait, title, sub.prefs.lang), "high", outsideId(wait));
     };
     for (const sub of this.d.subscriptions()) this.arm(key, wait.background ? this.d.timing.ownedMs : sub.prefs.vscodeDelaySec * this.d.timing.secondMs, () => notify(sub.endpoint));
   }
