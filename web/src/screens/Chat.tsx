@@ -1807,6 +1807,7 @@ export function Chat({ sessionId }: { sessionId: string }) {
         agents={agentChip}
         onAgents={() => setSheet("agents")}
         peer={peer ? { notes: inboxNotes(st?.host ?? summary?.host, st?.inbox) } : undefined}
+        outline={!chat?.loaded}
       />
 
       {menu && (

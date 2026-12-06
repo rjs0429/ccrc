@@ -20,6 +20,9 @@ your version and the new one, and the lines under "Breaking" separately.
 
 - What an agent's transcript gained just as the system's file watch broke shows on the phone at once, not with its next
   change.
+- With the app opened straight at a conversation, the conversation's outline no longer moves as the composer takes
+  another form, such as a stopped session's note that broker sessions are off: the composer keeps its height under the
+  outline and takes its own with the conversation.
 
 ## [0.8.6] - 2026-11-30
 
