@@ -7,14 +7,15 @@ import type { RouteDeps } from "./types.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-// The query and the message asked for travel in a POST body, which the request log leaves out.
+// The query and the message asked for travel in a POST body, which the request log leaves out. Hidden sessions are
+// not searched.
 export async function registerSearch(app: FastifyInstance, d: RouteDeps, search = new SessionSearch()): Promise<void> {
   app.post<{ Body: { q?: unknown; limit?: unknown } }>("/api/search", { preHandler: d.requireAuth }, async (req, reply) => {
     const { q, limit } = req.body ?? {};
     if (typeof q !== "string" || q.length > SEARCH_QUERY_MAX || (limit !== undefined && typeof limit !== "number")) {
       return reply.code(400).send({ error: "invalid" });
     }
-    return search.search(q, await d.manager.list(), limit);
+    return search.search(q, (await d.manager.list()).filter((s) => !s.hidden && !s.folderHidden), limit);
   });
 
   app.post<{ Body: { sessionId?: unknown; itemId?: unknown } }>("/api/thread", { preHandler: d.requireAuth }, async (req, reply) => {

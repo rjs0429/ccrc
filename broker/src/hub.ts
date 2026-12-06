@@ -556,6 +556,7 @@ export class Hub {
       if (msg.op === "archive" && typeof args.archived !== "boolean") throw Error("invalid request");
       if (msg.op === "mark_unread" && typeof args.unread !== "boolean") throw Error("invalid request");
       if (msg.op === "mute" && typeof args.muted !== "boolean") throw Error("invalid request");
+      if (msg.op === "hide" && typeof args.hidden !== "boolean") throw Error("invalid request");
       if (msg.op === "export" && ((args.tools !== undefined && typeof args.tools !== "boolean") || (args.tz !== undefined && typeof args.tz !== "string"))) throw Error("invalid request");
       if (msg.op === "export" && args.lang !== undefined && !isLang(args.lang)) throw Error("invalid request");
       if (msg.op === "fork") {
@@ -705,11 +706,20 @@ export class Hub {
   }
 
   // A call about a folder no session runs in yet goes only to a folder a new session may start in. A listing
-  // made for it is recorded, and so is a refusal; the queries are not.
+  // made for it is recorded, and so is a refusal; the queries are not. A folder's mark, which reads no file, goes to
+  // a folder sessions are listed in.
   private async folderCall(msg: Extract<ClientMsg, { t: "call"; cwd: string }>): Promise<unknown> {
     if (!FOLDER_OPS.includes(msg.op)) throw Error("unknown request");
     const cwd = str(msg.cwd, 4096);
     const args = msg.args && typeof msg.args === "object" && !Array.isArray(msg.args) ? msg.args : {};
+    if (msg.op === "hide") {
+      if (typeof args.hidden !== "boolean") throw Error("invalid request");
+      return this.manager.setFolderHidden(cwd, args.hidden);
+    }
+    if (msg.op === "mute") {
+      if (typeof args.muted !== "boolean") throw Error("invalid request");
+      return this.manager.setFolderMuted(cwd, args.muted);
+    }
     let dir: string;
     try {
       dir = await this.manager.resolveFolder(cwd);

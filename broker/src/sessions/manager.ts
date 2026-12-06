@@ -45,7 +45,7 @@ import {
   type WorktreeStatus,
 } from "../protocol.ts";
 import { cleanTitle } from "../titles.ts";
-import { worktreeBranch, worktreeNameProblem, worktreeOf, worktreePath } from "../worktree-names.ts";
+import { groupFolder, worktreeBranch, worktreeNameProblem, worktreeOf, worktreePath } from "../worktree-names.ts";
 import { HOLD_TEXT, envLang, holderKind } from "../wrapper/hold.ts";
 import { CONTINUE_ENV, TurnStore } from "../wrapper/turns.ts";
 import { ArchiveStore, transcriptIds } from "./archive-store.ts";
@@ -255,6 +255,9 @@ export class SessionManager extends EventEmitter {
     (sessionId) => this.isControlled(sessionId),
     (sessionId, wait) => this.outsideChanged(sessionId, wait),
   );
+  private hidden = new ArchiveStore(path.join(paths.stateDir, "hidden.json"));
+  private hiddenFolders = new ArchiveStore(path.join(paths.stateDir, "hidden-folders.json"), Date.now, path.isAbsolute);
+  private mutedFolders = new ArchiveStore(path.join(paths.stateDir, "muted-folders.json"), Date.now, path.isAbsolute);
   private claudePush = false;
   private watched: string | null = null;
   // Wrappers that can hear of Claude's notifications, with what each was last told.
@@ -354,9 +357,15 @@ export class SessionManager extends EventEmitter {
     link.send({ t: "claude_push", on, watching });
   }
 
-  // Muted: only what waits for an answer, and a copy's first message, is notified.
+  // Muted, by itself or with its folder: only what waits for an answer, and a copy's first message, is notified.
   isMuted(sessionId: string): boolean {
-    return this.muted.has(sessionId);
+    return this.muted.has(sessionId) || this.folderMuted(sessionId);
+  }
+
+  // The session's folder is the list's: the transcript's cwd, else its process's for one not listed yet.
+  private folderMuted(sessionId: string): boolean {
+    const cwd = this.catalog?.list.find((i) => i.sessionId === sessionId)?.cwd ?? this.controlled(sessionId)?.cwd;
+    return Boolean(cwd) && this.mutedFolders.has(groupFolder(cwd!));
   }
 
   // Sessions with a request waiting for an answer, here or, for one open in another program, there.
@@ -474,6 +483,7 @@ export class SessionManager extends EventEmitter {
       if (listed.has(s.id) || (s.kind === "attached" && !s.builder.items.length && !s.busy)) continue;
       out.push(summary(s));
     }
+    for (const o of out) Object.assign(o, this.placeMarks(o));
     return out.sort((a, b) => b.lastModified - a.lastModified);
   }
 
@@ -1143,10 +1153,47 @@ export class SessionManager extends EventEmitter {
   }
 
   private marks(sessionId: string): { unread?: true; muted?: true } {
-    return { ...(this.unread.has(sessionId) ? { unread: true } : {}), ...(this.isMuted(sessionId) ? { muted: true } : {}) };
+    return { ...(this.unread.has(sessionId) ? { unread: true } : {}), ...(this.muted.has(sessionId) ? { muted: true } : {}) };
   }
 
-  // Sessions whose transcript is gone, as Claude Code removes old ones, leave the archive, the unread and the muted ones.
+  async setHidden(sessionId: string, on: boolean): Promise<{ hidden: boolean }> {
+    if (!this.controlled(sessionId) && !(await this.info(sessionId))) throw Error("unknown session");
+    if (this.hidden.set(sessionId, on)) this.emit("changed");
+    return { hidden: on };
+  }
+
+  // A folder's mark holds for every session grouped under it, those to come too; one no session is in can only be cleared.
+  async setFolderHidden(folder: string, on: boolean): Promise<{ hidden: boolean }> {
+    if (on && !(await this.knownFolder(folder))) throw Error("unknown folder");
+    if (this.hiddenFolders.set(folder, on)) this.emit("changed");
+    return { hidden: on };
+  }
+
+  async setFolderMuted(folder: string, on: boolean): Promise<{ muted: boolean }> {
+    if (on && !(await this.knownFolder(folder))) throw Error("unknown folder");
+    if (this.mutedFolders.set(folder, on)) {
+      for (const link of this.pushLinks.keys()) this.tellPush(link);
+      this.emit("changed");
+    }
+    return { muted: on };
+  }
+
+  private async knownFolder(folder: string): Promise<boolean> {
+    const isIn = (cwd?: string) => Boolean(cwd) && groupFolder(cwd!) === folder;
+    return [...this.owned.values(), ...this.wrapped.values()].some((s) => isIn(s.cwd)) || (await this.infos()).some((i) => isIn(i.cwd));
+  }
+
+  private placeMarks(o: SessionSummary): { hidden?: true; folderHidden?: true; folderMuted?: true } {
+    const folder = o.cwd ? groupFolder(o.cwd) : undefined;
+    return {
+      ...(this.hidden.has(o.id) ? { hidden: true } : {}),
+      ...(folder && this.hiddenFolders.has(folder) ? { folderHidden: true } : {}),
+      ...(folder && this.mutedFolders.has(folder) ? { folderMuted: true } : {}),
+    };
+  }
+
+  // Sessions whose transcript is gone, as Claude Code removes old ones, leave the archive, the unread, the muted and the
+  // hidden ones; a folder's marks go once no session is listed in it.
   pruneArchived(): void {
     const ids = transcriptIds(paths.claudeProjectsDir);
     if (!ids) return;
@@ -1154,6 +1201,17 @@ export class SessionManager extends EventEmitter {
     this.vscodeArchive.prune((id) => ids.has(id));
     this.unread.prune((id) => ids.has(id));
     this.muted.prune((id) => ids.has(id));
+    this.hidden.prune((id) => ids.has(id));
+    void this.pruneFolders(ids.size > 0).catch(() => {});
+  }
+
+  // An empty list beside transcripts on disk is a list that could not be read.
+  private async pruneFolders(transcripts: boolean): Promise<void> {
+    const infos = await this.infos();
+    if (!infos.length && transcripts) return;
+    const kept = new Set(infos.map((i) => groupFolder(i.cwd ?? "")));
+    this.hiddenFolders.prune((folder) => kept.has(folder));
+    this.mutedFolders.prune((folder) => kept.has(folder));
   }
 
   // The web client's requests about one session (CallMap in protocol.ts); progress hears how a long one goes.
@@ -1225,6 +1283,8 @@ export class SessionManager extends EventEmitter {
         return this.setUnread(sessionId, args.unread === true);
       case "mute":
         return this.setMuted(sessionId, args.muted === true);
+      case "hide":
+        return this.setHidden(sessionId, args.hidden === true);
       case "export":
         return this.exportConversation(sessionId, args);
       case "usage_causes":
@@ -1566,6 +1626,8 @@ export class SessionManager extends EventEmitter {
       const ended = this.ended.get(id);
       const unsent = ended?.reason === "handed_off" ? ended.unsent : [];
       this.adopt(s);
+      // Whether its folder mutes it is known from here on, also for a session the broker has not listed yet.
+      this.tellPush(link);
       for (const h of early) {
         guarded(lineKind(h.from, h.v), () => {
           if (h.from === "out") s.onOut(h.v as Record<string, unknown>, h.at);

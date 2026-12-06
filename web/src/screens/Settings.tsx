@@ -15,6 +15,7 @@ import { CopySection } from "./settings/Copy.tsx";
 import { FileRootsSection } from "./settings/FileRoots.tsx";
 import { HealthSection, ReloadSection } from "./settings/Health.tsx";
 import { LanguageRow } from "./settings/Language.tsx";
+import { MutedSection } from "./settings/Muted.tsx";
 import { NotificationsSection } from "./settings/Notifications.tsx";
 import { PasskeySection } from "./settings/Passkeys.tsx";
 import { ChatSection, ListSection, PrefsSection, VscodeSection } from "./settings/Prefs.tsx";
@@ -76,6 +77,7 @@ export function Settings({ page, part }: { page?: SettingsPage; part?: SettingsP
           {page === "alerts" && (
             <>
               <NotificationsSection round={round} />
+              <MutedSection />
               <PrefsSection />
               <ChatSection />
               <ListSection />

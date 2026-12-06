@@ -3,7 +3,7 @@ import type { SessionSummary } from "../../../broker/src/protocol.ts";
 import type { Mark, SearchResponse, SearchResult, SearchSnippet } from "../../../broker/src/search-protocol.ts";
 import { ApiError, api } from "../api.ts";
 import { ScrollArea } from "../components/ScrollArea.tsx";
-import { ArchivedBadge, SessionActions, markAllRead, setArchived } from "../components/SessionActions.tsx";
+import { ArchivedBadge, FolderActions, SessionActions, markAllRead, setArchived, setFolderHidden, setHidden } from "../components/SessionActions.tsx";
 import { Icon, Skeleton, SkeletonBlock, SkeletonCircle, SkeletonRows, Spinner, screenRows } from "../components/ui.tsx";
 import { UpdateBanner } from "../components/UpdateBanner.tsx";
 import { TitleText } from "../components/TitleText.tsx";
@@ -15,10 +15,11 @@ import { loggedOut, openAt, refreshAll, refreshSessions, useApp } from "../state
 import { toTop } from "../topTap.ts";
 import { groupFolder, placeLabel, shownBranch } from "../worktree.ts";
 
-// "all" leaves archived sessions out; what runs, waits for input or is unread shows archived or not.
-type Filter = "all" | "running" | "waiting" | "unread" | "archived";
+// "all" leaves archived sessions out; what runs, waits for input or is unread shows archived or not. Hidden sessions
+// show only in "hidden", which the foot of the list opens, and in "waiting", so no request goes unanswered.
+type Filter = "all" | "running" | "waiting" | "unread" | "archived" | "hidden";
 type Tab = "sessions" | "folders";
-const FILTERS: Filter[] = ["all", "running", "waiting", "unread", "archived"];
+const FILTERS: Filter[] = ["all", "running", "waiting", "unread", "archived", "hidden"];
 const PAGE = 80;
 const REFRESH_MS = 10_000;
 const SEARCH_DELAY_MS = 250;
@@ -153,17 +154,19 @@ function status(s: SessionSummary): { text: string; dot: string } {
   return { text: s.folderMissing ? t("폴더 없음") : "", dot: "border border-line" };
 }
 
-// A long press or a right click opens the session's actions; in the archived view the row also offers to restore it.
+// A long press or a right click opens the session's actions; in the archived view the row also offers to restore it,
+// in the hidden view to show it again unless its folder is hidden.
 function SessionRow({ s, view, onActions }: { s: SessionSummary; view: Filter; onActions: (s: SessionSummary) => void }) {
   const press = useLongPress(() => onActions(s));
   const st = status(s);
   const meta = [st.text, placeLabel(s.cwd), shownBranch(s.cwd, s.branch) ?? "", relTime(s.lastModified)].filter(Boolean).join(" · ");
   const restore = view === "archived" && s.archived;
+  const unhide = view === "hidden" && s.hidden && !s.folderHidden;
   const row = (
     <button
       {...press}
       onClick={() => nav.open({ name: "chat", sessionId: s.id })}
-      className={`${SESSION_ROW} text-left select-none [-webkit-touch-callout:none] active:bg-surface-2 ${restore ? "min-w-0 flex-1 sm:rounded-xl" : CARD}`}
+      className={`${SESSION_ROW} text-left select-none [-webkit-touch-callout:none] active:bg-surface-2 ${restore || unhide ? "min-w-0 flex-1 sm:rounded-xl" : CARD}`}
     >
       <span className={`mt-1.5 size-2.5 shrink-0 rounded-full ${st.dot}`} />
       <span className="min-w-0 flex-1">
@@ -171,24 +174,36 @@ function SessionRow({ s, view, onActions }: { s: SessionSummary; view: Filter; o
         <span className={`relative block truncate text-[15px] ${needsAnswer(s) || s.unread ? "font-semibold" : "font-medium"}`}>
           <TitleText text={sessionTitle(s)} />
           {s.unread && <span className="sr-only"> · {t("읽지 않음")}</span>}
-          {s.muted && <span className="sr-only"> · {t("알림 꺼짐")}</span>}
+          {(s.muted || s.folderMuted) && <span className="sr-only"> · {t("알림 꺼짐")}</span>}
+          {view !== "hidden" && hiddenOf(s) && <span className="sr-only"> · {t("숨김")}</span>}
         </span>
         <Meta text={meta} archived={s.archived && view !== "archived"} vscode={s.vscodeArchived} />
       </span>
-      {s.muted && (
+      {(s.muted || s.folderMuted) && (
         <span className="mt-1 shrink-0 text-muted" data-muted>
           <Icon.bellOff className="size-3.5" />
+        </span>
+      )}
+      {view !== "hidden" && hiddenOf(s) && (
+        <span className="mt-1 shrink-0 text-muted" data-hidden-mark>
+          <Icon.eyeOff className="size-3.5" />
         </span>
       )}
       {s.unread && <span className="mt-1.5 size-2.5 shrink-0 rounded-full bg-accent" data-unread-dot />}
     </button>
   );
-  if (!restore) return row;
+  if (restore) return <Undo row={row} label={t("보관 해제")} onClick={() => setArchived(s.id, false, s.vscodeArchived)} />;
+  if (unhide) return <Undo row={row} label={t("보이기")} onClick={() => setHidden(s.id, false)} />;
+  return row;
+}
+
+// A row with the button that takes back what put it in its view.
+function Undo({ row, label, onClick }: { row: React.ReactNode; label: string; onClick: () => void }) {
   return (
     <div className={`flex items-center ${CARD}`}>
       {row}
-      <button onClick={() => setArchived(s.id, false, s.vscodeArchived)} className="mr-2 min-h-11 shrink-0 rounded-lg px-3 text-sm font-medium text-accent active:bg-surface-2">
-        {t("보관 해제")}
+      <button onClick={onClick} className="mr-2 min-h-11 shrink-0 rounded-lg px-3 text-sm font-medium text-accent active:bg-surface-2">
+        {label}
       </button>
     </div>
   );
@@ -200,6 +215,80 @@ interface FolderGroup {
   archived: number;
   running: number;
   last: number;
+  hidden: boolean;
+  muted: boolean;
+}
+
+// Hidden by itself or with its folder.
+const hiddenOf = (s: SessionSummary): boolean => Boolean(s.hidden || s.folderHidden);
+
+// A session in a worktree goes with its repository.
+function groupFolders(list: SessionSummary[]): FolderGroup[] {
+  const map = new Map<string, FolderGroup>();
+  for (const s of list) {
+    const cwd = groupFolder(s.cwd);
+    const g = map.get(cwd) ?? { cwd, count: 0, archived: 0, running: 0, last: 0, hidden: false, muted: false };
+    if (s.archived) g.archived++;
+    else g.count++;
+    if (s.state !== "inactive") g.running++;
+    g.last = Math.max(g.last, s.lastModified);
+    g.hidden ||= Boolean(s.folderHidden);
+    g.muted ||= Boolean(s.folderMuted);
+    map.set(cwd, g);
+  }
+  return [...map.values()].sort((a, b) => b.last - a.last);
+}
+
+// A tap shows the folder's sessions; a long press or a right click opens its actions. In the hidden view the row also
+// offers to show it again.
+function FolderRow({ g, onOpen, onActions }: { g: FolderGroup; onOpen: () => void; onActions: () => void }) {
+  const press = useLongPress(onActions);
+  const row = (
+    <button
+      {...press}
+      onClick={onOpen}
+      className={`${FOLDER_ROW} text-left select-none [-webkit-touch-callout:none] active:bg-surface-2 ${g.hidden ? "min-w-0 flex-1 sm:rounded-xl" : CARD}`}
+      data-folder-row={baseName(g.cwd)}
+    >
+      <Icon.folder className="size-5 shrink-0 text-muted" />
+      <span className="min-w-0 flex-1">
+        <span className="relative block truncate text-[15px] font-medium">
+          {baseName(g.cwd)}
+          {g.muted && <span className="sr-only"> · {t("알림 꺼짐")}</span>}
+        </span>
+        <span className="block truncate text-xs text-muted">{shortPath(g.cwd)}</span>
+      </span>
+      {g.muted && (
+        <span className="shrink-0 text-muted" data-folder-muted>
+          <Icon.bellOff className="size-3.5" />
+        </span>
+      )}
+      <span className="shrink-0 text-right text-xs text-muted">
+        <span className="block">{g.count > 0 ? t("세션 {n}", { n: g.count }) : t("보관 {n}", { n: g.archived })}</span>
+        {g.running > 0 && <span className="block text-info">{t("실행 중 {n}", { n: g.running })}</span>}
+      </span>
+    </button>
+  );
+  return g.hidden ? <Undo row={row} label={t("보이기")} onClick={() => setFolderHidden(g.cwd, false)} /> : row;
+}
+
+// The foot of the list, where what is hidden is kept; a dot tells of an unread session among them. The view it opens
+// starts at its top, its chip and hidden folders in sight.
+function HiddenFoot({ n, unread, onOpen }: { n: number; unread: boolean; onOpen: () => void }) {
+  return (
+    <button
+      onClick={(e) => {
+        e.currentTarget.closest("main")?.scrollTo({ top: 0 });
+        onOpen();
+      }}
+      className="flex min-h-11 w-full items-center justify-center gap-1.5 py-4 text-sm text-muted"
+      data-hidden-foot
+    >
+      <Icon.eyeOff className="size-4" />
+      {t("숨김 {n}", { n })}
+      {unread && <span className="size-2 rounded-full bg-accent" data-hidden-unread />}
+    </button>
+  );
 }
 
 function inView(s: SessionSummary, filter: Filter): boolean {
@@ -207,6 +296,12 @@ function inView(s: SessionSummary, filter: Filter): boolean {
   if (filter === "waiting") return needsAnswer(s);
   if (filter === "unread") return Boolean(s.unread);
   return filter === "archived" ? Boolean(s.archived) : !s.archived;
+}
+
+// The hidden view lists a hidden folder as one row until it is chosen.
+function listed(s: SessionSummary, filter: Filter, folder: string | null): boolean {
+  if (filter === "hidden") return hiddenOf(s) && (folder !== null || !s.folderHidden);
+  return inView(s, filter) && (filter === "waiting" || !hiddenOf(s));
 }
 
 // The list in outline, the chosen tab's rows filling the screen and no more: a list coming back scrolled waits for the
@@ -279,6 +374,7 @@ export function Home() {
   const [limit, setLimit] = useKept("home.limit", PAGE, isLimit);
   const [q, setQ] = useState(lastSearch.q);
   const [actions, setActions] = useLayerState<string>("home");
+  const [folderMenu, setFolderMenu] = useLayerState<string>("homeFolder");
   const searching = Boolean(q.trim());
   const { found, busy, failed, retry } = useSearch(q);
 
@@ -289,32 +385,45 @@ export function Home() {
     return () => clearInterval(timer);
   }, []);
 
-  const shown = useMemo(() => (sessions ?? []).filter((s) => (!folder || groupFolder(s.cwd) === folder) && inView(s, filter)), [sessions, folder, filter]);
-
-  // A session in a worktree goes with its repository.
-  const folders = useMemo(() => {
-    const map = new Map<string, FolderGroup>();
-    for (const s of sessions ?? []) {
-      const cwd = groupFolder(s.cwd);
-      const g = map.get(cwd) ?? { cwd, count: 0, archived: 0, running: 0, last: 0 };
-      if (s.archived) g.archived++;
-      else g.count++;
-      if (s.state !== "inactive") g.running++;
-      g.last = Math.max(g.last, s.lastModified);
-      map.set(cwd, g);
-    }
-    return [...map.values()].sort((a, b) => b.last - a.last);
-  }, [sessions]);
+  const shown = useMemo(() => (sessions ?? []).filter((s) => (!folder || groupFolder(s.cwd) === folder) && listed(s, filter, folder)), [sessions, folder, filter]);
+  const folders = useMemo(() => groupFolders((sessions ?? []).filter((s) => !hiddenOf(s))), [sessions]);
+  const hiddenFolders = useMemo(() => groupFolders((sessions ?? []).filter((s) => s.folderHidden)), [sessions]);
 
   const waiting = (sessions ?? []).filter(needsAnswer).length;
-  const unread = (sessions ?? []).filter((s) => s.unread).length;
-  const archived = (sessions ?? []).filter((s) => s.archived).length;
+  const unread = (sessions ?? []).filter((s) => s.unread && !hiddenOf(s)).length;
+  const archived = (sessions ?? []).filter((s) => s.archived && !hiddenOf(s)).length;
+  const hiddenAll = (sessions ?? []).filter(hiddenOf);
+  const hiddenHere = folder ? hiddenAll.filter((s) => groupFolder(s.cwd) === folder) : hiddenAll;
   const target = actions ? sessions?.find((s) => s.id === actions) : undefined;
+  const inMenuFolder = folderMenu ? (sessions ?? []).filter((s) => groupFolder(s.cwd) === folderMenu) : [];
 
-  // The archived view closes with its last session.
+  // The archived view closes with its last session, and the hidden view with the last one hidden where it looks.
   useEffect(() => {
     if (sessions && filter === "archived" && !archived) setFilter("all");
   }, [sessions, filter, archived]);
+  useEffect(() => {
+    if (sessions && filter === "hidden" && !hiddenHere.length) setFilter("all");
+  }, [sessions, filter, hiddenHere.length]);
+
+  // The chosen view's chip is scrolled into sight: the archived and hidden ones stand at the row's end, past a narrow screen.
+  const chipRow = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const row = chipRow.current;
+    const chip = row?.querySelector("[aria-pressed='true']");
+    if (!row || !chip) return;
+    const pad = parseFloat(getComputedStyle(row).paddingLeft) || 0;
+    const r = row.getBoundingClientRect();
+    const c = chip.getBoundingClientRect();
+    if (c.right > r.right - pad) row.scrollLeft += c.right - r.right + pad;
+    else if (c.left < r.left + pad) row.scrollLeft -= r.left + pad - c.left;
+  }, [filter, tab, searching, !sessions]);
+
+  const openFolder = (g: FolderGroup) => {
+    setFolder(g.cwd);
+    if (!g.count && (filter === "all" || filter === "hidden")) setFilter("archived");
+    else if ((!g.archived && filter === "archived") || filter === "hidden") setFilter("all");
+    setTab("sessions");
+  };
 
   return (
     <div className="flex h-dvh flex-col">
@@ -413,7 +522,7 @@ export function Home() {
 
         {sessions && !searching && tab === "sessions" && (
           <>
-            <div className={CHIPS}>
+            <div ref={chipRow} className={CHIPS}>
               {(
                 [
                   ["all", t("전체")],
@@ -421,11 +530,13 @@ export function Home() {
                   ["waiting", waiting ? t("입력 필요 {n}", { n: waiting }) : t("입력 필요")],
                   ["unread", unread ? t("읽지 않음 {n}", { n: unread }) : t("읽지 않음")],
                   ...(archived ? [["archived", t("보관됨 {n}", { n: archived })]] : []),
+                  ...(filter === "hidden" ? [["hidden", t("숨김 {n}", { n: hiddenHere.length })]] : []),
                 ] as [Filter, string][]
               ).map(([f, label]) => (
                 <button
                   key={f}
                   onClick={() => setFilter(f)}
+                  aria-pressed={filter === f}
                   className={`shrink-0 rounded-full border px-3 py-1 text-[13px] ${filter === f ? "border-accent bg-accent-soft" : "border-line text-muted"}`}
                 >
                   {label}
@@ -451,13 +562,20 @@ export function Home() {
               </div>
             )}
             <div className={CARDS}>
+              {filter === "hidden" && !folder && hiddenFolders.map((g) => <FolderRow key={g.cwd} g={g} onOpen={() => setFolder(g.cwd)} onActions={() => setFolderMenu(g.cwd)} />)}
               {shown.slice(0, limit).map((s) => (
                 <SessionRow key={s.id} s={s} view={filter} onActions={(x) => setActions(x.id)} />
               ))}
             </div>
-            {shown.length === 0 && (
+            {shown.length === 0 && !(filter === "hidden" && !folder && hiddenFolders.length) && (
               <div className="px-4 py-10 text-center text-sm text-muted">
-                {filter === "archived" ? t("보관한 세션이 없습니다") : filter === "unread" ? t("읽지 않은 세션이 없습니다") : t("세션이 없습니다")}
+                {filter === "archived"
+                  ? t("보관한 세션이 없습니다")
+                  : filter === "unread"
+                    ? t("읽지 않은 세션이 없습니다")
+                    : filter === "hidden"
+                      ? t("숨긴 세션이 없습니다")
+                      : t("세션이 없습니다")}
               </div>
             )}
             {shown.length > limit && (
@@ -465,37 +583,35 @@ export function Home() {
                 {t("더 보기 ({n})", { n: shown.length - limit })}
               </button>
             )}
+            {filter !== "hidden" && hiddenHere.length > 0 && <HiddenFoot n={hiddenHere.length} unread={hiddenHere.some((s) => s.unread)} onOpen={() => setFilter("hidden")} />}
           </>
         )}
 
         {sessions && !searching && tab === "folders" && (
-          <div className={`py-1 sm:pt-3 ${CARDS}`}>
-            {folders.map((g) => (
-              <button
-                key={g.cwd}
-                onClick={() => {
-                  setFolder(g.cwd);
-                  if (!g.count && filter === "all") setFilter("archived");
-                  else if (!g.archived && filter === "archived") setFilter("all");
+          <>
+            <div className={`py-1 sm:pt-3 ${CARDS}`}>
+              {folders.map((g) => (
+                <FolderRow key={g.cwd} g={g} onOpen={() => openFolder(g)} onActions={() => setFolderMenu(g.cwd)} />
+              ))}
+            </div>
+            {hiddenAll.length > 0 && (
+              <HiddenFoot
+                n={hiddenAll.length}
+                unread={hiddenAll.some((s) => s.unread)}
+                onOpen={() => {
+                  setFolder(null);
+                  setFilter("hidden");
                   setTab("sessions");
                 }}
-                className={`${FOLDER_ROW} text-left active:bg-surface-2 ${CARD}`}
-              >
-                <Icon.folder className="size-5 shrink-0 text-muted" />
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[15px] font-medium">{baseName(g.cwd)}</span>
-                  <span className="block truncate text-xs text-muted">{shortPath(g.cwd)}</span>
-                </span>
-                <span className="shrink-0 text-right text-xs text-muted">
-                  <span className="block">{g.count > 0 ? t("세션 {n}", { n: g.count }) : t("보관 {n}", { n: g.archived })}</span>
-                  {g.running > 0 && <span className="block text-info">{t("실행 중 {n}", { n: g.running })}</span>}
-                </span>
-              </button>
-            ))}
-          </div>
+              />
+            )}
+          </>
         )}
       </ScrollArea>
       {target && <SessionActions session={target} step="menu" onClose={() => setActions(null)} />}
+      {inMenuFolder.length > 0 && (
+        <FolderActions folder={folderMenu!} hidden={inMenuFolder.some((s) => s.folderHidden)} muted={inMenuFolder.some((s) => s.folderMuted)} onClose={() => setFolderMenu(null)} />
+      )}
     </div>
   );
 }

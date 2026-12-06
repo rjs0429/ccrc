@@ -42,6 +42,12 @@ export interface SessionSummary {
   muted?: boolean;
   // Open in another program that takes messages from here through its inbox socket.
   inbox?: boolean;
+  // Hidden by itself or with its folder (as the home list groups sessions): left out of the home list, the folder tab
+  // and search, and shown where it waits for an answer.
+  hidden?: boolean;
+  folderHidden?: boolean;
+  // Its folder's notifications are off, which mutes every session of the folder; muted tells the session's own mark.
+  folderMuted?: boolean;
 }
 
 // The sender name of a message sent from here to a session open in another program, as Claude and that session show it,
@@ -646,9 +652,10 @@ export interface CallMap {
 }
 export type CallOp = keyof CallMap;
 export const CALL_OPS: CallOp[] = ["context", "usage", "mcp_status", "mcp_toggle", "mcp_reconnect", "rewind", "stop_task", "commands", "files", "resume", "output_style", "set_output_style", "unqueue", "rename", "archive"];
-// The calls the new-session screen makes about a folder before any session runs in it.
-export type FolderOp = "files" | "commands" | "usage" | "git" | "usage_causes";
-export const FOLDER_OPS: FolderOp[] = ["files", "commands", "usage", "git", "usage_causes"];
+// The calls the new-session screen makes about a folder before any session runs in it, and the marks a folder of the
+// home list takes for every session in it, the ones to come too (hide, mute).
+export type FolderOp = "files" | "commands" | "usage" | "git" | "usage_causes" | "hide" | "mute";
+export const FOLDER_OPS: FolderOp[] = ["files", "commands", "usage", "git", "usage_causes", "hide", "mute"];
 
 // The agent map's reads, about one session like the calls above.
 CALL_OPS.push("agent_transcript", "task_output", "workflow_agents");
@@ -663,6 +670,12 @@ export interface CallMap {
   mute: { args: { muted: boolean }; data: { muted: boolean } };
 }
 CALL_OPS.push("mark_unread", "mute");
+
+export interface CallMap {
+  // Leaves the session out of the home list, the folder tab and search, or brings it back.
+  hide: { args: { hidden: boolean }; data: { hidden: boolean } };
+}
+CALL_OPS.push("hide");
 
 export interface CallMap {
   // Starts signing in to an MCP server, and finishes it with the address the sign-in ended on.

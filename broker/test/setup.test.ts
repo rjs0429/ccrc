@@ -1246,6 +1246,18 @@ test("uninstall touches no shared folder, and outside a folder of its own remove
   assert.match(u.lines.join("\n"), /keeps what ccrc did not make there: notes\.txt/);
 });
 
+test("uninstall --purge takes the list's marks out of a state folder of another name", async () => {
+  const m = machine(readyWorld());
+  installed(m);
+  const mine = path.join(m.at.home, "apps-state");
+  fs.mkdirSync(mine, { recursive: true });
+  for (const n of ["archived.json", "unread.json", "muted.json", "hidden.json", "hidden-folders.json", "muted-folders.json", "notes.txt"]) fs.writeFileSync(path.join(mine, n), "{}\n");
+  m.at = { ...m.at, stateDir: mine };
+  const u = uninstallCtx(m, { purge: true, noSystem: true });
+  assert.equal(await runUninstall(u.ctx), true, u.lines.join("\n"));
+  assert.deepEqual(fs.readdirSync(mine), ["notes.txt"], u.lines.join("\n"));
+});
+
 test("uninstall leaves <dataDir>/node while a checkout the service or VS Code runs needs it, and --purge keeps the VS Code backup", async () => {
   const m = machine(readyWorld());
   fs.mkdirSync(path.join(m.at.dataDir, "node-v22.20.0-linux-x64", "bin"), { recursive: true });

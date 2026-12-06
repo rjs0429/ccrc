@@ -4,12 +4,13 @@ import type { SessionSummary } from "../../../broker/src/protocol.ts";
 import { TITLE_MAX, cleanTitle } from "../../../broker/src/titles.ts";
 import { worktreeOf } from "../../../broker/src/worktree-names.ts";
 import { k, t } from "../i18n/index.ts";
-import { errorText, hostLabel, sessionTitle } from "../labels.ts";
-import { call, patchSession, toast } from "../state.ts";
+import { baseName, errorText, hostLabel, sessionTitle } from "../labels.ts";
+import { call, callFolder, patchSession, refreshSessions, toast } from "../state.ts";
+import { groupFolder } from "../worktree.ts";
 import { ArchiveWorktree } from "./sheets/Worktree.tsx";
 import { Button, Choice, Sheet, Spinner } from "./ui.tsx";
 
-type Target = Pick<SessionSummary, "id" | "title" | "state" | "host" | "archived" | "vscodeArchived" | "unread" | "muted"> & { cwd?: string };
+type Target = Pick<SessionSummary, "id" | "title" | "state" | "host" | "archived" | "vscodeArchived" | "unread" | "muted" | "hidden" | "folderHidden" | "folderMuted"> & { cwd?: string };
 
 const RENAME_HOW: Partial<Record<SessionSummary["state"], string>> = {
   owned: k("Claude Code가 이름을 저장합니다."),
@@ -63,7 +64,32 @@ export function setMuted(sessionId: string, on: boolean): void {
   );
 }
 
-export function MuteChoice({ session, onClose }: { session: Pick<SessionSummary, "id" | "muted">; onClose: () => void }) {
+// The same for every session of a folder, those to come too.
+export function setFolderMuted(folder: string, on: boolean): void {
+  callFolder(folder, "mute", { muted: on }).then(
+    () => {
+      void refreshSessions();
+      toast(on ? t("이 폴더의 알림을 껐습니다") : t("이 폴더의 알림을 켰습니다"));
+    },
+    (e: Error) => toast(errorText(e.message)),
+  );
+}
+
+// A session of a folder whose notifications are off has no say of its own: the folder turns them on again.
+export function MuteChoice({ session, onClose }: { session: Pick<SessionSummary, "id" | "muted" | "folderMuted"> & { cwd?: string }; onClose: () => void }) {
+  if (session.folderMuted && session.cwd) {
+    const folder = groupFolder(session.cwd);
+    return (
+      <Choice
+        label={t("폴더 알림 켜기")}
+        hint={t("{name} 폴더의 알림이 꺼져 있습니다", { name: baseName(folder) })}
+        onClick={() => {
+          setFolderMuted(folder, false);
+          onClose();
+        }}
+      />
+    );
+  }
   return (
     <Choice
       label={session.muted ? t("알림 켜기") : t("알림 끄기")}
@@ -73,6 +99,79 @@ export function MuteChoice({ session, onClose }: { session: Pick<SessionSummary,
         onClose();
       }}
     />
+  );
+}
+
+// Leaves a session out of the home list, the folder tab and search, or brings it back; the list follows at once.
+export function setHidden(sessionId: string, on: boolean): void {
+  call(sessionId, "hide", { hidden: on }).then(
+    () => {
+      patchSession(sessionId, { hidden: on || undefined });
+      toast(on ? t("숨겼습니다 · 목록 맨 아래 숨김에 모입니다") : t("숨김을 풀었습니다"));
+    },
+    (e: Error) => toast(errorText(e.message)),
+  );
+}
+
+// The same for every session of a folder, those to come too.
+export function setFolderHidden(folder: string, on: boolean): void {
+  callFolder(folder, "hide", { hidden: on }).then(
+    () => {
+      void refreshSessions();
+      toast(on ? t("폴더를 숨겼습니다 · 목록 맨 아래 숨김에 모입니다") : t("폴더 숨김을 풀었습니다"));
+    },
+    (e: Error) => toast(errorText(e.message)),
+  );
+}
+
+// A session of a hidden folder comes back with its folder.
+function HideChoice({ session, onClose }: { session: Target; onClose: () => void }) {
+  if (session.folderHidden && session.cwd) {
+    const folder = groupFolder(session.cwd);
+    return (
+      <Choice
+        label={t("폴더 보이기")}
+        hint={t("{name} 폴더가 숨겨져 있습니다", { name: baseName(folder) })}
+        onClick={() => {
+          setFolderHidden(folder, false);
+          onClose();
+        }}
+      />
+    );
+  }
+  return (
+    <Choice
+      label={session.hidden ? t("보이기") : t("숨기기")}
+      hint={session.hidden ? t("목록과 검색에 다시 보입니다") : t("목록과 검색에서 빼고 맨 아래 숨김에 모읍니다")}
+      onClick={() => {
+        setHidden(session.id, !session.hidden);
+        onClose();
+      }}
+    />
+  );
+}
+
+// What a long press on a folder of the home list opens.
+export function FolderActions({ folder, hidden, muted, onClose }: { folder: string; hidden: boolean; muted: boolean; onClose: () => void }) {
+  return (
+    <Sheet title={baseName(folder)} onClose={onClose}>
+      <Choice
+        label={muted ? t("알림 켜기") : t("알림 끄기")}
+        hint={muted ? t("턴이 끝나거나 Claude가 알릴 때 다시 알립니다") : t("앞으로 생길 세션까지 끕니다. 답을 기다리는 요청은 계속 알립니다")}
+        onClick={() => {
+          setFolderMuted(folder, !muted);
+          onClose();
+        }}
+      />
+      <Choice
+        label={hidden ? t("보이기") : t("숨기기")}
+        hint={hidden ? t("이 폴더의 세션이 목록과 검색에 다시 보입니다") : t("앞으로 생길 세션까지 목록과 검색에서 뺍니다")}
+        onClick={() => {
+          setFolderHidden(folder, !hidden);
+          onClose();
+        }}
+      />
+    </Sheet>
   );
 }
 
@@ -163,6 +262,7 @@ export function SessionActions({ session, step: first, onClose }: { session: Tar
           }}
         />
         <MuteChoice session={session} onClose={onClose} />
+        <HideChoice session={session} onClose={onClose} />
       </Sheet>
     );
   }

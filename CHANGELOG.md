@@ -23,6 +23,13 @@ your version and the new one, and the lines under "Breaking" separately.
   icon counts the session while it waits, and the notification closes once it no longer does. The list shows it as
   needing input, in the Needs input view and its count too, and its conversation ends with a card that says what it
   waits for and where to answer it.
+- Sessions and folders can be hidden, from the menu a long press on one opens in the list or the folder tab. They leave
+  the home list, the folder tab and search for "Hidden" at the foot of the list, where they open and come back; a hidden
+  folder's sessions to come are hidden too. Hidden sessions still notify, count on the app icon and show in the "Needs
+  input" view.
+- A folder's notifications can be turned off too, from the menu a long press on it opens in the folder tab: every
+  session of the folder, those to come included, is told of as a muted one. Settings > Notifications and input lists
+  the muted sessions and folders, each to turn on again.
 
 ### Fixed
 
