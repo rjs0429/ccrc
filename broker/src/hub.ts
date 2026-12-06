@@ -29,6 +29,7 @@ import type { SideProgress } from "./sessions/core.ts";
 import { Follows } from "./sessions/follow.ts";
 import type { SessionManager } from "./sessions/manager.ts";
 import { HISTORY_CHANGED } from "./sessions/pages.ts";
+import { StreamAdds } from "./stream-adds.ts";
 import { cleanTitle } from "./titles.ts";
 import type { Uploads } from "./uploads.ts";
 import { WORKTREE_NAME_MAX } from "./worktree-names.ts";
@@ -153,6 +154,9 @@ export class Hub {
   private drafts = new Map<string, { at: number; started: Promise<string> }>();
   private sends = new Map<string, { at: number; done: Promise<void> }>();
   private windows = new WeakMap<WebSocket, WindowTag>();
+  // What each page said it does (PAGE_CAPS), and the stream text the window in use was sent.
+  private pageCaps = new WeakMap<WebSocket, ReadonlySet<string>>();
+  private adds = new StreamAdds();
   // What the window follows of the session it shows, sent to it as it changes.
   private follows: Follows;
   private notePhone = phoneNotes();
@@ -176,7 +180,9 @@ export class Hub {
       },
     });
     manager.on("event", (sessionId: string, msg: ServerMsg) => {
-      if (this.active && sessionId === this.viewing) send(this.active, msg);
+      if (!this.active || sessionId !== this.viewing) return;
+      const out = msg.t === "stream" && "text" in msg && this.pageCaps.get(this.active)?.has("stream_add") ? this.adds.next(msg) : msg;
+      if (out) send(this.active, out);
     });
     manager.on("changed", () => this.changed());
     manager.on("options_changed", () => {
@@ -192,13 +198,14 @@ export class Hub {
     this.pinger.unref();
   }
 
-  attach(ws: WebSocket, device: string, token: string, tag?: WindowTag): void {
+  attach(ws: WebSocket, device: string, token: string, tag?: WindowTag, caps: readonly string[] = []): void {
     const earlier = tag ? [this.active, ...this.standby.keys()].filter((o): o is WebSocket => o !== undefined && this.windows.get(o)?.id === tag.id) : [];
     if (tag && earlier.some((o) => this.windows.get(o)!.seq >= tag.seq)) {
       ws.terminate();
       return;
     }
     if (tag) this.windows.set(ws, tag);
+    this.pageCaps.set(ws, new Set(caps));
     const replaced = this.active !== undefined && earlier.includes(this.active);
     for (const o of earlier) {
       this.standby.delete(o);
@@ -249,6 +256,7 @@ export class Hub {
 
   private activate(ws: WebSocket, device: string): void {
     this.follows.stopAll();
+    this.adds.reset();
     this.active = ws;
     this.device = device;
     this.visible = true;
@@ -420,6 +428,9 @@ export class Hub {
         return;
       case "unfollow":
         this.follows.stop(str(msg.id, 64));
+        return;
+      case "stream_whole":
+        if (sid(msg.sessionId) === this.viewing) this.adds.reset();
         return;
       case "diag":
         this.notePhone(msg);
@@ -771,6 +782,7 @@ export class Hub {
     if (from !== undefined || !same) this.from = from ?? undefined;
     // What the phone followed belongs to the session it showed.
     if (!same || !sessionId) this.follows.stopAll();
+    if (!same) this.adds.reset();
     this.unwatch?.();
     this.unwatch = undefined;
     this.viewing = sessionId;
@@ -786,7 +798,9 @@ export class Hub {
     if (!controlled) this.unwatch = this.manager.watch(sessionId, () => this.pushChanges(sessionId, seq).catch(() => {}));
   }
 
+  // A snapshot clears the stream the page shows.
   private sent(snap: SnapshotPart): void {
+    this.adds.reset();
     this.from = snap.items[0]?.id;
     this.shown = new Map([...snap.items, ...(snap.earlier ?? [])].map((i) => [i.id, JSON.stringify(i)]));
     this.tail = snap.gap?.before ?? this.from;

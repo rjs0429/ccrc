@@ -31,6 +31,11 @@ your version and the new one, and the lines under "Breaking" separately.
   session of the folder, those to come included, is told of as a muted one. Settings > Notifications and input lists
   the muted sessions and folders, each to turn on again.
 
+### Changed
+
+- A reply streaming to the phone comes as the text it adds, not as all of it again every 80 ms. A page and a broker of
+  this version know each other by it; an older page or broker gets and sends the whole text as before.
+
 ### Fixed
 
 - What an agent's transcript gained just as the system's file watch broke shows on the phone at once, not with its next

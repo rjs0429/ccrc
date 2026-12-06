@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import {
   BUILD_META,
+  PAGE_CAPS,
   type CallMap,
   type CallOp,
   type ClientMsg,
@@ -16,7 +17,7 @@ import {
 import { api, ApiError, onPasskeyDue, type Me, type Options } from "./api.ts";
 import { t } from "./i18n/index.ts";
 import { isIos, lastTap, recentRequest, syncAttention, syncPushLang } from "./push.ts";
-import { joined, placed, streamed, type Streamed } from "./chatItems.ts";
+import { joined, placed, streamed, streamText, type Streamed } from "./chatItems.ts";
 import { listen, nav, parseRoute, type Route, type SettingsPage, type SettingsPart } from "./nav.ts";
 import { copyLoggedOut, copyLogin, copyPasskeyDue, copySignedIn, flushContact, keepCopy, noteHeard, noteLost, noteSent } from "./offline.ts";
 import { bindSent } from "./sentPreviews.ts";
@@ -33,7 +34,6 @@ export interface Chat {
   state?: LiveState;
   // When the state arrived, so a running task's time counts on from the broker's measure.
   stateAt?: number;
-  stream?: Streamed;
   hasMore: boolean;
   gap?: SnapshotGap;
   // The agent and to-do calls of the parts not loaded, in order, the last `earlierInGap` of them from the gap.
@@ -63,6 +63,8 @@ export interface AppState {
   conn: Conn;
   loggedOutReason?: string;
   chat?: Chat;
+  // What Claude is writing in the chat, apart from it so that only what shows it draws again as it grows.
+  streaming?: { sessionId: string; stream: Streamed };
   toast?: { text: string; at: number; action?: ToastAction };
   // Text another part of the app asks the composer to add (for example a comment on a changed line), or to hold in place
   // of what it has.
@@ -96,10 +98,15 @@ export function getState(): AppState {
   return state;
 }
 
+// The stream goes with the chat it came in, when another chat or the same one loading again takes its place.
 function setState(patch: Partial<AppState> | ((s: AppState) => Partial<AppState>)): void {
   const chat = state.chat;
   state = { ...state, ...(typeof patch === "function" ? patch(state) : patch) };
-  if (state.chat !== chat) copySoon();
+  if (state.chat !== chat) {
+    copySoon();
+    const s = state.streaming;
+    if (s && (state.chat?.sessionId !== s.sessionId || (chat?.loaded && !state.chat?.loaded))) state = { ...state, streaming: undefined };
+  }
   for (const l of listeners) l();
 }
 
@@ -788,7 +795,7 @@ export function connect(): void {
     old.onmessage = old.onclose = null;
     old.close();
   }
-  const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws?w=${WINDOW}&n=${++connections}`);
+  const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws?w=${WINDOW}&n=${++connections}&c=${PAGE_CAPS.join(",")}`);
   socket = ws;
   noteSent();
   // While it tries again after a drop, the page stays offline, so what shows does not flicker with each try.
@@ -883,17 +890,35 @@ window.addEventListener("vite:preloadError", reconnect);
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
-function updateChat(sessionId: string, fn: (c: Chat) => Partial<Chat> | undefined): void {
+// A thought or reply that ended leaves with the next item or state of its session (settles), or after this long.
+const ENDED_THOUGHT_MS = 1000;
+
+function updateChat(sessionId: string, fn: (c: Chat) => Partial<Chat> | undefined, settles = false): void {
   setState((s) => {
     if (!s.chat || s.chat.sessionId !== sessionId) return {};
     const patch = fn(s.chat);
-    return patch ? { chat: { ...s.chat, ...patch } } : {};
+    const ended = settles && s.streaming?.sessionId === sessionId && s.streaming.stream.ended ? { streaming: undefined } : {};
+    return patch ? { chat: { ...s.chat, ...patch }, ...ended } : ended;
   });
 }
 
-// A thought or reply that ended leaves with the next item or state of its session, or after this long.
-const ENDED_THOUGHT_MS = 1000;
-const settled = (c: Chat, patch: Partial<Chat> | undefined): Partial<Chat> | undefined => (c.stream?.ended ? { ...patch, stream: undefined } : patch);
+// The page does not show the text a stream message adds to: the broker sends the next one whole, asked once until it does.
+let wholeAsked: string | undefined;
+
+function onStream(msg: Extract<ServerMsg, { t: "stream" }>): void {
+  if (state.chat?.sessionId !== msg.sessionId) return;
+  const cur = state.streaming?.sessionId === msg.sessionId ? state.streaming.stream : undefined;
+  const text = streamText(cur, msg);
+  if (text === undefined) {
+    if (wholeAsked !== msg.sessionId && send({ t: "stream_whole", sessionId: msg.sessionId })) wholeAsked = msg.sessionId;
+    return;
+  }
+  if ("text" in msg) wholeAsked = undefined;
+  const stream = streamed(cur, text, msg.thinking);
+  if (stream === cur) return;
+  setState({ streaming: stream && { sessionId: msg.sessionId, stream } });
+  if (stream?.ended) setTimeout(() => state.streaming?.stream === stream && setState({ streaming: undefined }), ENDED_THOUGHT_MS);
+}
 
 const HISTORY_CHANGED = "history_changed";
 let snapshots = 0;
@@ -994,33 +1019,38 @@ function onServer(msg: ServerMsg): void {
       note("snap", msg.items.length);
       if (parked?.sessionId === msg.sessionId) parked = undefined;
       for (const item of [...msg.items, ...(msg.state.queued ?? [])]) bindSent(msg.sessionId, item);
-      updateChat(msg.sessionId, () => ({
-        loaded: true,
-        items: msg.items,
-        pending: msg.pending,
-        state: msg.state,
-        stateAt: Date.now(),
-        hasMore: msg.hasMore,
-        gap: msg.gap,
-        earlier: msg.earlier,
-        earlierInGap: msg.earlierInGap,
-        snaps: ++snapshots,
-        loading: undefined,
-        failed: undefined,
-        stream: undefined,
-      }));
+      wholeAsked = undefined;
+      setState((s) =>
+        s.chat?.sessionId !== msg.sessionId
+          ? {}
+          : {
+              chat: {
+                ...s.chat,
+                loaded: true,
+                items: msg.items,
+                pending: msg.pending,
+                state: msg.state,
+                stateAt: Date.now(),
+                hasMore: msg.hasMore,
+                gap: msg.gap,
+                earlier: msg.earlier,
+                earlierInGap: msg.earlierInGap,
+                snaps: ++snapshots,
+                loading: undefined,
+                failed: undefined,
+              },
+              streaming: undefined,
+            },
+      );
       return;
     }
     case "item":
       bindSent(msg.sessionId, msg.item);
-      updateChat(msg.sessionId, (c) => settled(c, placed(c, msg.item, msg.prev)));
+      updateChat(msg.sessionId, (c) => placed(c, msg.item, msg.prev), true);
       return;
-    case "stream": {
-      const stream = streamed(state.chat?.sessionId === msg.sessionId ? state.chat.stream : undefined, msg.text, msg.thinking);
-      updateChat(msg.sessionId, (c) => (c.stream === stream ? undefined : { stream }));
-      if (stream?.ended) setTimeout(() => updateChat(msg.sessionId, (c) => (c.stream === stream ? { stream: undefined } : undefined)), ENDED_THOUGHT_MS);
+    case "stream":
+      onStream(msg);
       return;
-    }
     case "pending_add":
       updateChat(msg.sessionId, (c) => ({ pending: [...c.pending.filter((p) => p.id !== msg.request.id), msg.request] }));
       return;
@@ -1029,7 +1059,7 @@ function onServer(msg: ServerMsg): void {
       return;
     case "state":
       for (const q of msg.state.queued ?? []) bindSent(msg.sessionId, q);
-      updateChat(msg.sessionId, (c) => settled(c, same(c.state, msg.state) ? undefined : { state: msg.state, stateAt: Date.now() }));
+      updateChat(msg.sessionId, (c) => (same(c.state, msg.state) ? undefined : { state: msg.state, stateAt: Date.now() }), true);
       if (!state.options?.models.length) void refreshOptions();
       return;
     case "session_started": {

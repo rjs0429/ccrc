@@ -227,6 +227,7 @@ function JumpButton({ unseen, onClick }: { unseen: boolean; onClick: () => void 
 
 export function Chat({ sessionId }: { sessionId: string }) {
   const chat = useApp((s) => (s.chat?.sessionId === sessionId ? s.chat : undefined));
+  const stream = useApp((s) => (s.streaming?.sessionId === sessionId ? s.streaming.stream : undefined));
   const summary = useApp((s) => s.sessions?.find((x) => x.id === sessionId));
   const models = useApp((s) => s.options?.models ?? NO_MODELS);
   const brokerOff = brokerSessionsBlocked(useApp((s) => s.options?.brokerSessions));
@@ -1356,7 +1357,7 @@ export function Chat({ sessionId }: { sessionId: string }) {
       gap: chat.gap && `${chat.gap.before} ${chat.gap.skipped}`,
       last: items.at(-1)?.id,
       said: lastSaid(items),
-      stream: chat.stream ? chat.stream.text.length : -1,
+      stream: stream ? stream.text.length : -1,
       pending: chat.pending.length,
       queued: queued.length + (peer ? peerWaiting.length : 0),
     };
@@ -1702,13 +1703,13 @@ export function Chat({ sessionId }: { sessionId: string }) {
                     </div>
                   </Fragment>
                 ))}
-                {chat?.stream && (
+                {stream && (
                   <>
-                    <DateLine day={streamLine(days, chat.stream)} />
-                    <StreamPreview text={chat.stream.text} thinking={chat.stream.thinking} />
+                    <DateLine day={streamLine(days, stream)} />
+                    <StreamPreview text={stream.text} thinking={stream.thinking} />
                   </>
                 )}
-                {busy && !chat?.stream && !chat?.pending.length && (
+                {busy && !stream && !chat?.pending.length && (
                   <div className="flex items-center gap-2 text-sm text-muted">
                     <Spinner className="size-3.5" /> {t("작업 중…")}
                   </div>

@@ -996,6 +996,8 @@ export type ClientMsg =
   | { t: "visibility"; visible: boolean }
   // The phone no longer shows what it followed.
   | { t: "unfollow"; id: string }
+  // The page could not add a stream message to the text it shows: the next one carries the whole text.
+  | { t: "stream_whole"; sessionId: string }
   // The conversation list moved more than a screen by nothing the user did (list_bottom: reached its bottom so, from older
   // pages): what moved it, how far toward its end, its place, height and items before and after, its own height, its
   // state and last happenings as [what, ms before, times, number?]. Sent only to a broker that names "diag", which logs it.
@@ -1041,6 +1043,9 @@ export const BUILD_META = "ccrc-build";
 // What a broker does beyond one that names nothing in ready. sent: it takes a send with an id once and answers it.
 // diag: it logs what the page reports of its own screen.
 export const PHONE_CAPS = ["sent", "diag"];
+// What a page does beyond one that names nothing in /ws?c= (comma separated). stream_add: it takes a stream message as
+// text added to the stream it shows.
+export const PAGE_CAPS = ["stream_add"];
 
 export type ServerMsg =
   // build: the web app the broker serves now. A page leaves alone what it does not know of caps.
@@ -1052,6 +1057,8 @@ export type ServerMsg =
   // prev: the item before it in the conversation, null for the first; absent from a broker that does not say.
   | { t: "item"; sessionId: string; item: DisplayItem; prev?: string | null }
   | { t: "stream"; sessionId: string; text: string; thinking: boolean }
+  // To a page with stream_add, a stream whose text the page shows the first `at` characters of: `add` goes after them.
+  | { t: "stream"; sessionId: string; at: number; add: string; thinking: boolean }
   | { t: "pending_add"; sessionId: string; request: PendingRequest }
   | { t: "pending_remove"; sessionId: string; requestId: string }
   | { t: "state"; sessionId: string; state: LiveState }
