@@ -2,34 +2,36 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { api, ApiError } from "../api.ts";
 import { t } from "../i18n/index.ts";
 import { OPTIONS_MS, assertPasskey, confirmFailure, passkeysSupported } from "../passkey.ts";
-import { AddPasskey } from "../screens/settings/Passkeys.tsx";
+import { AddPasskey, passkeysChanged } from "../screens/settings/Passkeys.tsx";
+import { meAgain } from "../state.ts";
 import { Button, Sheet, Spinner } from "./ui.tsx";
 
 type Ready = { at: number; options?: Record<string, unknown>; enroll: boolean };
 
 export const isStepUp = (e: unknown): boolean => e instanceof ApiError && e.status === 403 && e.body.error === "step_up_required";
 
-// What the broker does only for a device that confirmed its login with a passkey lately: run(fn) does fn, and when the
-// broker answers "step_up_required" it asks for the passkey in a sheet and does fn again. It gives fn's result, or
-// undefined when the sheet was closed. Render `sheet` where the caller is.
-export function useStepUp(): { run: <T>(fn: () => Promise<T>) => Promise<T | undefined>; sheet: ReactNode } {
-  const [asking, setAsking] = useState<{ done: (ok: boolean) => void }>();
-  const run = useCallback(async <T,>(fn: () => Promise<T>): Promise<T | undefined> => {
+// What the broker does only for a device that confirmed its login with a passkey lately: run(fn, what) does fn, and on
+// "step_up_required" asks for the passkey in a sheet that shows `what` is about to be done, then does fn again. It
+// gives fn's result, or undefined when the sheet was closed. Render `sheet` where the caller is.
+export function useStepUp(): { run: <T>(fn: () => Promise<T>, what?: ReactNode) => Promise<T | undefined>; sheet: ReactNode } {
+  const [asking, setAsking] = useState<{ done: (ok: boolean) => void; what?: ReactNode }>();
+  const run = useCallback(async <T,>(fn: () => Promise<T>, what?: ReactNode): Promise<T | undefined> => {
     try {
       return await fn();
     } catch (e) {
       if (!isStepUp(e)) throw e;
     }
-    const ok = await new Promise<boolean>((done) => setAsking({ done }));
+    const ok = await new Promise<boolean>((done) => setAsking({ done, what }));
     setAsking(undefined);
     return ok ? fn() : undefined;
   }, []);
-  return { run, sheet: asking ? <StepUpSheet onDone={() => asking.done(true)} onClose={() => asking.done(false)} /> : null };
+  return { run, sheet: asking ? <StepUpSheet what={asking.what} onDone={() => asking.done(true)} onClose={() => asking.done(false)} /> : null };
 }
 
 // The passkey's challenge is asked for when the sheet opens, so the tap calls WebAuthn at once, as Safari asks. A device
-// without a passkey of its own registers one, which confirms it too.
-function StepUpSheet({ onDone, onClose }: { onDone: () => void; onClose: () => void }) {
+// without a passkey of its own registers one, which confirms it too. Either confirms the login, which the phone's copy
+// of it follows, as the page's passkey list does a new passkey.
+function StepUpSheet({ what, onDone, onClose }: { what?: ReactNode; onDone: () => void; onClose: () => void }) {
   const [ready, setReady] = useState<Ready>();
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -62,6 +64,7 @@ function StepUpSheet({ onDone, onClose }: { onDone: () => void; onClose: () => v
     setBusy(true);
     try {
       await api.stepUp(await assertPasskey(ready.options));
+      void api.me().then(meAgain, () => {});
       onDone();
     } catch (e) {
       setError(confirmFailure(e));
@@ -76,9 +79,19 @@ function StepUpSheet({ onDone, onClose }: { onDone: () => void; onClose: () => v
   return (
     <Sheet title={t("패스키로 다시 확인")} onClose={onClose}>
       {adding ? (
-        <AddPasskey onAdded={onDone} />
+        <AddPasskey
+          onAdded={() => {
+            passkeysChanged();
+            onDone();
+          }}
+        />
       ) : (
         <div className="space-y-3 px-1" data-step-up={enrollOnly ? "enroll" : ready ? "ready" : "loading"}>
+          {what && (
+            <div className="rounded-xl bg-surface-2 px-3 py-2.5" data-step-up-what>
+              {what}
+            </div>
+          )}
           <p className="text-[15px]">
             {enrollOnly
               ? t("이 일은 최근에 패스키로 확인한 기기에서만 합니다. 이 기기에는 패스키가 없으니 비밀번호와 Face ID로 등록하세요. 등록하면 바로 이어집니다.")

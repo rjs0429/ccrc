@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { api, ApiError, type PasskeyList, type PasskeyView } from "../../api.ts";
 import { Button, Sheet, Skeleton, SkeletonBlock, SkeletonRows, SkeletonText } from "../../components/ui.tsx";
 import { k, t } from "../../i18n/index.ts";
@@ -29,6 +29,18 @@ function failure(e: unknown): string {
 }
 
 const when = (ms: number) => dateTime(new Date(ms).toISOString());
+
+// A passkey registered or removed anywhere on the page, the step-up sheet included, changes when the login is
+// confirmed next: the list reads them again and the phone's copy of the login follows.
+let changes = 0;
+const watchers = new Set<() => void>();
+const watch = (w: () => void) => (watchers.add(w), () => void watchers.delete(w));
+
+export function passkeysChanged(): void {
+  changes++;
+  for (const w of watchers) w();
+  void api.me().then(meAgain, () => {});
+}
 
 export function AddSheet({ onClose, onAdded }: { onClose: () => void; onAdded: () => void }) {
   return (
@@ -146,7 +158,7 @@ function RemoveSheet({ passkey, onClose, onRemoved }: { passkey: PasskeyView; on
 // The passkeys that confirm a remote login, on the account page; a new `again` reads them again in place.
 export function PasskeySection({ again = 0 }: { again?: number }) {
   const [list, setList] = useState<PasskeyList>();
-  const [round, setRound] = useState(0);
+  const round = useSyncExternalStore(watch, () => changes);
   const [adding, setAdding] = useLayerState<"add">("passkey");
   const [removing, setRemoving] = useState<PasskeyView>();
 
@@ -161,15 +173,10 @@ export function PasskeySection({ again = 0 }: { again?: number }) {
     };
   }, [round, again]);
 
-  const reload = () => {
+  const changed = () => {
     setAdding(null);
     setRemoving(undefined);
-    setRound((r) => r + 1);
-  };
-  // A passkey registered or removed changes when the login is confirmed next, which the phone's copy goes by.
-  const changed = () => {
-    reload();
-    void api.me().then(meAgain, () => {});
+    passkeysChanged();
   };
   const supported = passkeysSupported();
   const own = list?.passkeys.some((p) => p.mine && p.here);

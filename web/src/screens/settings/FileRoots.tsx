@@ -99,7 +99,13 @@ export function FileRootsSection({ again = 0 }: { again?: number }) {
     setBusy(true);
     setRefused(undefined);
     try {
-      const r = await stepUp.run(() => api.changeFileRoots({ add: entry }));
+      const r = await stepUp.run(
+        () => api.changeFileRoots({ add: entry }),
+        <>
+          <div className="text-xs text-muted">{t("넣을 폴더")}</div>
+          <div className="font-mono text-sm break-all">{entry}</div>
+        </>,
+      );
       if (r) {
         setList(r);
         setText("");
