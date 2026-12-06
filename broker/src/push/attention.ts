@@ -3,14 +3,16 @@ import type { PushAttention } from "./types.ts";
 
 // A session's notification is tagged `<session>:<kind>`. A notice of what went on in the session (its turn's end,
 // Claude's own notification, files sent, a copy's first message) counts while the session is unread; a request while
-// one waits for an answer. web/public/sw.js keeps a copy of these kinds and of settled().
+// one waits for an answer, as does "outside": the session is open in another program that waits for an answer there.
+// web/public/sw.js keeps a copy of these kinds and of settled().
 export type NoticeKind = "end" | "claude" | "file" | "copy";
+export type RequestKind = PendingKind | "outside";
 const NOTICES: Record<NoticeKind, true> = { end: true, claude: true, file: true, copy: true };
-const REQUESTS: Record<PendingKind, true> = { permission: true, question: true, plan: true, dialog: true, elicitation: true };
+const REQUESTS: Record<RequestKind, true> = { permission: true, question: true, plan: true, dialog: true, elicitation: true, outside: true };
 export const NOTICE_KINDS = Object.keys(NOTICES) as NoticeKind[];
-export const REQUEST_KINDS = Object.keys(REQUESTS) as PendingKind[];
+export const REQUEST_KINDS = Object.keys(REQUESTS) as RequestKind[];
 
-export function sessionTag(sessionId: string, kind: NoticeKind | PendingKind): string {
+export function sessionTag(sessionId: string, kind: NoticeKind | RequestKind): string {
   return `${sessionId}:${kind}`;
 }
 

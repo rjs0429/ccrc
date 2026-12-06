@@ -15,6 +15,12 @@ your version and the new one, and the lines under "Breaking" separately.
 - A session's notifications can be turned off, from the menu a long press on it opens or from More in its conversation's
   menu: the ends of its turns, notifications Claude sends and files it sends are no longer told, requests that wait for
   an answer still are. The list shows a struck-out bell on it.
+- A session open elsewhere that ccrc does not drive (`claude` in a terminal, a background session, a VS Code tab without
+  the wrapper) is notified when it waits for an answer there, as the file Claude Code keeps for it in its `sessions`
+  folder says: a permission prompt, input or another dialog. The phone can't answer it; the notification says where to.
+  A terminal or VS Code session waits the phone's delay for VS Code sessions first, a background session is told at
+  once, and a muted session is told too. The app icon counts the session while it waits, and the notification closes
+  once it no longer does.
 
 ### Fixed
 

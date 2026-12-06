@@ -21,6 +21,10 @@ export interface PushText {
   // A copy VS Code opened while another process held the session took its first message, and where the original is.
   copied: string;
   original: (holder: string) => string;
+  // A session open in another program waits for an answer there: where to give it, by the program, and the wait whose
+  // kind Claude Code's words do not tell.
+  answerIn: { terminal: string; background: string; vscode: string; other: string };
+  waiting: string;
 }
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -49,6 +53,8 @@ const KO: PushText = {
   update: (tag) => `새 버전 ${tag}: 노트북에서 ccrc update 로 적용합니다`,
   copied: "복사본에서 대화를 시작했습니다",
   original: (holder) => `원본은 ${holder}에 그대로 있습니다`,
+  answerIn: { terminal: "터미널에서 답변하기", background: "claude agents에서 답변하기", vscode: "VS Code에서 답변하기", other: "열린 곳에서 답변하기" },
+  waiting: "답을 기다립니다",
 };
 
 const EN: PushText = {
@@ -81,6 +87,8 @@ const EN: PushText = {
   update: (tag) => `New version ${tag}: run ccrc update on the laptop`,
   copied: "A copy of a conversation started",
   original: (holder) => `the original is still open in ${holder}`,
+  answerIn: { terminal: "Answer in the terminal", background: "Answer in claude agents", vscode: "Answer in VS Code", other: "Answer where it's open" },
+  waiting: "Waiting for your answer",
 };
 
 export const PUSH_TEXT: Record<Lang, PushText> = { ko: KO, en: EN };

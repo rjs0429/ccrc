@@ -100,6 +100,7 @@ async function serve(): Promise<void> {
   const hub = new Hub(manager, leases, audit, uploads, new RemoteActivity(path.join(paths.stateDir, "remote-activity.json")));
   const push = new Push(paths.configDir);
   push.watch(manager, hub);
+  manager.watchOutside();
   manager.remoteReachable = () => hub.connected || push.reaches(leases.current()?.device);
   manager.remoteWatching = () => hub.connected;
   manager.holdLang = () => push.lang(leases.current()?.device) ?? envLang(process.env);

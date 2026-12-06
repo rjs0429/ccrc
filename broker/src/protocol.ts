@@ -10,6 +10,10 @@ export type EffortName = "low" | "medium" | "high" | "xhigh" | "max";
 // live: open in another process this broker cannot drive. inactive: no process.
 export type SessionState = "owned" | "attached" | "live" | "inactive";
 
+// What a session open in another program waits for there, which only that program answers: a permission prompt, input
+// (as an MCP server asks), another dialog, or what this broker cannot name.
+export type OutsideWait = "permission" | "input" | "dialog" | "other";
+
 export interface SessionSummary {
   id: string;
   title: string;
@@ -20,7 +24,9 @@ export interface SessionSummary {
   state: SessionState;
   // Where the session's process runs ("ccrc", "VS Code", "Terminal", ...).
   host?: string;
+  // Open in another program: "busy", "idle" or "waiting" as its registry file says; "waiting" comes with waitingFor.
   liveStatus?: string;
+  waitingFor?: OutsideWait;
   busy?: boolean;
   pendingCount?: number;
   // A session without a process whose working folder is gone: Claude Code cannot start in it.
@@ -932,6 +938,8 @@ export interface LiveState {
   commands?: string;
   // A session open in another program that takes messages from here (inbox_send).
   inbox?: InboxInfo;
+  // A session open in another program waits for an answer there.
+  waitingFor?: OutsideWait;
 }
 
 export type ClientMsg =

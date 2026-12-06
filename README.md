@@ -218,6 +218,14 @@ tries again once that has passed, while it is in front.
 A session's own notifications can be turned off (a long press on it in the list, or More in its conversation's menu).
 Requests that wait for an answer, and a copy's first message, are still told.
 
+A session open elsewhere that ccrc does not drive (`claude` in a terminal, a background session, a VS Code tab without
+the wrapper) is told when it waits for an answer there: Claude Code writes what it waits for (a permission prompt, input
+or another dialog) into the file it keeps for the session in its `sessions` folder. The phone can't answer it; the
+notification says where to (the terminal, `claude agents` for a background session, VS Code). A terminal or VS Code
+session waits the phone's delay for VS Code sessions first, as you may be at its screen; a background session is told
+at once. Muted sessions are told too. The app icon counts the session while it waits. Claude Code does not document
+these fields, so a version that writes them differently sends no such notification.
+
 Android with Chrome should work the same way, but has not been tested.
 
 ### VS Code
