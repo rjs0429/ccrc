@@ -216,10 +216,10 @@ of the app's notifications. iOS 26.5 and later do not close a notification withi
 tries again once that has passed, while it is in front.
 
 A session's own notifications can be turned off (a long press on it in the list, or More in its conversation's menu).
-Requests that wait for an answer, and a copy's first message, are still told. So can a folder's, for every session of it
-and those to come (a long press on it in the folder tab); Settings > Notifications and input lists what is muted. Hiding
-a session or a folder (a long press on it in the list or the folder tab) only moves it to "Hidden" at the foot of the
-list: it still notifies.
+Requests that wait for an answer, and a copy's first message, are still told. A folder's can be turned off too, for
+every session of it and those to come (a long press on it in the folder tab); Settings > Notifications and input lists
+what is muted. Hiding a session or a folder (a long press on it in the list or the folder tab) only moves it to "Hidden"
+at the foot of the list: it still notifies.
 
 Android with Chrome should work the same way, but has not been tested.
 
