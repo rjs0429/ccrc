@@ -11,7 +11,7 @@ import { Button, Icon, Spinner } from "../components/ui.tsx";
 import { t } from "../i18n/index.ts";
 import { dayClock, relTime, sessionTitle } from "../labels.ts";
 import { nav } from "../nav.ts";
-import { copyEnd, copyEnded, forgetCopies, onCopies, savedCopies, savedCopy } from "../offline.ts";
+import { copyEnd, copyEnded, copyPinned, forgetCopies, onCopies, savedCopies, savedCopy } from "../offline.ts";
 import type { SavedChat } from "../offlineCopy.ts";
 import { getPrefs } from "../prefs.ts";
 import { reconnect, refreshAll, toast, useApp } from "../state.ts";
@@ -31,8 +31,38 @@ function Retry() {
   );
 }
 
+function CopyRows({ chats, label, pinned = false }: { chats: SavedChat[]; label?: string; pinned?: boolean }) {
+  return (
+    <div className="space-y-1.5" data-copy-group={pinned ? "pinned" : "recent"}>
+      {label && <div className="px-1 text-xs font-medium text-muted">{label}</div>}
+      <div className="overflow-hidden rounded-xl border border-line bg-surface">
+        {chats.map((c) => (
+          <button
+            key={c.sessionId}
+            onClick={() => nav.open({ name: "chat", sessionId: c.sessionId })}
+            className="flex w-full items-start gap-3 border-b border-line px-4 py-3 text-left last:border-b-0 active:bg-surface-2"
+            data-copy-row={c.sessionId}
+            data-copy-pinned={pinned || undefined}
+          >
+            <span className="min-w-0 flex-1">
+              <span className="flex items-center gap-1.5 text-[15px] font-medium">
+                {pinned && <Icon.pin className="size-4 shrink-0 text-accent" />}
+                <span className="min-w-0 truncate">
+                  <TitleText text={sessionTitle(c)} />
+                </span>
+              </span>
+              <span className="mt-0.5 block truncate text-xs text-muted">{[placeLabel(c.cwd), t("{when} 저장", { when: relTime(c.savedAt) })].filter(Boolean).join(" · ")}</span>
+            </span>
+            <Icon.chevronRight className="mt-1 size-4 shrink-0 text-muted" />
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 // While the broker cannot be reached, or does not let this device in: why, and the conversations the phone kept, to read
-// for as long as the copy lasts.
+// for as long as the copy lasts, the pinned first.
 export function OfflineHome({ reason }: { reason: "unreachable" | "denied" }) {
   const [chats, setChats] = useState<SavedChat[]>();
   useEffect(() => {
@@ -41,6 +71,8 @@ export function OfflineHome({ reason }: { reason: "unreachable" | "denied" }) {
     return onCopies(read);
   }, [reason]);
   const end = chats?.length ? copyEnd() : undefined;
+  const pinned = chats?.filter((c) => copyPinned(c.sessionId)) ?? [];
+  const recent = chats?.filter((c) => !copyPinned(c.sessionId)) ?? [];
   const forget = () =>
     void forgetCopies().then(() => {
       setChats([]);
@@ -89,28 +121,8 @@ export function OfflineHome({ reason }: { reason: "unreachable" | "denied" }) {
                       : t("저장한 대화가 없습니다. 노트북에 연결되어 있을 때 연 대화가 여기에 남습니다.")}
                 </p>
               )}
-              {chats && chats.length > 0 && (
-                <div className="overflow-hidden rounded-xl border border-line bg-surface">
-                  {chats.map((c) => (
-                    <button
-                      key={c.sessionId}
-                      onClick={() => nav.open({ name: "chat", sessionId: c.sessionId })}
-                      className="flex w-full items-start gap-3 border-b border-line px-4 py-3 text-left last:border-b-0 active:bg-surface-2"
-                      data-copy-row={c.sessionId}
-                    >
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-[15px] font-medium">
-                          <TitleText text={sessionTitle(c)} />
-                        </span>
-                        <span className="mt-0.5 block truncate text-xs text-muted">
-                          {[placeLabel(c.cwd), t("{when} 저장", { when: relTime(c.savedAt) })].filter(Boolean).join(" · ")}
-                        </span>
-                      </span>
-                      <Icon.chevronRight className="mt-1 size-4 shrink-0 text-muted" />
-                    </button>
-                  ))}
-                </div>
-              )}
+              {pinned.length > 0 && <CopyRows chats={pinned} label={t("고정한 대화")} pinned />}
+              {recent.length > 0 && <CopyRows chats={recent} label={pinned.length ? t("최근에 연 대화") : undefined} />}
               {end && <p className="px-1 text-xs text-muted">{t("{when}까지 볼 수 있습니다. 그때 로그인이 끝나 휴대폰에서도 지웁니다.", { when: dayClock(end) })}</p>}
               {chats && chats.length > 0 && (
                 <Button kind="ghost" className="w-full" onClick={forget}>

@@ -5,6 +5,9 @@ import { TITLE_MAX, cleanTitle } from "../../../broker/src/titles.ts";
 import { worktreeOf } from "../../../broker/src/worktree-names.ts";
 import { k, t } from "../i18n/index.ts";
 import { baseName, errorText, hostLabel, sessionTitle } from "../labels.ts";
+import { copyPinned, copyPinsFull, setCopyPinned } from "../offline.ts";
+import { PIN_MAX } from "../offlineCopy.ts";
+import { getPrefs } from "../prefs.ts";
 import { call, callFolder, patchSession, refreshSessions, toast } from "../state.ts";
 import { groupFolder } from "../worktree.ts";
 import { ArchiveWorktree } from "./sheets/Worktree.tsx";
@@ -151,6 +154,32 @@ function HideChoice({ session, onClose }: { session: Target; onClose: () => void
   );
 }
 
+// Pins a session in the phone's copy, so it stays besides the last ones opened and is saved again each time it opens.
+export function CopyChoice({ session, onClose }: { session: Pick<SessionSummary, "id" | "title"> & { cwd?: string }; onClose: () => void }) {
+  const on = copyPinned(session.id);
+  const off = !getPrefs().keepCopies;
+  const full = !on && copyPinsFull();
+  return (
+    <Choice
+      label={on ? t("오프라인 저장 끄기") : t("오프라인 저장 켜기")}
+      hint={
+        off
+          ? t("설정 > 계정과 보안에서 대화를 휴대폰에 저장하도록 켜면 쓸 수 있습니다")
+          : full
+            ? t("{n}개까지 켤 수 있습니다. 설정의 오프라인 저장 목록에서 고정을 푸세요", { n: PIN_MAX })
+            : on
+              ? t("최근에 연 대화처럼 자동 저장 개수 안에서만 남깁니다")
+              : t("열 때마다 휴대폰에 저장해, 노트북에 연결할 수 없을 때도 읽습니다")
+      }
+      disabled={off || full}
+      onClick={() => {
+        if (setCopyPinned(session, !on)) toast(on ? t("오프라인 저장을 껐습니다") : t("오프라인 저장을 켰습니다 · 열 때마다 휴대폰에 저장합니다"));
+        onClose();
+      }}
+    />
+  );
+}
+
 // What a long press on a folder of the home list opens.
 export function FolderActions({ folder, hidden, muted, onClose }: { folder: string; hidden: boolean; muted: boolean; onClose: () => void }) {
   return (
@@ -263,6 +292,7 @@ export function SessionActions({ session, step: first, onClose }: { session: Tar
         />
         <MuteChoice session={session} onClose={onClose} />
         <HideChoice session={session} onClose={onClose} />
+        <CopyChoice session={session} onClose={onClose} />
       </Sheet>
     );
   }
