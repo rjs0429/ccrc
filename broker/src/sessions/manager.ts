@@ -64,6 +64,7 @@ import { inboxInfo, inboxLine, inboxToken, inboundSetting, lastPermissionMode, p
 import { liveProcesses, type LiveProcess } from "./live.ts";
 import { fastEnded, modelCaps } from "./model-caps.ts";
 import type { TurnEnd } from "./outcome.ts";
+import { OutsideWaits, type OutsideWaitInfo } from "./outside.ts";
 import { historyFind, historyPage, snapshotPart } from "./pages.ts";
 import { paced } from "./paced.ts";
 import { lastCache } from "./prompt-cache.ts";
@@ -218,8 +219,9 @@ const probeDir = (cwd: string): string => (isFolder(cwd) ? cwd : paths.home);
 // "attached" / "detached" (sessionId) when a session gains or loses a process the broker can drive;
 // "turn_end" (sessionId, TurnEnd) when a turn of one ends, and "seen" (sessionId) when the remote user opens one;
 // "copy_started" (sessionId, holder) when a copy VS Code opened while another process held the session takes its first
-// message. A wrapper that says it can ("claude_push") hears whether Claude's notifications reach a device, and whether
-// the remote user has its session in front of them.
+// message; "outside_wait" (sessionId, OutsideWaitInfo or nothing) once watchOutside() runs, when a session open in
+// another program starts, or stops, waiting for an answer there. A wrapper that says it can ("claude_push") hears
+// whether Claude's notifications reach a device, and whether the remote user has its session in front of them.
 export class SessionManager extends EventEmitter {
   models: ModelOption[] = loadModels();
   private modelsAsked?: Promise<void>;
@@ -249,6 +251,10 @@ export class SessionManager extends EventEmitter {
   private vscodeArchive = new VscodeArchive(path.join(paths.stateDir, "vscode-unarchived.json"), () => path.join(paths.vscodeUserDir, "User", "globalStorage", "state.vscdb"));
   private unread = new UnreadStore(path.join(paths.stateDir, "unread.json"));
   private muted = new ArchiveStore(path.join(paths.stateDir, "muted.json"));
+  private outside = new OutsideWaits(
+    (sessionId) => this.isControlled(sessionId),
+    (sessionId, wait) => this.outsideChanged(sessionId, wait),
+  );
   private claudePush = false;
   private watched: string | null = null;
   // Wrappers that can hear of Claude's notifications, with what each was last told.
@@ -353,9 +359,26 @@ export class SessionManager extends EventEmitter {
     return this.muted.has(sessionId);
   }
 
-  // Sessions with a request waiting for an answer.
+  // Sessions with a request waiting for an answer, here or, for one open in another program, there.
   waitingSessions(): string[] {
-    return [...this.owned.values(), ...this.wrapped.values()].filter((s) => s.pending.size > 0).map((s) => s.id);
+    const asking = [...this.owned.values(), ...this.wrapped.values()].filter((s) => s.pending.size > 0).map((s) => s.id);
+    return [...asking, ...this.outside.now().keys()];
+  }
+
+  watchOutside(): void {
+    this.outside.start();
+  }
+
+  // fresh: as the registry files say now, not as last read.
+  outsideWait(sessionId: string, fresh = false): OutsideWaitInfo | undefined {
+    return this.outside.now(fresh).get(sessionId);
+  }
+
+  // The list, the app icon's number and the conversation on the phone follow a wait that starts or ends.
+  private outsideChanged(sessionId: string, wait?: OutsideWaitInfo): void {
+    this.emit("outside_wait", sessionId, wait);
+    this.emit("changed");
+    if (sessionId === this.viewed) void this.restate(sessionId).catch(() => {});
   }
 
   private async infos(): Promise<SDKSessionInfo[]> {
@@ -438,6 +461,7 @@ export class SessionManager extends EventEmitter {
         state: l ? "live" : "inactive",
         host: l?.host,
         liveStatus: l?.status,
+        ...(l?.waitingFor ? { waitingFor: l.waitingFor } : {}),
         busy: l?.status === "busy",
         ...(l && inboxOf(l) ? { inbox: true } : {}),
         ...(!l && info.cwd && missing(info.sessionId, info.cwd) ? { folderMissing: true } : {}),
@@ -576,6 +600,7 @@ export class SessionManager extends EventEmitter {
       state: l ? "live" : "inactive",
       host: l?.host,
       busy: l?.status === "busy",
+      ...(l?.waitingFor ? { waitingFor: l.waitingFor } : {}),
       ...(inbox ? { inbox } : {}),
       ...(ended ? { closedReason: ended.reason } : {}),
       ...(context ? { context } : {}),
@@ -1505,6 +1530,7 @@ export class SessionManager extends EventEmitter {
 
   async closeAll(): Promise<void> {
     clearInterval(this.sweeper);
+    this.outside.stop();
     for (const id of [...this.left.keys()]) this.cancelLeft(id);
     await Promise.all([...this.owned.values()].map((s) => s.close("shutdown")));
   }
@@ -1876,9 +1902,11 @@ export class SessionManager extends EventEmitter {
       if (!isFolder(s.cwd)) void this.restate(s.id).catch(() => {});
       this.emit("changed");
       this.emit("detached", s.id);
+      this.outside.soon();
     });
     this.catalog = undefined;
     this.emit("changed");
+    this.outside.soon();
   }
 }
 

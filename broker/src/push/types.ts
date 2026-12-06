@@ -47,7 +47,8 @@ export interface PushBadge extends PushAttention {
   badge: number;
 }
 
-// GET /api/push/recent: the request one device was notified of lately that still waits for an answer.
+// GET /api/push/recent: the request one device was notified of lately that still waits for an answer, or the session
+// whose wait in another program it was notified of ("outside …" in place of a request's id).
 export interface PushRecent {
   request?: { sessionId: string; requestId: string };
 }

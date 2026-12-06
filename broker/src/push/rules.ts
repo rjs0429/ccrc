@@ -5,6 +5,7 @@ import type { Lang } from "../lang.ts";
 import type { DisplayItem, LiveState, PendingRequest, ServerMsg } from "../protocol.ts";
 import type { SessionManager } from "../sessions/manager.ts";
 import type { TurnEnd } from "../sessions/outcome.ts";
+import type { OutsideWaitInfo } from "../sessions/outside.ts";
 import { HOLD_TEXT, holderKind } from "../wrapper/hold.ts";
 import { sessionTag, settled } from "./attention.ts";
 import type { Subscription } from "./subscriptions.ts";
@@ -62,6 +63,9 @@ export type ClaudeNotice = "sent" | "watching" | "off";
 
 const record = (v: unknown): Record<string, unknown> => (v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 
+// What a notification of a wait in another program goes by in place of a request's id, for the app to find its session.
+const outsideId = (wait?: OutsideWaitInfo) => (wait ? `outside ${wait.key}` : undefined);
+
 export interface NotifierDeps {
   subscriptions: () => Subscription[];
   deliver: (sub: Subscription, payload: PushPayload, urgency: Urgency) => void;
@@ -76,7 +80,8 @@ export interface NotifierDeps {
 // user being away; others are counted on the next turn end's notice. A notification Claude asks for goes out at once
 // and stands in for the notice that its turn finished. A turn the remote user waits for, and any notice told, leaves
 // the session unread until it is opened. A copy VS Code opened beside the process that kept a session is told of once,
-// at its first message. A muted session's turn ends, files and notifications from Claude are not told.
+// at its first message. A muted session's turn ends, files and notifications from Claude are not told. A session open in
+// another program that waits for an answer there is told as a request is, muted or not.
 export class Notifier {
   private manager: SessionManager;
   private hub: Hub;
@@ -114,6 +119,7 @@ export class Notifier {
   };
   private notice = (sessionId: string, toolUseId: string, message: string) => this.claudeCall(sessionId, toolUseId, message);
   private copied = (sessionId: string, holder: string) => void this.onCopy(sessionId, holder).catch((e) => this.fail(e));
+  private outside = (sessionId: string, wait?: OutsideWaitInfo) => void this.onOutside(sessionId, wait).catch((e) => this.fail(e));
 
   constructor(manager: SessionManager, hub: Hub, deps: NotifierDeps) {
     this.manager = manager;
@@ -124,6 +130,7 @@ export class Notifier {
     manager.on("turn_end", this.ended);
     manager.on("seen", this.seen);
     manager.on("copy_started", this.copied);
+    manager.on("outside_wait", this.outside);
     manager.claudeNotice = this.notice;
   }
 
@@ -132,6 +139,7 @@ export class Notifier {
     this.manager.off("turn_end", this.ended);
     this.manager.off("seen", this.seen);
     this.manager.off("copy_started", this.copied);
+    this.manager.off("outside_wait", this.outside);
     if (this.manager.claudeNotice === this.notice) this.manager.claudeNotice = undefined;
     for (const key of [...this.timers.keys()]) this.cancel(key);
   }
@@ -159,11 +167,13 @@ export class Notifier {
     return { ...payload, data: { ...payload.data, at: attention.at }, badge, attention };
   }
 
-  // The request the device's last notification was about, while that is recent and the request still waits.
+  // The request the device's last notification was about, or the wait in another program, while that is recent and
+  // still waits.
   recent(endpoint: string): { sessionId: string; requestId: string } | undefined {
     const l = this.last.get(endpoint);
-    if (!l?.requestId || Date.now() - l.at > this.d.timing.recentMs || !this.manager.pendingRequest(l.sessionId, l.requestId)) return undefined;
-    return { sessionId: l.sessionId, requestId: l.requestId };
+    if (!l?.requestId || Date.now() - l.at > this.d.timing.recentMs) return undefined;
+    const waits = l.requestId.startsWith("outside ") ? l.requestId === outsideId(this.manager.outsideWait(l.sessionId)) : this.manager.pendingRequest(l.sessionId, l.requestId);
+    return waits ? { sessionId: l.sessionId, requestId: l.requestId } : undefined;
   }
 
   private deliver(sub: Subscription, sessionId: string, payload: PushPayload, urgency: Urgency, requestId?: string): void {
@@ -303,6 +313,34 @@ export class Notifier {
       const wait = attached && !phoneOnly ? sub.prefs.vscodeDelaySec * this.d.timing.secondMs : this.d.timing.ownedMs;
       this.arm(key, wait, () => notify(sub.endpoint));
     }
+  }
+
+  // A session open in another program waits there the device's delay, as the user may be at its screen; one in the
+  // background, whose screen nobody may have open, goes almost at once. Each wait is told once, or once the user looks
+  // away from the session; it is dropped when the session stops waiting.
+  private async onOutside(sessionId: string, wait?: OutsideWaitInfo): Promise<void> {
+    const key = `${sessionId} outside`;
+    this.cancel(key);
+    if (!wait || !this.d.subscriptions().length) return;
+    const timers = new Set<NodeJS.Timeout>();
+    this.timers.set(key, timers);
+    const { title } = await this.describe(sessionId);
+    if (this.timers.get(key) !== timers) return;
+    const notify = (endpoint: string) => {
+      if (this.manager.outsideWait(sessionId, true)?.key !== wait.key) return;
+      if (this.hub.isWatching(sessionId)) return this.arm(key, this.d.timing.recheckMs, () => notify(endpoint));
+      const sub = this.d.subscriptions().find((s) => s.endpoint === endpoint);
+      if (sub) this.deliver(sub, sessionId, this.outsidePayload(sessionId, wait, title, sub.prefs.lang), "high", outsideId(wait));
+    };
+    for (const sub of this.d.subscriptions()) this.arm(key, wait.background ? this.d.timing.ownedMs : sub.prefs.vscodeDelaySec * this.d.timing.secondMs, () => notify(sub.endpoint));
+  }
+
+  // Where to answer, and what the session waits for as far as Claude Code's words for it tell.
+  private outsidePayload(sessionId: string, wait: OutsideWaitInfo, title: string, lang: Lang): PushPayload {
+    const words = PUSH_TEXT[lang];
+    const where = wait.background ? words.answerIn.background : wait.host === "Terminal" ? words.answerIn.terminal : wait.host === "VS Code" ? words.answerIn.vscode : words.answerIn.other;
+    const what = wait.what === "permission" ? words.request.permission : wait.what === "input" ? words.request.elicitation : wait.what === "dialog" ? words.request.dialog : words.waiting;
+    return { title, body: `${where} · ${what}`, tag: sessionTag(sessionId, "outside"), data: { url: `/#/s/${sessionId}` } };
   }
 
   // A new turn makes the last one's end old news. A process that ends takes the notice of its finished turn with it,

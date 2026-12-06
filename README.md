@@ -202,9 +202,9 @@ login screen follows it too. Notifications to the phone, conversations exported 
 sessions open elsewhere go by are in the same language.
 
 iOS sometimes opens the app from a notification without going where it points. When the app comes to the front
-within two minutes of a notification about a request that still waits for an answer and no notification's tap reaches
-it, it goes to that request itself, once per request (not from a new session's draft). A tap that does reach the app
-decides where it goes.
+within two minutes of a notification about a request that still waits for an answer (or a session open elsewhere that
+still waits there) and no notification's tap reaches it, it goes to that request itself, once per request (not from a
+new session's draft). A tap that does reach the app decides where it goes.
 
 A notification stays only while the app icon still counts its session: the end of a turn, Claude's notification, files
 sent and a copy's first message until the session is read (opened on the phone, or written to in VS Code), a request
@@ -217,6 +217,16 @@ tries again once that has passed, while it is in front.
 
 A session's own notifications can be turned off (a long press on it in the list, or More in its conversation's menu).
 Requests that wait for an answer, and a copy's first message, are still told.
+
+A session open elsewhere that ccrc does not drive (`claude` in a terminal, a background session, a VS Code tab without
+the wrapper) is told when it waits for an answer there: Claude Code writes what it waits for (a permission prompt, a
+question or another request) into the file it keeps for the session in its `sessions` folder. A menu open there, such as
+`/model`, is not told: Claude Code writes it as it writes a dialog that pauses a turn (such as the choices at a usage
+limit), so neither is. The phone can't answer it; the notification says where to (the terminal, `claude agents` for a
+background session, VS Code). A terminal or VS Code session first waits as long as the phone's VS Code session
+notifications setting says, as you may be at its screen; a background session is told at once. Muted sessions are told
+too. The app icon counts the session while it waits. Claude Code does not document these fields, so a version that
+writes them differently sends no such notification.
 
 Android with Chrome should work the same way, but has not been tested.
 
@@ -291,6 +301,8 @@ later give each such session an inbox socket for messages from your other sessio
   settings tell.
 - Attachments, model and mode changes, stopping a turn and answering its prompts stay with the program that runs it.
   A session whose registry names another inbox format than ccrc knows (`peerProtocol` 1) stays view-only.
+- While such a session waits for an answer there (a permission prompt, a question or another request), the list shows it
+  as needing input, and its conversation ends with a card that says what it waits for and where to answer it.
 
 ## Update and roll back
 

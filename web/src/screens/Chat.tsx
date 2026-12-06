@@ -8,7 +8,7 @@ import { Composer } from "../components/Composer.tsx";
 import { reattach } from "../components/composer/attachments.ts";
 import { afterKeyboard } from "../components/composer/picker.ts";
 import { commandSheet } from "../components/commandSheets.ts";
-import { PendingCard } from "../components/Pending.tsx";
+import { OutsideWaitCard, PendingCard } from "../components/Pending.tsx";
 import { Pull } from "../components/Pull.tsx";
 import { ArchivedBadge, MuteChoice, SessionActions, renameBlocked, setArchived, setUnread } from "../components/SessionActions.tsx";
 import { TodoPanel } from "../components/TodoPanel.tsx";
@@ -38,7 +38,7 @@ import { FileLinks, FileRoots } from "../components/fileLinks.ts";
 import { dayLines, streamLine } from "../components/stamps.ts";
 import { selectedIn } from "../components/streamSelection.ts";
 import type { FileTarget } from "../components/viewer/FileViewer.tsx";
-import { brokerSessionsBlocked, closedText, errorText, hostLabel, inboxNotes, sessionTitle, shortPath } from "../labels.ts";
+import { brokerSessionsBlocked, closedText, errorText, hostLabel, inboxNotes, needsAnswer, sessionTitle, shortPath } from "../labels.ts";
 import { api } from "../api.ts";
 import { nameLayer, nav, renameLayer, useLayerState, useReviver } from "../nav.ts";
 import { call, composerInsert, dropParked, fieldHidden, focusDone, getState, joinParked, listMoved, loadMore, onReading, openAt, openSettingsFrom, parkedFor, refreshChat, requestShown, send, sendMessage, toast, useApp, type ListMoved } from "../state.ts";
@@ -230,7 +230,7 @@ export function Chat({ sessionId }: { sessionId: string }) {
   const summary = useApp((s) => s.sessions?.find((x) => x.id === sessionId));
   const models = useApp((s) => s.options?.models ?? NO_MODELS);
   const brokerOff = brokerSessionsBlocked(useApp((s) => s.options?.brokerSessions));
-  const othersWaiting = useApp((s) => (s.sessions ?? []).some((x) => x.id !== sessionId && x.pendingCount));
+  const othersWaiting = useApp((s) => (s.sessions ?? []).some((x) => x.id !== sessionId && needsAnswer(x)));
   // The ⋯ menu decides as it opens whether it offers 이번 턴 중지 and keeps that row while open, enabled while a turn
   // runs, so a turn starting or ending moves none of its rows.
   // more: it shows the rows used less often instead, in the same sheet, with a way back.
@@ -1082,6 +1082,7 @@ export function Chat({ sessionId }: { sessionId: string }) {
   const controllable = kind === "owned" || kind === "attached";
   // Open in another program that takes text from here as a message from another session.
   const peer = kind === "live" && Boolean(st ? st.inbox : summary?.inbox);
+  const outside = kind === "live" ? (st ? st.waitingFor : summary?.waitingFor) : undefined;
   const conn = useApp((s) => s.conn);
   const deferred = kind === "inactive";
   const folderMissing = deferred && Boolean(st ? st.folderMissing : summary?.folderMissing);
@@ -1734,6 +1735,7 @@ export function Chat({ sessionId }: { sessionId: string }) {
                     />
                   </div>
                 ))}
+                {chat?.loaded && outside && <OutsideWaitCard wait={outside} host={st?.host ?? summary?.host} />}
                 {chat?.loaded && archived && (
                   <div className="flex items-center gap-3 rounded-xl bg-surface-2 px-3 py-2.5 text-sm text-muted" data-archived-note>
                     <p className="min-w-0 flex-1 break-keep text-balance">
