@@ -227,13 +227,23 @@ export function flushContact(): void {
   writeLogin();
 }
 
+// Pins go with the login written down beside them: without it they are dropped.
 function loadPins(): CopyPin[] {
   try {
-    return readPins(localStorage.getItem(PINS_KEY));
-  } catch {
-    return [];
-  }
+    if (readLogin()) return readPins(localStorage.getItem(PINS_KEY));
+    localStorage.removeItem(PINS_KEY);
+  } catch {}
+  return [];
 }
+
+// Another tab of this browser pinned or unpinned a conversation, or dropped the copy.
+window.addEventListener("storage", (e) => {
+  if (e.key !== PINS_KEY && e.key !== null && !(e.key === LOGIN_KEY && e.newValue === null)) return;
+  pins = loadPins();
+  lastKept = undefined;
+  held = undefined;
+  changed();
+});
 
 function savePins(next: CopyPin[]): void {
   pins = next;
@@ -314,6 +324,7 @@ export function trimCopies(): Promise<void> {
 export function setCopyPinned(session: { id: string; title?: string; cwd?: string }, on: boolean): boolean {
   if (on === copyPinned(session.id)) return true;
   if (on && copyPinsFull()) return false;
+  if (on) writeLogin();
   savePins(on ? [{ sessionId: session.id, title: session.title ?? "", cwd: session.cwd ?? "", at: Date.now() }, ...pins] : pins.filter((p) => p.sessionId !== session.id));
   lastKept = undefined;
   changed();
