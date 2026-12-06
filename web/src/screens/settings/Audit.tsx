@@ -3,7 +3,7 @@ import type { AuditEntry, AuditPage } from "../../../../broker/src/admin-protoco
 import { request } from "../../api.ts";
 import { Skeleton, SkeletonBlock, SkeletonRows, Spinner } from "../../components/ui.tsx";
 import { k, kc, t, tc, type Placed } from "../../i18n/index.ts";
-import { EFFORT_LABEL, MODE_LABEL, baseName } from "../../labels.ts";
+import { EFFORT_LABEL, MODE_LABEL, baseName, shortPath } from "../../labels.ts";
 import { placeLabel } from "../../worktree.ts";
 import { SectionTitle, dateTime, showError } from "./common.tsx";
 
@@ -58,6 +58,22 @@ const EVENT_LABEL: Record<string, string | Placed> = {
   passkey_failed: k("패스키 확인 실패"),
   passkey_removed: k("패스키 지움"),
   passkey_reset: k("패스키 모두 지움"),
+  file_root_added: k("파일 열 폴더 넣음"),
+  file_root_removed: k("파일 열 폴더 뺌"),
+  file_root_refused: k("파일 열 폴더 거절"),
+};
+
+// Why a folder was not added (file_root_refused).
+const ROOT_REFUSAL: Record<string, string> = {
+  relative: k("절대 경로가 아님"),
+  root: k("홈 폴더를 담음"),
+  home: k("홈 폴더를 담음"),
+  holds_home: k("홈 폴더를 담음"),
+  claude: k("Claude Code 폴더"),
+  ccrc: k("ccrc 폴더"),
+  secret: k("비밀 폴더"),
+  missing: k("없는 폴더"),
+  not_folder: k("폴더가 아님"),
 };
 
 const CALL_LABEL: Record<string, string | Placed> = {
@@ -225,6 +241,13 @@ function detail(e: AuditEntry): string {
       return [e.via === "claude" ? t("Claude Code가 읽음") : t("ccrc가 읽음"), typeof e.files === "number" ? t("파일 {n}개", { n: e.files }) : ""].filter(Boolean).join(" · ");
     case "side_question":
       return typeof e.thread === "number" ? t("이어서 묻기 · 앞선 질문 {n}개", { n: e.thread }) : "";
+    case "file_root_added":
+    case "file_root_removed":
+      return typeof e.path === "string" ? shortPath(e.path) : "";
+    case "file_root_refused":
+      return [typeof e.path === "string" ? shortPath(e.path) : "", named(e.reason, ROOT_REFUSAL)].filter(Boolean).join(" · ");
+    case "passkey_verified":
+      return e.step === "step_up" ? t("하기 전에 다시 확인") : "";
     default:
       return "";
   }

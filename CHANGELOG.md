@@ -36,7 +36,8 @@ your version and the new one, and the lines under "Breaking" separately.
   one first. Removing asks for nothing. A folder that is not there or not a folder, `/`, the home folder or one
   holding it, Claude Code's folder, ccrc's config, state or data folder (in one or holding one) or a secret folder is
   refused, as written and as the folder it really is, and the reason shows under the entry line. The change goes into
-  `config.json`, the other keys as they are; additions, removals and refusals go to the audit log.
+  `config.json`, the other keys as they are; additions, removals and refusals go to the audit log. A file the viewer
+  refuses for lying outside these folders offers to add its folder, and opens once it is added.
 
 ### Changed
 

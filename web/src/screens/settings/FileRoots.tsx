@@ -1,31 +1,214 @@
-import { Icon } from "../../components/ui.tsx";
-import { t } from "../../i18n/index.ts";
-import { shortPath } from "../../labels.ts";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { api, ApiError, type FileRootList, type FileRootView } from "../../api.ts";
+import { useStepUp } from "../../components/StepUp.tsx";
+import { Button, Icon, Skeleton, SkeletonRows, Spinner } from "../../components/ui.tsx";
+import { k, t } from "../../i18n/index.ts";
+import { baseName, shortPath } from "../../labels.ts";
+import { nav } from "../../nav.ts";
 import { useApp } from "../../state.ts";
-import { ListEmpty, SectionTitle } from "./common.tsx";
+import { groupFolder } from "../../worktree.ts";
+import { ListEmpty, ListRow, SectionTitle, showError } from "./common.tsx";
 
-// The folders the laptop's fileRoots lets every session's viewer open, as read only: they are set on the laptop.
-export function FileRootsSection() {
+// Why the broker refuses a folder, said under the entry line.
+const REFUSED: Record<string, string> = {
+  relative: k("/로 시작하는 절대 경로나 ~/로 적어 주세요"),
+  root: k("/ 전체는 넣을 수 없습니다"),
+  home: k("홈 폴더 전체는 넣을 수 없습니다"),
+  holds_home: k("홈 폴더를 담은 폴더는 넣을 수 없습니다"),
+  claude: k("Claude Code 폴더와 그 안, 그것을 담은 폴더는 넣을 수 없습니다"),
+  ccrc: k("ccrc의 설정·상태·데이터 폴더와 그 안, 그것을 담은 폴더는 넣을 수 없습니다"),
+  secret: k("비밀 파일을 두는 폴더는 넣을 수 없습니다"),
+  missing: k("노트북에 그런 폴더가 없습니다"),
+  not_folder: k("폴더가 아닙니다"),
+  already: k("이미 목록에 있습니다"),
+};
+
+// Why the broker leaves out an entry config.json holds, said in its row.
+const UNUSED: Record<string, string> = {
+  relative: k("절대 경로가 아님"),
+  root: k("홈 폴더를 담음"),
+  home: k("홈 폴더를 담음"),
+  holds_home: k("홈 폴더를 담음"),
+  claude: k("Claude Code 폴더"),
+  ccrc: k("ccrc 폴더"),
+  secret: k("비밀 폴더"),
+};
+
+const FAILURE: Record<string, string> = {
+  config_unreadable: k("노트북의 ccrc 설정 파일을 읽지 못해 바꾸지 않았습니다. 노트북에서 config.json을 확인하세요"),
+  config_unwritable: k("노트북의 ccrc 설정 파일에 쓰지 못했습니다"),
+};
+
+const SUGGESTED = 4;
+
+const typedAbsolute = (s: string) => s === "~" || s.startsWith("/") || s.startsWith("~/");
+
+// A folder the file viewer could not open, for the entry line of the settings it opens.
+let proposed: string | undefined;
+
+export function proposeFileRoot(folder: string): void {
+  proposed = folder;
+  nav.open({ name: "settings", page: "account" });
+}
+
+// The folders every session's file viewer opens besides the session's own, as config.json holds them. Adding one from
+// a remote device asks for a recent passkey (useStepUp); removing never does.
+export function FileRootsSection({ again = 0 }: { again?: number }) {
+  const [list, setList] = useState<FileRootList>();
+  // A folder goes into the line as the laptop names it: ~ is the laptop's home, which shortPath only guesses at.
+  const [text, setText] = useState(() => {
+    const p = proposed;
+    proposed = undefined;
+    return p ?? "";
+  });
+  const [refused, setRefused] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const stepUp = useStepUp();
+  const section = useRef<HTMLElement>(null);
   const roots = useApp((s) => s.options?.fileRoots);
-  if (roots === undefined) return null;
+  const sessions = useApp((s) => s.sessions);
+
+  useEffect(() => {
+    let live = true;
+    api.fileRoots().then(
+      (r) => live && setList(r),
+      (e: unknown) => live && showError(e),
+    );
+    return () => {
+      live = false;
+    };
+  }, [again, roots]);
+
+  useEffect(() => {
+    if (text) section.current?.scrollIntoView({ block: "center" });
+  }, []);
+
+  const listed = new Set(list?.roots.map((r) => r.path));
+  const suggestions = useMemo(
+    () =>
+      [...new Set([...(sessions ?? [])].sort((a, b) => b.lastModified - a.lastModified).map((s) => groupFolder(s.cwd)))]
+        .filter((f) => f && !listed.has(f))
+        .slice(0, SUGGESTED),
+    [sessions, list],
+  );
+
+  const add = async () => {
+    const entry = text.trim();
+    if (!entry || busy) return;
+    if (!typedAbsolute(entry)) return setRefused("relative");
+    setBusy(true);
+    setRefused(undefined);
+    try {
+      const r = await stepUp.run(() => api.changeFileRoots({ add: entry }));
+      if (r) {
+        setList(r);
+        setText("");
+      }
+    } catch (e) {
+      if (e instanceof ApiError && e.body.error === "refused") setRefused(String(e.body.reason));
+      else showError(e, FAILURE);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const remove = async (r: FileRootView) => {
+    try {
+      setList(await api.changeFileRoots({ remove: r.entry }));
+    } catch (e) {
+      if (e instanceof ApiError && e.body.error === "not_listed") setList(await api.fileRoots().catch(() => list));
+      else showError(e, FAILURE);
+    }
+  };
+
+  const detail = (r: FileRootView) => {
+    const where = shortPath(r.path ?? r.entry);
+    return r.unused ? t("쓰지 않음 · {why} · {where}", { why: Object.hasOwn(UNUSED, r.unused) ? t(UNUSED[r.unused]) : r.unused, where }) : where;
+  };
+
   return (
-    <section className="space-y-2" data-file-roots>
+    <section ref={section} className="space-y-2" data-file-roots>
       <SectionTitle>{t("파일을 열 수 있는 폴더")}</SectionTitle>
       <div className="rounded-xl bg-surface">
-        {roots.length ? (
-          roots.map((r) => (
-            <div key={r} className="flex items-center gap-3 border-b border-line px-3.5 py-3 last:border-0" data-file-root={r}>
-              <Icon.folder className="size-4 shrink-0 text-muted" />
-              <span className="min-w-0 flex-1 font-mono text-[13px] break-all">{shortPath(r)}</span>
-            </div>
+        {!list ? (
+          <Skeleton>
+            <SkeletonRows count={1} row="flex items-center gap-3 px-3.5 py-2.5" />
+          </Skeleton>
+        ) : list.roots.length ? (
+          list.roots.map((r) => (
+            <ListRow
+              key={r.entry}
+              data-file-root={r.path ?? r.entry}
+              lead={<Icon.folder className="size-5 shrink-0 text-muted" />}
+              title={baseName(r.path ?? r.entry)}
+              detail={detail(r)}
+              action={t("빼기")}
+              onAction={() => void remove(r)}
+            />
           ))
         ) : (
           <ListEmpty>{t("더한 폴더가 없습니다")}</ListEmpty>
         )}
       </div>
+      <form
+        className="flex gap-2"
+        data-file-root-add
+        onSubmit={(e) => {
+          e.preventDefault();
+          void add();
+        }}
+      >
+        <input
+          value={text}
+          onChange={(e) => {
+            setText(e.target.value);
+            setRefused(undefined);
+          }}
+          placeholder="~/work/outputs"
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
+          enterKeyHint="done"
+          aria-label={t("넣을 폴더 경로")}
+          aria-invalid={Boolean(refused)}
+          aria-describedby={refused ? "file-root-refused" : undefined}
+          className={`min-w-0 flex-1 rounded-xl border bg-surface px-3 py-2.5 font-mono text-[16px] outline-none ${refused ? "border-danger" : "border-line focus:border-accent"}`}
+        />
+        <Button kind="primary" disabled={busy || !text.trim()}>
+          {busy ? <Spinner className="size-4" /> : t("넣기")}
+        </Button>
+      </form>
+      {refused && (
+        <div id="file-root-refused" className="px-1 text-xs text-danger" data-file-root-refused={refused}>
+          {Object.hasOwn(REFUSED, refused) ? t(REFUSED[refused]) : refused}
+        </div>
+      )}
+      {suggestions.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5 px-1" data-file-root-suggestions>
+          <span className="text-xs text-muted">{t("최근 세션 폴더")}</span>
+          {suggestions.map((f) => (
+            <button
+              key={f}
+              type="button"
+              onClick={() => {
+                setText(f);
+                setRefused(undefined);
+              }}
+              className="max-w-full truncate rounded-full border border-line px-3 py-1 font-mono text-[13px] text-muted"
+            >
+              {shortPath(f)}
+            </button>
+          ))}
+        </div>
+      )}
       <p className="px-1 text-xs break-keep text-pretty text-muted">
-        {t("파일 보기는 세션 폴더와 Claude Code의 추가 폴더에 더해 이 폴더들의 파일도 엽니다. 비밀 파일은 어디서든 열지 않습니다. 노트북에서 ccrc config set fileRoots 로 바꿉니다.")}
+        {list?.local || list?.stepUpMinutes === undefined
+          ? t("파일 보기는 세션 폴더와 Claude Code의 추가 폴더에 더해 이 폴더들의 파일도 엽니다. 비밀 파일은 어디서든 열지 않습니다.")
+          : t("파일 보기는 세션 폴더와 Claude Code의 추가 폴더에 더해 이 폴더들의 파일도 엽니다. 비밀 파일은 어디서든 열지 않습니다. 넣을 때는 {minutes}분 안에 패스키로 확인한 적이 없으면 다시 확인합니다.", {
+              minutes: list.stepUpMinutes,
+            })}
       </p>
+      {stepUp.sheet}
     </section>
   );
 }

@@ -4,6 +4,8 @@ import { ApiError, request } from "../../api.ts";
 import { k, t } from "../../i18n/index.ts";
 import { shortPath, sizeText } from "../../labels.ts";
 import { dismissTop, useLayer } from "../../nav.ts";
+import { proposeFileRoot } from "../../screens/settings/FileRoots.tsx";
+import { useApp } from "../../state.ts";
 import { FileImages, FileLinks } from "../fileLinks.ts";
 import { Markdown } from "../Markdown.tsx";
 import { Icon, Skeleton, SkeletonBlock, SkeletonDoc, SkeletonLine, SkeletonRows, SkeletonText, Spinner, screenRows } from "../ui.tsx";
@@ -57,14 +59,27 @@ function loadErrorText(error: string, sent: boolean): string {
   return Object.hasOwn(ERROR_TEXT, error) ? t(ERROR_TEXT[error]) : t("파일을 읽지 못했습니다.");
 }
 
-function LoadError({ error, sent = false, where }: { error: string; sent?: boolean; where: string }) {
+// folder: the folder of a refused file the link names by an absolute path, which the settings can add.
+function LoadError({ error, sent = false, where, folder }: { error: string; sent?: boolean; where: string; folder?: string }) {
   return (
     <div className="selectable m-4 rounded-xl bg-surface-2 px-3 py-3 text-sm" data-load-error={error}>
       <div className="text-danger">{loadErrorText(error, sent)}</div>
-      {error === "denied" && !sent && <div className="mt-1 text-xs text-muted">{t("세션 폴더 밖의 폴더는 노트북의 ccrc 설정 fileRoots에 넣으면 열립니다. 비밀 파일은 열지 않습니다.")}</div>}
+      {error === "denied" && !sent && (
+        <div className="mt-1 text-xs text-muted">{t("세션 폴더 밖의 폴더는 설정 > 계정과 보안의 \"파일을 열 수 있는 폴더\"에 넣으면 열립니다. 비밀 파일은 열지 않습니다.")}</div>
+      )}
       <div className="mt-1 font-mono text-xs break-all text-muted">{where}</div>
+      {error === "denied" && !sent && folder && (
+        <button onClick={() => proposeFileRoot(folder)} className="-mx-1 mt-1 min-h-11 rounded-lg px-1 text-sm font-medium text-accent" data-propose-root={folder}>
+          {t("이 폴더 넣기…")}
+        </button>
+      )}
     </div>
   );
+}
+
+function linkedFolder(href: string): string | undefined {
+  const p = href.replace(/^file:\/\//i, "").split(/[?#]/)[0];
+  return p.startsWith("/") || p.startsWith("~/") ? dirName(p) : undefined;
 }
 
 function dirName(p: string): string {
@@ -451,6 +466,13 @@ export default function FileViewer({
   // The page the frame shows when the page moved there itself, and why the frame got no page.
   const [moved, setMoved] = useState<string>();
   const [frameError, setFrameError] = useState<string>();
+  // A file refused for its folder is read again once the folders the viewer opens change.
+  const roots = useApp((s) => s.options?.fileRoots);
+  const [round, setRound] = useState(0);
+  const denied = loaded && "error" in loaded && loaded.error === "denied";
+  useEffect(() => {
+    if (denied) setRound((r) => r + 1);
+  }, [roots]);
 
   useEffect(() => {
     let live = true;
@@ -476,7 +498,7 @@ export default function FileViewer({
     return () => {
       live = false;
     };
-  }, [sessionId, current]);
+  }, [sessionId, current, round]);
 
   const view = loaded && "view" in loaded ? loaded.view : undefined;
 
@@ -681,7 +703,9 @@ export default function FileViewer({
         }
       >
         {outline && <FileOutline shape={outline.shape} />}
-        {loaded && "error" in loaded && <LoadError error={loaded.error} sent={Boolean(sent)} where={loaded.path ? shown(loaded.path, cwd) : current.href} />}
+        {loaded && "error" in loaded && (
+          <LoadError error={loaded.error} sent={Boolean(sent)} where={loaded.path ? shown(loaded.path, cwd) : current.href} folder={linkedFolder(current.href)} />
+        )}
         {view && (
           <Body
             view={view}

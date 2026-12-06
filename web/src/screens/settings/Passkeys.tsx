@@ -30,8 +30,16 @@ function failure(e: unknown): string {
 
 const when = (ms: number) => dateTime(new Date(ms).toISOString());
 
-// Registering takes two taps: the password goes first, so the second tap can call WebAuthn at once, as Safari asks.
 export function AddSheet({ onClose, onAdded }: { onClose: () => void; onAdded: () => void }) {
+  return (
+    <Sheet title={t("패스키 등록")} onClose={onClose}>
+      <AddPasskey onAdded={onAdded} />
+    </Sheet>
+  );
+}
+
+// Registering takes two taps: the password goes first, so the second tap can call WebAuthn at once, as Safari asks.
+export function AddPasskey({ onAdded }: { onAdded: () => void }) {
   const [password, setPassword] = useState("");
   const [options, setOptions] = useState<Record<string, unknown>>();
   const [error, setError] = useState<string>();
@@ -66,34 +74,32 @@ export function AddSheet({ onClose, onAdded }: { onClose: () => void; onAdded: (
   };
 
   return (
-    <Sheet title={t("패스키 등록")} onClose={onClose}>
-      <div className="space-y-3 px-1" data-passkey-add={options ? "create" : "password"}>
-        {!options ? (
-          <form
-            className="space-y-3"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void next();
-            }}
-          >
-            <p className="text-[15px]">{t("먼저 ccrc 비밀번호를 입력하세요.")}</p>
-            <input type="password" autoComplete="current-password" placeholder={t("비밀번호")} value={password} onChange={(e) => setPassword(e.target.value)} className={INPUT} />
-            {error && <div className="text-sm text-danger">{error}</div>}
-            <Button kind="primary" className="w-full" disabled={busy || !password}>
-              {busy ? t("확인 중…") : t("다음")}
-            </Button>
-          </form>
-        ) : (
-          <>
-            <p className="text-[15px]">{t("이 기기에 패스키를 만듭니다. Face ID(또는 이 기기의 암호)로 확인하세요.")}</p>
-            {error && <div className="text-sm text-danger">{error}</div>}
-            <Button kind="primary" className="w-full" disabled={busy} onClick={() => void register()}>
-              {busy ? t("등록 중…") : t("Face ID로 등록")}
-            </Button>
-          </>
-        )}
-      </div>
-    </Sheet>
+    <div className="space-y-3 px-1" data-passkey-add={options ? "create" : "password"}>
+      {!options ? (
+        <form
+          className="space-y-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void next();
+          }}
+        >
+          <p className="text-[15px]">{t("먼저 ccrc 비밀번호를 입력하세요.")}</p>
+          <input type="password" autoComplete="current-password" placeholder={t("비밀번호")} value={password} onChange={(e) => setPassword(e.target.value)} className={INPUT} />
+          {error && <div className="text-sm text-danger">{error}</div>}
+          <Button kind="primary" className="w-full" disabled={busy || !password}>
+            {busy ? t("확인 중…") : t("다음")}
+          </Button>
+        </form>
+      ) : (
+        <>
+          <p className="text-[15px]">{t("이 기기에 패스키를 만듭니다. Face ID(또는 이 기기의 암호)로 확인하세요.")}</p>
+          {error && <div className="text-sm text-danger">{error}</div>}
+          <Button kind="primary" className="w-full" disabled={busy} onClick={() => void register()}>
+            {busy ? t("등록 중…") : t("Face ID로 등록")}
+          </Button>
+        </>
+      )}
+    </div>
   );
 }
 

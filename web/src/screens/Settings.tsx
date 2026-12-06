@@ -96,7 +96,7 @@ export function Settings({ page, part }: { page?: SettingsPage; part?: SettingsP
               <PasskeySection again={round} />
               <PasswordSection />
               <CopySection key={`c${round}`} />
-              <FileRootsSection />
+              <FileRootsSection again={round} />
               <AuditSection round={round} />
             </>
           )}

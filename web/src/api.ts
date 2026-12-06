@@ -34,6 +34,19 @@ export interface PasskeyList {
 
 type WebAuthnOptions = { options: Record<string, unknown> };
 
+// A fileRoots entry as config.json holds it, the folder it names, and why the broker leaves it out when it does.
+export interface FileRootView {
+  entry: string;
+  path?: string;
+  unused?: string;
+}
+
+export interface FileRootList {
+  roots: FileRootView[];
+  stepUpMinutes?: number;
+  local: boolean;
+}
+
 export interface Options {
   models: ModelOption[];
   modes: PermissionModeName[];
@@ -155,4 +168,8 @@ export const api = {
   passkeyVerifyOptions: () => request<{ options?: Record<string, unknown>; enroll?: true }>("POST", "/api/passkeys/verify/options", {}),
   passkeyVerify: (credential: unknown) => request<{ ok: true }>("POST", "/api/passkeys/verify", { credential }),
   passkeyRemove: (id: string, password: string) => request<{ ok: true }>("POST", "/api/passkeys/remove", { id, password }),
+  stepUpOptions: () => request<{ fresh?: true; options?: Record<string, unknown>; enroll?: true }>("POST", "/api/passkeys/step-up/options", {}),
+  stepUp: (credential: unknown) => request<{ ok: true }>("POST", "/api/passkeys/step-up", { credential }),
+  fileRoots: () => request<FileRootList>("GET", "/api/file-roots"),
+  changeFileRoots: (change: { add: string } | { remove: string }) => request<FileRootList>("POST", "/api/file-roots", change),
 };

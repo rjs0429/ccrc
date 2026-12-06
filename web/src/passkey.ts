@@ -1,9 +1,13 @@
+import { ApiError } from "./api.ts";
 import { t } from "./i18n/index.ts";
 
 // Passkeys through the browser's WebAuthn API. The broker sends the options with binary fields base64url and checks
 // everything that comes back; navigator.credentials is called straight from a tap, as Safari asks.
 
 type Options = Record<string, unknown>;
+
+// The broker's challenge is good for five minutes; one older than this is asked for again before the tap.
+export const OPTIONS_MS = 4 * 60_000;
 
 function bytes(v: unknown): ArrayBuffer {
   const s = String(v).replace(/-/g, "+").replace(/_/g, "/");
@@ -75,6 +79,23 @@ export async function assertPasskey(options: Options): Promise<Record<string, un
       ...(r.userHandle ? { userHandle: text(r.userHandle) } : {}),
     },
   };
+}
+
+// What went wrong confirming with a passkey, as a sentence: the broker's answer, or the browser's error.
+export function confirmFailure(e: unknown): string {
+  if (!(e instanceof ApiError)) return passkeyError(e);
+  switch (e.body.error) {
+    case "none_here":
+      return t("이 주소로 등록된 패스키가 없습니다. 패스키를 등록한 주소로 여세요.");
+    case "challenge_expired":
+      return t("확인 시간이 지났습니다. 다시 시도하세요.");
+    case "passkey_invalid":
+      return t("패스키로 확인하지 못했습니다. 다시 시도하세요.");
+    case "insecure_origin":
+      return t("이 주소에서는 패스키를 쓸 수 없습니다. tailnet HTTPS 주소로 여세요.");
+    default:
+      return e.message;
+  }
 }
 
 // What went wrong, as a sentence, for a WebAuthn error or the broker's answer to one.
