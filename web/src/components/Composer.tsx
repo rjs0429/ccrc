@@ -413,8 +413,20 @@ export function Composer({
   }, [shownField]);
 
   // Under an outline the composer keeps at least the height of the form it first took, its contents at its foot, while
-  // the options and the session's state may still turn it into another form.
+  // the options and the session's state may still turn it into another form; once the window's width changes, the
+  // form it then has.
   const [held, setHeld] = useState<{ field?: string; px: number }>();
+  useEffect(() => {
+    if (!outline) return;
+    let width = window.innerWidth;
+    const turned = () => {
+      if (window.innerWidth === width) return;
+      width = window.innerWidth;
+      flushSync(() => setHeld(undefined));
+    };
+    window.addEventListener("resize", turned);
+    return () => window.removeEventListener("resize", turned);
+  }, [outline]);
   useLayoutEffect(() => {
     const bar = barRef.current;
     if (!outline || !bar) {
