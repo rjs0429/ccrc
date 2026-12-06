@@ -32,6 +32,8 @@ storage or API, reading outside its own folder (or beyond itself when that folde
 lies in or holds Claude Code's folder or one of ccrc's) or opening a window, switching a session to
 `bypassPermissions` remotely, or another local user reaching the wrapper socket. A page sending out what it can read in its own folder
 (through WebRTC, or a web link it fills in that you tap) is a known limit, described under "HTML pages" in the README.
+The recent passkey guards only the phone's settings API: with the same login, a Claude session told to run
+`ccrc config set` (or to edit `config.json`) changes `fileRoots` without one, as it can change any file you can.
 
 Out of scope: Claude Code, the Claude Agent SDK and the VS Code extension (report those to Anthropic, see
 <https://code.claude.com/docs/en/legal-and-compliance>), Tailscale, and attacks that need someone who is already
