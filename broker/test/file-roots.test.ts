@@ -194,9 +194,9 @@ async function setup() {
   const dir = tempDir();
   const passkeys = new Passkeys(path.join(dir, "passkeys.json"), 18);
   const auditFile = path.join(dir, "audit.jsonl");
-  const state = { entries: ["/opt/laptop-set"], changes: 0 };
+  const state = { entries: ["/opt/laptop-set"], changes: 0, sessions: [] as { cwd: string }[] };
   const manager = {
-    list: async () => [],
+    list: async () => state.sessions,
     folders: async () => [],
     modelList: async () => [],
     brokerSessions: () => ({ mode: "off", ready: false }),
@@ -256,7 +256,7 @@ test("a phone adds a folder only after a recent passkey, removes one at once, an
   t.leases.current()!.verifiedAt = Date.now() - 16 * 60_000;
 
   const listed = (await t.app.inject({ method: "GET", url: "/api/file-roots", headers: ph })).json();
-  assert.deepEqual(listed, { roots: [{ entry: "/opt/laptop-set", path: "/opt/laptop-set" }], stepUpMinutes: 15, local: false });
+  assert.deepEqual(listed, { roots: [{ entry: "/opt/laptop-set", path: "/opt/laptop-set", missing: true }], suggested: [], stepUpMinutes: 15, local: false });
 
   const out = path.join(HOME, "work/out");
   const refused = await t.post(ph, { add: "~/work/out" });
@@ -278,7 +278,7 @@ test("a phone adds a folder only after a recent passkey, removes one at once, an
   const added = await t.post(ph, { add: "~/work/out/" });
   assert.equal(added.statusCode, 200);
   assert.deepEqual(added.json().roots, [
-    { entry: "/opt/laptop-set", path: "/opt/laptop-set" },
+    { entry: "/opt/laptop-set", path: "/opt/laptop-set", missing: true },
     { entry: "~/work/out", path: out },
   ]);
   assert.deepEqual(t.state.entries, ["/opt/laptop-set", "~/work/out"], "taken in at once");
@@ -288,6 +288,7 @@ test("a phone adds a folder only after a recent passkey, removes one at once, an
   assert.deepEqual((await t.post(ph, { add: path.join(ROOT, "links/to-claude") })).json(), { error: "refused", reason: "claude" });
 
   t.leases.current()!.verifiedAt = Date.now() - 20 * 60_000;
+  assert.deepEqual((await t.post(ph, { add: `${out}/` })).json(), { error: "refused", reason: "already" }, "a listed folder is told before the passkey");
   const removed = await t.post(ph, { remove: "~/work/out" });
   assert.equal(removed.statusCode, 200, "removing asks for nothing");
   assert.deepEqual(t.state.entries, ["/opt/laptop-set"]);
@@ -333,6 +334,24 @@ test("a confirmation counts for the device that gave it, a phone without a passk
   assert.deepEqual((await t.app.inject({ method: "GET", url: "/api/file-roots", headers: local })).json().local, true);
   assert.deepEqual((await t.post(local, { add: "~/.claude" })).json(), { error: "refused", reason: "claude" }, "the laptop is held to the same rules");
   assert.equal((await t.app.inject({ method: "POST", url: "/api/file-roots", headers: { origin: "http://localhost:80" }, payload: { remove: "/opt/laptop-set" } })).statusCode, 401);
+});
+
+test("the list says how each entry stands and offers the recent session folders a phone could add", async () => {
+  const t = await setup();
+  const ph = await t.login();
+  t.state.entries = ["~/work/out", path.join(ROOT, "links/to-claude"), "~/.ssh", "~/work/gone"];
+  const site = path.join(ROOT, "data/site");
+  t.state.sessions = [HOME, path.join(HOME, ".claude/projects"), path.join(HOME, "work/out"), site, site, path.join(HOME, "work/gone"), path.join(HOME, "work")].map((cwd) => ({ cwd }));
+  const listed = (await t.app.inject({ method: "GET", url: "/api/file-roots", headers: ph })).json();
+  assert.deepEqual(listed.roots, [
+    { entry: "~/work/out", path: path.join(HOME, "work/out") },
+    { entry: path.join(ROOT, "links/to-claude"), path: path.join(ROOT, "links/to-claude"), unused: "claude", byLink: true },
+    { entry: "~/.ssh", path: path.join(HOME, ".ssh"), unused: "secret" },
+    { entry: "~/work/gone", path: path.join(HOME, "work/gone"), missing: true },
+  ]);
+  assert.deepEqual(listed.suggested, [site, path.join(HOME, "work")], "not the home folder, Claude Code's, a listed one, one twice or one not there");
+  t.state.sessions = Array.from({ length: 30 }, (_, n) => ({ cwd: path.join(ROOT, `none-${n}`) })).concat([{ cwd: site }]);
+  assert.deepEqual((await t.app.inject({ method: "GET", url: "/api/file-roots", headers: ph })).json().suggested, [], "only the latest folders are looked at");
 });
 
 test("a device with a passkey of its own confirms with it: the password and another new passkey do not", async () => {

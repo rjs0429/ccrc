@@ -1,12 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, ApiError, type FileRootList, type FileRootView } from "../../api.ts";
 import { useStepUp } from "../../components/StepUp.tsx";
 import { Button, Icon, Skeleton, SkeletonRows, Spinner } from "../../components/ui.tsx";
 import { k, t } from "../../i18n/index.ts";
 import { baseName, shortPath } from "../../labels.ts";
 import { nav } from "../../nav.ts";
-import { useApp } from "../../state.ts";
-import { groupFolder } from "../../worktree.ts";
+import { toast, useApp } from "../../state.ts";
 import { ListEmpty, ListRow, SectionTitle, showError } from "./common.tsx";
 
 // Why the broker refuses a folder, said under the entry line.
@@ -23,7 +22,8 @@ const REFUSED: Record<string, string> = {
   already: k("이미 목록에 있습니다"),
 };
 
-// Why the broker leaves out an entry config.json holds, said in its row.
+// Why the broker leaves out an entry config.json holds, said in its row; by the path as written, or by the folder a
+// link in it leads to.
 const UNUSED: Record<string, string> = {
   relative: k("절대 경로가 아님"),
   root: k("홈 폴더를 담음"),
@@ -33,13 +33,19 @@ const UNUSED: Record<string, string> = {
   ccrc: k("ccrc 폴더"),
   secret: k("비밀 폴더"),
 };
+const UNUSED_BY_LINK: Record<string, string> = {
+  root: k("링크가 홈 폴더를 담은 폴더로 이어짐"),
+  home: k("링크가 홈 폴더로 이어짐"),
+  holds_home: k("링크가 홈 폴더를 담은 폴더로 이어짐"),
+  claude: k("링크가 Claude Code 폴더로 이어짐"),
+  ccrc: k("링크가 ccrc 폴더로 이어짐"),
+  secret: k("링크가 비밀 폴더로 이어짐"),
+};
 
 const FAILURE: Record<string, string> = {
   config_unreadable: k("노트북의 ccrc 설정 파일을 읽지 못해 바꾸지 않았습니다. 노트북에서 config.json을 확인하세요"),
   config_unwritable: k("노트북의 ccrc 설정 파일에 쓰지 못했습니다"),
 };
-
-const SUGGESTED = 4;
 
 const typedAbsolute = (s: string) => s === "~" || s.startsWith("/") || s.startsWith("~/");
 
@@ -56,17 +62,18 @@ export function proposeFileRoot(folder: string): void {
 export function FileRootsSection({ again = 0 }: { again?: number }) {
   const [list, setList] = useState<FileRootList>();
   // A folder goes into the line as the laptop names it: ~ is the laptop's home, which shortPath only guesses at.
-  const [text, setText] = useState(() => {
+  const [offered] = useState(() => {
     const p = proposed;
     proposed = undefined;
-    return p ?? "";
+    return p;
   });
+  const [text, setText] = useState(offered ?? "");
   const [refused, setRefused] = useState<string>();
   const [busy, setBusy] = useState(false);
   const stepUp = useStepUp();
   const section = useRef<HTMLElement>(null);
+  const reason = useRef<HTMLDivElement>(null);
   const roots = useApp((s) => s.options?.fileRoots);
-  const sessions = useApp((s) => s.sessions);
 
   useEffect(() => {
     let live = true;
@@ -83,14 +90,12 @@ export function FileRootsSection({ again = 0 }: { again?: number }) {
     if (text) section.current?.scrollIntoView({ block: "center" });
   }, []);
 
-  const listed = new Set(list?.roots.map((r) => r.path));
-  const suggestions = useMemo(
-    () =>
-      [...new Set([...(sessions ?? [])].sort((a, b) => b.lastModified - a.lastModified).map((s) => groupFolder(s.cwd)))]
-        .filter((f) => f && !listed.has(f))
-        .slice(0, SUGGESTED),
-    [sessions, list],
-  );
+  // The reason shows under the line, which the keyboard may have pushed to the bottom of what is visible.
+  useEffect(() => {
+    if (refused) reason.current?.scrollIntoView({ block: "nearest" });
+  }, [refused]);
+
+  const suggestions = list?.suggested ?? [];
 
   const add = async () => {
     const entry = text.trim();
@@ -109,6 +114,7 @@ export function FileRootsSection({ again = 0 }: { again?: number }) {
       if (r) {
         setList(r);
         setText("");
+        if (entry === offered) toast(t("넣었습니다. 대화에서 그 링크를 다시 누르면 열립니다"));
       }
     } catch (e) {
       if (e instanceof ApiError && e.body.error === "refused") setRefused(String(e.body.reason));
@@ -129,7 +135,10 @@ export function FileRootsSection({ again = 0 }: { again?: number }) {
 
   const detail = (r: FileRootView) => {
     const where = shortPath(r.path ?? r.entry);
-    return r.unused ? t("쓰지 않음 · {why} · {where}", { why: Object.hasOwn(UNUSED, r.unused) ? t(UNUSED[r.unused]) : r.unused, where }) : where;
+    if (r.missing) return t("노트북에 없는 폴더 · {where}", { where });
+    if (!r.unused) return where;
+    const texts = r.byLink ? UNUSED_BY_LINK : UNUSED;
+    return t("쓰지 않음 · {why} · {where}", { why: Object.hasOwn(texts, r.unused) ? t(texts[r.unused]) : r.unused, where });
   };
 
   return (
@@ -185,7 +194,7 @@ export function FileRootsSection({ again = 0 }: { again?: number }) {
         </Button>
       </form>
       {refused && (
-        <div id="file-root-refused" className="px-1 text-xs text-danger" data-file-root-refused={refused}>
+        <div ref={reason} id="file-root-refused" className="px-1 text-xs text-danger" data-file-root-refused={refused}>
           {Object.hasOwn(REFUSED, refused) ? t(REFUSED[refused]) : refused}
         </div>
       )}
@@ -196,13 +205,15 @@ export function FileRootsSection({ again = 0 }: { again?: number }) {
             <button
               key={f}
               type="button"
+              title={f}
               onClick={() => {
                 setText(f);
                 setRefused(undefined);
               }}
-              className="max-w-full truncate rounded-full border border-line px-3 py-1 font-mono text-[13px] text-muted"
+              className="flex max-w-full items-baseline gap-1.5 overflow-hidden rounded-full border border-line px-3 py-1 text-[13px]"
             >
-              {shortPath(f)}
+              <span className="max-w-full shrink-0 truncate">{baseName(f)}</span>
+              <span className="min-w-0 truncate font-mono text-muted">{shortPath(f.slice(0, f.lastIndexOf("/")) || "/")}</span>
             </button>
           ))}
         </div>

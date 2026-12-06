@@ -100,6 +100,18 @@ export function entryRefusal(entry: string, home = paths.home): FolderRefusal | 
   return p ? folderRefusal(p, home) : "relative";
 }
 
+// How a fileRoots entry stands where it is used: unused and why, byLink when only the folder it really is gets it
+// refused, missing when it is used but no folder is there.
+export function entryStanding(entry: string, home = paths.home): { unused?: FolderRefusal; byLink?: true; missing?: true } {
+  const unused = entryRefusal(entry, home);
+  if (unused) return unused !== "relative" && !writtenRefusal(entry, home) ? { unused, byLink: true } : { unused };
+  try {
+    return fs.statSync(fileRootPath(entry, home)!).isDirectory() ? {} : { missing: true };
+  } catch {
+    return { missing: true };
+  }
+}
+
 // entryRefusal as text, for the log and `ccrc status`.
 export function fileRootUnused(entry: string, home = paths.home): string | undefined {
   const r = entryRefusal(entry, home);
