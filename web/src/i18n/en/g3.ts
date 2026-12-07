@@ -78,6 +78,7 @@ export const g3: Record<string, string> = {
   "이 모델에서는 Fast 모드를 쓸 수 없습니다": "Fast mode isn't available for this model",
   "다른 세션 메시지로 보내기": "Send as a message from another session",
   "대기열에 추가할 메시지…": "Message to queue…",
+  "제안": "Suggested",
   "/ 명령은 실행되지 않고 글로 전달됩니다.": "/ commands don't run here; they're sent as text.",
   보내기: "Send",
   "Fast 모드: 사용 크레딧 소진": "Fast mode: usage credits used up",

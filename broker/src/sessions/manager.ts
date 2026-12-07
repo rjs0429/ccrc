@@ -760,7 +760,7 @@ export class SessionManager extends EventEmitter {
         if (item) s.emit("item", item);
         this.audit?.log("continue", { sessionId, from: "VS Code" });
       }
-      s.start({ resume: true, claudePath: cli.path, env: cont ? { ...env, ...CONTINUE_ENV } : env, ...startOptions(start) });
+      s.start({ resume: true, claudePath: cli.path, env: cont ? { ...env, ...CONTINUE_ENV } : env, suggestions: this.vscodeChat().promptSuggestions, ...startOptions(start) });
       this.logCli(s.id, cli);
       this.starts.delete(sessionId);
       if (start) this.audit?.log("start_settings", { sessionId, ...start });
@@ -791,7 +791,7 @@ export class SessionManager extends EventEmitter {
     const cli = await this.claude();
     const s = new BrokerSession(randomUUID(), dir);
     this.adopt(s);
-    s.start({ ...opts, claudePath: cli.path, env });
+    s.start({ ...opts, claudePath: cli.path, env, suggestions: this.vscodeChat().promptSuggestions });
     this.logCli(s.id, cli);
     if (opts.worktree) await this.inWorktree(s, made);
     return s;
@@ -900,7 +900,7 @@ export class SessionManager extends EventEmitter {
     const cli = await this.claude();
     const s = new BrokerSession(req.id, cwd, [], title);
     this.adopt(s);
-    s.start({ fork: { from: sourceId, ...(point?.at ? { at: point.at } : {}) }, ...(worktree ? { worktree } : {}), claudePath: cli.path, env, ...this.forkSettings(sourceId, source) });
+    s.start({ fork: { from: sourceId, ...(point?.at ? { at: point.at } : {}) }, ...(worktree ? { worktree } : {}), claudePath: cli.path, env, suggestions: this.vscodeChat().promptSuggestions, ...this.forkSettings(sourceId, source) });
     this.logCli(s.id, cli);
     try {
       await s.started(worktree ? this.timing.worktreeStartMs : FORK_START_MS);

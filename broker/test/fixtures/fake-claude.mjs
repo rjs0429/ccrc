@@ -35,7 +35,8 @@
 // (peer_message_hold) that may and may not be delivered; decide_held_peer_message answers and releases or drops it, and
 // "PEERHOLD expire" drops every held one. mcp_authenticate answers with a sign-in page that redirects to this machine and the parts of
 // the flow a host does not need; mcp_oauth_callback_url accepts only a redirect carrying state=s1 and a code.
-// --version prints a version and exits. "KEEPALIVE" writes a keep_alive line before its answer.
+// --version prints a version and exits. "KEEPALIVE" writes a keep_alive line before its answer. "SUGGEST <text>" ends its
+// turn with <text> as the next message it suggests, when initialize asked for suggestions.
 // rename_session is checked and saved as Claude Code saves a name (custom-title and agent-name rows when the transcript
 // under CLAUDE_CONFIG_DIR exists, the title file beside it) and announced with session_title_changed, which a resume
 // of a named session also sends before its init line.
@@ -100,6 +101,7 @@ const foreground = new Set();
 const sides = new Set();
 const queue = [];
 let hooks = {};
+let suggests = false;
 const hookWaits = new Map();
 
 // Asks each hook registered for the event and tool; a hook unanswered for 5s counts as no answer.
@@ -437,12 +439,14 @@ function handle(m) {
     const reply = text === "BIG" ? "x".repeat(3_000_000) : `echo: ${text}`;
     out({ type: "assistant", session_id: sid, uuid: randomUUID(), message: { content: [{ type: "text", text: reply }] } });
     out({ type: "result", subtype: "success", session_id: sid, is_error: false, total_cost_usd: 0.001 });
+    if (suggests && text.startsWith("SUGGEST ")) out({ type: "prompt_suggestion", suggestion: text.slice(8), uuid: randomUUID(), session_id: sid });
     return;
   }
   if (m.type === "control_request") {
     record({ request: m.request });
     const init = m.request.subtype === "initialize";
     if (init && m.request.hooks) hooks = m.request.hooks;
+    if (init) suggests = m.request.promptSuggestions === true;
     if (m.request.subtype === "decide_held_peer_message") {
       const held = holds.get(m.request.hold_id);
       const outcome = !held ? "gone" : m.request.decision === "drop" ? "denied" : held.can_deliver ? "delivered" : "not-decidable";

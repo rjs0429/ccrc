@@ -80,11 +80,20 @@ test("continuesAfterReload is on unless the setting turns it off", () => {
 });
 
 test("vscodeChat reads the extension's context usage threshold, 50 unless set to a number from 0 to 100", () => {
-  assert.deepEqual(vscodeChat(dataDir()), { contextUsageThreshold: 50 });
-  assert.deepEqual(vscodeChat(dataDir({ settings: '{ "claudeCode.contextUsageThreshold": 0, }' })), { contextUsageThreshold: 0 });
-  assert.deepEqual(vscodeChat(dataDir({ settings: '{ // mine\n "claudeCode.contextUsageThreshold": 72.5 }' })), { contextUsageThreshold: 72.5 });
-  assert.deepEqual(vscodeChat(dataDir({ settings: '{ "claudeCode.contextUsageThreshold": 150 }' })), { contextUsageThreshold: 100 });
-  assert.deepEqual(vscodeChat(dataDir({ settings: '{ "claudeCode.contextUsageThreshold": -5 }' })), { contextUsageThreshold: 0 });
-  assert.deepEqual(vscodeChat(dataDir({ settings: '{ "claudeCode.contextUsageThreshold": "30" }' })), { contextUsageThreshold: 50 });
-  assert.deepEqual(vscodeChat(dataDir({ settings: "{ broken" })), { contextUsageThreshold: 50 });
+  assert.deepEqual(vscodeChat(dataDir()), { contextUsageThreshold: 50, promptSuggestions: true });
+  const threshold = (settings: string) => vscodeChat(dataDir({ settings })).contextUsageThreshold;
+  assert.equal(threshold('{ "claudeCode.contextUsageThreshold": 0, }'), 0);
+  assert.equal(threshold('{ // mine\n "claudeCode.contextUsageThreshold": 72.5 }'), 72.5);
+  assert.equal(threshold('{ "claudeCode.contextUsageThreshold": 150 }'), 100);
+  assert.equal(threshold('{ "claudeCode.contextUsageThreshold": -5 }'), 0);
+  assert.equal(threshold('{ "claudeCode.contextUsageThreshold": "30" }'), 50);
+  assert.equal(threshold("{ broken"), 50);
+});
+
+test("vscodeChat has Claude Code suggest the next message unless the extension's promptSuggestions is false", () => {
+  const suggests = (settings: string) => vscodeChat(dataDir({ settings })).promptSuggestions;
+  assert.equal(suggests('{ "claudeCode.promptSuggestions": false }'), false);
+  assert.equal(suggests('{ "claudeCode.promptSuggestions": true, "claudeCode.contextUsageThreshold": 10 }'), true);
+  assert.equal(suggests('{ "claudeCode.promptSuggestions": "false" }'), true);
+  assert.equal(suggests("{ broken"), true);
 });

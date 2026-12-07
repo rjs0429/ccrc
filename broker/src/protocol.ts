@@ -939,6 +939,8 @@ export interface LiveState {
   resumeIn?: string;
   // In the order Claude Code takes them in.
   queued?: QueuedMessage[];
+  // Claude Code's guess at the next message, after a turn and until a message goes in.
+  suggestion?: string;
   // Fast mode as Claude Code last reported it, with its reason when it cannot run; fastWanted: a change asked for here
   // that no report has confirmed yet; fastCredits: the usage credits ran out.
   fastMode?: "off" | "on" | "cooldown";

@@ -102,6 +102,8 @@ export interface StartOptions {
   fork?: { from: string; at?: string };
   // Laid over the session's environment, for its sign-in; an undefined value leaves the variable out.
   env?: Record<string, string | undefined>;
+  // Asks Claude Code to guess the next message after each turn.
+  suggestions?: boolean;
 }
 
 class InputQueue {
@@ -220,6 +222,7 @@ export class BrokerSession extends SessionCore {
         systemPrompt: { type: "preset", preset: "claude_code" },
         includePartialMessages: true,
         forwardSubagentText: true,
+        ...(opts.suggestions ? { promptSuggestions: true } : {}),
         // The stop button ends only the turn; background agents and workflows are stopped one by one.
         perTaskStopAffordance: true,
         allowDangerouslySkipPermissions: false,

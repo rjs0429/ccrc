@@ -291,6 +291,11 @@ broker is down, and the wrapper reconnects when it comes back.
   by default, 0 from the first reply), as VS Code's message box shows usage, and whenever auto-compact is near. Below
   that it stays empty and still opens the Context sheet. ccrc reads the setting from VS Code's user `settings.json`
   each time the app loads its options.
+- After a turn, the next message Claude Code suggests shows in a chip above the empty message box; a tap puts it in the
+  box to send or change, and sends nothing. Sessions the broker starts ask for suggestions unless
+  `claudeCode.promptSuggestions` is false (read as each starts); a VS Code session has them while its Claude Code tab or
+  panel is in view, as the extension asks for them only then. Claude Code's own `promptSuggestionEnabled: false`
+  setting turns them off everywhere. Suggestions add a little to usage.
 
 ### Sessions open elsewhere
 

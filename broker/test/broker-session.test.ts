@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 import type { CanUseTool } from "@anthropic-ai/claude-agent-sdk";
 import type { DisplayItem, PendingRequest } from "../src/protocol.ts";
@@ -313,4 +314,34 @@ test("a side question asked with an id is waited for again with its progress, an
   await Promise.all([slow, waitedEnd]);
   Object.assign((s as unknown as { q: object }).q, { request: requester(() => ({ response: "next" }), 1).request });
   assert.deepEqual(await s.sideQuestion("next", []), { answer: "next" }, "another question may be asked at once");
+});
+
+test("Claude Code's guess at the next message shows from the end of its turn until a message goes in or a turn begins", async () => {
+  const s = new BrokerSession(SID, "/tmp/project");
+  const on = (m: object) => (s as unknown as { onMessage(m: object): void }).onMessage(m);
+  const suggest = (suggestion: string) => on({ type: "prompt_suggestion", suggestion, uuid: randomUUID(), session_id: SID });
+  const result = { type: "result", subtype: "success", session_id: SID, is_error: false };
+  let states = 0;
+  s.on("state", () => states++);
+  on({ type: "system", subtype: "init", session_id: SID });
+  suggest("too early");
+  assert.equal(s.state().suggestion, undefined, "one that comes while a turn runs is stale");
+  on(result);
+  const ended = states;
+  suggest("run the tests");
+  assert.equal(s.state().suggestion, "run the tests");
+  assert.equal(states, ended + 1, "the phone hears of it");
+  suggest("  ");
+  assert.equal(s.state().suggestion, "run the tests", "a blank one changes nothing");
+  s.send("something else");
+  assert.equal(s.state().suggestion, undefined, "a message that goes in ends it");
+  on(result);
+  assert.equal(s.state().suggestion, undefined, "and it does not come back with the next turn's end");
+  suggest("commit the change");
+  on({ type: "system", subtype: "init", session_id: SID });
+  on(result);
+  assert.equal(s.state().suggestion, undefined, "a turn begun elsewhere ends it");
+  suggest("open a pull request");
+  await s.close("test");
+  assert.equal(s.state().suggestion, undefined, "a closed session offers none");
 });

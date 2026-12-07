@@ -516,6 +516,23 @@ test("keep_alive lines Claude Code 2.1.333 writes change nothing in the session"
   assert.deepEqual(events, []);
 });
 
+test("the next message Claude Code suggests in VS Code shows until VS Code sends one", async () => {
+  const { s, wrapper, next } = await session();
+  const ended = next("turn_end");
+  wrapper.out({ type: "system", subtype: "init", session_id: SID });
+  wrapper.out({ type: "result", subtype: "success", session_id: SID, is_error: false });
+  await ended;
+  let st = next("state");
+  wrapper.out({ type: "prompt_suggestion", suggestion: "now add a test", uuid: "p1", session_id: SID });
+  await st;
+  assert.equal(s.state().suggestion, "now add a test");
+  assert.equal(s.builder.items.length, 0, "it is no item of the conversation");
+  st = next("state");
+  wrapper.send({ t: "in", m: { type: "user", uuid: "u-host", message: { role: "user", content: "write it" } } });
+  await st;
+  assert.equal(s.state().suggestion, undefined);
+});
+
 test("lines that arrive while the history loads are applied after it", async () => {
   const { s, wrapper, next } = await session({ seed: false });
   const arrived = new Promise((r) => s.link.once("out", r));
