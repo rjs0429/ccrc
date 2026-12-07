@@ -1143,11 +1143,11 @@ export function Chat({ sessionId }: { sessionId: string }) {
   const title = sessionTitle({ title: named });
   const archived = Boolean(summary?.archived);
   const vscodeArchived = archived && Boolean(summary?.vscodeArchived);
-  const renameTarget = { id: sessionId, title: named, state: kind, host: st?.host ?? summary?.host, archived, vscodeArchived, cwd };
-  const worktree = worktreeOf(cwd);
-  const renameRefused = renameBlocked(renameTarget);
   // A temporary session: what it is in the header, and what its menu leaves out, as it leaves no trace once ended.
   const temp = st?.temp ?? summary?.temp;
+  const renameTarget = { id: sessionId, title: named, state: kind, host: st?.host ?? summary?.host, archived, vscodeArchived, cwd, temp };
+  const worktree = worktreeOf(cwd);
+  const renameRefused = renameBlocked(renameTarget);
   // Why the menu's greyed actions cannot be used; they point to this line.
   const unable = temp
     ? deferred
@@ -1956,6 +1956,7 @@ export function Chat({ sessionId }: { sessionId: string }) {
               {temp ? (
                 <>
                   <Choice label={t("알림 끄기")} disabled describedBy={moreUnableId} onClick={() => {}} />
+                  <Choice label={t("오프라인 저장 켜기")} disabled describedBy={moreUnableId} onClick={() => {}} />
                   <p id={moreUnableId} className="mt-1 px-3 text-xs break-keep text-muted" data-temp-unable>
                     {t("임시 세션은 내보내기·알림 끄기·오프라인 저장을 하지 않습니다. 끝내면 흔적 없이 지웁니다.")}
                   </p>

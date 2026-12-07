@@ -6,12 +6,19 @@ import { call, getState } from "./state.ts";
 // Pages asked for at most each way when saving a conversation the phone does not show.
 const PAGES_MAX = 12;
 
-// Pins a session in the phone's copy, or lets it go; false when the pins are full. A pinned session is saved at once:
-// the chat on screen as it is, another from the broker.
+// Pins a session in the phone's copy, or lets it go; false when the pins are full or it is a temporary session, by
+// what it says or what the list and the chat on screen say of it. A pinned session is saved at once: the chat on screen
+// as it is, another from the broker.
 export function pinCopy(session: { id: string; title?: string; cwd?: string; temp?: unknown }, on: boolean): boolean {
+  if (on && temporary(session.id)) return false;
   if (!setCopyPinned(session, on)) return false;
   if (on) void saveNow(session).catch(() => {});
   return true;
+}
+
+function temporary(sessionId: string): boolean {
+  const s = getState();
+  return Boolean(s.sessions?.find((x) => x.id === sessionId)?.temp || (s.chat?.sessionId === sessionId && s.chat.state?.temp));
 }
 
 async function saveNow(session: { id: string; title?: string; cwd?: string }): Promise<void> {
