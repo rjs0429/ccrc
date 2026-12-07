@@ -1027,6 +1027,24 @@ export type ClientMsg =
     }
   | { t: "diag"; what: "list_bottom"; why: string; gap: number; height: number[]; items: number[]; view: number; flags: string; trail: [string, number, number][] }
   | { t: "diag"; what: "field_hidden"; why: string; off: number; page: number[]; view: number; flags: string; trail: [string, number, number, number?][] }
+  // nav: the history around a notification's tap as it opened a conversation, a back left it or a step forward came
+  // back (NavNote in web/src/nav.ts): the Navigation API's count and place, the entries it does not list, what the
+  // listed ones before the page's own are; age, ago, waited: ms of the page, since the tap, of the worker's wait.
+  | {
+      t: "diag";
+      what: "nav";
+      why: "open" | "back" | "return";
+      how: string;
+      length: number;
+      entries: number[];
+      hidden: number;
+      lead: string;
+      age: number;
+      ago?: number;
+      waited?: number;
+      flags: string;
+      trail: [string, number, number, number?][];
+    }
   | { t: "ping" };
 
 // Items a snapshot leaves out between a far-back focused part and the latest items, which start at `before`.

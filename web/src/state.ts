@@ -18,7 +18,7 @@ import { api, ApiError, onPasskeyDue, type Me, type Options } from "./api.ts";
 import { t } from "./i18n/index.ts";
 import { isIos, lastTap, recentRequest, syncAttention, syncPushLang } from "./push.ts";
 import { joined, placed, streamed, streamText, trimmed, type Streamed } from "./chatItems.ts";
-import { listen, nav, parseRoute, type Route, type SettingsPage, type SettingsPart } from "./nav.ts";
+import { listen, nav, onNavNote, parseRoute, type NavNote, type Route, type SettingsPage, type SettingsPart } from "./nav.ts";
 import { copyLoggedOut, copyLogin, copyPasskeyDue, copySignedIn, flushContact, keepCopy, noteHeard, noteLost, noteSent } from "./offline.ts";
 import { bindSent } from "./sentPreviews.ts";
 import { note } from "./trail.ts";
@@ -525,6 +525,28 @@ export function fieldHidden(report: FieldHidden): void {
   if (send({ t: "diag", what: "field_hidden", ...report })) fieldAt = now;
 }
 
+// The same for the history around a notification's tap, for each moment of it apart; a report made before the broker
+// is connected waits for it.
+const navHeld = new Map<NavNote["why"], NavNote>();
+const navAt = new Map<NavNote["why"], number>();
+
+function sendNav(): void {
+  if (!caps.has("diag")) return;
+  for (const [why, n] of navHeld) {
+    const now = performance.now();
+    if (now - (navAt.get(why) ?? -Infinity) < DIAG_EVERY_MS) navHeld.delete(why);
+    else if (send({ t: "diag", what: "nav", ...n })) {
+      navAt.set(why, now);
+      navHeld.delete(why);
+    }
+  }
+}
+
+onNavNote((n) => {
+  navHeld.set(n.why, n);
+  sendNav();
+});
+
 // The broker keeps a message's id this long; one unheard of for longer goes back to its composer.
 const SEND_KEEP_MS = 10 * 60_000;
 const sentHooks = new Set<(o: Outgoing) => void>();
@@ -1018,6 +1040,7 @@ function onServer(msg: ServerMsg): void {
       send(viewMsg());
       if (startingSent) send(startingSent.msg);
       sendAgain();
+      sendNav();
       if (pongWait > PONG_WAIT_MS) checkAlive();
       badgeSoon();
       for (const fn of connectedHooks) fn();

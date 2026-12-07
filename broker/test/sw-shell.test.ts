@@ -74,6 +74,7 @@ function load(net: Net, timers: { instant?: boolean } = {}) {
   const self = {
     addEventListener: (t: string, f: (event: unknown) => void) => handlers.set(t, f),
     location: { origin: ORIGIN },
+    navigator: { userAgent: "" },
     skipWaiting() {},
     clients: { claim: async () => void claims++ },
   };

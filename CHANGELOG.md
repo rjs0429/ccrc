@@ -8,6 +8,13 @@ your version and the new one, and the lines under "Breaking" separately.
 
 ## [Unreleased]
 
+### Fixed
+
+- On iPhone, a swipe back from a conversation a notification opened could still show a blank page before the first tap
+  in the app. A notification now hands its conversation to the app that is starting instead of opening another page
+  for it, and the conversation goes over the session list once the list is on screen. The service log has a line for
+  each such tap and for a step back from it (`notification tap`).
+
 ## [0.9.0] - 2026-12-07
 
 ### Added

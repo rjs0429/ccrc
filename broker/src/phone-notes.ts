@@ -43,10 +43,34 @@ const back = (m: Record<string, unknown>) => {
   return `${n === 0 ? ", not put back" : `, put back ${n} time${n > 1 ? "s" : ""}`}${then}`;
 };
 
+const NAV_WHY = ["open", "back", "return"];
+const LEAD = /^[abo]{0,20}$/;
+const opt = (v: unknown) => (v === undefined ? null : num(v));
+
+// The history around a notification's tap: how many entries, how many the Navigation API lists and where the page is
+// in them, what lies before the page's own entries, and the page's age, the time since the tap and the worker's wait.
+function navLine(m: Record<string, unknown>): string | undefined {
+  const length = num(m.length);
+  const listed = pair(m.entries);
+  const hidden = num(m.hidden);
+  const age = num(m.age);
+  const ago = opt(m.ago);
+  const waited = opt(m.waited);
+  if (!NAV_WHY.includes(m.why as string) || typeof m.how !== "string" || !WORD.test(m.how) || typeof m.lead !== "string" || !LEAD.test(m.lead)) return undefined;
+  if (length === undefined || !listed || hidden === undefined || age === undefined || ago === undefined || waited === undefined) return undefined;
+  return (
+    `ccrc: the phone's history around a notification tap (${m.why as string}, ${m.how}): history ${length}, listed ${listed[0]} at ${listed[1]}, ` +
+    `unlisted ${hidden}, before the page ${m.lead || "nothing"}, page ${age}ms old${ago === null ? "" : `, ${ago}ms after the tap`}` +
+    `${waited === null ? "" : `, worker waited ${waited}ms`}${tail(m)}`
+  );
+}
+
 // The line for a page's report that its conversation list moved more than a screen by itself, or (from older pages)
-// went to its bottom so, or that the field typed into went out of view with the keyboard up; undefined for any other.
+// went to its bottom so, that the field typed into went out of view with the keyboard up, or of the history around a
+// notification's tap; undefined for any other.
 export function phoneNoteLine(m: Record<string, unknown>): string | undefined {
   if (typeof m.why !== "string" || !WORD.test(m.why)) return undefined;
+  if (m.what === "nav") return navLine(m);
   const view = num(m.view);
   if (m.what === "field_hidden") {
     const off = num(m.off);
@@ -74,14 +98,18 @@ export function phoneNoteLine(m: Record<string, unknown>): string | undefined {
   );
 }
 
-// A logger of page reports for one broker.
+// A logger of page reports for one broker. Each moment of the history around a notification's tap has a limit of its
+// own, apart from the screen's reports.
 export function phoneNotes(log: (line: string) => void = (line) => console.error(line), every = NOTE_EVERY_MS): (m: unknown, now?: number) => boolean {
-  let at = -Infinity;
+  const at = new Map<string, number>();
   return (m, now = Date.now()) => {
-    if (now - at < every || m === null || typeof m !== "object") return false;
-    const line = phoneNoteLine(m as Record<string, unknown>);
+    if (m === null || typeof m !== "object") return false;
+    const r = m as Record<string, unknown>;
+    const kind = r.what === "nav" ? `nav ${String(r.why)}` : "screen";
+    if (now - (at.get(kind) ?? -Infinity) < every) return false;
+    const line = phoneNoteLine(r);
     if (!line) return false;
-    at = now;
+    at.set(kind, now);
     log(line);
     return true;
   };

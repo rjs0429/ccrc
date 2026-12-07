@@ -33,7 +33,10 @@ self.addEventListener("fetch", (event) => {
   if (req.mode === "navigate") {
     const net = fetch(req).then((res) => [res, res.ok && !res.redirected && isPage(res) ? res.clone() : undefined]);
     event.waitUntil(net.then(([, copy]) => copy && keepPage(copy)).catch(() => {}));
-    event.respondWith(page(net.then(([res]) => res)));
+    const res = page(net.then(([res]) => res));
+    loading++;
+    res.then(arrived, arrived);
+    event.respondWith(res);
   } else if (url.pathname.startsWith("/assets/")) {
     event.respondWith(asset(event));
   }
@@ -144,19 +147,60 @@ async function setBadge(n) {
   } catch {}
 }
 
+// A launching app shows the worker no window until its page arrives, and a window opened meanwhile can leave an entry
+// before home that a swipe back lands on: a tap waits for the window while a page is on its way, and where the browser
+// launches the app itself (WebKit) for WINDOW_WAIT_MS, under the 2 s a tap lets the worker open one.
+const WINDOW_WAIT_MS = 1500;
+const WINDOW_POLL_MS = 100;
+// A page answered this recently is a window about to show.
+const ARRIVED_MS = 1000;
+const HELD_MS = 15_000;
+const launches = /AppleWebKit/.test(self.navigator.userAgent) && !/Chrome|Chromium|Android/.test(self.navigator.userAgent);
+let loading = 0;
+let arrivedAt = -Infinity;
+let held;
+
+function arrived() {
+  loading = Math.max(0, loading - 1);
+  arrivedAt = Date.now();
+}
+
+const coming = () => loading > 0 || Date.now() - arrivedAt < ARRIVED_MS;
+
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const target = new URL(event.notification.data?.url || "/", self.location.origin);
   const url = target.origin === self.location.origin ? target.href : `${self.location.origin}/`;
-  event.waitUntil(
-    (async () => {
-      const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-      const open = windows.find((c) => new URL(c.url).origin === self.location.origin);
-      if (!open) return self.clients.openWindow(tapped(url));
+  event.waitUntil(hand(url));
+});
+
+async function hand(url) {
+  const tap = { url, at: Date.now() };
+  held = tap;
+  for (;;) {
+    const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true }).catch(() => []);
+    if (held !== tap) return;
+    const open = windows.find((c) => new URL(c.url).origin === self.location.origin);
+    const waited = Date.now() - tap.at;
+    if (open) {
+      held = undefined;
       await open.focus().catch(() => {});
-      open.postMessage({ t: "navigate", url });
-    })(),
-  );
+      return open.postMessage({ t: "navigate", url, waited });
+    }
+    if (waited >= PAGE_WAIT_MS + WINDOW_WAIT_MS || (!coming() && (!launches || waited >= WINDOW_WAIT_MS))) break;
+    await new Promise((resolve) => setTimeout(resolve, WINDOW_POLL_MS));
+  }
+  if (coming()) return;
+  held = undefined;
+  return self.clients.openWindow(tapped(url)).catch(() => {});
+}
+
+// The app asks, as it starts, for a tap no window took yet.
+self.addEventListener("message", (event) => {
+  if (event.data?.t !== "tap?" || !event.source || !held || Date.now() - held.at > HELD_MS) return;
+  const { url, at } = held;
+  held = undefined;
+  event.source.postMessage({ t: "navigate", url, how: "asked", waited: Date.now() - at });
 });
 
 // An app opened from a notification is told so in its address, as an open app is by the navigate message.

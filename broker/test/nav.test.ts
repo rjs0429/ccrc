@@ -79,7 +79,13 @@ interface Nav {
   openLayer: (close: () => void) => { dismiss: () => void; release: () => void };
   dismissTop: () => void;
   nav: { open: (r: Route) => void; replace: (r: Route) => void; top: (r: Route) => void; back: () => void };
+  openTapped: (r: Route, how: string, waited?: number) => void;
+  onNavNote: (fn: (n: Note) => void) => () => void;
+  tapAddress: () => { at: number; hash: string } | undefined;
 }
+type Note = { why: string; how: string; length: number; entries: number[]; hidden: number; lead: string; age: number; ago?: number; waited?: number; flags: string };
+// A page that has not loaded yet, as one the app's first frames wait for.
+let loading = false;
 
 let loads = 0;
 // What the pages of one tab keep in sessionStorage.
@@ -101,7 +107,8 @@ async function page(url: string, state: unknown = null, under: Item[] = [], over
   };
   g.sessionStorage = { getItem: (k: string) => stored.get(k) ?? null, setItem: (k: string, v: string) => void stored.set(k, String(v)) };
   g.window = { addEventListener: (t: string, fn: (e: unknown) => void) => b.listen(t, fn), setTimeout };
-  g.document = { readyState: "complete", visibilityState: "visible", activeElement: null, addEventListener: (t: string, fn: (e: unknown) => void) => b.listen(`doc:${t}`, fn) };
+  g.requestAnimationFrame = (fn: () => void) => setTimeout(fn, 1);
+  g.document = { readyState: loading ? "loading" : "complete", visibilityState: "visible", activeElement: null, addEventListener: (t: string, fn: (e: unknown) => void) => b.listen(`doc:${t}`, fn) };
   g.HTMLElement = class {};
   g.history = b;
   g.location = {
@@ -147,11 +154,11 @@ test("routes: parse, hash and the screens under each", async () => {
 });
 
 test("a deep start stacks home and each level under it; back goes up a level at a time", async () => {
-  const { b, m } = await page("http://app.example.com/?tap=1#/settings/claude");
+  const { b, m } = await page("http://app.example.com/?x=1&tap=1#/settings/claude");
   assert.equal(b.scrollRestoration, "manual");
   assert.deepEqual(b.hashes(), ["#/", "#/settings", "#/settings/claude"]);
   assert.equal(b.index, 2);
-  assert.ok(!b.entries[0].url.includes("tap=") && b.entries[2].url.includes("tap=1"));
+  assert.ok(!b.entries[0].url.includes("x=") && b.entries[2].url.includes("x=1") && b.entries.every((e) => !e.url.includes("tap=")));
   m.nav.back();
   await idle();
   assert.equal(new URL(b.href).hash, "#/settings");
@@ -332,6 +339,7 @@ test("a screen pushed with no tap over another page is pushed again as the user'
   assert.deepEqual(b.hashes().slice(1), ["#/", H(1)]);
   assert.equal(st(b).bare, true);
   assert.equal(st(b).outside, true);
+  assert.deepEqual(shown, [H(1)], "home first, then the conversation over it");
   const key = b.entries[b.index].key;
   tapNow(b, false);
   b.fire("touchend", { isTrusted: true, type: "touchend" });
@@ -345,7 +353,7 @@ test("a screen pushed with no tap over another page is pushed again as the user'
   assert.equal(new URL(b.href).hash, H(1));
   assert.equal(st(b).bare, undefined);
   assert.equal(st(b).below, 1);
-  assert.deepEqual(shown, [], "the screen shown stays");
+  assert.deepEqual(shown, [H(1)], "the screen shown stays");
   const mended = b.entries[b.index].key;
   tapNow(b);
   await idle();
@@ -393,4 +401,55 @@ test("a page come back to over a later start of the app shows home", async () =>
   assert.deepEqual(shown, ["#/"]);
   const own = await page(`http://app.example.com/${H(2)}`, { ccrc: 1, below: 1 }, [{ url: "http://app.example.com/#/", state: { ccrc: 1, below: 0 } }], [{ url: `http://app.example.com/${H(4)}`, state: { ccrc: 1, below: 2 } }]);
   assert.equal(new URL(own.b.href).hash, H(2), "a page of the app's own stack that is no start stays");
+});
+
+test("a notification's address shows home until the page has loaded, then puts the conversation over it", async () => {
+  stored.clear();
+  loading = true;
+  const { b, m } = await page(`http://app.example.com/?tap=1${H(5)}`);
+  loading = false;
+  assert.deepEqual(b.hashes(), ["#/"]);
+  assert.equal(m.tapAddress()?.hash, H(5));
+  assert.ok(b.entries.every((e) => !e.url.includes("tap=")));
+  b.fire("load");
+  await idle();
+  assert.deepEqual(b.hashes(), ["#/", H(5)]);
+  assert.equal(st(b).bare, true);
+  const notes: Note[] = [];
+  m.onNavNote((n) => notes.push(n));
+  assert.equal(notes.length, 1, "a note made before anyone listened comes at once");
+  const { why, how, length, entries, hidden, lead, flags } = notes[0];
+  assert.deepEqual({ why, how, length, entries, hidden, lead, flags }, { why: "open", how: "address", length: 2, entries: [2, 1], hidden: 0, lead: "", flags: "bare" });
+});
+
+test("a tap's message puts the conversation over home and tells how long the worker waited", async () => {
+  const { b, m } = await page("http://app.example.com/#/");
+  const notes: Note[] = [];
+  m.onNavNote((n) => notes.push(n));
+  m.openTapped(chat(7), "message", 640);
+  await idle();
+  assert.deepEqual(b.hashes(), ["#/", H(7)]);
+  assert.deepEqual([notes.length, notes[0].why, notes[0].how, notes[0].waited, notes[0].ago], [1, "open", "message", 640, undefined]);
+});
+
+test("a tap's page shown again tells of the return, and a page of the app before it of the back, once", async () => {
+  stored.clear();
+  const tap = await page(`http://app.example.com/?tap=1${H(1)}`, null, [{ url: `http://app.example.com/${H(2)}`, state: { ccrc: 1, below: 1 } }]);
+  tapNow(tap.b);
+  await idle();
+  const seen: Note[] = [];
+  tap.m.onNavNote((n) => seen.push(n));
+  tap.b.fire("pageshow", { persisted: true });
+  assert.deepEqual([seen.at(-1)?.why, seen.at(-1)?.how, seen.at(-1)?.lead, seen.at(-1)?.flags], ["return", "address", "o", "cached outside mended"]);
+  assert.ok((seen.at(-1)?.ago ?? -1) >= 0);
+  const later = tap.b.entries.slice(1).map((e) => ({ ...e, doc: 0 }));
+  const older = await page(`http://app.example.com/${H(2)}`, { ccrc: 1, below: 1 }, [], later);
+  const back: Note[] = [];
+  older.m.onNavNote((n) => back.push(n));
+  older.b.fire("pageshow", { persisted: true });
+  older.b.fire("pageshow", { persisted: true });
+  assert.deepEqual(
+    back.map((n) => [n.why, n.how, n.flags, n.entries[1]]),
+    [["back", "address", "cached home mended", 0]],
+  );
 });
