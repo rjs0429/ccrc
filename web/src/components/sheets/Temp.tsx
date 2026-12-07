@@ -2,11 +2,10 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { TempChange, TempDiff, TempDone, TempFile } from "../../../../broker/src/protocol.ts";
 import { k, t } from "../../i18n/index.ts";
 import { baseName, errorText, shortPath, sizeText } from "../../labels.ts";
-import { forgetCopy } from "../../offline.ts";
-import { clearSide } from "../../sideQuestions.ts";
 import { ListEmpty } from "../../screens/settings/common.tsx";
 import { call, refreshSessions, useApp } from "../../state.ts";
 import { CHIP_LINE, chipName, eraseName } from "../../temp.ts";
+import { tempGone } from "../../tempGone.ts";
 import { copyText } from "../clipboard.ts";
 import { DiffView } from "../diff/DiffView.tsx";
 import { fileHunks } from "../diff/hunks.ts";
@@ -143,18 +142,9 @@ export function TempRulesSheet({ sessionId, onClose, onEnd, onTakeOut }: { sessi
   );
 }
 
-// What the phone keeps of a temporary session once it is erased: nothing, so its draft, side questions and any copy go.
-function forgetTemp(sessionId: string): void {
-  try {
-    sessionStorage.removeItem(`ccrc.draft.${sessionId}`);
-  } catch {}
-  clearSide(sessionId);
-  void forgetCopy(sessionId);
-}
-
 // Ending a temporary session: erased with its folder and transcript, or, for one kept until the next boot, stopped
 // and kept in the list. Taking files out stops it first, as files leave only a stopped session.
-export function TempEndSheet({ sessionId, onClose, onTakeOut, onErased }: { sessionId: string; onClose: () => void; onTakeOut: () => void; onErased: () => void }) {
+export function TempEndSheet({ sessionId, onClose, onTakeOut }: { sessionId: string; onClose: () => void; onTakeOut: () => void }) {
   const info = useLoad(() => call(sessionId, "temp_info", {}), sessionId);
   const [busy, setBusy] = useState<"erase" | "stop" | "out">();
   const [error, setError] = useState<string>();
@@ -166,7 +156,7 @@ export function TempEndSheet({ sessionId, onClose, onTakeOut, onErased }: { sess
     setError(undefined);
     call(sessionId, "temp_end", { erase }).then(
       () => {
-        if (erase) forgetTemp(sessionId);
+        if (erase) tempGone(sessionId);
         void refreshSessions();
         then();
       },
@@ -208,7 +198,7 @@ export function TempEndSheet({ sessionId, onClose, onTakeOut, onErased }: { sess
                 {busy === "stop" ? <Spinner className="mx-auto size-5" /> : t("멈추기")}
               </Button>
             )}
-            <Button kind="danger" onClick={() => end(true, "erase", onErased)} disabled={Boolean(busy)}>
+            <Button kind="danger" onClick={() => end(true, "erase", onClose)} disabled={Boolean(busy)}>
               {busy === "erase" ? <Spinner className="mx-auto size-5" /> : held || !running ? t("지금 지우기") : t("끝내고 지우기")}
             </Button>
           </div>

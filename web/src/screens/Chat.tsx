@@ -2053,18 +2053,7 @@ export function Chat({ sessionId }: { sessionId: string }) {
       {cleaning && <WorktreeSheet sessionId={sessionId} onClose={() => setCleaning(false)} />}
       {sheet === "changes" && <ChangesSheet sessionId={sessionId} onClose={() => setSheet(null)} />}
       {sheet === "tempRules" && <TempRulesSheet sessionId={sessionId} onClose={() => setSheet(null)} onEnd={() => setSheet("tempEnd")} onTakeOut={() => setSheet("tempOut")} />}
-      {sheet === "tempEnd" && (
-        <TempEndSheet
-          sessionId={sessionId}
-          onClose={() => setSheet(null)}
-          onTakeOut={() => setSheet("tempOut")}
-          onErased={() => {
-            setSheet(null);
-            nav.open({ name: "home" });
-            toast(t("임시 세션을 지웠습니다"));
-          }}
-        />
-      )}
+      {sheet === "tempEnd" && <TempEndSheet sessionId={sessionId} onClose={() => setSheet(null)} onTakeOut={() => setSheet("tempOut")} />}
       {sheet === "tempOut" && <TempTakeOutSheet sessionId={sessionId} onClose={() => setSheet(null)} onFile={openFile} onEnd={() => setSheet("tempEnd")} />}
       {side && (
         <SideQuestionSheet

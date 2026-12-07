@@ -238,6 +238,12 @@ export function clearSide(sessionId: string): void {
   if (!thread(sessionId).pending) update(sessionId, { entries: [] });
 }
 
+// Forgets a session's side questions, the one being asked too: whatever comes of that one is dropped.
+export function forgetSide(sessionId: string): void {
+  given.add(sessionId);
+  update(sessionId, { entries: [], pending: undefined });
+}
+
 onConnected(() => {
   for (const sessionId of threads.keys()) void waitAgain(sessionId);
 });

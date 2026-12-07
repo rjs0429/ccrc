@@ -342,7 +342,7 @@ export function SessionActions({ session, step: first, onClose }: { session: Tar
 
   if (step === "menu" && session.temp) return <TempMenu session={{ ...session, temp: session.temp }} onStep={setStep} onClose={onClose} />;
   if (step === "rules") return <TempRulesSheet sessionId={session.id} onClose={onClose} onEnd={() => setStep("end")} onTakeOut={() => setStep("out")} />;
-  if (step === "end") return <TempEndSheet sessionId={session.id} onClose={onClose} onTakeOut={() => setStep("out")} onErased={onClose} />;
+  if (step === "end") return <TempEndSheet sessionId={session.id} onClose={onClose} onTakeOut={() => setStep("out")} />;
   if (step === "out") {
     return (
       <>

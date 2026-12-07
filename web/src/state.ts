@@ -299,6 +299,13 @@ async function syncBadge(): Promise<void> {
 // latest request's failure is told.
 let listAsked = 0;
 let listShown = 0;
+const listHooks = new Set<(sessions: SessionSummary[]) => void>();
+
+// Called with each list of the broker's the page shows.
+export function onSessions(fn: (sessions: SessionSummary[]) => void): () => void {
+  listHooks.add(fn);
+  return () => listHooks.delete(fn);
+}
 
 export async function refreshSessions(): Promise<void> {
   const n = ++listAsked;
@@ -307,6 +314,7 @@ export async function refreshSessions(): Promise<void> {
     if (n < listShown) return;
     listShown = n;
     setState({ sessions });
+    for (const fn of listHooks) fn(sessions);
   } catch (e) {
     if (n === listAsked) handleApiError(e);
   }
@@ -999,8 +1007,12 @@ function onServer(msg: ServerMsg): void {
       // A new window follows nothing yet.
       endFollows();
       setState({ conn: "ready" });
-      // Back after a drop, the login may have changed meanwhile: a new password drops the phone's copy.
-      if (readyBefore) void api.me().then(meAgain, () => {});
+      // Back after a drop, the login may have changed meanwhile: a new password drops the phone's copy. The list is asked
+      // for again too, as its changes meanwhile went unheard.
+      if (readyBefore) {
+        void api.me().then(meAgain, () => {});
+        void refreshSessions();
+      }
       readyBefore = true;
       send({ t: "visibility", visible: document.visibilityState === "visible" });
       send(viewMsg());
@@ -1083,8 +1095,10 @@ function onServer(msg: ServerMsg): void {
         else startDone();
       }
       setState({ chat: { sessionId: msg.sessionId, loaded: false, items: [], pending: [], hasMore: false } });
-      // The conversation takes the new-session screen's place; from anywhere else it opens right over home.
+      // The conversation takes the new-session screen's place; from anywhere else it opens right over home. The list
+      // takes the new session at once.
       (state.route.name === "new" ? nav.replace : nav.top)({ name: "chat", sessionId: msg.sessionId });
+      void refreshSessions();
       return;
     }
     case "sessions_changed":
