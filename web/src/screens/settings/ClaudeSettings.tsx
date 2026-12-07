@@ -429,8 +429,11 @@ export function ClaudeSettingsSection({ part }: { part?: SettingsPart }) {
 
   useEffect(() => {
     let live = true;
-    if (shared) void shared.reload().catch((e: unknown) => live && failed(e));
-    else {
+    // Shows `shared` whenever it is there: a read begun on an earlier visit may fill it after this visit began.
+    if (shared) {
+      setSaver(shared);
+      void shared.reload().catch((e: unknown) => live && failed(e));
+    } else {
       setReadFailed(undefined);
       io.read().then(
         (v) => {
