@@ -579,12 +579,13 @@ does the file.
   sees, made by bwrap with no capability left once Claude Code starts: the session changes the layer and the folder stays
   as it is. Claude Code and the launcher run no program from a tried-out folder or the session's own: `PATH` holds none
   of these folders and no relative one, no other variable names a place in them, and a session whose Claude Code lies in
-  a tried-out folder does not start. Files leave the session (copied out, applied, shown as a diff or a patch) only once
-  its Claude Code has stopped, read without following a link on the way. Changes reach the folder only when you apply
-  them from the phone, file by file: never a link, never through a linked folder, never the files of `.git`, and a file
-  changed in the folder meanwhile only when you insist. The session's folder goes when it is ended and erased, or at the
-  next boot. The broker takes back at start only sessions in a base folder of yours alone, laid out and ruled as it
-  makes them. What
+  a tried-out folder does not start, nor one trying out a folder that a startup file of your shell lies in or is reached
+  through, as Claude Code runs those outside the sandbox. Files leave the session (copied out, applied, shown as a diff
+  or a patch) only once its Claude Code has stopped, read without following a link on the way. Changes reach the folder
+  only when you apply them from the phone, file by file: never a link, never through a linked folder, never the files
+  of `.git`, and a file changed in the folder meanwhile only when you insist. The session's folder goes when it is ended
+  and erased, or at the next boot. The broker takes back at start only sessions in a base folder of yours alone, laid
+  out and ruled as it makes them. What
   stays and what this does not prevent:
   - Conversations go to Anthropic's servers as in any session. A temporary session is about leaving nothing on this
     computer.
@@ -602,6 +603,8 @@ does the file.
   - Commands see your `~/.gitconfig` (name and email), which Claude Code's sandbox shows for git, and the tool folders
     above, read only.
   - With MCP on, your MCP servers run outside the sandbox, and what their tools do is not held to the session's rules.
+  - Claude Code runs your shell's startup files outside the sandbox each time it starts: what they in turn read or run
+    from a tried-out folder (such as `~/.cargo/env` while `~/.cargo` is tried out) runs as the session left it.
 - **Audit log.** Logins, failed logins, denied devices, messages sent, answers, mode and model changes, file reads,
   git changes read, side questions, conversation exports, new sessions, forks, hand-overs to VS Code and turns the
   broker ran on after VS Code closed, the phone's changes to `vscodeArchive` and `continueAfterVscode`, MCP sign-ins (by server, never the address they end on) and passkeys registered, confirmed,

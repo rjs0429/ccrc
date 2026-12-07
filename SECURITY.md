@@ -57,6 +57,8 @@ does not prevent (also in the README):
 - Commands see your `~/.gitconfig` (name and email), which Claude Code's sandbox shows for git, and, read only, the
   broker's Node.js and the folders of your `PATH` in your home folder.
 - With MCP on, your MCP servers run outside the sandbox, and what their tools do is not held to the session's rules.
+- Claude Code runs your shell's startup files outside the sandbox each time it starts: what they in turn read or run
+  from a tried-out folder (such as `~/.cargo/env` while `~/.cargo` is tried out) runs as the session left it.
 
 Claude Code's own sandbox and read and write rules, which temporary sessions rely on, are Anthropic's: a way around them
 that ccrc does not cause goes to Anthropic.

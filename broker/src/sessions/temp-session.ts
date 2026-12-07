@@ -452,6 +452,44 @@ function ownBase(base: string): string {
 
 const onPath = (name: string): boolean => (process.env.PATH ?? "").split(":").some((d) => d && fs.existsSync(path.join(d, name)));
 
+// The files a login shell reads, which Claude Code's snapshot of the shell runs outside the command sandbox each time it
+// starts.
+function shellStartupFiles(): string[] {
+  const own = [".profile", ".bash_profile", ".bash_login", ".bashrc", ".bash_logout", ".zshenv", ".zprofile", ".zshrc", ".zlogin", ".zlogout"];
+  let profiles: string[] = [];
+  try {
+    profiles = fs.readdirSync("/etc/profile.d").map((n) => path.join("/etc/profile.d", n));
+  } catch {}
+  return [
+    ...unique([paths.home, process.env.ZDOTDIR ?? paths.home]).flatMap((d) => own.map((n) => path.join(d, n))),
+    ...["/etc/profile", "/etc/profile.d", "/etc/bash.bashrc", "/etc/zsh", "/etc/zshenv", "/etc/zprofile", "/etc/zshrc", "/etc/zlogin"],
+    ...profiles,
+  ];
+}
+
+// Every place the way to `p` passes: its folders and itself, and where each link on the way leads.
+function wayTo(p: string, links = 0): string[] {
+  const parts = path.resolve(p).split("/").filter(Boolean);
+  const way: string[] = [];
+  let at = "/";
+  for (const [i, part] of parts.entries()) {
+    const next = path.join(at, part);
+    way.push(next);
+    try {
+      if (links < 40 && fs.lstatSync(next).isSymbolicLink()) return [...way, ...wayTo(path.join(path.resolve(at, fs.readlinkSync(next)), ...parts.slice(i + 1)), links + 1)];
+    } catch {
+      break;
+    }
+    at = next;
+  }
+  return way;
+}
+
+// A shell startup file that lies in `folder` or is reached through it.
+export function startupFileIn(folder: string): string | undefined {
+  return shellStartupFiles().find((f) => wayTo(f).some((p) => inside(p, folder)));
+}
+
 // The temporary sessions of this broker, running or not, by id. A session's whole life is its folder: work/ where Claude
 // Code starts, claude/ its CLAUDE_CONFIG_DIR, tmp/ its TMPDIR, layers/ for tried-out folders and policy.json with the
 // rules and the boot.
@@ -589,6 +627,7 @@ export class TempSessions {
 
   // What Claude Code starts with: where, its environment, and the options that keep it in.
   launch(e: TempEntry): { cwd: string; env: Record<string, string | undefined>; settings: Settings; dirs: string[]; mcpServers: Record<string, McpServerConfig>; wrap?: (command: string, args: string[]) => { command: string; args: string[] } } {
+    if (e.layers.some((l) => startupFileIn(l.folder))) bad("folder holds a shell startup file, which Claude Code runs outside the sandbox");
     const signIn = claudeSignInDir();
     fs.mkdirSync(e.tmp, { recursive: true, mode: 0o700 });
     const ignore = path.join(e.tmp, "git-ignore");

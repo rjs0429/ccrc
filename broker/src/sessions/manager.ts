@@ -2077,7 +2077,13 @@ export class SessionManager extends EventEmitter {
     const hidden = await gitHiddenFolders(rules);
     const cli = await this.claude();
     const e = this.temps.make(randomUUID(), hidden.length ? { ...rules, gitHidden: hidden } : rules);
-    const s = this.startTemp(e, { ...opts, mode: opts.mode ?? "acceptEdits", claudePath: cli.path, env });
+    let s: BrokerSession;
+    try {
+      s = this.startTemp(e, { ...opts, mode: opts.mode ?? "acceptEdits", claudePath: cli.path, env });
+    } catch (err) {
+      this.temps.erase(e.id);
+      throw err;
+    }
     this.logCli(s.id, cli);
     try {
       await s.started(TEMP_START_MS);

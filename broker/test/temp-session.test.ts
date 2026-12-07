@@ -21,7 +21,7 @@ fs.mkdirSync(path.join(home, "run"), { mode: 0o700 });
 fs.mkdirSync(path.join(home, "disk"), { mode: 0o700 });
 
 const { SessionManager } = await import("../src/sessions/manager.ts");
-const { TempSessions, tempRules, tempSettings, toolFolders } = await import("../src/sessions/temp-session.ts");
+const { TempSessions, startupFileIn, tempRules, tempSettings, toolFolders } = await import("../src/sessions/temp-session.ts");
 const { applyLayer, copyOut, launchCommand, layerChanges, layerDiff, layerPatch, listFiles, probeLayers, safeRelative, whyFailed } = await import("../src/sessions/temp-layers.ts");
 const inside = (p: string, root: string) => p === root || p.startsWith(`${root}/`);
 const { transcriptPath, projectDirName } = await import("../src/sessions/history.ts");
@@ -212,6 +212,29 @@ test("a session folder holding a chain too deep for a path to name goes when era
   later.load(asIs);
   assert.ok(!fs.existsSync(stale) && later.has(kept.id));
   later.erase(kept.id);
+});
+
+test("a folder that a shell startup file lies in or is reached through is not tried out", () => {
+  const dots = path.join(work, "dots");
+  fs.mkdirSync(dots, { recursive: true });
+  fs.writeFileSync(path.join(dots, "bashrc"), "");
+  fs.writeFileSync(path.join(home, "plain-profile"), "");
+  fs.symlinkSync(path.join(home, "plain-profile"), path.join(dots, "to-plain"));
+  const temps = new TempSessions(() => "b");
+  const e = temps.make("7e7e7e7e-0000-4000-8000-000000000044", tempRules({ chip: "tryout", folders: [{ path: dots, mode: "tryout" }] }, asIs));
+  try {
+    assert.equal(startupFileIn(dots), undefined);
+    fs.symlinkSync(path.join(dots, "to-plain"), path.join(home, ".profile"));
+    assert.equal(startupFileIn(dots), path.join(home, ".profile"), "a link on the way leads through the folder");
+    fs.rmSync(path.join(home, ".profile"));
+    fs.symlinkSync(path.join(dots, "bashrc"), path.join(home, ".bashrc"));
+    assert.equal(startupFileIn(dots), path.join(home, ".bashrc"));
+    assert.throws(() => temps.launch(e), /shell startup file/);
+  } finally {
+    fs.rmSync(path.join(home, ".profile"), { force: true });
+    fs.rmSync(path.join(home, ".bashrc"), { force: true });
+    temps.erase(e.id);
+  }
 });
 
 test("a folder read through a link is read by both spellings", () => {
