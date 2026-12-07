@@ -20,6 +20,8 @@ your version and the new one, and the lines under "Breaking" separately.
   their first read fails, as sheets do, in place of a loading outline that never ended.
 - A session open elsewhere no longer leaves the list for a moment, or notifies again, when the broker reads its file in
   Claude Code's `sessions` folder while Claude Code is rewriting it.
+- On a narrow screen the chosen view's chip (Archived, Hidden) is in sight as soon as it is drawn, and again after the
+  screen turns.
 - The broker logs each kind of diagnosis line from the phone at most once every 10 seconds on its own, so one kind no
   longer keeps out another.
 
