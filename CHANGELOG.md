@@ -53,18 +53,21 @@ your version and the new one, and the lines under "Breaking" separately.
   erased with its folder when ended or at the next boot. Its commands get the broker's Node.js and your home folder's
   tool folders on `PATH`, read only. "Memory, read-only" gives it folders to read and copies of your instructions and
   the folders' memory; "Try out" lays a layer of its own over a folder at the same path, so it can change and build it
-  while the folder stays as it is; "Custom" sets each rule, paths and names to block included. Notifications of a
-  temporary session say only "Temporary session" and what kind they are, the audit log keeps only its start, end and
-  copy-outs, and its attachments leave the uploads folder once sent. On the phone, temporary sessions sit apart at the
-  top of the home list and in no folder, search, archive, hidden view or offline copy; the conversation's Temp mark
-  opens its rules and the space it uses, a tool call the rules blocked says so, and a command asking for a host on
-  your own network, or one given by number, is flagged with Deny first. Ending one erases it, or stops one kept until
-  reboot; "Take out files" stops it, then copies files out or opens them to download, and lists each tried-out folder's
-  changes with diffs to apply file by file or copy as a patch. Once erased, nothing of it stays on the phone. It needs
-  bubblewrap, allowed to make user namespaces, and socat (the new `sandbox` step of `ccrc setup` checks them and says
-  how to install them); trying out folders also needs overlay in user namespaces and util-linux `unshare` 2.38 or
-  newer, which setup's `doctor` step, the phone's status screen and the new-session screen report on. `ccrc uninstall`
-  removes the temporary sessions' folders. README "Temporary sessions" lists what stays and what it does not prevent.
+  while the folder stays as it is (Claude Code runs no program from it: its folders are left off `PATH`, and a folder
+  holding a startup file of your shell is not tried out); "Custom" sets each rule, paths and names to block included.
+  Notifications of a temporary session say only "Temporary session" and what kind they are, the audit log keeps only
+  its start, end and copy-outs, and its attachments leave the uploads folder once sent. On the phone, temporary
+  sessions sit apart at the top of the home list and in no folder, search, archive, hidden view or offline copy; the
+  conversation's Temp mark opens its rules and the space it uses, a tool call the rules blocked says so, and a command
+  asking for a host on your own network, or one given by number, is flagged with Deny first. Ending one erases it, or
+  stops one kept until reboot; "Take out files" stops it, then copies files out or opens them to download, and lists
+  each tried-out folder's changes with diffs to apply file by file or copy as a patch. File names and hosts the session
+  made show whole, with hidden characters written out. Once erased, here or anywhere else, nothing of it stays on the
+  phone. It needs bubblewrap, allowed to make user namespaces, and socat (the new `sandbox` step of `ccrc setup` checks
+  them and says how to install them); trying out folders also needs overlay in user namespaces and util-linux `unshare`
+  2.38 or newer, which setup's `doctor` step, the phone's status screen and the new-session screen report on.
+  `ccrc uninstall` removes the temporary sessions' folders. README "Temporary sessions" lists what stays and what it
+  does not prevent.
 - Undo where the change was made. A setting changed in the phone's settings (Claude Code, notifications and input,
   language, the VS Code switches, file folders, passkeys) shows "✓ before → after · Undo" under its row until you
   leave the screen or change it again, and a failed save shows in red there. Archiving, hiding or muting a session or
