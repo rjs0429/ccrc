@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { inServiceRefusal } from "../service-cgroup.ts";
+import { removeTree } from "../sessions/temp-layers.ts";
 import type { Ctx } from "./engine.ts";
 import { SERVICE, dropInFile, unitFile, unitProgram } from "./service.ts";
 import { brokerPort } from "./steps.ts";
@@ -212,6 +213,10 @@ export async function runUninstall(ctx: UninstallCtx): Promise<boolean> {
     const others = names.filter((n) => !own(kind, n));
     if (others.length) notes.push(`${dir} keeps what ccrc did not make there: ${others.slice(0, 5).join(", ")}${others.length > 5 ? ", ..." : ""}.`);
   };
+  // Temporary sessions hold nothing to keep, so their folders go with the broker that ran them, --purge or not.
+  if (!checkoutStays)
+    for (const dir of new Set(at.tempDirs ?? []))
+      if (fs.existsSync(dir) && safeToRemove(dir, at.home)) actions.push({ title: `remove ${dir} (temporary sessions)`, act: async () => removeTree(dir) });
   const nodeKept = checkoutStays && entries(at.dataDir).some(NODE_ENTRY);
   if (nodeKept) notes.push(`${path.join(at.dataDir, "node")} is left: the ccrc that the service or VS Code still runs finds Node.js there.`);
   removeDir(at.dataDir, "data", "installed versions and Node", nodeKept ? NODE_ENTRY : undefined);

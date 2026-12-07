@@ -64,6 +64,9 @@ export const rotatedAudit = (file: string) => `${file}.1`;
 export class Audit {
   readonly file: string;
   private rotateBytes: number;
+  // A session of which only its start, its end and what it took out are recorded, with no more than who and which
+  // (a temporary session).
+  bare?: (sessionId: string) => boolean;
 
   constructor(file = paths.auditFile, rotateBytes = ROTATE_BYTES) {
     this.file = file;
@@ -72,6 +75,10 @@ export class Audit {
   }
 
   log(event: AuditEvent, detail: Record<string, unknown> = {}): void {
+    if (typeof detail.sessionId === "string" && this.bare?.(detail.sessionId)) {
+      if (event !== "new_session" && !(event === "call" && String(detail.op).startsWith("temp_"))) return;
+      detail = Object.fromEntries(Object.entries(detail).filter(([k]) => ["device", "sessionId", "temp", "op"].includes(k)));
+    }
     const line = JSON.stringify({ ts: new Date().toISOString(), event, ...detail }) + "\n";
     if (fileSize(this.file) + Buffer.byteLength(line) > this.rotateBytes) {
       try {

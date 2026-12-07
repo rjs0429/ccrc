@@ -203,3 +203,7 @@ export const SEND_FILES_CLI = "2.1.300";
 
 // The remote_ssh check's detail, which the phone shows in its own words.
 export const REMOTE_SSH_DETAIL = 'Remote-SSH windows may get this wrapper path too: set "claudeCode.claudeProcessWrapper": "" in each remote\'s settings';
+// The temp_sessions check's details, a reason following the two that warn.
+export const TEMP_READY = "sandbox and folder try-out ready";
+export const TEMP_NO_SANDBOX = "temporary sessions cannot start";
+export const TEMP_NO_TRYOUT = "folders cannot be tried out";

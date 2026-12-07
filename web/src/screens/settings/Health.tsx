@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { REMOTE_SSH_DETAIL, SEND_FILES_CLI, type DoctorCheck, type HealthInfo, type UpdateInfo } from "../../../../broker/src/admin-protocol.ts";
+import { REMOTE_SSH_DETAIL, SEND_FILES_CLI, TEMP_NO_SANDBOX, TEMP_NO_TRYOUT, TEMP_READY, type DoctorCheck, type HealthInfo, type UpdateInfo } from "../../../../broker/src/admin-protocol.ts";
 import { request } from "../../api.ts";
 import { Button, Icon, Skeleton, SkeletonBlock, SkeletonRows, Spinner } from "../../components/ui.tsx";
 import { k, t } from "../../i18n/index.ts";
@@ -19,6 +19,7 @@ const CHECK_LABEL: Record<string, string> = {
   exit: k("정상 종료"),
   broker_cli: k("원격 세션 CLI"),
   remote_ssh: k("Remote-SSH 창"),
+  temp_sessions: k("임시 세션"),
 };
 
 const CLI_SOURCE: Record<string, string> = {
@@ -40,6 +41,12 @@ const DETAIL: Record<string, string> = {
   "no version": k("버전을 알 수 없음"),
   "timed out": k("시간 초과"),
   [REMOTE_SSH_DETAIL]: k('Remote-SSH 창에도 이 래퍼 경로가 들어갈 수 있습니다. 원격마다 원격 설정에 "claudeCode.claudeProcessWrapper": "" 를 넣으세요'),
+  [TEMP_READY]: k("샌드박스와 고쳐 보기 준비됨"),
+};
+
+const TEMP_WARN: Record<string, string> = {
+  [TEMP_NO_SANDBOX]: k("임시 세션을 시작할 수 없음"),
+  [TEMP_NO_TRYOUT]: k("폴더를 고쳐 볼 수 없음"),
 };
 
 function detailText(c: DoctorCheck): string {
@@ -54,6 +61,8 @@ function detailText(c: DoctorCheck): string {
   const counts = d.match(/^(\d+) models, (\d+) commands$/);
   if (counts) return t("모델 {models}개 · 명령 {commands}개", { models: counts[1], commands: counts[2] });
   if (Object.hasOwn(DETAIL, d)) return t(DETAIL[d]);
+  const warned = Object.keys(TEMP_WARN).find((w) => d.startsWith(`${w}: `));
+  if (warned) return `${t(TEMP_WARN[warned])} · ${d.slice(warned.length + 2)}`;
   return d
     .replace(/^timed out/, () => t("시간 초과"))
     .replace(/^exit code (\S+)/, (_, code: string) => t("종료 코드 {code}", { code }))

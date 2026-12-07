@@ -127,6 +127,11 @@ export class Uploads {
     return Promise.all(ids.map(async (id, i) => block(stored[i], await this.read(id))));
   }
 
+  // Removes uploads now, for a message that leaves nothing on this machine.
+  async take(ids: string[]): Promise<void> {
+    for (const id of ids.filter((i) => ID.test(i))) for (const name of [id, `${id}.json`]) await fs.promises.rm(path.join(this.dir, name), { force: true });
+  }
+
   // Removes uploads older than a day.
   async sweep(now = Date.now()): Promise<void> {
     let names: string[];

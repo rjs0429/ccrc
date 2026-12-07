@@ -15,7 +15,7 @@ export async function registerSearch(app: FastifyInstance, d: RouteDeps, search 
     if (typeof q !== "string" || q.length > SEARCH_QUERY_MAX || (limit !== undefined && typeof limit !== "number")) {
       return reply.code(400).send({ error: "invalid" });
     }
-    return search.search(q, (await d.manager.list()).filter((s) => !s.hidden && !s.folderHidden), limit);
+    return search.search(q, (await d.manager.list()).filter((s) => !s.hidden && !s.folderHidden && !s.temp), limit);
   });
 
   app.post<{ Body: { sessionId?: unknown; itemId?: unknown } }>("/api/thread", { preHandler: d.requireAuth }, async (req, reply) => {

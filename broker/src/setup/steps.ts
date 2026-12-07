@@ -16,6 +16,7 @@ import {
 } from "../config.ts";
 import { migrateConfigFile } from "../migrate.ts";
 import { PushStore } from "../push/subscriptions.ts";
+import { SANDBOX_PROBE } from "../sessions/temp-layers.ts";
 import { SUDO_CONSENT_HINT, askSudo, type Ctx, type Step } from "./engine.ts";
 import type { Choice } from "./io.ts";
 import { inServiceRefusal } from "../service-cgroup.ts";
@@ -597,6 +598,31 @@ const phone: Step = {
   },
 };
 
+// Temporary sessions run their commands in Claude Code's sandbox, which on Linux needs bubblewrap and socat and user
+// namespaces bwrap may make; trying out folders also needs overlay in them, which the doctor step reports on.
+const sandbox: Step = {
+  id: "sandbox",
+  title: "bubblewrap and socat, for the command sandbox of temporary sessions",
+  human: true,
+  informs: true,
+  skip: () => (process.platform === "linux" ? undefined : "the sandbox needs nothing more here"),
+  async check(ctx) {
+    const missing = ["bwrap", "socat"].filter((c) => !ctx.run.which(c));
+    if (missing.length) return { ok: false, detail: `${missing.join(" and ")} not on PATH` };
+    const r = await ctx.run.run("bwrap", SANDBOX_PROBE, { timeoutMs: 10_000 });
+    return r.code === 0 ? { ok: true } : { ok: false, detail: `bwrap cannot make a sandbox here: ${r.stderr.trim().split("\n")[0] ?? ""}` };
+  },
+  plan: () => ["show how to install bubblewrap and socat, or let bwrap make user namespaces; without them temporary sessions do not start"],
+  async apply(ctx) {
+    ctx.out("Temporary sessions run Claude Code's commands in its sandbox, which needs bubblewrap (bwrap) and socat:");
+    ctx.out("  Debian, Ubuntu: sudo apt install bubblewrap socat");
+    ctx.out("  Fedora: sudo dnf install bubblewrap socat");
+    ctx.out("  Arch: sudo pacman -S bubblewrap socat");
+    ctx.out("bwrap also has to be allowed to make user namespaces: where AppArmor restricts them (Ubuntu 24.04 and later)");
+    ctx.out("the bubblewrap package's own profile allows it; elsewhere kernel.unprivileged_userns_clone must be 1.");
+  },
+};
+
 const doctor: Step = {
   id: "doctor",
   title: "Compatibility check with VS Code's Claude Code",
@@ -613,6 +639,6 @@ const doctor: Step = {
   },
 };
 
-export const STEPS: readonly Step[] = [sshKeygen, claude, tailscaleInstall, tailscaleLogin, tailscaleOperator, https, devices, account, config, service, serve, vscode, phone, doctor];
+export const STEPS: readonly Step[] = [sshKeygen, claude, tailscaleInstall, tailscaleLogin, tailscaleOperator, https, devices, account, config, service, serve, vscode, phone, sandbox, doctor];
 export const STEP_IDS = STEPS.map((s) => s.id);
 export { phoneUrl, brokerPort };

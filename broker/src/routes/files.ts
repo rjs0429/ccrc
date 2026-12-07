@@ -6,6 +6,7 @@ import { claudeSettingsFile } from "../claude-settings.ts";
 import { isLang } from "../lang.ts";
 import type { ExportArgs, FileView, SentRef } from "../protocol.ts";
 import type { SessionCore } from "../sessions/core.ts";
+import { lstatUnder, type Layer } from "../sessions/temp-layers.ts";
 import {
   LOGGED_PATH_MAX,
   MAX_BINARY_BYTES,
@@ -73,6 +74,9 @@ export interface Access {
   session?: SessionCore;
   // A page's own folder: what the broker opens itself has to lie there too, by the real path it opened.
   page?: (real: string) => boolean;
+  // A stopped temporary session's tried-out folders: a file there is read from the session's layer when the layer holds
+  // it, and is gone when the layer deleted it.
+  layers?: Layer[];
 }
 
 export interface Read {
@@ -98,6 +102,22 @@ async function sizeOf(p: string): Promise<number | undefined> {
 const readFile: ReadFile = async (a, abs, max, binary) => {
   const real = await fs.promises.realpath(abs).catch(() => abs);
   if (isSecretPath(abs) || isSecretPath(real)) throw new ReadError("denied", `read denied: ${abs}`);
+  const layer = a.session ? undefined : a.layers?.find((l) => abs.startsWith(`${l.folder}/`));
+  if (layer) {
+    const upper = await fs.promises.realpath(layer.upper);
+    const rel = abs.slice(layer.folder.length + 1);
+    let st: fs.Stats | undefined;
+    try {
+      st = lstatUnder(upper, rel);
+    } catch {
+      throw new ReadError("denied", `read denied: ${abs}`);
+    }
+    if (st?.isCharacterDevice() && st.rdev === 0) throw new ReadError("not_found");
+    if (st) {
+      const d = await readDirect(path.join(upper, rel), [upper], max, [], a.page);
+      return { data: d.data, truncated: d.truncated, via: "broker" };
+    }
+  }
   if ((a.extra.length || a.files.length) && !(await withinRoots(real, a.own)) && ((await withinRoots(real, a.extra)) || a.files.includes(real))) {
     const d = await readDirect(abs, a.extra, max, a.files, a.page);
     return { data: d.data, truncated: d.truncated, via: "broker" };
@@ -154,10 +174,11 @@ function linkFailure(reply: FastifyReply, a: Access, code: ReadErrorCode, p: str
 export async function registerFiles(app: FastifyInstance, d: RouteDeps): Promise<void> {
   const sent = await registerSent(app, d);
   const settings = () => d.claudeSettings?.file ?? claudeSettingsFile();
-  const accessOf = (start: string, fileRoots: string[], scope: SentScope | undefined, session?: SessionCore, bases = [start]): Access => {
-    const own = [start, ...additionalDirectories(settings(), start)];
+  // ownDirs: the session's working directories when the session says them itself (a temporary session).
+  const accessOf = (start: string, fileRoots: string[], scope: SentScope | undefined, session?: SessionCore, bases = [start], ownDirs?: string[], layers?: Layer[]): Access => {
+    const own = ownDirs ?? [start, ...additionalDirectories(settings(), start)];
     const extra = [...fileRoots, ...(scope?.folders ?? [])];
-    return { own, extra, roots: [...own, ...extra], files: scope?.files ?? [], bases, session };
+    return { own, extra, roots: [...own, ...extra], files: scope?.files ?? [], bases, session, ...(layers?.length ? { layers } : {}) };
   };
   // `within`: the file Claude sent that a link was followed from; an unknown one leaves the session unknown.
   const access = async (sessionId: string, within?: SentRef): Promise<Access | undefined> => {
@@ -165,7 +186,7 @@ export async function registerFiles(app: FastifyInstance, d: RouteDeps): Promise
       const a = await d.manager.fileAccess(sessionId);
       const scope = within ? await sent.scope(sessionId, within) : undefined;
       if (within && !scope) return undefined;
-      return accessOf(a.start, a.fileRoots ?? [], scope, a.session, [a.start, ...(a.latest ? [a.latest] : [])]);
+      return accessOf(a.start, a.fileRoots ?? [], scope, a.session, [a.start, ...(a.latest ? [a.latest] : [])], a.own, a.layers);
     } catch {
       return undefined;
     }

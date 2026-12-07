@@ -88,6 +88,9 @@ const CALL_LABEL: Record<string, string | Placed> = {
   background: k("백그라운드로 보냄"),
   mcp_authenticate: k("MCP 인증 시작"),
   mcp_oauth_callback: k("MCP 인증 마침"),
+  temp_end: k("임시 세션 끝냄"),
+  temp_copy: k("임시 세션 파일 꺼냄"),
+  temp_apply: k("임시 세션 변경 적용"),
 };
 
 const READ_OUTCOME: Record<string, string> = {

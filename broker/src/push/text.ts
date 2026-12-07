@@ -92,3 +92,9 @@ const EN: PushText = {
 };
 
 export const PUSH_TEXT: Record<Lang, PushText> = { ko: KO, en: EN };
+
+// What a temporary session's notifications say instead: nothing of its name, folder, tools or words.
+export const TEMP_PUSH_TEXT: Record<Lang, { title: string; answered: string; asks: string; other: string }> = {
+  ko: { title: "임시 세션", answered: "답이 왔습니다", asks: "권한을 묻습니다", other: "알림이 있습니다" },
+  en: { title: "Temporary session", answered: "Claude answered", asks: "Claude is asking", other: "New notification" },
+};

@@ -46,6 +46,20 @@ your version and the new one, and the lines under "Breaking" separately.
   into what its last copy held before it, so opening it with less loaded no longer shortens its copy. The pins go with
   the copy on logout, a password set again or the copy's time running out. The switch is now named "Save conversations
   on the phone".
+- Temporary sessions, in the broker (the phone's screens for them follow): a session that starts in an empty folder
+  of its own in memory (or on disk under `/tmp`), with a Claude Code folder of its own, so it reads none of your
+  settings, instructions or memory, cannot read or write outside its folders, runs its commands in Claude Code's
+  sandbox with your sign-in, the runtime folder, `/tmp` and this machine's own services kept from them, and is erased
+  with its folder when ended or at the next boot. Its commands get the broker's Node.js and your home folder's tool
+  folders on `PATH`, read only. "Memory read only" gives it folders to read and copies of your instructions and the
+  folders' memory; "Try out" lays a layer of its own over a folder at the same path, so it can change and build it
+  while the folder stays as it is, and once the session stops the changes are listed with diffs to apply file by file
+  or take as a patch. Notifications of a temporary session say only "Temporary session" and what kind they are, the
+  audit log keeps only its start, end and copy-outs, and its attachments leave the uploads folder once sent. It needs
+  bubblewrap, allowed to make user namespaces, and socat (the new `sandbox` step of `ccrc setup` checks them and says
+  how to install them); trying out folders also needs overlay in user namespaces and util-linux `unshare` 2.38 or
+  newer, which setup's `doctor` step and the phone's status screen report on. `ccrc uninstall` removes the temporary
+  sessions' folders. README "Temporary sessions" lists what stays and what it does not prevent.
 
 ### Changed
 

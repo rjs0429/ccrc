@@ -74,6 +74,11 @@ advice. Change it any time with `ccrc config set brokerSessions <value>`; a runn
   the base tools and downloads Node.js 22 (npm included) into ccrc's own folder when none is found; some distributions
   package npm apart from Node.js. Nothing needs root except the base tools, Tailscale and, if your system asks for it,
   `loginctl enable-linger`.
+- For temporary sessions (optional): bubblewrap (`bwrap`) and `socat`, which Claude Code's command sandbox needs, with
+  bwrap allowed to make user namespaces (where AppArmor restricts them, as on Ubuntu 24.04 and later, the bubblewrap
+  package's own profile allows it), and for trying out folders, overlay in user namespaces and util-linux `unshare`
+  2.38 or newer. The `sandbox` step of `ccrc setup` checks the first and says how to install what is missing; its
+  `doctor` step and the phone's Settings > Status and check say whether folders can be tried out.
 
 ## Install
 
@@ -152,7 +157,8 @@ Steps that need sudo are asked separately (see [sudo](#sudo)).
 | `serve` | `tailscale serve --bg --https=8443 http://127.0.0.1:8737` (kept across restarts) and shows the phone's address |
 | `vscode` | Asks, backs up, then sets `claudeCode.claudeProcessWrapper` in VS Code's `settings.json`, keeping its comments and layout |
 | `phone` | Shows the address (and a terminal QR code when `qrencode` is installed) and what to do on the phone |
-| `doctor` | Runs the compatibility check with VS Code's Claude Code without a model call |
+| `sandbox` | bubblewrap and `socat` are on `PATH` and bwrap can make a sandbox, as temporary sessions need; otherwise shows how to install them. It installs nothing, and the steps after it go on; skipped off Linux |
+| `doctor` | Runs the compatibility check with VS Code's Claude Code without a model call, and says whether temporary sessions can start and try out folders here |
 
 ```
 ccrc setup [--yes] [--allow-sudo] [--dry-run] [--only ids] [--skip ids] [--no-system] [--no-vscode] [--no-serve] [--https-port N]
@@ -373,8 +379,9 @@ ccrc uninstall [--purge] [--yes] [--dry-run]
 ```
 
 In this order: removes `claudeCode.claudeProcessWrapper` from VS Code's settings (after a backup; VS Code could not
-start Claude Code if the wrapper went first), stops and removes `ccrc.service`, turns off its `tailscale serve`, and
-removes `~/.local/share/ccrc` with the installed versions and the `~/.local/bin/ccrc` link. `--purge` also removes
+start Claude Code if the wrapper went first), stops and removes `ccrc.service`, turns off its `tailscale serve`, removes
+the folders of temporary sessions (`$XDG_RUNTIME_DIR/ccrc/temp`, `/tmp/ccrc-<uid>/temp`), and removes
+`~/.local/share/ccrc` with the installed versions and the `~/.local/bin/ccrc` link. `--purge` also removes
 settings (`~/.config/ccrc`) and state (`~/.local/state/ccrc`, with the backups); the copy of VS Code's settings is then
 kept next to `settings.json` instead. Tailscale, Node.js on the system and Claude Code are left alone.
 
@@ -479,9 +486,10 @@ while setup runs, setup writes it into the service unit too.
 | `~/.local/state/ccrc/backup/` | Backups: config migrations, updates, rollbacks, VS Code settings, the service unit, rewritten transcripts. Update and rollback backups copy the whole config folder, with the API key, the password hash and the Web Push keys; the newest three and those of the last three updates are kept |
 | `~/.local/state/ccrc/update-check.json` | The last new-release check |
 | `~/.local/state/ccrc/install.log`, `wrapper.log` | Logs of `install.sh` and the wrapper (no conversation content); past 1 MB `wrapper.log` moves to `wrapper.log.1` |
-| `~/.local/state/ccrc/uploads/` | Phone attachments, kept 24 hours |
+| `~/.local/state/ccrc/uploads/` | Phone attachments, kept 24 hours; those sent to a temporary session are removed once sent |
 | `~/.local/state/ccrc/*.json`, `turns/`, `cli/`, `doctor/` | Working state: archived, unread, muted and hidden sessions, hidden and muted folders, sessions brought back from VS Code's archive, recent remote activity, start settings, model and context window lists, the last compatibility check, cut-off turns |
 | `$XDG_RUNTIME_DIR/ccrc/link.sock` | Wrapper and broker socket |
+| `$XDG_RUNTIME_DIR/ccrc/temp/<id>/`, `/tmp/ccrc-<uid>/temp/<id>/` | A temporary session, in memory or on disk: `work/` it starts in, `claude/` its own Claude Code folder (its rules as instructions, transcript, file checkpoints, copies of instructions and memory), `tmp/` its `TMPDIR` (Claude Code's own temporary files and background task output too), `layers/` the changes of tried-out folders, `applied.json` the files it applied, `policy.json` its rules and the boot it belongs to (0700). Removed when the session is ended and erased, and by `ccrc uninstall`; what an earlier boot left is removed when the broker starts, which looks only in a base folder of yours alone (0700) and takes back only folders laid out as it lays them out |
 
 The config and state folders (`~/.config/ccrc`, `~/.local/state/ccrc`) are private to you (0700) and the files in them
 0600; the install folder (`~/.local/share/ccrc`) holds code and Node.js and has the usual permissions. After changing
@@ -566,6 +574,46 @@ does the file.
   as a message from another session, with the peer token Claude Code publishes for its sessions, so Claude Code's rules
   for those apply: it approves nothing, runs no command and changes no settings, and a session that skips permission
   prompts holds it.
+- **Temporary sessions.** Claude Code starts in an empty folder of the session's own (in memory under
+  `$XDG_RUNTIME_DIR`, or on disk under `/tmp`) with a Claude Code folder of its own (`CLAUDE_CONFIG_DIR`), so it reads
+  none of your settings, hooks, plugins, MCP servers, instructions or memory unless its rules copy them in, and its
+  transcript stays in its folder. Its file tools may not read or write outside its working folders
+  (`blockReadsOutsideWorkingDirectories`, `blockWritesOutsideWorkingDirectories`), its commands run in Claude Code's
+  sandbox with no way out of it (`allowUnsandboxedCommands: false`), and the folder of your sign-in is hidden from them.
+  Besides your home folder, which the sandbox hides, its commands do not see the places every program of yours shares:
+  the runtime folder (`$XDG_RUNTIME_DIR`, with other temporary sessions), `/tmp` and `/var/tmp`; Claude Code's own
+  temporary files go to the session's folder (`TMPDIR`). They see, read only, the broker's own Node.js and the folders
+  of your `PATH` that lie in your home folder (never one holding or lying in your sign-in, Claude Code's or ccrc's
+  folders or a secret), so `node`, `npm` and your tools run. Their network proxy does not reach this machine
+  (`localhost`, loopback and its own addresses). Folders given to it are read where they lie, with their secret files,
+  `HANDOFF.md` files and memory folders blocked by name in any case, and a folder's `.git` hidden too when git keeps a
+  blocked file there; your Claude Code folder and ccrc's folders are always blocked. Its instructions start with its
+  rules; the copies of yours are read only where they lie (your Claude Code folder for your own, the folder given for
+  its own), never through a link, a blocked name or a record of Claude Code's sessions. A tried-out folder gets a layer
+  of the session's own laid over it at the same path, in user, mount and process namespaces only the session's process
+  sees, made by bwrap with no capability left once Claude Code starts: the session changes the layer and the folder stays
+  as it is. Files leave the session (copied out, applied, shown as a diff or a patch) only once its Claude Code has
+  stopped, read without following a link on the way. Changes reach the folder only when you apply them from the phone,
+  file by file: never a link, never through a linked folder, never the files of `.git`, and a file changed in the folder
+  meanwhile only when you insist. The session's folder goes when it is ended and erased, or at the next boot. The
+  broker takes back at start only sessions in a base folder of yours alone, laid out and ruled as it makes them. What
+  stays and what this does not prevent:
+  - Conversations go to Anthropic's servers as in any session. A temporary session is about leaving nothing on this
+    computer.
+  - The `usage-cache.json` (usage figures) of the shared sign-in folder is updated.
+  - The broker's log keeps only the session id, its start and end, and that files were copied out or applied; never
+    contents, titles or paths. Its console (the service's journal) has a line with the session id and the Claude Code it
+    starts, and `remote-activity.json` the session id.
+  - Memory (tmpfs) can go to swap when RAM runs short. The space a session may use is measured every 15 seconds, so a
+    session can fill the memory place (shared with the desktop) between two measures; its turn then stops.
+  - With the internet allowed, commands can send things out, and each host asked for is put to you, other machines of
+    your network included; only this machine is never reached.
+  - What you paste or attach goes into the conversation. Attachments leave ccrc's uploads folder once sent.
+  - Blocks go by name: another copy of a blocked file (a backup, a file of another name, git's history of a folder
+    whose git does not keep the file now) is not blocked.
+  - Commands see your `~/.gitconfig` (name and email), which Claude Code's sandbox shows for git, and the tool folders
+    above, read only.
+  - With MCP on, your MCP servers run outside the sandbox, and what their tools do is not held to the session's rules.
 - **Audit log.** Logins, failed logins, denied devices, messages sent, answers, mode and model changes, file reads,
   git changes read, side questions, conversation exports, new sessions, forks, hand-overs to VS Code and turns the
   broker ran on after VS Code closed, the phone's changes to `vscodeArchive` and `continueAfterVscode`, MCP sign-ins (by server, never the address they end on), passkeys registered, confirmed,
@@ -665,6 +713,9 @@ Report vulnerabilities as described in [SECURITY.md](SECURITY.md).
   only as messages from another session; their prompts, model, mode and turns stay there.
 - In `apiKey` mode, commands Claude runs in a broker session (the Bash tool, for example) inherit Claude Code's
   environment and so can read the key.
+- A temporary session given a big folder starts each command later: before every command, Claude Code's sandbox goes
+  through the folder once for each name it blocks (where ccrc was tried, about 5 seconds for 230,000 files and 25 for
+  1.2 million). Give a session the folder it needs, not one that holds many projects.
 - With VS Code's telemetry setting off, the Claude Code extension (2.1.312 and later) starts Claude with
   `DISABLE_TELEMETRY=1`, and Claude then fetches no feature flags and has no PushNotification tool. Those sessions send
   no Claude notifications to the phone; broker sessions do.
