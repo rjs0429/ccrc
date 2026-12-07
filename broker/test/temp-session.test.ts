@@ -304,7 +304,7 @@ test("the sign-in folder comes from the environment, then the user's settings, t
 });
 
 test("a session's folder holds its rules and copies of instructions and memory, comes back on the same boot and goes on another", () => {
-  fs.writeFileSync(path.join(home, ".claude", "settings.json"), JSON.stringify({ language: "korean", hooks: { Stop: [] } }));
+  fs.writeFileSync(path.join(home, ".claude", "settings.json"), JSON.stringify({ language: "korean", promptSuggestionEnabled: false, hooks: { Stop: [] } }));
   fs.mkdirSync(path.join(home, ".claude", "rules"), { recursive: true });
   fs.writeFileSync(path.join(home, ".claude", "rules", "style.md"), "imported text\n");
   fs.writeFileSync(path.join(home, ".claude", "CLAUDE.md"), "global rules\n@~/.claude/rules/style.md\n@~/notes/extra.md\n@~/.ssh/id_rsa\n");
@@ -325,7 +325,11 @@ test("a session's folder holds its rules and copies of instructions and memory, 
   assert.equal(e.root, path.join(home, "run", "temp", id));
   assert.equal(fs.statSync(e.root).mode & 0o777, 0o700);
   assert.equal(e.cwd, e.work);
-  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(e.claude, "settings.json"), "utf8")), { language: "korean" }, "only the language goes over");
+  assert.deepEqual(
+    JSON.parse(fs.readFileSync(path.join(e.claude, "settings.json"), "utf8")),
+    { language: "korean", promptSuggestionEnabled: false },
+    "only the language and whether Claude Code suggests messages go over",
+  );
   const md = fs.readFileSync(path.join(e.claude, "CLAUDE.md"), "utf8");
   for (const s of ["# Temporary session", `read only: ${proj}.`, "# Copied from ~/.claude/CLAUDE.md", "global rules", "imported text", "workspace rules", "project rules", "# Copied from ~/work/proj/CLAUDE.md"]) assert.ok(md.includes(s), s);
   assert.ok(md.indexOf("# Temporary session") === 0, "the rules come first");
@@ -688,6 +692,11 @@ test("a temporary session starts in its own folder by its rules, is listed with 
   const args = (fs.readFileSync(process.env.FAKE_REQUESTS!, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)).find((r) => r.args)?.args ?? []) as string[];
   assert.ok(args.includes("--setting-sources=user") || args.join(" ").includes("--setting-sources user"), args.join(" "));
   assert.ok(args.includes("--strict-mcp-config"));
+  const init = await until(
+    () => fs.readFileSync(process.env.FAKE_REQUESTS!, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)).find((r) => r.request?.subtype === "initialize"),
+    "initialize",
+  );
+  assert.equal(init.request.promptSuggestions, true, "it asks for suggestions as the other sessions the broker starts do");
   const settings = JSON.parse(args[args.indexOf("--settings") + 1]) as Rules & Record<string, any>;
   assert.equal(settings.permissions.blockReadsOutsideWorkingDirectories, true);
   assert.deepEqual(settings.permissions.blockReadsExemptPaths, [proj]);

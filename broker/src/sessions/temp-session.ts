@@ -612,12 +612,16 @@ export class TempSessions {
   private writeClaudeFolder(e: TempEntry): void {
     const user = (() => {
       try {
-        return JSON.parse(fs.readFileSync(path.join(paths.claudeConfigDir, "settings.json"), "utf8")) as { language?: unknown };
+        return JSON.parse(fs.readFileSync(path.join(paths.claudeConfigDir, "settings.json"), "utf8")) as { language?: unknown; promptSuggestionEnabled?: unknown };
       } catch {
         return {};
       }
     })();
-    fs.writeFileSync(path.join(e.claude, "settings.json"), JSON.stringify(typeof user.language === "string" ? { language: user.language } : {}) + "\n", { mode: 0o600 });
+    const kept = {
+      ...(typeof user.language === "string" ? { language: user.language } : {}),
+      ...(typeof user.promptSuggestionEnabled === "boolean" ? { promptSuggestionEnabled: user.promptSuggestionEnabled } : {}),
+    };
+    fs.writeFileSync(path.join(e.claude, "settings.json"), JSON.stringify(kept) + "\n", { mode: 0o600 });
     const parts = [guidance(e)];
     if (e.rules.memory === "copy") parts.push(...this.copies(e));
     fs.writeFileSync(path.join(e.claude, "CLAUDE.md"), parts.join("\n"), { mode: 0o600 });

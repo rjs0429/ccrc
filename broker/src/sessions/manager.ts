@@ -2117,7 +2117,12 @@ export class SessionManager extends EventEmitter {
     const s = new BrokerSession(e.id, l.cwd, history, title);
     s.tempMark = () => this.temps.mark(e.id);
     this.adopt(s);
-    s.start({ ...opts, env: { ...opts.env, ...l.env }, isolated: { settings: l.settings, mcpServers: l.mcpServers, dirs: l.dirs, ...(l.wrap ? { wrap: l.wrap } : {}), refuse: l.refuse } });
+    s.start({
+      ...opts,
+      env: { ...opts.env, ...l.env },
+      suggestions: this.vscodeChat().promptSuggestions,
+      isolated: { settings: l.settings, mcpServers: l.mcpServers, dirs: l.dirs, ...(l.wrap ? { wrap: l.wrap } : {}), refuse: l.refuse },
+    });
     return s;
   }
 
