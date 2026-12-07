@@ -378,6 +378,7 @@ ERRORS.push(
   [/^stop the temporary session first$/, k("임시 세션을 먼저 멈추세요")],
   [/^not for a temporary session$/, k("임시 세션에서는 할 수 없습니다")],
   [/^not for a temporary session that is not running$/, k("멈춘 임시 세션에서는 할 수 없습니다. 파일 꺼내기를 쓰세요")],
+  [/^a stopped temporary session changes these once it goes on$/, k("모델과 모드는 이어 간 뒤 바꿀 수 있습니다.")],
   [/^not a temporary session$/, k("이미 지운 임시 세션입니다")],
   [/^not_found$/, k("찾을 수 없습니다")],
   [/^too_large$/, k("파일이 너무 큽니다")],

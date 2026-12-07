@@ -272,7 +272,9 @@ export function Composer({
   const attachments = useAttachments(scope);
   const busy = Boolean(state?.busy);
   const choosing = deferred || Boolean(draft);
-  const choosable = (controllable || choosing) && !starting;
+  // A stopped temporary session's chips show what it goes on with, which changes only once a message has resumed it.
+  const fixed = deferred && temp;
+  const choosable = (controllable || choosing) && !starting && !fixed;
   const start = draft ? draft.start : deferred ? state?.start : undefined;
   const model = choosing ? start?.model : state?.model;
   const mode = choosing ? start?.mode : state?.permissionMode;
@@ -282,7 +284,7 @@ export function Composer({
   // A draft without a model starts with the default one.
   const starts = model ?? (draft ? "default" : undefined);
   const efforts = effortLevels(models, starts, effort);
-  const chosen = !draft && Boolean(start && (start.model || start.mode || start.effort || start.ultracode || start.fast || start.thinking === false));
+  const chosen = !draft && !fixed && Boolean(start && (start.model || start.mode || start.effort || start.ultracode || start.fast || start.thinking === false));
   // Whether the model offered Ultracode in an earlier session.
   const offered = findModel(models, starts)?.ultracode;
   const ultracodeShown = draft ? offered === true || ultracode : deferred ? offered !== false || ultracode : state?.ultracodeAvailable === true;

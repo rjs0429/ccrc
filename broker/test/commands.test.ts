@@ -25,6 +25,25 @@ test("the last command list is kept per folder and overall, across restarts", ()
   assert.equal(fs.statSync(file).mode & 0o777, 0o600);
 });
 
+test("a temporary session's own folder, whose path names the session, is kept only as the overall list", () => {
+  const base = path.join(tempDir(), "temp");
+  const was = process.env.CCRC_TEMP_DIR;
+  process.env.CCRC_TEMP_DIR = base;
+  try {
+    const file = path.join(tempDir(), "commands.json");
+    const m = new CommandMemory(file);
+    const own = path.join(base, "7e7e7e7e-0000-4000-8000-00000000000a", "work");
+    m.remember("/p/a", A);
+    m.remember(own, B);
+    assert.ok(!fs.readFileSync(file, "utf8").includes("7e7e7e7e"), "the file does not name it");
+    assert.deepEqual(m.last(own), B, "it is offered the latest list");
+    assert.deepEqual(new CommandMemory(file).last("/p/a"), A);
+  } finally {
+    if (was === undefined) delete process.env.CCRC_TEMP_DIR;
+    else process.env.CCRC_TEMP_DIR = was;
+  }
+});
+
 test("an unchanged list is not written again, and old folders are dropped", () => {
   const file = path.join(tempDir(), "commands.json");
   const m = new CommandMemory(file);

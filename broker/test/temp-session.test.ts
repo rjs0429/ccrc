@@ -371,6 +371,39 @@ test("erase takes the folder; an unsafe base folder is refused", () => {
   fs.chmodSync(path.join(home, "disk", "temp"), 0o700);
 });
 
+test("a session's policy file keeps the settings it goes on with, and reading it again drops only a value of the wrong form", () => {
+  const temps = new TempSessions(() => "boot-k9");
+  const id = "7e7e7e7e-0000-4000-8000-000000000009";
+  const e = temps.make(id, tempRules({ chip: "memory" }, asIs), { model: "sonnet", mode: "plan", effort: "high", ultracode: false, fast: false, thinking: true });
+  const file = path.join(e.root, "policy.json");
+  const kept = () => JSON.parse(fs.readFileSync(file, "utf8")).start;
+  assert.deepEqual(kept(), { model: "sonnet", mode: "plan", effort: "high" }, "what Claude Code starts with anyway is not kept");
+  temps.keepStart(e, { model: "opus", fast: true });
+  temps.keepStart(e, { mode: "default" });
+  temps.keepStart(e, { fast: false, thinking: false });
+  assert.deepEqual(kept(), { model: "opus", mode: "default", effort: "high", thinking: false });
+  assert.deepEqual(e.start, kept());
+  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  assert.ok(!fs.readdirSync(e.root).some((n) => n.startsWith("policy.json.")), "no half-written copy is left");
+  const reload = () => {
+    const again = new TempSessions(() => "boot-k9");
+    again.load(asIs);
+    return again.get(id);
+  };
+  assert.deepEqual(reload()?.start, { model: "opus", mode: "default", effort: "high", thinking: false });
+
+  const policy = JSON.parse(fs.readFileSync(file, "utf8"));
+  fs.writeFileSync(file, JSON.stringify({ ...policy, start: { model: "two words", mode: "bypassPermissions", effort: "huge", ultracode: "yes", fast: true, thinking: false } }), { mode: 0o600 });
+  assert.deepEqual(reload()?.start, { fast: true, thinking: false }, "each value of the wrong form goes alone");
+  fs.writeFileSync(file, JSON.stringify({ ...policy, start: ["plan"] }), { mode: 0o600 });
+  const odd = reload();
+  assert.ok(odd && odd.start === undefined, "start settings of the wrong form leave the session as it was made");
+
+  temps.erase(id);
+  temps.keepStart(e, { model: "haiku" });
+  assert.ok(!fs.existsSync(e.root), "a change after erasing does not bring the folder back");
+});
+
 test("instructions are copied only from where they are meant to lie: never through a link, a blocked name, a record or another project's memory", () => {
   const decoy = path.join(home, "decoy");
   fs.mkdirSync(path.join(decoy, "acct"), { recursive: true });
@@ -758,4 +791,103 @@ test("a temporary session starts in its own folder by its rules, is listed with 
   assert.deepEqual(await manager.call(id, "temp_end", { erase: true }), { erased: true });
   assert.ok(!fs.existsSync(root));
   assert.ok(!(await manager.list()).some((s) => s.id === id));
+});
+
+test("a stopped temporary session goes on with the settings it started with or was last given, also after the broker starts again, and only its folder keeps them", async (t) => {
+  const requests = process.env.FAKE_REQUESTS!;
+  fs.writeFileSync(requests, "");
+  const recorded = () => fs.readFileSync(requests, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as { args?: string[]; user?: string });
+  const launches = () => recorded().flatMap((r) => (r.args ? [r.args] : []));
+  const flag = (args: string[], name: string) => args.find((a) => a.startsWith(`${name}=`))?.slice(name.length + 1) ?? (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
+  // What a start of Claude Code asks for; Fast mode and Ultracode come as flag settings.
+  const asked = (args: string[]) => {
+    const flags = JSON.parse(flag(args, "--settings") ?? "{}") as { fastMode?: unknown; ultracode?: unknown };
+    return { model: flag(args, "--model"), mode: flag(args, "--permission-mode"), effort: flag(args, "--effort"), fast: flags.fastMode, ultracode: flags.ultracode, thinkingOff: args.includes("--thinking=disabled") };
+  };
+  const { Audit } = await import("../src/audit.ts");
+  const auditFile = path.join(home, "state", "audit-start.jsonl");
+  const audit = new Audit(auditFile);
+  const config = { host: "127.0.0.1", port: 0, allowedDevices: [], allowLocal: true, claudePath: fakeCli, roots: [work], leaseIdleMinutes: 1, sessionIdleMinutes: 1 };
+  type Manager = InstanceType<typeof SessionManager>;
+  const managers: Manager[] = [];
+  const open = () => {
+    const m = new SessionManager(config, audit);
+    m.windowProbe = async () => undefined;
+    (m as unknown as { temps: { available: () => unknown } }).temps.available = async () => ({ sandbox: true, tryout: false, free: { memory: 1, disk: 1 } });
+    managers.push(m);
+    return m;
+  };
+  audit.bare = (id) => managers.some((m) => m.isTemp(id));
+  const running = (m: Manager, id: string) => (m as unknown as { owned: Map<string, { state(): { permissionMode?: string } }> }).owned.get(id);
+  const first = open();
+  const leases = Object.assign(new EventEmitter(), { validate: () => true }) as unknown as Leases;
+  const hub = new Hub(first, leases, audit, new Uploads(fs.mkdtempSync(path.join(home, "up-"))));
+  const ws = new FakeSocket();
+  hub.attach(ws as never, "phone", "token");
+  const say = (m: Record<string, unknown>) => ws.emit("message", JSON.stringify(m));
+  t.after(async () => {
+    hub.close();
+    for (const m of managers) await m.closeAll();
+  });
+
+  say({ t: "new_session", cwd: "", text: "hi", temp: { chip: "memory" }, model: "claude-k9-first", mode: "plan", effort: "high", fast: true, thinking: false });
+  const id = (await until(() => ws.sent.find((m): m is Extract<ServerMsg, { t: "session_started" }> => m.t === "session_started"), "session_started")).sessionId;
+  await until(() => recorded().some((r) => r.user === "hi"), "first message");
+  assert.deepEqual(asked(launches()[0]), { model: "claude-k9-first", mode: "plan", effort: "high", fast: true, ultracode: undefined, thinkingOff: true });
+  await first.setModel(id, "claude-k9-later");
+  await first.setEffort(id, "low");
+  await first.setMode(id, "default");
+  (running(first, id) as unknown as EventEmitter).emit("window", "claude-k9-later", { max: 1000 });
+  const stop = async (m: Manager) => {
+    assert.deepEqual(await m.call(id, "temp_end", { erase: false }), { erased: false });
+    await until(() => !running(m, id), "stopped");
+  };
+  await stop(first);
+  await assert.rejects(first.setMode(id, "plan"), /once it goes on/, "stopped, it takes no start settings");
+  await assert.rejects(first.setEffort(id, "max"), /once it goes on/);
+
+  const goneOn = { model: "claude-k9-later", mode: "default", effort: "low", fast: true, ultracode: undefined, thinkingOff: true };
+  say({ t: "send", sessionId: id, text: "again" });
+  await until(() => recorded().some((r) => r.user === "again"), "resumed");
+  assert.equal(flag(launches()[1], "--resume"), id);
+  assert.deepEqual(asked(launches()[1]), goneOn, "it goes on as it was last set while it ran");
+  assert.equal(running(first, id)?.state().permissionMode, "default", "and Claude Code reports that mode");
+  await stop(first);
+  const start = { model: "claude-k9-later", mode: "default", effort: "low", fast: true, thinking: false };
+  assert.deepEqual((await first.snapshot(id)).state.start, start, "while it is stopped the phone sees what it goes on with");
+
+  await first.closeAll();
+  const second = open();
+  await second.loadTemps();
+  assert.deepEqual((await second.snapshot(id)).state.start, start, "a broker started again reads them from the session's folder");
+  await second.send(id, "third");
+  await until(() => recorded().some((r) => r.user === "third"), "resumed by the next broker");
+  assert.deepEqual(asked(launches()[2]), goneOn);
+  await stop(second);
+
+  await second.closeAll();
+  const file = path.join(home, "run", "temp", id, "policy.json");
+  const policy = JSON.parse(fs.readFileSync(file, "utf8"));
+  fs.writeFileSync(file, JSON.stringify({ ...policy, start: { model: "two words", mode: "bypassPermissions", effort: "huge", thinking: false } }));
+  const third = open();
+  await third.loadTemps();
+  assert.ok(third.isTemp(id), "start settings of the wrong form do not lose the session");
+  assert.deepEqual((await third.snapshot(id)).state.start, { thinking: false });
+  await third.send(id, "fourth");
+  await until(() => recorded().some((r) => r.user === "fourth"), "resumed with what was left");
+  assert.deepEqual(asked(launches()[3]), { model: undefined, mode: "acceptEdits", effort: undefined, fast: undefined, ultracode: undefined, thinkingOff: true });
+  await stop(third);
+
+  const startFile = path.join(home, "state", "start-settings.json");
+  assert.ok(!fs.existsSync(startFile) || !fs.readFileSync(startFile, "utf8").includes(id), "the broker's own start settings never hold it");
+  const lines = fs.readFileSync(auditFile, "utf8").split("\n").filter((l) => l.includes(id)).map((l) => JSON.parse(l) as Record<string, unknown>);
+  assert.ok(lines.length > 0 && lines.every((l) => Object.keys(l).every((k) => ["ts", "event", "device", "sessionId", "temp", "op"].includes(k))), JSON.stringify(lines));
+  assert.deepEqual(await third.call(id, "temp_end", { erase: true }), { erased: true });
+  assert.ok(!fs.existsSync(path.dirname(file)), "erased, nothing of what it went on with is left");
+  const naming = (dir: string): string[] =>
+    fs.readdirSync(dir, { withFileTypes: true }).flatMap((d) => {
+      const p = path.join(dir, d.name);
+      return d.isDirectory() ? naming(p) : fs.readFileSync(p, "utf8").includes(id) ? [path.relative(path.join(home, "state"), p)] : [];
+    });
+  assert.deepEqual(naming(path.join(home, "state")), ["audit-start.jsonl"], "of the broker's state only its audit log names it");
 });
