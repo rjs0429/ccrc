@@ -217,6 +217,47 @@ test("notices read in the app's words with Claude Code's own behind them", () =>
   setLang("ko");
 });
 
+test("what Claude Code could not save as it exited, and the earlier messages a resume could not load, show as warnings", () => {
+  const b = new ItemBuilder(cwd);
+  const lost = (uuid: string, lost: string[], error_code = "ENOSPC") =>
+    b.add({ type: "system", subtype: "session_writes_lost", uuid, error_code, lost, ...(lost.includes("transcript") ? { transcript_session_ids: [SID] } : {}), session_id: SID } as never);
+  lost("w1", ["transcript"]);
+  lost("w2", ["global_config"], "EDQUOT");
+  lost("w3", ["transcript", "global_config"]);
+  lost("w4", []);
+  const CUT = "Messages in this session from before Dec 7, 1:30 PM weren't loaded. Claude won't see them, so repeat anything it still needs.";
+  b.add({ type: "system", subtype: "informational", uuid: "c1", content: CUT, level: "warning", cutOffAt: "2026-12-07T04:30:00.000Z" } as never);
+  const shown = notices(b.items);
+  assert.deepEqual(
+    shown.map((i) => i.kind === "notice" && [i.id, i.notice, i.level, i.unsaved ?? null]),
+    [
+      ["w1", "line", "warning", { conversation: true, settings: false, quota: false }],
+      ["w2", "line", "warning", { conversation: false, settings: true, quota: true }],
+      ["w3", "line", "warning", { conversation: true, settings: true, quota: false }],
+      ["c1", "line", "warning", null],
+    ],
+    "a loss naming nothing shows nothing",
+  );
+  const [w1, w2, w3, c1] = shown.map((i) => i as Extract<DisplayItem, { kind: "notice" }>);
+  assert.equal(w1.text, "Claude Code could not save part of this conversation: the disk is full. Opening this session again may miss part of the conversation.");
+  assert.equal(w2.text, "Claude Code could not save its changes to ~/.claude.json: the disk quota is used up.");
+  setLang("ko");
+  assert.deepEqual(noticeText(w1, []), { text: "Claude Code가 이 대화의 일부를 저장하지 못했습니다(디스크가 가득 참). 다시 열면 대화 일부가 빠질 수 있습니다" });
+  assert.equal(noticeText(w2, []).text, "Claude Code가 설정 변경(~/.claude.json)을 저장하지 못했습니다(디스크 할당량을 다 씀)");
+  assert.match(noticeText(w3, []).text, /^Claude Code가 이 대화의 일부와 설정 변경/);
+  assert.deepEqual(noticeText(c1, []), {
+    text: "이 세션에서 Dec 7, 1:30 PM 이전의 메시지를 불러오지 못했습니다. Claude가 그 메시지를 볼 수 없으니 아직 필요한 내용은 다시 말해 주세요",
+    more: CUT,
+  });
+  const EARLIER = "Earlier messages in this session weren't loaded. Claude won't see them, so repeat anything it still needs.";
+  assert.match(noticeText({ notice: "line", text: EARLIER, level: "warning" }, []).text, /^이 세션의 이전 메시지를 불러오지 못했습니다/);
+  setLang("en");
+  assert.deepEqual(noticeText(w1, []), { text: w1.text }, "the app's English is the line the broker wrote");
+  assert.deepEqual(noticeText(w2, []), { text: w2.text });
+  assert.deepEqual(noticeText(c1, []), { text: CUT });
+  setLang("ko");
+});
+
 test("the model chip is marked when another model answered or the safeguards moved the session", () => {
   setLang("ko");
   const state = (s: Partial<LiveState>): LiveState => ({ sessionId: SID, cwd, state: "attached", busy: false, ...s });

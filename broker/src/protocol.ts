@@ -165,6 +165,9 @@ export interface NoticeInfo {
   local?: boolean;
   category?: string;
   detail?: string;
+  // What Claude Code could not save as it exited, the disk or its quota being full: lines of the conversation, its
+  // changes to ~/.claude.json. text says it in English for a page that does not read this.
+  unsaved?: { conversation: boolean; settings: boolean; quota: boolean };
 }
 
 export type DisplayItem =

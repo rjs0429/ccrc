@@ -46,6 +46,9 @@ your version and the new one, and the lines under "Breaking" separately.
   into what its last copy held before it, so opening it with less loaded no longer shortens its copy. The pins go with
   the copy on logout, a password set again or the copy's time running out. The switch is now named "Save conversations
   on the phone".
+- A conversation ends with a warning when Claude Code could not save part of it, or its changes to `~/.claude.json`, as
+  it exited with the disk or its quota full (Claude Code 2.1.337). The line on earlier messages a resumed session could
+  not load reads in the app's words.
 
 ### Changed
 

@@ -388,8 +388,21 @@ function noticeOf(m: RawMessage): NoticeInfo | undefined {
     return { notice: "fallback", text, ...refusal, ...(fallback ? { fallback } : {}), ...(r.scope === "local" ? { local: true } : {}) };
   }
   if (m.subtype === "model_refusal_no_fallback") return { notice: "refusal", text, ...refusal };
+  if (m.subtype === "session_writes_lost") return unsavedOf(r);
   if (m.subtype !== "informational" || !text || r.level === "info") return undefined;
   return { notice: "line", text, level: LEVELS.has(r.level) ? (r.level as NonNullable<NoticeInfo["level"]>) : "notice" };
+}
+
+function unsavedOf(r: Record<string, unknown>): NoticeInfo | undefined {
+  const lost = Array.isArray(r.lost) ? r.lost : [];
+  const conversation = lost.includes("transcript");
+  const settings = lost.includes("global_config");
+  if (!conversation && !settings) return undefined;
+  const quota = r.error_code === "EDQUOT";
+  const what = conversation && settings ? "part of this conversation and its changes to ~/.claude.json" : conversation ? "part of this conversation" : "its changes to ~/.claude.json";
+  const after = conversation ? " Opening this session again may miss part of the conversation." : "";
+  const text = `Claude Code could not save ${what}: the disk ${quota ? "quota is used up" : "is full"}.${after}`;
+  return { notice: "line", text, level: "warning", unsaved: { conversation, settings, quota } };
 }
 
 // A notice about a tool call replaces the one before it about the same call.
