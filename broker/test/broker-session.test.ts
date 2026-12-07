@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 import type { CanUseTool } from "@anthropic-ai/claude-agent-sdk";
 import type { DisplayItem, PendingRequest } from "../src/protocol.ts";
@@ -228,6 +229,17 @@ test("an ask that must not be approved by a stray tap reaches the phone with den
   assert.deepEqual(await result, { behavior: "allow", updatedInput: { url: "https://bank.example.com" } });
 });
 
+test("a hook's reason for asking reaches the phone with the request, without terminal colours", async () => {
+  const s = new BrokerSession(SID, "/tmp/project");
+  const added: PendingRequest[] = [];
+  s.on("pending_add", (r: PendingRequest) => added.push(r));
+  const canUseTool = (s as unknown as { canUseTool: CanUseTool }).canUseTool;
+  const result = canUseTool("Bash", { command: "./deploy.sh" }, { signal: new AbortController().signal, requestId: "r2", toolUseID: "t2", decisionReason: "\u001b[1mPreToolUse hook\u001b[0m: deploys need a second look" });
+  assert.equal(added[0]?.decisionReason, "PreToolUse hook: deploys need a second look");
+  await s.answer("r2", { kind: "permission", decision: "deny", message: "not now" });
+  assert.equal((await result)?.behavior, "deny");
+});
+
 // The SDK's request(): answers after `ms`, or gives up with its own error when the signal aborts.
 function requester(answer: (r: Record<string, unknown>) => unknown, ms = 20) {
   const asked: Record<string, unknown>[] = [];
@@ -313,4 +325,34 @@ test("a side question asked with an id is waited for again with its progress, an
   await Promise.all([slow, waitedEnd]);
   Object.assign((s as unknown as { q: object }).q, { request: requester(() => ({ response: "next" }), 1).request });
   assert.deepEqual(await s.sideQuestion("next", []), { answer: "next" }, "another question may be asked at once");
+});
+
+test("Claude Code's guess at the next message shows from the end of its turn until a message goes in or a turn begins", async () => {
+  const s = new BrokerSession(SID, "/tmp/project");
+  const on = (m: object) => (s as unknown as { onMessage(m: object): void }).onMessage(m);
+  const suggest = (suggestion: string) => on({ type: "prompt_suggestion", suggestion, uuid: randomUUID(), session_id: SID });
+  const result = { type: "result", subtype: "success", session_id: SID, is_error: false };
+  let states = 0;
+  s.on("state", () => states++);
+  on({ type: "system", subtype: "init", session_id: SID });
+  suggest("too early");
+  assert.equal(s.state().suggestion, undefined, "one that comes while a turn runs is stale");
+  on(result);
+  const ended = states;
+  suggest("run the tests");
+  assert.equal(s.state().suggestion, "run the tests");
+  assert.equal(states, ended + 1, "the phone hears of it");
+  suggest("  ");
+  assert.equal(s.state().suggestion, "run the tests", "a blank one changes nothing");
+  s.send("something else");
+  assert.equal(s.state().suggestion, undefined, "a message that goes in ends it");
+  on(result);
+  assert.equal(s.state().suggestion, undefined, "and it does not come back with the next turn's end");
+  suggest("commit the change");
+  on({ type: "system", subtype: "init", session_id: SID });
+  on(result);
+  assert.equal(s.state().suggestion, undefined, "a turn begun elsewhere ends it");
+  suggest("open a pull request");
+  await s.close("test");
+  assert.equal(s.state().suggestion, undefined, "a closed session offers none");
 });

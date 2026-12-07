@@ -115,6 +115,8 @@ export interface StartOptions {
     wrap?: (command: string, args: string[]) => { command: string; args: string[] };
     refuse?: (toolName: string, input: Record<string, unknown>) => string | undefined;
   };
+  // Asks Claude Code to guess the next message after each turn.
+  suggestions?: boolean;
 }
 
 class InputQueue {
@@ -252,6 +254,7 @@ export class BrokerSession extends SessionCore {
         systemPrompt: { type: "preset", preset: "claude_code" },
         includePartialMessages: true,
         forwardSubagentText: true,
+        ...(opts.suggestions ? { promptSuggestions: true } : {}),
         // The stop button ends only the turn; background agents and workflows are stopped one by one.
         perTaskStopAffordance: true,
         allowDangerouslySkipPermissions: false,

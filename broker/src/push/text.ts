@@ -39,7 +39,7 @@ const KO: PushText = {
   },
   localOnly: "VS Code에서 답변하기",
   ended: { done: "작업을 마쳤습니다", error: "오류로 끝났습니다", limit: "사용 한도에 걸렸습니다", crashed: "Claude Code가 비정상 종료되었습니다" },
-  reason: { context: "문맥 한도", login: "로그인 필요", model: "모델 없음" },
+  reason: { context: "문맥 한도", login: "로그인 필요", model: "모델 없음", unchecked: "Auto 모드가 확인하지 못한 작업" },
   resets: (at, now) => {
     const d = new Date(at);
     const time = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
@@ -73,7 +73,7 @@ const EN: PushText = {
   },
   localOnly: "Answer in VS Code",
   ended: { done: "Finished", error: "Stopped with an error", limit: "Usage limit reached", crashed: "Claude Code exited unexpectedly" },
-  reason: { context: "context limit", login: "login needed", model: "model unavailable" },
+  reason: { context: "context limit", login: "login needed", model: "model unavailable", unchecked: "actions auto mode couldn't check" },
   resets: (at, now) => {
     const sameDay = new Date(at).toDateString() === new Date(now).toDateString();
     const when = new Intl.DateTimeFormat("en-US", { ...(sameDay ? {} : { month: "short", day: "numeric" }), hour: "numeric", minute: "2-digit" }).format(at);

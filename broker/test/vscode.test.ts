@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
-import { continuesAfterReload, extensionHasMode, parseJsonc, permissionArgs, userDataDir, withoutOption } from "../src/wrapper/vscode.ts";
+import { continuesAfterReload, extensionHasMode, parseJsonc, permissionArgs, userDataDir, vscodeChat, withoutOption } from "../src/wrapper/vscode.ts";
 import { tempDir } from "./helpers.ts";
 
 function dataDir(opts: { settings?: string; state?: Record<string, unknown>; sessionModes?: Record<string, string> } = {}): string {
@@ -77,4 +77,24 @@ test("continuesAfterReload is on unless the setting turns it off", () => {
   assert.equal(continuesAfterReload(dataDir()), true);
   assert.equal(continuesAfterReload(dataDir({ settings: '{ "claudeCode.continueAfterReload": false }' })), false);
   assert.equal(continuesAfterReload(dataDir({ settings: "{ broken" })), true);
+});
+
+test("vscodeChat reads the extension's context usage threshold, 50 unless set to a number from 0 to 100", () => {
+  assert.deepEqual(vscodeChat(dataDir()), { contextUsageThreshold: 50, promptSuggestions: true, pinPrompt: true });
+  const threshold = (settings: string) => vscodeChat(dataDir({ settings })).contextUsageThreshold;
+  assert.equal(threshold('{ "claudeCode.contextUsageThreshold": 0, }'), 0);
+  assert.equal(threshold('{ // mine\n "claudeCode.contextUsageThreshold": 72.5 }'), 72.5);
+  assert.equal(threshold('{ "claudeCode.contextUsageThreshold": 150 }'), 100);
+  assert.equal(threshold('{ "claudeCode.contextUsageThreshold": -5 }'), 0);
+  assert.equal(threshold('{ "claudeCode.contextUsageThreshold": "30" }'), 50);
+  assert.equal(threshold("{ broken"), 50);
+});
+
+test("vscodeChat has suggestions and the pinned message unless the extension's promptSuggestions or pinPrompt is false", () => {
+  const chat = (settings: string) => vscodeChat(dataDir({ settings }));
+  assert.equal(chat('{ "claudeCode.promptSuggestions": false }').promptSuggestions, false);
+  assert.equal(chat('{ "claudeCode.promptSuggestions": true, "claudeCode.contextUsageThreshold": 10 }').promptSuggestions, true);
+  assert.equal(chat('{ "claudeCode.promptSuggestions": "false" }').promptSuggestions, true);
+  assert.deepEqual(chat('{ "claudeCode.pinPrompt": false }'), { contextUsageThreshold: 50, promptSuggestions: true, pinPrompt: false });
+  assert.deepEqual(chat("{ broken"), { contextUsageThreshold: 50, promptSuggestions: true, pinPrompt: true });
 });

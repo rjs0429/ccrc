@@ -130,6 +130,28 @@ export async function permissionArgs(args: string[], dataDir: string | undefined
   return (await extensionHasMode(dataDir, argValue(args, "--resume"))) === false ? withoutOption(args, "--permission-mode") : args;
 }
 
+// Settings of the Claude Code extension's chat that ccrc follows, from VS Code's user settings (they apply to the whole
+// application) or the extension's defaults: show context usage once more than this percentage is used; have Claude Code
+// suggest the next message after each turn; keep the user's message at the top while its reply scrolls by.
+export interface VscodeChat {
+  contextUsageThreshold: number;
+  promptSuggestions: boolean;
+  pinPrompt: boolean;
+}
+
+export function vscodeChat(dataDir: string): VscodeChat {
+  let s: Obj = {};
+  try {
+    s = readSettings(dataDir);
+  } catch {}
+  const threshold = s["claudeCode.contextUsageThreshold"];
+  return {
+    contextUsageThreshold: typeof threshold === "number" && Number.isFinite(threshold) ? Math.min(100, Math.max(0, threshold)) : 50,
+    promptSuggestions: s["claudeCode.promptSuggestions"] !== false,
+    pinPrompt: s["claudeCode.pinPrompt"] !== false,
+  };
+}
+
 // The extension's claudeCode.continueAfterReload setting, on unless turned off.
 export function continuesAfterReload(dataDir: string | undefined): boolean {
   if (!dataDir) return true;

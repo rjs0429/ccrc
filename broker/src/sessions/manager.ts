@@ -50,6 +50,7 @@ import { cleanTitle } from "../titles.ts";
 import { groupFolder, worktreeBranch, worktreeNameProblem, worktreeOf, worktreePath } from "../worktree-names.ts";
 import { HOLD_TEXT, envLang, holderKind } from "../wrapper/hold.ts";
 import { CONTINUE_ENV, TurnStore } from "../wrapper/turns.ts";
+import { vscodeChat, type VscodeChat } from "../wrapper/vscode.ts";
 import { ArchiveStore, transcriptIds } from "./archive-store.ts";
 import { BrokerSession, probeModels, probeUsage, probeUsageCauses, probeWindow, type StartOptions } from "./broker-session.ts";
 import { lastCommands, rememberCommands } from "./commands.ts";
@@ -789,7 +790,7 @@ export class SessionManager extends EventEmitter {
         if (item) s.emit("item", item);
         this.audit?.log("continue", { sessionId, from: "VS Code" });
       }
-      s.start({ resume: true, claudePath: cli.path, env: cont ? { ...env, ...CONTINUE_ENV } : env, ...startOptions(start) });
+      s.start({ resume: true, claudePath: cli.path, env: cont ? { ...env, ...CONTINUE_ENV } : env, suggestions: this.vscodeChat().promptSuggestions, ...startOptions(start) });
       this.logCli(s.id, cli);
       this.starts.delete(sessionId);
       if (start) this.audit?.log("start_settings", { sessionId, ...start });
@@ -820,7 +821,7 @@ export class SessionManager extends EventEmitter {
     const cli = await this.claude();
     const s = new BrokerSession(randomUUID(), dir);
     this.adopt(s);
-    s.start({ ...opts, claudePath: cli.path, env });
+    s.start({ ...opts, claudePath: cli.path, env, suggestions: this.vscodeChat().promptSuggestions });
     this.logCli(s.id, cli);
     if (opts.worktree) await this.inWorktree(s, made);
     return s;
@@ -930,7 +931,7 @@ export class SessionManager extends EventEmitter {
     const cli = await this.claude();
     const s = new BrokerSession(req.id, cwd, [], title);
     this.adopt(s);
-    s.start({ fork: { from: sourceId, ...(point?.at ? { at: point.at } : {}) }, ...(worktree ? { worktree } : {}), claudePath: cli.path, env, ...this.forkSettings(sourceId, source) });
+    s.start({ fork: { from: sourceId, ...(point?.at ? { at: point.at } : {}) }, ...(worktree ? { worktree } : {}), claudePath: cli.path, env, suggestions: this.vscodeChat().promptSuggestions, ...this.forkSettings(sourceId, source) });
     this.logCli(s.id, cli);
     try {
       await s.started(worktree ? this.timing.worktreeStartMs : FORK_START_MS);
@@ -1155,6 +1156,10 @@ export class SessionManager extends EventEmitter {
 
   vscodeArchiveOn(): boolean {
     return this.cfg.vscodeArchive === true;
+  }
+
+  vscodeChat(): VscodeChat {
+    return vscodeChat(paths.vscodeUserDir);
   }
 
   // fileRoots as folders, without the entries left out (fileRootUnused), judged again each time.

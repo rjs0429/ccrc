@@ -500,6 +500,39 @@ test("turn state follows session_state_changed and result", async () => {
   assert.equal(s.busy, true);
 });
 
+test("keep_alive lines Claude Code 2.1.333 writes change nothing in the session", async () => {
+  const { s, wrapper, events } = await session();
+  const before = { busy: s.busy, lastActivity: s.lastActivity, items: s.builder.items.length };
+  const outs = new Promise((r) => {
+    let n = 0;
+    s.link.on("out", () => ++n === 3 && r(n));
+  });
+  wrapper.out({ type: "keep_alive" });
+  wrapper.out({ type: "keep_alive", startup_mark: "cli_ready" });
+  wrapper.out({ type: "keep_alive" });
+  await outs;
+  await new Promise((r) => setTimeout(r, 30));
+  assert.deepEqual({ busy: s.busy, lastActivity: s.lastActivity, items: s.builder.items.length }, before);
+  assert.deepEqual(events, []);
+});
+
+test("the next message Claude Code suggests in VS Code shows until VS Code sends one", async () => {
+  const { s, wrapper, next } = await session();
+  const ended = next("turn_end");
+  wrapper.out({ type: "system", subtype: "init", session_id: SID });
+  wrapper.out({ type: "result", subtype: "success", session_id: SID, is_error: false });
+  await ended;
+  let st = next("state");
+  wrapper.out({ type: "prompt_suggestion", suggestion: "now add a test", uuid: "p1", session_id: SID });
+  await st;
+  assert.equal(s.state().suggestion, "now add a test");
+  assert.equal(s.builder.items.length, 0, "it is no item of the conversation");
+  st = next("state");
+  wrapper.send({ t: "in", m: { type: "user", uuid: "u-host", message: { role: "user", content: "write it" } } });
+  await st;
+  assert.equal(s.state().suggestion, undefined);
+});
+
 test("lines that arrive while the history loads are applied after it", async () => {
   const { s, wrapper, next } = await session({ seed: false });
   const arrived = new Promise((r) => s.link.once("out", r));
@@ -781,6 +814,33 @@ test("a call the auto-mode classifier handed to a person is answered here by all
   const f = await wrapper.wait((x) => x.t === "to_cli" && ((x.m as Msg).response as Msg | undefined)?.request_id === "c2", "answer to c2");
   assert.deepEqual(((f.m as Msg).response as Msg).response, { behavior: "allow", updatedInput: { file_path: "a.txt", content: "hi" }, toolUseID: "toolu_c2" }, "never a lasting rule");
   await s.answer("c1", { kind: "permission", decision: "deny", message: "no" });
+});
+
+test("a hook's reason for asking in VS Code reaches the phone with the request, without terminal colours", async () => {
+  const { s, wrapper } = await session();
+  const added: PendingRequest[] = [];
+  s.on("pending_add", (r: PendingRequest) => added.push(r));
+  wrapper.out(ask("h1", { decision_reason: "\u001b[33mPreToolUse hook\u001b[0m: writes here need a second look", decision_reason_type: "hook" }));
+  for (let i = 0; i < 50 && !added.length; i++) await new Promise((r) => setTimeout(r, 10));
+  assert.equal(added[0]?.decisionReason, "PreToolUse hook: writes here need a second look");
+});
+
+test("a scheduled task's turn in VS Code shows as a line under its command's id, with the prompt once Claude Code echoes it", async () => {
+  const { s, wrapper } = await session();
+  const items: DisplayItem[] = [];
+  s.on("item", (i: DisplayItem) => items.push(i));
+  wrapper.out({ type: "command_lifecycle", command_uuid: "c9", state: "started", wakeup_source: "schedule_wakeup", uuid: "l1", session_id: SID });
+  wrapper.out({ type: "system", subtype: "init", session_id: SID });
+  const echo = { type: "user", uuid: "c9", isReplay: true, isSynthetic: true, message: { role: "user", content: [] }, parent_tool_use_id: null, session_id: SID };
+  wrapper.out({ ...echo, wakeup_source: "schedule_wakeup", wakeup_prompt: { text: "check the deploy" } });
+  for (let i = 0; i < 50 && items.length < 2; i++) await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(
+    items.map((i) => (i.kind === "note" ? [i.id, i.code, i.text ?? null] : [i.id, i.kind])),
+    [
+      ["c9", "scheduled", null],
+      ["c9", "scheduled", "check the deploy"],
+    ],
+  );
 });
 
 test("MCP servers are listed without VS Code's own and changed only by a name Claude Code reported", async () => {

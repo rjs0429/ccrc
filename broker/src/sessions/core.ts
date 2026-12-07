@@ -245,6 +245,8 @@ export abstract class SessionCore extends EventEmitter {
   readonly queue = new Map<string, QueuedMessage>();
   private held = new Set<string>();
   private takingBack = new Set<string>();
+  // Claude Code's guess at the next message, from the end of a turn until a message goes in.
+  private suggestion?: string;
   // The "/" commands a phone offers: Claude Code's list without the ones it binds to its own terminal.
   commands?: CommandInfo[];
   private allCommands?: CommandInfo[];
@@ -335,6 +337,7 @@ export abstract class SessionCore extends EventEmitter {
       closedReason: this.closedReason,
       ...(this.tasks.size ? { tasks: this.tasks.values() } : {}),
       ...(this.queue.size ? { queued: [...this.queue.values()] } : {}),
+      ...(this.suggestion && !this.busy && !this.closed ? { suggestion: this.suggestion } : {}),
       ...(this.cache.value() ? { cache: this.cache.value() } : {}),
       ...(this.commandsKey ? { commands: this.commandsKey } : {}),
     };
@@ -556,6 +559,7 @@ export abstract class SessionCore extends EventEmitter {
     if (this.closed || this.queue.has(id) || this.builder.has(id)) return;
     const { text, attachments } = typedContent(content);
     if (!text && !attachments.length) return;
+    this.suggestion = undefined;
     this.queue.set(id, { id, ts, text, ...(attachments.length ? { attachments } : {}), from });
     if (this.queue.size > QUEUE_MAX) this.dequeue(this.queue.keys().next().value!);
     this.emit("state");
@@ -802,6 +806,15 @@ export abstract class SessionCore extends EventEmitter {
     }
     if (m.type === "command_lifecycle") {
       this.onLifecycle(m);
+      for (const item of this.builder.add(m, at)) this.emit("item", item);
+      return;
+    }
+    // A guess comes after its turn's result; one that comes once another turn has begun is stale.
+    if (m.type === "prompt_suggestion") {
+      if (typeof m.suggestion === "string" && m.suggestion.trim() && !this.busy) {
+        this.suggestion = m.suggestion;
+        this.emit("state");
+      }
       return;
     }
     if (m.type === "system") {
@@ -813,6 +826,7 @@ export abstract class SessionCore extends EventEmitter {
         this.busy = true;
         this.turnStartedAt = Date.now();
         this.facts = {};
+        this.suggestion = undefined;
         if (typeof m.model === "string" && !this.appliedSeen) this.model = m.model;
         if (typeof m.permissionMode === "string") this.permissionMode = m.permissionMode;
         if (typeof m.effort === "string" && !this.appliedSeen) this.effort = m.effort;

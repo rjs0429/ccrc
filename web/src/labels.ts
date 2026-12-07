@@ -223,6 +223,10 @@ export function noteText(code: NoteCode, text?: string, attachments?: number): s
       return t("중단됨");
     case "continued":
       return t("VS Code가 닫혀 하던 턴을 여기서 이어 갑니다");
+    case "scheduled":
+      return text ? t("예약 작업 시작: {prompt}", { prompt: text }) : t("예약 작업 시작");
+    case "loop":
+      return text ? t("/loop 다시 시작: {prompt}", { prompt: text }) : t("/loop 다시 시작");
     case "compacted":
       return t("이전 대화를 요약했습니다");
     case "ultracode":

@@ -83,6 +83,7 @@ export const g3: Record<string, string> = {
   "이 모델에서는 Fast 모드를 쓸 수 없습니다": "Fast mode isn't available for this model",
   "다른 세션 메시지로 보내기": "Send as a message from another session",
   "대기열에 추가할 메시지…": "Message to queue…",
+  "제안": "Suggested",
   "/ 명령은 실행되지 않고 글로 전달됩니다.": "/ commands don't run here; they're sent as text.",
   보내기: "Send",
   "Fast 모드: 사용 크레딧 소진": "Fast mode: usage credits used up",
@@ -278,4 +279,15 @@ export const g3: Record<string, string> = {
   "{model} 모델의 안전장치가 위 응답을 멈췄습니다 · 이를 알리고 한 번 이어 갑니다": "{model}'s safeguards stopped the response above · continuing once with that noted",
   '자리를 비운 사이 써 둔 요약으로 대화를 압축했습니다 · 끄려면 settings.json에 "idleCompaction": false':
     'Compacted using a summary written while you were away · turn off with "idleCompaction": false in settings.json',
+  "이 세션의 이전 메시지를 불러오지 못했습니다. Claude가 그 메시지를 볼 수 없으니 아직 필요한 내용은 다시 말해 주세요":
+    "Earlier messages in this session weren't loaded. Claude won't see them, so repeat anything it still needs.",
+  "이 세션에서 {model} 이전의 메시지를 불러오지 못했습니다. Claude가 그 메시지를 볼 수 없으니 아직 필요한 내용은 다시 말해 주세요":
+    "Messages in this session from before {model} weren't loaded. Claude won't see them, so repeat anything it still needs.",
+  "디스크 할당량을 다 씀": "the disk quota is used up",
+  "디스크가 가득 참": "the disk is full",
+  "Claude Code가 이 대화의 일부와 설정 변경(~/.claude.json)을 저장하지 못했습니다({why}). 다시 열면 대화 일부가 빠질 수 있습니다":
+    "Claude Code could not save part of this conversation and its changes to ~/.claude.json: {why}. Opening this session again may miss part of the conversation.",
+  "Claude Code가 이 대화의 일부를 저장하지 못했습니다({why}). 다시 열면 대화 일부가 빠질 수 있습니다":
+    "Claude Code could not save part of this conversation: {why}. Opening this session again may miss part of the conversation.",
+  "Claude Code가 설정 변경(~/.claude.json)을 저장하지 못했습니다({why})": "Claude Code could not save its changes to ~/.claude.json: {why}.",
 };

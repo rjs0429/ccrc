@@ -15,6 +15,15 @@ function changePref(key: Local, next: boolean): void {
   setLine(`pref:${key}`, { state: "done", before, after: next, undo: () => changePref(key, before) });
 }
 
+// The pin follows VS Code's claudeCode.pinPrompt until it is set here: its row shows the value in force, and its undo
+// puts back what was kept, which may be nothing.
+function changePin(next: boolean | undefined, vscode: boolean | undefined): void {
+  const shown = (kept: boolean | undefined) => kept ?? vscode ?? true;
+  const before = getPrefs().pinPrompt;
+  setPrefs({ pinPrompt: next });
+  setLine("pref:pinPrompt", { state: "done", before: shown(before), after: shown(next), undo: () => changePin(before, vscode) });
+}
+
 export function PrefsSection() {
   const prefs = usePrefs();
   const line = useLine("pref:enterToSend");
@@ -35,10 +44,21 @@ export function PrefsSection() {
 
 export function ChatSection() {
   const prefs = usePrefs();
+  const vscodePin = useApp((s) => s.options?.vscodeChat?.pinPrompt);
+  const pin = prefs.pinPrompt ?? vscodePin ?? true;
+  const pinLine = useLine("pref:pinPrompt");
   const line = useLine("pref:thinkingOpen");
   return (
     <section className="space-y-2">
       <SectionTitle>{tc("settings section", "대화")}</SectionTitle>
+      <SwitchCard
+        setting="pin-prompt"
+        title={t("내 메시지를 맨 위에 고정")}
+        detail={t("Claude의 답을 스크롤하는 동안 그 답을 부른 내 메시지를 대화 맨 위에 보입니다. 바꾸기 전에는 VS Code의 claudeCode.pinPrompt를 따릅니다.")}
+        on={pin}
+        line={pinLine}
+        onToggle={() => changePin(!pin, vscodePin)}
+      />
       <SwitchCard
         setting="thinking-open"
         title={t("Thinking 펼쳐 보기")}

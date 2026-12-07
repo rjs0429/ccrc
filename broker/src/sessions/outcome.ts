@@ -3,8 +3,9 @@
 // local: a local command (/compact, /model x), which runs no model turn. interrupted: the user stopped it.
 // crashed: Claude Code ended mid-turn without being asked to, so no result came.
 export type TurnOutcome = "done" | "error" | "limit" | "crashed" | "interrupted" | "local";
-// Why a turn stopped on an error: the context is full, the login does not hold, the model is unknown, the API failed.
-export type ErrorReason = "context" | "login" | "model" | "api";
+// Why a turn stopped on an error: the context is full, the login does not hold, the model is unknown, the API failed,
+// auto mode refused actions it could not check.
+export type ErrorReason = "context" | "login" | "model" | "api" | "unchecked";
 
 export interface TurnEnd {
   outcome: TurnOutcome;
@@ -46,6 +47,18 @@ function texts(content: unknown): string[] {
   return content.flatMap((b) => (isObj(b) && b.type === "text" && typeof b.text === "string" ? [b.text] : []));
 }
 
+// A result Claude Code marks as an error because auto mode refused actions it could not check: its last error, marked
+// [auto_mode_unchecked], says what did not run, and its result holds Claude's last answer. A turn that ended on an API
+// error lists such refusals in permission_denials too, without that error.
+export function uncheckedActions(m: Obj): boolean {
+  return (
+    Array.isArray(m.permission_denials) &&
+    m.permission_denials.some((d) => isObj(d) && typeof d.auto_mode_unchecked === "string") &&
+    Array.isArray(m.errors) &&
+    m.errors.some((e) => typeof e === "string" && e.includes("[auto_mode_unchecked]"))
+  );
+}
+
 export function noteFact(f: TurnFacts, m: Obj): void {
   if (m.parent_tool_use_id) return;
   if (m.type === "rate_limit_event") {
@@ -71,7 +84,9 @@ export function classify(m: Obj, f: TurnFacts): Pick<TurnEnd, "outcome" | "reaso
   const status = typeof m.api_error_status === "number" ? m.api_error_status : undefined;
   const withStatus = status !== undefined ? { status } : {};
   if (status === 429 || f.rateLimited) return { outcome: "limit", ...withStatus, ...(f.resetsAt ? { resetsAt: f.resetsAt } : {}) };
-  const reason: ErrorReason | undefined = CONTEXT.has(terminal)
+  const reason: ErrorReason | undefined = uncheckedActions(m)
+    ? "unchecked"
+    : CONTEXT.has(terminal)
     ? "context"
     : LOGIN.has(f.apiError) || status === 401 || status === 403
       ? "login"

@@ -308,6 +308,7 @@ export function Composer({
   const capped = offers.capped && (effort === "xhigh" || effort === "max");
   const uploading = attachments.some((a) => !a.uploaded);
   const conn = useApp((s) => s.conn);
+  const ringAbove = useApp((s) => s.options?.vscodeChat?.contextUsageThreshold);
   // A message to this session the broker has not confirmed: its text and attachments stay, it shows as being sent once
   // it has waited a moment, and while the connection is down the text stays as it was sent.
   const sending = useApp((s) => (sessionId && !draft && !peer ? s.sending?.find((o) => o.sessionId === sessionId) : undefined));
@@ -336,6 +337,8 @@ export function Composer({
   const canSend = (Boolean(peer) || !uploading) && !locked && !sending && filled;
   // One round button: stop while a turn runs and there is nothing to send, else send, which queues during a turn.
   const stops = !peer && busy && !filled;
+  // Claude Code's guess at the next message, offered above an empty box; a tap puts it in the box to send or change.
+  const nextPrompt = !draft && !peer && !busy && !text && !attachments.length && !sending ? state?.suggestion : undefined;
 
   const draftCwd = draft?.cwd;
   const target = useMemo<SuggestTarget | undefined>(() => (sessionId ? { sessionId } : draftCwd ? { cwd: draftCwd } : undefined), [sessionId, draftCwd]);
@@ -734,6 +737,16 @@ export function Composer({
     <div ref={barRef} style={hold} className={`pb-safe border-t border-line bg-bg px-safe-3 ${fastMark || thinkingMark ? "pt-2.5 short:pt-2" : "pt-2 short:pt-1"}`}>
       <div className="relative mx-auto max-w-3xl">
         {shown && <Suggestions rows={rows} active={active} onPick={pick} />}
+        {nextPrompt && (
+          <button
+            onClick={() => edit(nextPrompt, nextPrompt.length)}
+            className="relative mb-1.5 flex max-w-full items-center gap-1.5 rounded-full border border-line bg-surface px-3 py-1.5 text-left text-[13px] leading-snug after:absolute after:inset-x-0 after:-top-2 after:-bottom-1.5 short:mb-1 short:py-1"
+            data-next-prompt
+          >
+            <span className="shrink-0 text-muted">{t("제안")}</span>
+            <span className="min-w-0 truncate">{nextPrompt}</span>
+          </button>
+        )}
         <div className="relative rounded-2xl border border-line bg-surface px-3 pt-2.5 pb-1.5 focus-within:border-accent short:pt-1.5 short:pb-1">
           {(fastMark || thinkingMark) && (
             <div
@@ -799,7 +812,7 @@ export function Composer({
                     />
                   </span>
                 )}
-                {onContext && <ContextRing gauge={state?.context} onClick={onContext} />}
+                {onContext && <ContextRing gauge={state?.context} showAbove={ringAbove} onClick={onContext} />}
                 {onContext && <CacheClock cache={state?.cache} onClick={onContext} />}
                 <Chip
                   name="model"

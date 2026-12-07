@@ -78,7 +78,8 @@ export interface ToolImage {
 
 // "ultracode": Ultracode was asked for at the start but Claude Code could not turn it on.
 // "fast": Fast mode asked for here could not go on (text: Claude Code's reason), or the usage credits ran out ("credits").
-export type NoteCode = "interrupted" | "compacted" | "command" | "error" | "unsent" | "ultracode" | "fast" | "continued";
+// "scheduled", "loop": a scheduled task or a /loop wakeup started a turn (text: its prompt, when Claude Code tells it).
+export type NoteCode = "interrupted" | "compacted" | "command" | "error" | "unsent" | "ultracode" | "fast" | "continued" | "scheduled" | "loop";
 
 // One hunk of a file change as Claude Code reports it; each line starts with " ", "-" or "+".
 export interface Hunk {
@@ -165,6 +166,9 @@ export interface NoticeInfo {
   local?: boolean;
   category?: string;
   detail?: string;
+  // What Claude Code could not save as it exited, the disk or its quota being full: lines of the conversation, its
+  // changes to ~/.claude.json. text says it in English for a page that does not read this.
+  unsaved?: { conversation: boolean; settings: boolean; quota: boolean };
 }
 
 export type DisplayItem =
@@ -936,6 +940,8 @@ export interface LiveState {
   resumeIn?: string;
   // In the order Claude Code takes them in.
   queued?: QueuedMessage[];
+  // Claude Code's guess at the next message, after a turn and until a message goes in.
+  suggestion?: string;
   // Fast mode as Claude Code last reported it, with its reason when it cannot run; fastWanted: a change asked for here
   // that no report has confirmed yet; fastCredits: the usage credits ran out.
   fastMode?: "off" | "on" | "cooldown";

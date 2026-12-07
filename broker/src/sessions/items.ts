@@ -1,7 +1,7 @@
 import type { DisplayItem, Hunk, NoteCode, NoticeInfo, SubagentActivity, ToolImage, ToolResult, UserAttachment } from "../protocol.ts";
 import { workflowMeta } from "../tools.ts";
 import { attachmentsOf, toolImageBlocks, toolImages } from "./attachments.ts";
-import { classify } from "./outcome.ts";
+import { classify, uncheckedActions } from "./outcome.ts";
 import { PLAN_LIMIT, toolReply } from "./replies.ts";
 import { contextDetail, usageReport } from "./reports.ts";
 import { sentCut, sentFiles } from "./sent-files.ts";
@@ -55,6 +55,7 @@ export interface RawMessage {
   result?: string;
   errors?: string[];
   terminal_reason?: string;
+  permission_denials?: unknown[];
   // A tool's structured output next to its tool_result: tool_use_result live, toolUseResult in a transcript.
   tool_use_result?: unknown;
   toolUseResult?: unknown;
@@ -67,12 +68,25 @@ export interface RawMessage {
   local_command_source?: unknown;
   usage_report?: unknown;
   context_usage?: unknown;
+  // A turn a scheduled task or a /loop wakeup started: its command_lifecycle as it starts, and the echo with its prompt
+  // that Claude Code writes only for VS Code's panel (history.ts gives a transcript's row the same form).
+  command_uuid?: unknown;
+  state?: unknown;
+  wakeup_source?: unknown;
+  wakeup_prompt?: { text?: unknown };
 }
+
+const ROUNDS = new Map<unknown, NoteCode>([
+  ["schedule_wakeup", "scheduled"],
+  ["loop_wakeup", "loop"],
+]);
 
 // Text blocks that carry editor or harness context rather than something the user typed.
 const CONTEXT_TAGS =
   /^<(system-reminder|ide_opened_file|ide_selection|ide_diagnostics|local-command-caveat|task-notification|user-prompt-submit-hook|tick)(?:\s[^>]*)?>[\s\S]*<\/\1(?:\s[^>]*)?>$/;
 const INTERRUPTED = /^\[Request interrupted by user[^\]]*\]$/;
+// The mark Claude Code ends its error about actions auto mode could not check with.
+const UNCHECKED_TAG = /\s*\[auto_mode_unchecked\]/g;
 // A message Claude Code passes on from someone other than the user: maybe a line saying where it came from, the
 // opening tag on a line of its own, the body, and the closing tag on a line of its own.
 const SENT = /^(?:[^<\n][^\n]*\n)?<(agent-message|cross-session-message|channel)((?:[ \t][^>\n]*)?)>\n/;
@@ -385,8 +399,21 @@ function noticeOf(m: RawMessage): NoticeInfo | undefined {
     return { notice: "fallback", text, ...refusal, ...(fallback ? { fallback } : {}), ...(r.scope === "local" ? { local: true } : {}) };
   }
   if (m.subtype === "model_refusal_no_fallback") return { notice: "refusal", text, ...refusal };
+  if (m.subtype === "session_writes_lost") return unsavedOf(r);
   if (m.subtype !== "informational" || !text || r.level === "info") return undefined;
   return { notice: "line", text, level: LEVELS.has(r.level) ? (r.level as NonNullable<NoticeInfo["level"]>) : "notice" };
+}
+
+function unsavedOf(r: Record<string, unknown>): NoticeInfo | undefined {
+  const lost = Array.isArray(r.lost) ? r.lost : [];
+  const conversation = lost.includes("transcript");
+  const settings = lost.includes("global_config");
+  if (!conversation && !settings) return undefined;
+  const quota = r.error_code === "EDQUOT";
+  const what = conversation && settings ? "part of this conversation and its changes to ~/.claude.json" : conversation ? "part of this conversation" : "its changes to ~/.claude.json";
+  const after = conversation ? " Opening this session again may miss part of the conversation." : "";
+  const text = `Claude Code could not save ${what}: the disk ${quota ? "quota is used up" : "is full"}.${after}`;
+  return { notice: "line", text, level: "warning", unsaved: { conversation, settings, quota } };
 }
 
 // A notice about a tool call replaces the one before it about the same call.
@@ -535,12 +562,26 @@ export class ItemBuilder {
         return this.system(m, ts);
       case "result":
         return this.result(m, ts);
+      case "command_lifecycle":
+        return m.state === "started" ? this.round(m, str(m.command_uuid), undefined, ts) : [];
       default:
         return [];
     }
   }
 
+  // A turn's start the user did not type, under the id of the command that started it; a later form with the prompt
+  // takes its place.
+  private round(m: RawMessage, id: string | undefined, prompt: string | undefined, ts?: string): DisplayItem[] {
+    const code = ROUNDS.get(m.wakeup_source);
+    if (!code || !id) return [];
+    const was = this.items[this.pos.get(id) ?? -1];
+    const text = prompt?.trim() ? clipped(prompt.trim(), NOTICE_TEXT_LIMIT) : was?.kind === "note" ? was.text : undefined;
+    const item = this.note(code, text, was?.ts ?? ts, id);
+    return item ? [item] : [];
+  }
+
   private user(m: RawMessage, ts?: string): DisplayItem[] {
+    if (m.wakeup_prompt) return this.round(m, m.uuid, str(m.wakeup_prompt.text), ts);
     const out: DisplayItem[] = [];
     const content = m.message?.content;
     const blocks: Block[] = typeof content === "string" ? [{ type: "text", text: content }] : blockList(content);
@@ -735,12 +776,14 @@ export class ItemBuilder {
   }
 
   // A CLI that names why the turn ended tells a stop the user made from a failure; for an older one an
-  // error_during_execution result is a stop.
+  // error_during_execution result is a stop. A turn auto mode refused unchecked actions in shows its errors, as its
+  // result is Claude's answer.
   private result(m: RawMessage, ts?: string): DisplayItem[] {
     if (!m.is_error) return [];
     const stopped = typeof m.terminal_reason === "string" ? classify({ ...m }, {}).outcome === "interrupted" : m.subtype === "error_during_execution";
     const errors = Array.isArray(m.errors) ? m.errors.filter((e) => typeof e === "string").join("\n") : "";
-    const item = stopped ? this.note("interrupted", undefined, ts) : this.note("error", str(m.result) || errors || str(m.subtype), ts);
+    const text = uncheckedActions({ ...m }) ? errors.replace(UNCHECKED_TAG, "").trim() || str(m.subtype) : str(m.result) || errors || str(m.subtype);
+    const item = stopped ? this.note("interrupted", undefined, ts) : this.note("error", text, ts);
     return item ? [item] : [];
   }
 }

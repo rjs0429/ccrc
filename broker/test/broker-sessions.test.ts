@@ -30,7 +30,7 @@ function config(brokerSessions: Config["brokerSessions"]): Config {
   return { host: "127.0.0.1", port: 0, allowedDevices: [], allowLocal: true, claudePath: FAKE, roots: [cwd], leaseIdleMinutes: 1, sessionIdleMinutes: 1, brokerSessions };
 }
 
-type Recorded = { args?: string[]; auth?: { apiKey: string | null; oauthToken: boolean } };
+type Recorded = { args?: string[]; auth?: { apiKey: string | null; oauthToken: boolean }; request?: Record<string, unknown> };
 const recorded = (): Recorded[] =>
   fs.existsSync(requests)
     ? fs
@@ -131,6 +131,56 @@ test("a mode changed in the running config holds for the next start", async () =
     cfg.brokerSessions = "off";
     await assert.rejects(m.create(cwd, {}), offError);
     assert.equal(m.brokerSessions().ready, false);
+  } finally {
+    await m.closeAll();
+  }
+});
+
+test("Claude Code suggests the next message in the sessions the broker starts unless VS Code's promptSuggestions is false", async () => {
+  process.env.XDG_CONFIG_HOME = path.join(home, "xdg");
+  const settings = path.join(home, "xdg", "Code", "User", "settings.json");
+  fs.mkdirSync(path.dirname(settings), { recursive: true });
+  const asked = async () => {
+    for (let i = 0; i < 250; i++) {
+      const init = recorded().find((r) => r.request?.subtype === "initialize");
+      if (init) return init.request!.promptSuggestions;
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    throw Error("Claude Code was not initialized");
+  };
+  try {
+    for (const on of [true, false]) {
+      fs.writeFileSync(settings, on ? "{}" : '{ "claudeCode.promptSuggestions": false }');
+      const { m } = manager("subscription");
+      try {
+        const s = await m.create(cwd, {});
+        assert.equal(await asked(), on ? true : undefined);
+        const ended = new Promise((r) => s.once("turn_end", r));
+        s.send("SUGGEST run the tests");
+        await ended;
+        for (let i = 0; i < 25 && !s.state().suggestion; i++) await new Promise((r) => setTimeout(r, 20));
+        assert.equal(s.state().suggestion, on ? "run the tests" : undefined);
+      } finally {
+        await m.closeAll();
+      }
+    }
+  } finally {
+    delete process.env.XDG_CONFIG_HOME;
+  }
+});
+
+test("a scheduled task's turn in a session the broker started shows as a line before its reply", async () => {
+  const { m } = manager("subscription");
+  try {
+    const s = await m.create(cwd, {});
+    const ended = new Promise((r) => s.once("turn_end", r));
+    s.send("FIRE check the deploy");
+    await ended;
+    for (let i = 0; i < 100 && !s.builder.items.some((x) => x.kind === "assistant" && x.text.startsWith("fired:")); i++) await new Promise((r) => setTimeout(r, 20));
+    assert.deepEqual(
+      s.builder.items.map((x) => (x.kind === "note" ? `note:${x.code}:${x.text ?? ""}` : x.kind === "assistant" ? x.text : x.kind)),
+      ["user", "echo: FIRE check the deploy", "note:scheduled:", "fired: check the deploy"],
+    );
   } finally {
     await m.closeAll();
   }

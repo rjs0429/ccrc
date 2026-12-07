@@ -116,6 +116,8 @@ interface FileRow {
   apiRefusalCategory?: unknown;
   apiRefusalExplanation?: unknown;
   toolUseID?: unknown;
+  wakeupSource?: unknown;
+  wakeupText?: unknown;
 }
 
 // The rows Claude Code counts as the conversation's; one written after a rewind's last-prompt row ends the rewind.
@@ -155,16 +157,42 @@ function noticeRow(e: FileRow): Row["notice"] {
   return { subtype: e.subtype, content: e.content, ...Object.fromEntries(NOTICE_KEYS.filter((k) => e[k] !== undefined).map((k) => [k, e[k]])) };
 }
 
+// The row of a turn a scheduled task or a /loop wakeup started, which the SDK's reader leaves out, in the form of the
+// echo Claude Code writes for VS Code's panel: with the prompt only where the conversation holds it as scheduled.
+function roundRow(e: FileRow): RawMessage | undefined {
+  if (e.type !== "user" || !e.isMeta || typeof e.wakeupSource !== "string" || !e.uuid) return undefined;
+  const c = e.message?.content;
+  const parts = Array.isArray(c) ? c.map((b: { text?: unknown }) => b?.text) : [c];
+  const text = e.wakeupText === "as_scheduled" ? parts.filter((t) => typeof t === "string").join("\n") : "";
+  return { type: "user", uuid: e.uuid, timestamp: e.timestamp, wakeup_source: e.wakeupSource, wakeup_prompt: text.trim() ? { text } : {} };
+}
+
+const ROUND_WALK = 200;
+
+// The rounds that came between a message and the one the reader gave before it, in their order.
+function roundsBefore(id: string, before: string | undefined, r: Rows): RawMessage[] {
+  if (!r.rounds.size) return [];
+  const found: RawMessage[] = [];
+  const seen = new Set<string>();
+  for (let at = r.parents.get(id); at && at !== before && !seen.has(at) && seen.size < ROUND_WALK; at = r.parents.get(at) ?? undefined) {
+    seen.add(at);
+    const round = r.rounds.get(at);
+    if (round) found.push(round);
+  }
+  return found.reverse();
+}
+
 interface Rows {
   map: Map<string, Row>;
   after: Map<string, string>;
   parents: Map<string, string | null>;
   // A message sent while Claude worked is kept on a queued_command row; the reader names it by the message's own uuid.
   aliases: Map<string, string>;
+  rounds: Map<string, RawMessage>;
   rewound: Rewound;
 }
 
-const noRows = (): Rows => ({ map: new Map(), after: new Map(), parents: new Map(), aliases: new Map(), rewound: undefined });
+const noRows = (): Rows => ({ map: new Map(), after: new Map(), parents: new Map(), aliases: new Map(), rounds: new Map(), rewound: undefined });
 
 const CHUNK_BYTES = 1024 * 1024;
 
@@ -226,6 +254,8 @@ async function rows(file: string, wanted: Set<string>): Promise<Rows> {
     if (!e.uuid) continue;
     if (counts(e)) out.rewound = undefined;
     out.parents.set(e.uuid, e.parentUuid ?? null);
+    const round = roundRow(e);
+    if (round) out.rounds.set(e.uuid, round);
     if (e.attachment?.type === "queued_command" && typeof e.attachment.source_uuid === "string") out.aliases.set(e.uuid, e.attachment.source_uuid);
     out.map.set(e.uuid, { timestamp: e.timestamp, ...(used ? { toolUseResult: output } : {}), ...(command ? { command } : {}), ...(notice ? { notice } : {}) });
     if (command && e.parentUuid) out.after.set(e.parentUuid, e.uuid);
@@ -376,14 +406,15 @@ export async function loadHistory(sessionId: string, cwd: string): Promise<Displ
 }
 
 async function build(sessionId: string, cwd: string): Promise<DisplayItem[]> {
-  const {
-    messages,
-    rows: { map: extra, after },
-  } = await read(sessionId, cwd);
+  const { messages, rows: r } = await read(sessionId, cwd);
+  const { map: extra, after } = r;
   const builder = new ItemBuilder(cwd);
+  let before: string | undefined;
   for (const m of messages) {
+    for (const round of roundsBefore(m.uuid, before, r)) builder.add(round, round.timestamp);
     const row = extra.get(m.uuid);
     builder.add({ ...(m as unknown as RawMessage), toolUseResult: row?.toolUseResult, ...row?.command, ...row?.notice }, row?.timestamp);
+    before = m.uuid;
   }
   // The reader's chain ends at the last user or assistant message, before the results of commands run last.
   let tail = messages.at(-1)?.uuid;

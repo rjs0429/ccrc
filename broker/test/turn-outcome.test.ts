@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { classify, noteFact, type TurnFacts } from "../src/sessions/outcome.ts";
+import { classify, noteFact, uncheckedActions, type TurnFacts } from "../src/sessions/outcome.ts";
 
 type Msg = Record<string, unknown>;
 
@@ -79,6 +79,23 @@ test("an error's reason: a full context, a login that does not hold, a server fa
   assert.deepEqual(failed({ terminal_reason: "api_error", api_error_status: 529 }), { outcome: "error", reason: "api", status: 529 });
   assert.deepEqual(failed({ terminal_reason: "api_error", api_error_status: 400 }), { outcome: "error", status: 400 });
   assert.deepEqual(failed({ subtype: "error_during_execution", terminal_reason: "turn_setup_failed" }), { outcome: "error" });
+});
+
+test("a turn Claude Code 2.1.337 marks as an error for actions auto mode could not check names that reason", () => {
+  const denial = { tool_name: "Bash", tool_use_id: "toolu_1", tool_input: { command: "make" }, auto_mode_unchecked: "no_verdict" };
+  const errors = ["Auto mode could not check some actions Claude tried, so they did not run: Bash. To run them, try again or use another permission mode. [auto_mode_unchecked]"];
+  const marked = { type: "result", subtype: "success", is_error: true, terminal_reason: "completed", result: "I could not run make.", permission_denials: [denial], errors };
+  assert.ok(uncheckedActions(marked));
+  assert.deepEqual(classify(marked, {}), { outcome: "error", reason: "unchecked" });
+  const stopped = { type: "result", subtype: "error_during_execution", is_error: true, stopped_by_permission_check: true, permission_denials: [denial], errors };
+  assert.deepEqual(classify(stopped, {}), { outcome: "error", reason: "unchecked" });
+  const optedOut = { ...marked, is_error: false, errors: undefined };
+  assert.deepEqual(classify(optedOut, {}), { outcome: "done" }, "CLAUDE_CODE_DISABLE_UNCHECKED_ACTIONS_ERROR keeps the turn finished");
+  const judged = { ...marked, permission_denials: [{ tool_name: "Bash", tool_use_id: "toolu_2", tool_input: {} }] };
+  assert.equal(uncheckedActions(judged), false, "a denial auto mode judged is not unchecked");
+  const apiError = { type: "result", subtype: "success", is_error: true, terminal_reason: "api_error", api_error_status: 529, result: "API Error: 529 Overloaded", permission_denials: [denial] };
+  assert.equal(uncheckedActions(apiError), false, "Claude Code does not mark a turn that ended on an API error");
+  assert.deepEqual(classify(apiError, {}), { outcome: "error", reason: "api", status: 529 });
 });
 
 test("local commands, a turn sent to the background and ends that are not errors", () => {

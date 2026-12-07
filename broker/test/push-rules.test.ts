@@ -380,6 +380,8 @@ test("an error or a limit is told with high urgency and the kind of stop", async
   assert.equal(endText(end({ reason: "context" }), now), "오류로 끝났습니다 · 문맥 한도");
   assert.equal(endText(end({ reason: "login", status: 401 }), now), "오류로 끝났습니다 · 로그인 필요");
   assert.equal(endText(end({ reason: "model", status: 404 }), now), "오류로 끝났습니다 · 모델 없음");
+  assert.equal(endText(end({ reason: "unchecked" }), now), "오류로 끝났습니다 · Auto 모드가 확인하지 못한 작업");
+  assert.equal(endText(end({ reason: "unchecked" }), now, "en"), "Stopped with an error · actions auto mode couldn't check");
   assert.equal(endText(end({ outcome: "limit" }), now), "사용 한도에 걸렸습니다");
   assert.equal(endText(end({ outcome: "limit", resetsAt: new Date(2026, 9, 16, 5, 20).getTime() }), now), "사용 한도에 걸렸습니다 · 05:20 초기화");
   assert.equal(endText(end({ outcome: "limit", resetsAt: new Date(2026, 9, 17, 22, 0).getTime() }), now), "사용 한도에 걸렸습니다 · 10/17 22:00 초기화");

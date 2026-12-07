@@ -191,6 +191,42 @@ test("a result that names why its turn ended is noted as a stop only when the us
   );
 });
 
+test("a turn auto mode refused unchecked actions in is noted with Claude Code's errors, not Claude's answer", () => {
+  const b = new ItemBuilder(cwd);
+  const said = "Auto mode could not check some actions Claude tried, so they did not run: Bash (2 calls). To run them, use another permission mode.";
+  b.add({ type: "assistant", uuid: "a1", message: { content: [{ type: "text", text: "I could not run the build." }] } });
+  b.add({
+    type: "result",
+    subtype: "success",
+    is_error: true,
+    terminal_reason: "completed",
+    result: "I could not run the build.",
+    permission_denials: [{ tool_name: "Bash", tool_use_id: "toolu_1", tool_input: {}, auto_mode_unchecked: "no_check_in_session" }],
+    errors: [`${said} [auto_mode_unchecked]`],
+  });
+  assert.deepEqual(
+    b.items.map((i) => (i.kind === "note" ? [i.code, i.text] : i.kind)),
+    ["assistant", ["error", said]],
+  );
+});
+
+test("a turn that ended on an API error is noted with that error though auto mode refused an unchecked action in it", () => {
+  const b = new ItemBuilder(cwd);
+  b.add({ type: "assistant", uuid: "a1", message: { content: [{ type: "text", text: "Running the build." }] } });
+  b.add({
+    type: "result",
+    subtype: "success",
+    is_error: true,
+    terminal_reason: "api_error",
+    result: "API Error: 529 Overloaded",
+    permission_denials: [{ tool_name: "Bash", tool_use_id: "toolu_1", tool_input: {}, auto_mode_unchecked: "no_verdict" }],
+  });
+  assert.deepEqual(
+    b.items.map((i) => (i.kind === "note" ? [i.code, i.text] : i.kind)),
+    ["assistant", ["error", "API Error: 529 Overloaded"]],
+  );
+});
+
 test("subagent messages stay out of the main conversation", () => {
   const b = new ItemBuilder(cwd);
   b.add({ type: "assistant", uuid: "a1", parent_tool_use_id: "task-1", message: { content: [{ type: "text", text: "inner" }] } });
@@ -775,4 +811,27 @@ test("a file a subagent sends shows as an item of its own under the Agent call, 
   assert.equal(b.items.length, 3, "a call seen again is not shown twice");
   b.add({ ...subTool("toolu_deep_send", "SendUserFile", { files: ["/tmp/deep.md"] }), parent_tool_use_id: "toolu_sub_unknown" });
   assert.equal(b.items.length, 3, "a call of an unknown subagent is not shown");
+});
+
+test("a turn a scheduled task or a /loop started is a line under its command's id, with its prompt once Claude Code tells it", () => {
+  const b = new ItemBuilder(cwd);
+  const lifecycle = (id: string, state: string, source?: string) => ({ type: "command_lifecycle", command_uuid: id, state, ...(source ? { wakeup_source: source } : {}) });
+  b.add({ type: "assistant", uuid: "a1", message: { content: [{ type: "text", text: "Scheduled." }] } });
+  assert.deepEqual(b.add(lifecycle("c1", "started", "schedule_wakeup"), "2026-12-07T05:52:23.842Z"), [{ kind: "note", id: "c1", ts: "2026-12-07T05:52:23.842Z", code: "scheduled" }]);
+  const echo = { type: "user", uuid: "c1", isReplay: true, isSynthetic: true, message: { role: "user", content: [] }, wakeup_source: "schedule_wakeup", wakeup_prompt: { text: "check the deploy" } };
+  b.add(echo as RawMessage, "2026-12-07T05:52:23.849Z");
+  b.add({ type: "assistant", uuid: "a2", message: { content: [{ type: "text", text: "Deploy is green." }] } });
+  b.add(lifecycle("c1", "completed", "schedule_wakeup"));
+  b.add(lifecycle("q1", "started"));
+  b.add(lifecycle("c2", "started", "loop_wakeup"), "2026-12-07T06:00:00.000Z");
+  b.add({ type: "user", uuid: "c2", isSynthetic: true, message: { content: [] }, wakeup_source: "loop_wakeup", wakeup_prompt: {} } as RawMessage);
+  assert.deepEqual(
+    b.items.map((i) => (i.kind === "note" ? [i.id, i.code, i.text ?? null, i.ts] : [i.id, i.kind])),
+    [
+      ["a1:0", "assistant"],
+      ["c1", "scheduled", "check the deploy", "2026-12-07T05:52:23.842Z"],
+      ["a2:0", "assistant"],
+      ["c2", "loop", null, "2026-12-07T06:00:00.000Z"],
+    ],
+  );
 });

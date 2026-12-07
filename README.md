@@ -25,8 +25,8 @@ started by the broker itself.
 
 | Part | Version |
 |---|---|
-| Claude Code VS Code extension and CLI | 2.1.332 (2.1.300 or later for files Claude sends to the phone) |
-| Claude Agent SDK (`@anthropic-ai/claude-agent-sdk`) | 0.3.332 |
+| Claude Code VS Code extension and CLI | 2.1.337 (2.1.300 or later for files Claude sends to the phone) |
+| Claude Agent SDK (`@anthropic-ai/claude-agent-sdk`) | 0.3.337 |
 | Node.js | 22.18 or newer |
 | OS | Linux with systemd (Ubuntu 24.04, systemd 255), x86_64 or aarch64 |
 | Tailscale | 1.104.1 |
@@ -293,6 +293,19 @@ broker is down, and the wrapper reconnects when it comes back.
   ccrc's list as well, with an "Archived in VS Code" badge. ccrc reads the extension's list from VS Code's state
   database (`~/.config/Code/User/globalStorage/state.vscdb`, default profile only) and never writes it: such a session
   brought back on the phone stays archived in VS Code.
+- The phone's context ring fills once more than `claudeCode.contextUsageThreshold` percent of the context is used (50
+  by default, 0 from the first reply), as VS Code's message box shows usage, and whenever auto-compact is near. Below
+  that it stays empty and still opens the Context sheet. ccrc reads the setting from VS Code's user `settings.json`
+  each time the app loads its options.
+- After a turn, the next message Claude Code suggests shows in a chip above the empty message box; a tap puts it in the
+  box to send or change, and sends nothing. Sessions the broker starts ask for suggestions unless
+  `claudeCode.promptSuggestions` is false (read as each starts); a VS Code session has them while its Claude Code tab or
+  panel is in view, as the extension asks for them only then. Claude Code's own `promptSuggestionEnabled: false`
+  setting turns them off everywhere. Suggestions add a little to usage.
+- While you scroll through Claude's reply, the message it answers stays pinned above the conversation, as with
+  `claudeCode.pinPrompt`; a tap brings the message itself into view. On the phone, "Pin my message at the top" under
+  Settings > Notifications and input > Conversation turns it on or off; until then the phone follows
+  `claudeCode.pinPrompt` (on unless false).
 
 ### Sessions open elsewhere
 
@@ -642,7 +655,7 @@ elsewhere: it says so and leaves it.
   keeps the end of the last ones it showed in its browser's storage (IndexedDB, 160KB each at most), and the app
   itself in its service worker's cache. How many it keeps is the phone's setting (Account and security > "Kept
   automatically", 0 to 20, 5 by default). Up to ten sessions pinned with "Save offline" in the menu a long press opens
-  stay besides them, saved at once and again each time they open (400KB each at most); which ones are pinned, with their
+  (or a conversation's menu > More) stay besides them, saved at once and again each time they open (400KB each at most); which ones are pinned, with their
   titles and folders, is kept in the browser's local storage. Settings > Account and security > "Saved for offline"
   lists what the phone holds, with each one's size, to remove or unpin one or all. A conversation saved again goes on
   into what its last copy held before it. The copy holds what was said and tool calls by name and summary; tool input

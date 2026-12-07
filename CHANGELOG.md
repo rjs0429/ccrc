@@ -40,7 +40,7 @@ your version and the new one, and the lines under "Breaking" separately.
   refuses for lying outside these folders offers to add its folder; once it is added, the link opens it.
 - The phone's copy for reading while the laptop is away keeps as many of the last conversations opened as Settings >
   Account and security > "Kept automatically" says (0 to 20, 5 by default; 0 keeps pinned ones only). "Save offline" in
-  the menu a long press on a session opens pins up to ten sessions besides them: each is saved at once and again
+  the menu a long press on a session opens, or in a conversation's menu > More, pins up to ten sessions besides them: each is saved at once and again
   whenever it opens, with more of its end, and the app opened offline lists them first. "Saved for offline" below lists what the phone
   holds with when it was saved and its size, to remove or unpin one, or remove all. A conversation saved again goes on
   into what its last copy held before it, so opening it with less loaded no longer shortens its copy. The pins go with
@@ -76,9 +76,24 @@ your version and the new one, and the lines under "Breaking" separately.
   passkey comes back from the same login on the same device within ten minutes, and undoing a registration removes the
   passkey, with the password. The changes are kept in `settings-history.jsonl` in the state folder (values before and after of those
   keys only, no `env` values; passkeys by device name), the newest 300 within 180 days.
+- A conversation ends with a warning when Claude Code could not save part of it, or its changes to `~/.claude.json`, as
+  it exited with the disk or its quota full (Claude Code 2.1.337). The line on earlier messages a resumed session could
+  not load reads in the app's words.
+- A turn a scheduled task or a `/loop` wakeup started begins with a line saying so, with its prompt where Claude Code
+  gives it: in VS Code sessions as it starts, and in any session once the conversation loads again.
+- After a turn, a chip above the empty message box offers the next message Claude Code suggests; a tap puts it in the
+  box and sends nothing. Sessions the broker starts ask for suggestions unless VS Code's `claudeCode.promptSuggestions`
+  is false, and VS Code sessions have them while VS Code shows the session.
+- While a reply scrolls by, the message it answers stays pinned above the conversation, and a tap shows it. Settings >
+  Notifications and input > Conversation turns it on or off; until then the phone follows VS Code's
+  `claudeCode.pinPrompt`.
 
 ### Changed
 
+- Claude Agent SDK 0.3.337. Tested with the Claude Code VS Code extension and CLI 2.1.337.
+- The context ring by the message box fills once more of the context is used than VS Code's
+  `claudeCode.contextUsageThreshold` says (50% unless set), as VS Code shows usage, or when auto-compact is near. Below
+  that it stays empty and still opens the Context sheet. An older broker leaves it filling from the first reply.
 - A `fileRoots` entry that is, lies in or holds Claude Code's folder or ccrc's config, state or data folder, or is a
   secret folder, as written or as its real folder, is left out as one holding the home folder is; `ccrc status` and
   the broker's log say why. An HTML page in a secret folder reads only itself.
@@ -102,6 +117,8 @@ your version and the new one, and the lines under "Breaking" separately.
 - A conversation followed at its end that the phone left a little above its bottom, as iOS may when the app comes back,
   goes to the end when it reconnects with what Claude wrote meanwhile, instead of jumping there with the next message.
   With nothing new it stays where it is.
+- A broker session's turn that Claude Code 2.1.337 ends as an error because auto mode could not check some actions
+  shows Claude Code's words on what did not run, not Claude's answer again, and its notification says why it ended.
 
 ## [0.8.6] - 2026-11-30
 
