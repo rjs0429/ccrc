@@ -1,4 +1,4 @@
-import { useLayoutEffect, type RefObject } from "react";
+import { useEffect, type RefObject } from "react";
 import { note } from "./trail.ts";
 
 // Mirrors the visual viewport into CSS variables; on iOS the keyboard shrinks only the visual viewport.
@@ -58,7 +58,9 @@ export function watchFits(el: HTMLElement | null): (() => void) | undefined {
   };
 }
 
-// The same for a box held in a ref, watched anew when key changes (a box that comes and goes).
+// The same for a box held in a ref, watched anew when key changes (a box that comes and goes). Observers report in the
+// order they were made and this one must report after those that resize its box in their callbacks (the composer's),
+// so watching starts in a passive effect.
 export function useFits(ref: RefObject<HTMLElement | null>, key?: unknown): void {
-  useLayoutEffect(() => watchFits(ref.current), [ref, key]);
+  useEffect(() => watchFits(ref.current), [ref, key]);
 }
