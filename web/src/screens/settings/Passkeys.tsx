@@ -43,7 +43,7 @@ export function passkeysChanged(): void {
   void api.me().then(meAgain, () => {});
 }
 
-export function AddSheet({ onClose, onAdded }: { onClose: () => void; onAdded: (id: string) => void }) {
+export function AddSheet({ onClose, onAdded }: { onClose: () => void; onAdded: (p: PasskeyView) => void }) {
   return (
     <Sheet title={t("패스키 등록")} onClose={onClose}>
       <AddPasskey onAdded={onAdded} />
@@ -52,8 +52,8 @@ export function AddSheet({ onClose, onAdded }: { onClose: () => void; onAdded: (
 }
 
 // Registering takes two taps: the password goes first, so the second tap can call WebAuthn at once, as Safari asks.
-// onAdded gets the new passkey's id.
-export function AddPasskey({ onAdded }: { onAdded: (id: string) => void }) {
+// onAdded gets the new passkey.
+export function AddPasskey({ onAdded }: { onAdded: (p: PasskeyView) => void }) {
   const [password, setPassword] = useState("");
   const [options, setOptions] = useState<Record<string, unknown>>();
   const [error, setError] = useState<string>();
@@ -77,7 +77,7 @@ export function AddPasskey({ onAdded }: { onAdded: (id: string) => void }) {
     setError(undefined);
     try {
       const r = await api.passkeyRegister(await createPasskey(options!));
-      onAdded(r.passkey.id);
+      onAdded(r.passkey);
     } catch (e) {
       setError(failure(e));
       setOptions(undefined);
@@ -177,9 +177,9 @@ export function PasskeySection({ again = 0 }: { again?: number }) {
     };
   }, [round, again]);
 
-  const added = (id: string) => {
+  const added = (p: PasskeyView) => {
     setAdding(null);
-    setLine(`passkey:${id}`, { state: "done", what: t("등록함"), undo: () => setRemoving(list?.passkeys.find((p) => p.id === id) ?? gone.find((p) => p.id === id)) });
+    setLine(`passkey:${p.id}`, { state: "done", what: t("등록함"), undo: () => setRemoving(p) });
     passkeysChanged();
   };
   const putBack = (p: PasskeyView, entry: HistoryEntry) => {
