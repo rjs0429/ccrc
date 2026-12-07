@@ -103,6 +103,24 @@ test("a page's report that the field typed into went out of view with the keyboa
   assert.equal(phoneNoteLine({ ...hidden, why: "Text area" }), undefined);
 });
 
+test("each kind of report is taken once in a while on its own: kinds a moment apart all go to the log, one kind again does not", () => {
+  const lines: string[] = [];
+  const note = phoneNotes((l) => lines.push(l), 10_000);
+  const hidden = { t: "diag", what: "field_hidden", why: "textarea", off: 146, page: [1, 247, 451], view: 212 };
+  assert.equal(note(report, 1000), true);
+  assert.equal(note(moved, 2000), true);
+  assert.equal(note(hidden, 3000), true);
+  assert.equal(note(moved, 4000), false);
+  assert.equal(note(hidden, 12_999), false);
+  assert.equal(note(report, 11_000), true);
+  assert.equal(note(moved, 12_000), true);
+  assert.equal(note(hidden, 13_000), true);
+  assert.deepEqual(
+    lines.map((l) => l.match(/^ccrc: the phone's (conversation went to its bottom|conversation moved|field went out of view)/)?.[1]),
+    ["conversation went to its bottom", "conversation moved", "field went out of view", "conversation went to its bottom", "conversation moved", "field went out of view"],
+  );
+});
+
 test("a phone's request for a part the conversation no longer has is logged with the session's first characters only, once in a while", () => {
   const lines: string[] = [];
   const missed = missedNotes((l) => lines.push(l), 10_000);
