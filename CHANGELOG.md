@@ -8,6 +8,11 @@ your version and the new one, and the lines under "Breaking" separately.
 
 ## [Unreleased]
 
+### Fixed
+
+- A session open elsewhere no longer leaves the list for a moment, or notifies again, when the broker reads its file in
+  Claude Code's `sessions` folder while Claude Code is rewriting it.
+
 ## [0.9.0] - 2026-12-07
 
 ### Added

@@ -44,6 +44,9 @@ const WAITS: Record<string, OutsideWait> = {
 const MENU = "dialog open";
 
 let cache: { at: number; list: LiveProcess[] } | undefined;
+// What each registry file said when last read, by folder and file name. Claude Code rewrites a file in place, so a read
+// can catch it half written: it reads as before while it is there and its process is the same one.
+const lastRead = new Map<string, Map<string, LiveProcess>>();
 
 // Field 22 of /proc/<pid>/stat; Claude Code records the same value as `procStart`.
 export function startTime(pid: number): string | undefined {
@@ -67,6 +70,22 @@ function statusOf(r: Record<string, unknown>): Pick<LiveProcess, "status" | "wai
   return typeof r.status === "string" ? { status: r.status, ...at } : {};
 }
 
+// The process a registry file names while it runs, else undefined; throws when the file cannot be read or parsed.
+function processOf(file: string): LiveProcess | undefined {
+  const r = JSON.parse(fs.readFileSync(file, "utf8"));
+  if (typeof r?.pid !== "number" || typeof r.sessionId !== "string") return undefined;
+  if (startTime(r.pid) !== String(r.procStart)) return undefined;
+  return {
+    pid: r.pid,
+    sessionId: r.sessionId,
+    cwd: r.cwd,
+    host: r.kind === "bg" ? BACKGROUND : (HOSTS[r.entrypoint] ?? r.entrypoint ?? "Claude Code"),
+    ...statusOf(r),
+    procStart: String(r.procStart),
+    ...(r.peerProtocol === INBOX_PROTOCOL && typeof r.messagingSocketPath === "string" ? { inbox: r.messagingSocketPath } : {}),
+  };
+}
+
 // Claude Code processes that are running right now, from their registry files.
 // A file whose pid is gone or now belongs to another process is ignored.
 export function liveProcesses(opts: { dir?: string; fresh?: boolean } = {}): LiveProcess[] {
@@ -77,22 +96,22 @@ export function liveProcesses(opts: { dir?: string; fresh?: boolean } = {}): Liv
   try {
     names = fs.readdirSync(dir).filter((n) => n.endsWith(".json"));
   } catch {}
+  const before = lastRead.get(dir);
+  const read = new Map<string, LiveProcess>();
   for (const name of names) {
+    let found: LiveProcess | undefined;
     try {
-      const r = JSON.parse(fs.readFileSync(path.join(dir, name), "utf8"));
-      if (typeof r.pid !== "number" || typeof r.sessionId !== "string") continue;
-      if (startTime(r.pid) !== String(r.procStart)) continue;
-      list.push({
-        pid: r.pid,
-        sessionId: r.sessionId,
-        cwd: r.cwd,
-        host: r.kind === "bg" ? BACKGROUND : (HOSTS[r.entrypoint] ?? r.entrypoint ?? "Claude Code"),
-        ...statusOf(r),
-        procStart: String(r.procStart),
-        ...(r.peerProtocol === INBOX_PROTOCOL && typeof r.messagingSocketPath === "string" ? { inbox: r.messagingSocketPath } : {}),
-      });
-    } catch {}
+      found = processOf(path.join(dir, name));
+    } catch (e) {
+      const was = before?.get(name);
+      if (was && (e as NodeJS.ErrnoException).code !== "ENOENT" && startTime(was.pid) === was.procStart) found = was;
+    }
+    if (!found) continue;
+    read.set(name, found);
+    list.push(found);
   }
+  if (read.size) lastRead.set(dir, read);
+  else lastRead.delete(dir);
   if (!opts.dir) cache = { at: Date.now(), list };
   return list;
 }
