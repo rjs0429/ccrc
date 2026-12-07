@@ -33,6 +33,7 @@ async function setup(log?: { stream: NodeJS.WritableStream }, o: { allowLocal?: 
     continueAfterVscode: () => continueAfterVscode,
     setContinueAfterVscode: (on: boolean) => (continueAfterVscode = on),
     fileRoots: () => ["/opt/notes"],
+    vscodeChat: () => ({ contextUsageThreshold: 30 }),
   } as unknown as SessionManager;
   const hub = { attach() {} } as unknown as Hub;
   const app = await buildServer({
@@ -155,6 +156,7 @@ test("options say how broker sessions sign in", async () => {
   const res = await app.inject({ method: "GET", url: "/api/options", headers: { cookie: cookieOf(login) } });
   assert.deepEqual(res.json().brokerSessions, { mode: "off", ready: false });
   assert.deepEqual(res.json().fileRoots, ["/opt/notes"], "and which folders every session's files may open from");
+  assert.deepEqual(res.json().vscodeChat, { contextUsageThreshold: 30 }, "and the chat settings of VS Code the phone follows");
 });
 
 test("the phone turns the VS Code archive on and off in config.json, and nothing else", async (t) => {

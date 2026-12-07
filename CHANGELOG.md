@@ -53,6 +53,9 @@ your version and the new one, and the lines under "Breaking" separately.
 ### Changed
 
 - Claude Agent SDK 0.3.337. Tested with the Claude Code VS Code extension and CLI 2.1.337.
+- The context ring by the message box fills once more of the context is used than VS Code's
+  `claudeCode.contextUsageThreshold` says (50% unless set), as VS Code shows usage, or when auto-compact is near. Below
+  that it stays empty and still opens the Context sheet. An older broker leaves it filling from the first reply.
 - A `fileRoots` entry that is, lies in or holds Claude Code's folder or ccrc's config, state or data folder, or is a
   secret folder, as written or as its real folder, is left out as one holding the home folder is; `ccrc status` and
   the broker's log say why. An HTML page in a secret folder reads only itself.

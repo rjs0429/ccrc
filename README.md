@@ -287,6 +287,10 @@ broker is down, and the wrapper reconnects when it comes back.
   ccrc's list as well, with an "Archived in VS Code" badge. ccrc reads the extension's list from VS Code's state
   database (`~/.config/Code/User/globalStorage/state.vscdb`, default profile only) and never writes it: such a session
   brought back on the phone stays archived in VS Code.
+- The phone's context ring fills once more than `claudeCode.contextUsageThreshold` percent of the context is used (50
+  by default, 0 from the first reply), as VS Code's message box shows usage, and whenever auto-compact is near. Below
+  that it stays empty and still opens the Context sheet. ccrc reads the setting from VS Code's user `settings.json`
+  each time the app loads its options.
 
 ### Sessions open elsewhere
 

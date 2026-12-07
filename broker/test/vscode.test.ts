@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
-import { continuesAfterReload, extensionHasMode, parseJsonc, permissionArgs, userDataDir, withoutOption } from "../src/wrapper/vscode.ts";
+import { continuesAfterReload, extensionHasMode, parseJsonc, permissionArgs, userDataDir, vscodeChat, withoutOption } from "../src/wrapper/vscode.ts";
 import { tempDir } from "./helpers.ts";
 
 function dataDir(opts: { settings?: string; state?: Record<string, unknown>; sessionModes?: Record<string, string> } = {}): string {
@@ -77,4 +77,14 @@ test("continuesAfterReload is on unless the setting turns it off", () => {
   assert.equal(continuesAfterReload(dataDir()), true);
   assert.equal(continuesAfterReload(dataDir({ settings: '{ "claudeCode.continueAfterReload": false }' })), false);
   assert.equal(continuesAfterReload(dataDir({ settings: "{ broken" })), true);
+});
+
+test("vscodeChat reads the extension's context usage threshold, 50 unless set to a number from 0 to 100", () => {
+  assert.deepEqual(vscodeChat(dataDir()), { contextUsageThreshold: 50 });
+  assert.deepEqual(vscodeChat(dataDir({ settings: '{ "claudeCode.contextUsageThreshold": 0, }' })), { contextUsageThreshold: 0 });
+  assert.deepEqual(vscodeChat(dataDir({ settings: '{ // mine\n "claudeCode.contextUsageThreshold": 72.5 }' })), { contextUsageThreshold: 72.5 });
+  assert.deepEqual(vscodeChat(dataDir({ settings: '{ "claudeCode.contextUsageThreshold": 150 }' })), { contextUsageThreshold: 100 });
+  assert.deepEqual(vscodeChat(dataDir({ settings: '{ "claudeCode.contextUsageThreshold": -5 }' })), { contextUsageThreshold: 0 });
+  assert.deepEqual(vscodeChat(dataDir({ settings: '{ "claudeCode.contextUsageThreshold": "30" }' })), { contextUsageThreshold: 50 });
+  assert.deepEqual(vscodeChat(dataDir({ settings: "{ broken" })), { contextUsageThreshold: 50 });
 });

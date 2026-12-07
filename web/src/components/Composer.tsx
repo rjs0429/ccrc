@@ -308,6 +308,7 @@ export function Composer({
   const capped = offers.capped && (effort === "xhigh" || effort === "max");
   const uploading = attachments.some((a) => !a.uploaded);
   const conn = useApp((s) => s.conn);
+  const ringAbove = useApp((s) => s.options?.vscodeChat?.contextUsageThreshold);
   // A message to this session the broker has not confirmed: its text and attachments stay, it shows as being sent once
   // it has waited a moment, and while the connection is down the text stays as it was sent.
   const sending = useApp((s) => (sessionId && !draft && !peer ? s.sending?.find((o) => o.sessionId === sessionId) : undefined));
@@ -799,7 +800,7 @@ export function Composer({
                     />
                   </span>
                 )}
-                {onContext && <ContextRing gauge={state?.context} onClick={onContext} />}
+                {onContext && <ContextRing gauge={state?.context} showAbove={ringAbove} onClick={onContext} />}
                 {onContext && <CacheClock cache={state?.cache} onClick={onContext} />}
                 <Chip
                   name="model"

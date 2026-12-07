@@ -49,6 +49,7 @@ import { cleanTitle } from "../titles.ts";
 import { groupFolder, worktreeBranch, worktreeNameProblem, worktreeOf, worktreePath } from "../worktree-names.ts";
 import { HOLD_TEXT, envLang, holderKind } from "../wrapper/hold.ts";
 import { CONTINUE_ENV, TurnStore } from "../wrapper/turns.ts";
+import { vscodeChat, type VscodeChat } from "../wrapper/vscode.ts";
 import { ArchiveStore, transcriptIds } from "./archive-store.ts";
 import { BrokerSession, probeModels, probeUsage, probeUsageCauses, probeWindow, type StartOptions } from "./broker-session.ts";
 import { lastCommands, rememberCommands } from "./commands.ts";
@@ -1122,6 +1123,10 @@ export class SessionManager extends EventEmitter {
 
   vscodeArchiveOn(): boolean {
     return this.cfg.vscodeArchive === true;
+  }
+
+  vscodeChat(): VscodeChat {
+    return vscodeChat(paths.vscodeUserDir);
   }
 
   // fileRoots as folders, without the entries left out (fileRootUnused), judged again each time.

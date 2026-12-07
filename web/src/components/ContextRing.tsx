@@ -40,17 +40,25 @@ export function Ring({ gauge, className = "size-5" }: { gauge?: ContextGauge; cl
   );
 }
 
-export function ContextRing({ gauge, onClick, className = "" }: { gauge?: ContextGauge; onClick: () => void; className?: string }) {
+// The ring fills once more than showAbove percent of the context is used, as the extension's contextUsageThreshold
+// shows usage in VS Code's message box, and whenever auto-compact is near; it always opens the sheet.
+export function ringShown(g: ContextGauge | undefined, showAbove?: number): boolean {
+  return Boolean(g) && (showAbove === undefined || g!.percent > showAbove || contextWarn(g));
+}
+
+export function ContextRing({ gauge, showAbove, onClick, className = "" }: { gauge?: ContextGauge; showAbove?: number; onClick: () => void; className?: string }) {
   const label = gauge ? (gauge.last ? t("Context {percent}% (마지막 기록)", { percent: gauge.percent }) : `Context ${gauge.percent}%`) : t("Context 사용량");
+  const shown = ringShown(gauge, showAbove);
   return (
     <button
       onClick={onClick}
       aria-label={label}
       data-context-ring={gauge ? Math.min(100, Math.max(0, gauge.percent)) : ""}
       data-warn={contextWarn(gauge) ? "" : undefined}
+      data-below={gauge && !shown ? "" : undefined}
       className={`flex size-8 shrink-0 items-center justify-center rounded-lg hover:bg-surface-2 ${className}`}
     >
-      <Ring gauge={gauge} />
+      <Ring gauge={shown ? gauge : undefined} />
     </button>
   );
 }

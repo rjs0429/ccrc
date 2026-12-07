@@ -169,6 +169,7 @@ setup 은 VS Code 사용자 설정에 한 줄을 넣는다.
 - VS Code 에서 ccrc 를 끄려면 설정을 지우거나 `claudeCode.environmentVariables` 에 `CCRC_WRAPPER=off` 를 넣는다.
 - VS Code 는 이 설정을 Remote-SSH 창에도 넘길 수 있다. 원격에는 래퍼 경로가 없어서 Claude Code 가 뜨지 않는다(file not found). ccrc 는 원격 설정을 고치지 않는다. 원격 창마다 "Preferences: Open Remote Settings (JSON)" 을 열고 `"claudeCode.claudeProcessWrapper": ""` 를 넣는다. 그러면 그 원격의 Claude Code 는 ccrc 없이 돈다. 래퍼가 켜져 있고 Remote-SSH 확장이 깔려 있으면 호환성 점검이 이것을 경고한다.
 - `vscodeArchive` 를 켜면(휴대폰에서는 설정 > 알림과 입력 > 세션 목록의 "VS Code에서 보관한 세션도 보관으로 보기"), 확장이 보관한 세션을 ccrc 목록에서도 보관으로 세고 "VS Code 보관" 표시를 붙인다. 손으로 보관한 세션과, `claudeCode.archiveInactiveSessions` 일(기본 14일) 동안 쓰지 않아 보관된 세션이 모두 들어간다. ccrc 는 확장의 목록을 VS Code 상태 데이터베이스(`~/.config/Code/User/globalStorage/state.vscdb`, 기본 프로필만)에서 읽기만 하고 쓰지 않는다. 그래서 그런 세션을 휴대폰에서 다시 꺼내도 VS Code 에서는 보관된 채로 남는다.
+- 휴대폰의 Context 링은 문맥을 `claudeCode.contextUsageThreshold` 퍼센트(기본 50, 0 이면 첫 답부터)보다 많이 쓴 뒤에 찬다. VS Code 의 메시지 상자가 사용량을 보이는 기준과 같다. auto-compact 가 가까우면 기준과 상관없이 찬다. 기준 아래에서는 빈 채로 남고 눌러서 Context 시트를 연다. ccrc 는 앱이 선택지를 불러올 때마다 VS Code 사용자 `settings.json` 에서 이 설정을 읽는다.
 
 ### 다른 곳에서 연 세션
 

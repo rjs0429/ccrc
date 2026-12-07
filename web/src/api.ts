@@ -64,6 +64,8 @@ export interface Options {
   continueAfterVscode?: boolean;
   // Folders every session's file viewer opens, set on the laptop; missing from a broker without the setting.
   fileRoots?: string[];
+  // The Claude Code extension's chat settings the phone follows; missing from an older broker.
+  vscodeChat?: { contextUsageThreshold?: number };
 }
 
 export class ApiError extends Error {

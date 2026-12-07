@@ -130,6 +130,21 @@ export async function permissionArgs(args: string[], dataDir: string | undefined
   return (await extensionHasMode(dataDir, argValue(args, "--resume"))) === false ? withoutOption(args, "--permission-mode") : args;
 }
 
+// Settings of the Claude Code extension's chat that the phone follows, from VS Code's user settings (they apply to the
+// whole application) or the extension's defaults: show context usage once more than this percentage is used.
+export interface VscodeChat {
+  contextUsageThreshold: number;
+}
+
+export function vscodeChat(dataDir: string): VscodeChat {
+  let s: Obj = {};
+  try {
+    s = readSettings(dataDir);
+  } catch {}
+  const threshold = s["claudeCode.contextUsageThreshold"];
+  return { contextUsageThreshold: typeof threshold === "number" && Number.isFinite(threshold) ? Math.min(100, Math.max(0, threshold)) : 50 };
+}
+
 // The extension's claudeCode.continueAfterReload setting, on unless turned off.
 export function continuesAfterReload(dataDir: string | undefined): boolean {
   if (!dataDir) return true;
