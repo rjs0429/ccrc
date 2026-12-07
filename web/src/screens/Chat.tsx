@@ -1848,6 +1848,7 @@ export function Chat({ sessionId }: { sessionId: string }) {
                   <div className="space-y-2 rounded-xl bg-surface-2 px-3 py-2.5 text-sm text-muted" data-stopped-note="temp">
                     <p className="break-keep text-balance">
                       <span className="block">{t("멈춘 임시 세션입니다. 메시지를 보내면 같은 규칙으로 이어 갑니다.")}</span>
+                      <span className="block">{t("모델과 모드는 이어 간 뒤 바꿀 수 있습니다.")}</span>
                       <span className="block">{t("지우지 않으면 재부팅 때 사라집니다.")}</span>
                     </p>
                     <div className="flex gap-2">
@@ -1904,7 +1905,8 @@ export function Chat({ sessionId }: { sessionId: string }) {
         state={st}
         models={models}
         controllable={controllable}
-        deferred={deferred}
+        // A stopped temporary session takes no start settings; they change once a message has resumed it.
+        deferred={deferred && !temp}
         starting={starting || sentStart}
         disabledReason={disabledReason}
         placeholder={t("Claude에게 메시지")}

@@ -296,6 +296,7 @@ export const g3: Record<string, string> = {
   "임시 세션은 내보내기·알림 끄기·오프라인 저장을 하지 않습니다. 끝내면 흔적 없이 지웁니다.":
     "Temporary sessions aren't exported, muted or saved offline. Ending one erases it without a trace.",
   "멈춘 임시 세션입니다. 메시지를 보내면 같은 규칙으로 이어 갑니다.": "This temporary session is stopped. Send a message to go on by the same rules.",
+  "모델과 모드는 이어 간 뒤 바꿀 수 있습니다.": "The model and mode can change once it goes on.",
   "멈춘 임시 세션은 보관하거나 갈래로 떼거나 되돌릴 수 없습니다": "A stopped temporary session can't be archived, forked or rewound",
   "임시 폴더가 쓸 수 있는 공간을 넘어 턴을 멈췄습니다. Claude에게 파일을 지우게 하거나, 멈춘 뒤 파일을 꺼내세요.":
     "The temporary folder outgrew its space, so the turn was stopped. Have Claude delete files, or stop the session and take files out.",
