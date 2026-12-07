@@ -249,10 +249,11 @@ shows a Temp mark that opens the rules (what it reads, what is blocked, the spac
 see); a tool call the rules blocked says so under the tool; a command asking for a host on your own network, or one
 given by number, is flagged and offers Deny first. End one from its conversation's menu, its rules or a long press in
 the list: one erased when ended goes with its folder and transcript; one kept until reboot can be stopped (a message
-resumes it by the same rules) or erased now. Take out files stops it first, then copies files of its folder into a
-folder new sessions start in or the file viewer opens, opens them in the viewer to download, and lists each tried-out
-folder's changes with their diffs to apply to the original or copy as a patch; a file changed in the original meanwhile
-is applied only when you overwrite it. Once it is erased, nothing of it stays on the phone.
+resumes it by the same rules, with the model, mode and effort it last had) or erased now. Take out files stops it
+first, then copies files of its folder into a folder new sessions start in or the file viewer opens, opens them in the
+viewer to download, and lists each tried-out folder's changes with their diffs to apply to the original or copy as a
+patch; a file changed in the original meanwhile is applied only when you overwrite it. Once it is erased, nothing of it
+stays on the phone.
 
 Android with Chrome should work the same way, but has not been tested.
 
@@ -520,7 +521,7 @@ while setup runs, setup writes it into the service unit too.
 | `~/.local/state/ccrc/settings-history.jsonl`, `settings-seen.json` | Settings history: each change of the Claude Code settings the phone shows, of the ccrc settings it sets (file folders, the VS Code switches) and of passkeys, from which device or found made on the laptop, with the values before and after. No `env` values or other keys; passkeys by device name only. The newest 300 within 180 days are kept. `settings-seen.json` holds the values last seen, to tell the laptop's changes |
 | `~/.local/state/ccrc/*.json`, `turns/`, `cli/`, `doctor/` | Working state: archived, unread, muted and hidden sessions, hidden and muted folders, sessions brought back from VS Code's archive, recent remote activity, start settings, model and context window lists, the last compatibility check, cut-off turns |
 | `$XDG_RUNTIME_DIR/ccrc/link.sock` | Wrapper and broker socket |
-| `$XDG_RUNTIME_DIR/ccrc/temp/<id>/`, `/tmp/ccrc-<uid>/temp/<id>/` | A temporary session, in memory or on disk: `work/` it starts in, `claude/` its own Claude Code folder (its rules as instructions, transcript, file checkpoints, copies of instructions and memory), `tmp/` its `TMPDIR` (Claude Code's own temporary files and background task output too), `layers/` the changes of tried-out folders, `applied.json` the files it applied, `policy.json` its rules and the boot it belongs to (0700). Removed when the session is ended and erased, and by `ccrc uninstall`; what an earlier boot left is removed when the broker starts, which looks only in a base folder of yours alone (0700) and takes back only folders laid out as it lays them out |
+| `$XDG_RUNTIME_DIR/ccrc/temp/<id>/`, `/tmp/ccrc-<uid>/temp/<id>/` | A temporary session, in memory or on disk: `work/` it starts in, `claude/` its own Claude Code folder (its rules as instructions, transcript, file checkpoints, copies of instructions and memory), `tmp/` its `TMPDIR` (Claude Code's own temporary files and background task output too), `layers/` the changes of tried-out folders, `applied.json` the files it applied, `policy.json` its rules, the boot it belongs to and the model, mode and effort it goes on with (0700). Removed when the session is ended and erased, and by `ccrc uninstall`; what an earlier boot left is removed when the broker starts, which looks only in a base folder of yours alone (0700) and takes back only folders laid out as it lays them out |
 
 The config and state folders (`~/.config/ccrc`, `~/.local/state/ccrc`) are private to you (0700) and the files in them
 0600; the install folder (`~/.local/share/ccrc`) holds code and Node.js and has the usual permissions. After changing
