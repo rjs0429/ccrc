@@ -104,6 +104,8 @@ export function whyFailed(r: Ran): { code: TempWhy; why: string } {
   const text = lines.join("\n");
   if (r.err?.code === "ENOENT") return { code: "missing", why: `${path.basename(String(r.err.path ?? "a program"))} is not installed` };
   if (r.err?.killed) return { code: "failed", why: "the test run did not finish in time" };
+  const notFound = text.match(/: ([\w.+-]+): (?:command )?not found$/m);
+  if (notFound) return { code: "missing", why: `${notFound[1]} is not installed` };
   if (/unrecognized option.*map-(user|group)/.test(text)) return { code: "old_unshare", why: "unshare from util-linux 2.38 or later is needed" };
   if (/user namespace|uid.map|Operation not permitted|Permission denied/i.test(text))
     return apparmorKeepsUserns() ? { code: "apparmor", why: "AppArmor keeps programs here from making user namespaces" } : { code: "no_userns", why: "user namespaces are not available here" };

@@ -22,7 +22,7 @@ fs.mkdirSync(path.join(home, "disk"), { mode: 0o700 });
 
 const { SessionManager } = await import("../src/sessions/manager.ts");
 const { TempSessions, tempRules, tempSettings, toolFolders } = await import("../src/sessions/temp-session.ts");
-const { applyLayer, copyOut, launchCommand, layerChanges, layerDiff, layerPatch, listFiles, probeLayers, safeRelative } = await import("../src/sessions/temp-layers.ts");
+const { applyLayer, copyOut, launchCommand, layerChanges, layerDiff, layerPatch, listFiles, probeLayers, safeRelative, whyFailed } = await import("../src/sessions/temp-layers.ts");
 const inside = (p: string, root: string) => p === root || p.startsWith(`${root}/`);
 const { transcriptPath, projectDirName } = await import("../src/sessions/history.ts");
 const { tempPayload } = await import("../src/push/rules.ts");
@@ -481,6 +481,19 @@ test("the launcher lays the layers on in a namespace of their own and starts in 
   assert.equal(fs.readFileSync(path.join(l.folder, "a.txt"), "utf8"), "orig\n", "the original stays");
   assert.ok(!fs.existsSync(path.join(l.folder, "b.txt")));
   assert.equal(fs.readFileSync(path.join(l.upper, "b.txt"), "utf8"), "made\n");
+});
+
+test("a failed test run says why by a code the phone words", () => {
+  const why = (stderr: string, err: { code?: string; killed?: boolean; path?: string; message: string } = { message: "Command failed" }) => whyFailed({ ok: false, stderr, err });
+  assert.deepEqual(why("", { code: "ENOENT", path: "bwrap", message: "spawn bwrap ENOENT" }), { code: "missing", why: "bwrap is not installed" });
+  assert.deepEqual(why("sh: 5: exec: unshare: not found\n"), { code: "missing", why: "unshare is not installed" });
+  assert.deepEqual(why("bash: line 1: mount: command not found\n"), { code: "missing", why: "mount is not installed" });
+  assert.equal(why("unshare: unrecognized option '--map-user=1000'\nTry 'unshare --help' for more information.\n").code, "old_unshare");
+  assert.ok(["apparmor", "no_userns"].includes(why("bwrap: setting up uid map: Permission denied\n").code));
+  assert.ok(["apparmor", "no_userns"].includes(why("unshare: write failed /proc/self/uid_map: Operation not permitted\n").code));
+  assert.equal(why("mount: /x: wrong fs type, bad option, bad superblock on overlay, missing codepage or helper program, or other error.\n").code, "no_overlay");
+  assert.deepEqual(why("", { killed: true, message: "killed" }), { code: "failed", why: "the test run did not finish in time" });
+  assert.deepEqual(why("something else broke\nmore\n"), { code: "failed", why: "something else broke" });
 });
 
 // The fake Claude Code behind a script that notes the environment and folder it started in.
