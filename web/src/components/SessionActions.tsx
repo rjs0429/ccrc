@@ -42,19 +42,27 @@ function told(id: string, what: string, away: string, undo: () => Promise<unknow
   else toast(away, { label: tc("undo", "되돌리기"), run });
 }
 
-const archive = (sessionId: string, on: boolean) => call(sessionId, "archive", { archived: on }).then(() => patchSession(sessionId, { archived: on || undefined }));
+// Turns a session's or a folder's mark on or off: send asks the broker, then the change is told before the list
+// follows, so a row the change takes out of its view stays there with its undo, which does the opposite.
+function toggle(id: string, on: boolean, send: (on: boolean) => Promise<unknown>, follow: (on: boolean) => unknown, what: string, away: string): void {
+  send(on).then(
+    () => {
+      told(id, what, away, () => send(!on).then(() => follow(!on)));
+      void follow(on);
+    },
+    (e: Error) => toast(errorText(e.message)),
+  );
+}
 
 // Archives a session in ccrc or brings it back; the list follows at once. vscode: VS Code archived it, and keeps it so.
 export function setArchived(sessionId: string, on: boolean, vscode = false): void {
-  archive(sessionId, on).then(
-    () =>
-      told(
-        `session:${sessionId}`,
-        on ? t("보관함") : vscode ? t("보관 풀림 · VS Code에서는 그대로 보관됩니다") : t("보관 풀림"),
-        on ? t("보관했습니다") : vscode ? t("보관을 풀었습니다 · VS Code에서는 그대로 보관됩니다") : t("보관을 풀었습니다"),
-        () => archive(sessionId, !on),
-      ),
-    (e: Error) => toast(e.message),
+  toggle(
+    `session:${sessionId}`,
+    on,
+    (v) => call(sessionId, "archive", { archived: v }),
+    (v) => patchSession(sessionId, { archived: v || undefined }),
+    on ? t("보관함") : vscode ? t("보관 풀림 · VS Code에서는 그대로 보관됩니다") : t("보관 풀림"),
+    on ? t("보관했습니다") : vscode ? t("보관을 풀었습니다 · VS Code에서는 그대로 보관됩니다") : t("보관을 풀었습니다"),
   );
 }
 
@@ -82,22 +90,27 @@ export async function markAllRead(sessionIds: string[]): Promise<void> {
   toast(failed ? errorText((failed.reason as Error).message) : t("모두 읽음으로 표시했습니다"));
 }
 
-const mute = (sessionId: string, on: boolean) => call(sessionId, "mute", { muted: on }).then(() => patchSession(sessionId, { muted: on || undefined }));
-const muteFolder = (folder: string, on: boolean) => callFolder(folder, "mute", { muted: on }).then(() => refreshSessions());
-
 // Turns a session's notifications off, all but those of what waits for an answer, or on again.
 export function setMuted(sessionId: string, on: boolean): void {
-  mute(sessionId, on).then(
-    () => told(`session:${sessionId}`, on ? t("알림 끔") : t("알림 켬"), on ? t("이 세션의 알림을 껐습니다") : t("이 세션의 알림을 켰습니다"), () => mute(sessionId, !on)),
-    (e: Error) => toast(errorText(e.message)),
+  toggle(
+    `session:${sessionId}`,
+    on,
+    (v) => call(sessionId, "mute", { muted: v }),
+    (v) => patchSession(sessionId, { muted: v || undefined }),
+    on ? t("알림 끔") : t("알림 켬"),
+    on ? t("이 세션의 알림을 껐습니다") : t("이 세션의 알림을 켰습니다"),
   );
 }
 
 // The same for every session of a folder, those to come too.
 export function setFolderMuted(folder: string, on: boolean): void {
-  muteFolder(folder, on).then(
-    () => told(`folder:${folder}`, on ? t("알림 끔") : t("알림 켬"), on ? t("이 폴더의 알림을 껐습니다") : t("이 폴더의 알림을 켰습니다"), () => muteFolder(folder, !on)),
-    (e: Error) => toast(errorText(e.message)),
+  toggle(
+    `folder:${folder}`,
+    on,
+    (v) => callFolder(folder, "mute", { muted: v }),
+    refreshSessions,
+    on ? t("알림 끔") : t("알림 켬"),
+    on ? t("이 폴더의 알림을 껐습니다") : t("이 폴더의 알림을 켰습니다"),
   );
 }
 
@@ -128,25 +141,27 @@ export function MuteChoice({ session, onClose }: { session: Pick<SessionSummary,
   );
 }
 
-const hide = (sessionId: string, on: boolean) => call(sessionId, "hide", { hidden: on }).then(() => patchSession(sessionId, { hidden: on || undefined }));
-const hideFolder = (folder: string, on: boolean) => callFolder(folder, "hide", { hidden: on }).then(() => refreshSessions());
-
 // Leaves a session out of the home list, the folder tab and search, or brings it back; the list follows at once.
 export function setHidden(sessionId: string, on: boolean): void {
-  hide(sessionId, on).then(
-    () => told(`session:${sessionId}`, on ? t("숨김 · 목록 맨 아래 숨김에 모입니다") : t("숨김 풀림"), on ? t("숨겼습니다 · 목록 맨 아래 숨김에 모입니다") : t("숨김을 풀었습니다"), () => hide(sessionId, !on)),
-    (e: Error) => toast(errorText(e.message)),
+  toggle(
+    `session:${sessionId}`,
+    on,
+    (v) => call(sessionId, "hide", { hidden: v }),
+    (v) => patchSession(sessionId, { hidden: v || undefined }),
+    on ? t("숨김 · 목록 맨 아래 숨김에 모입니다") : t("숨김 풀림"),
+    on ? t("숨겼습니다 · 목록 맨 아래 숨김에 모입니다") : t("숨김을 풀었습니다"),
   );
 }
 
 // The same for every session of a folder, those to come too.
 export function setFolderHidden(folder: string, on: boolean): void {
-  hideFolder(folder, on).then(
-    () =>
-      told(`folder:${folder}`, on ? t("숨김 · 목록 맨 아래 숨김에 모입니다") : t("숨김 풀림"), on ? t("폴더를 숨겼습니다 · 목록 맨 아래 숨김에 모입니다") : t("폴더 숨김을 풀었습니다"), () =>
-        hideFolder(folder, !on),
-      ),
-    (e: Error) => toast(errorText(e.message)),
+  toggle(
+    `folder:${folder}`,
+    on,
+    (v) => callFolder(folder, "hide", { hidden: v }),
+    refreshSessions,
+    on ? t("숨김 · 목록 맨 아래 숨김에 모입니다") : t("숨김 풀림"),
+    on ? t("폴더를 숨겼습니다 · 목록 맨 아래 숨김에 모입니다") : t("폴더 숨김을 풀었습니다"),
   );
 }
 

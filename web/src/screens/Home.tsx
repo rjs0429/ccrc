@@ -429,13 +429,15 @@ export function Home() {
   const target = actions ? sessions?.find((s) => s.id === actions) : undefined;
   const inMenuFolder = folderMenu ? (sessions ?? []).filter((s) => groupFolder(s.cwd) === folderMenu) : [];
 
-  // The archived view closes with its last session, and the hidden view with the last one hidden where it looks.
+  // The archived view closes with its last session, and the hidden view with the last one hidden where it looks, once
+  // no row changed in it holds its undo.
+  const held = lines.size + folderLines.size;
   useEffect(() => {
-    if (sessions && filter === "archived" && !archived) setFilter("all");
-  }, [sessions, filter, archived]);
+    if (sessions && filter === "archived" && !archived && !held) setFilter("all");
+  }, [sessions, filter, archived, held]);
   useEffect(() => {
-    if (sessions && filter === "hidden" && !hiddenHere.length) setFilter("all");
-  }, [sessions, filter, hiddenHere.length]);
+    if (sessions && filter === "hidden" && !hiddenHere.length && !held) setFilter("all");
+  }, [sessions, filter, hiddenHere.length, held]);
 
   // The chosen view's chip is scrolled into sight: the archived and hidden ones stand at the row's end, past a narrow screen.
   const chipRow = useRef<HTMLDivElement>(null);
@@ -561,8 +563,8 @@ export function Home() {
                   ["running", t("실행 중")],
                   ["waiting", waiting ? t("입력 필요 {n}", { n: waiting }) : t("입력 필요")],
                   ["unread", unread ? t("읽지 않음 {n}", { n: unread }) : t("읽지 않음")],
-                  ...(archived ? [["archived", t("보관됨 {n}", { n: archived })]] : []),
-                  ...(filter === "hidden" ? [["hidden", t("숨김 {n}", { n: hiddenHere.length })]] : []),
+                  ...(archived || filter === "archived" ? [["archived", archived ? t("보관됨 {n}", { n: archived }) : t("보관됨")]] : []),
+                  ...(filter === "hidden" ? [["hidden", hiddenHere.length ? t("숨김 {n}", { n: hiddenHere.length }) : t("숨김")]] : []),
                 ] as [Filter, string][]
               ).map(([f, label]) => (
                 <button
