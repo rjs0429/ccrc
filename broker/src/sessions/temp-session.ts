@@ -204,16 +204,16 @@ export interface TempPlace {
   hosts: string[];
 }
 
-// Claude Code's flag settings for the session: file tools and commands kept to its working folders and the folders it
-// reads, commands in the sandbox with no way out of it, the sign-in hidden from them, the blocks as deny rules and
-// sandbox read denials.
+// Claude Code's flag settings: file tools and commands kept to the session's folders, commands in the sandbox with no
+// way out, the sign-in hidden, the blocks as deny rules and read denials, one pattern per folder in every case, as
+// Claude Code walks the folder for each pattern of its read denials (Read deny rules included) before every command.
 export function tempSettings(rules: TempRules, place: TempPlace): Settings {
   const named = rules.folders.flatMap((f) => [f.path, ...(f.as ? [f.as] : [])]);
   const reads = rules.folders.filter((f) => f.mode === "read").flatMap((f) => [...spellings(f.path), ...(f.as ? [f.as] : [])]);
   const names = rules.blocked.filter((b) => !path.isAbsolute(b)).map((b) => (b.endsWith("/") ? `**/${b}**` : `**/${b}`));
   const gits = (rules.gitHidden ?? []).map((f) => path.join(f, ".git"));
   const denyPaths = unique([...alwaysBlocked(place.signIn), ...rules.blocked.filter((b) => path.isAbsolute(b)).flatMap(spellings), ...gits]);
-  const globs = named.flatMap((f) => [...SECRET_GLOBS, ...names].flatMap((g) => [`${f}/${g}`, `${f}/${anyCase(g)}`]));
+  const globs = named.flatMap((f) => [...SECRET_GLOBS, ...names].map((g) => `${f}/${anyCase(g)}`));
   const toolSecrets = place.tools.map((t) => path.join(t, "etc", "npmrc"));
   return {
     permissions: {

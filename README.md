@@ -692,6 +692,9 @@ Report vulnerabilities as described in [SECURITY.md](SECURITY.md).
   only as messages from another session; their prompts, model, mode and turns stay there.
 - In `apiKey` mode, commands Claude runs in a broker session (the Bash tool, for example) inherit Claude Code's
   environment and so can read the key.
+- A temporary session given a big folder starts each command later: before every command, Claude Code's sandbox goes
+  through the folder once for each name it blocks (where ccrc was tried, about 5 seconds for 230,000 files and 25 for
+  1.2 million). Give a session the folder it needs, not one that holds many projects.
 - With VS Code's telemetry setting off, the Claude Code extension (2.1.312 and later) starts Claude with
   `DISABLE_TELEMETRY=1`, and Claude then fetches no feature flags and has no PushNotification tool. Those sessions send
   no Claude notifications to the phone; broker sessions do.

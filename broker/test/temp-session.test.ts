@@ -127,10 +127,14 @@ test("the flag settings keep file tools and commands in, hide the sign-in and tu
   assert.deepEqual(mem.permissions.blockReadsExemptPaths, [proj]);
   assert.deepEqual(mem.permissions.allow, [`Read(/${proj}/**)`]);
   assert.deepEqual(mem.sandbox.filesystem.allowRead, [proj, "/own/work", "/own/tmp", "/tools/node"]);
-  for (const g of ["**/HANDOFF.md", "**/memory/**", "**/.env", "**/.ssh/**", "**/*.pem", "**/[hH][aA][nN][dD][oO][fF][fF].[mM][dD]", "**/*.[pP][eE][mM]"]) {
+  for (const g of ["**/[hH][aA][nN][dD][oO][fF][fF].[mM][dD]", "**/[mM][eE][mM][oO][rR][yY]/**", "**/.[eE][nN][vV]", "**/.[sS][sS][hH]/**", "**/*.[pP][eE][mM]"]) {
     assert.ok(mem.permissions.deny.includes(`Read(/${proj}/${g})`), `deny rule ${g}`);
     assert.ok(mem.sandbox.filesystem.denyRead.includes(`${proj}/${g}`), `sandbox denial ${g}`);
   }
+  for (const g of ["**/HANDOFF.md", "**/.env", "**/*.pem"]) assert.ok(!mem.permissions.deny.includes(`Read(/${proj}/${g})`) && !mem.sandbox.filesystem.denyRead.includes(`${proj}/${g}`), `one pattern a block, the one in every case: ${g}`);
+  const inProj = (list: string[]) => list.filter((p) => p.startsWith(`${proj}/`) && p.includes("*")).sort();
+  const denied = mem.permissions.deny.filter((r: string) => r.startsWith("Read(/")).map((r: string) => r.slice(6, -1));
+  assert.deepEqual(inProj(mem.sandbox.filesystem.denyRead), inProj(denied), "the deny rules and the sandbox's denials name the same patterns");
   assert.equal(mem.autoMemoryEnabled, true);
 
   const closed = tempSettings(tempRules({ chip: "custom", net: false, keep: { handoff: false } }, asIs), placeOf(signIn)) as Record<string, any>;
@@ -167,7 +171,7 @@ test("a folder read through a link is read by both spellings", () => {
   const s = tempSettings(rules, placeOf()) as Record<string, any>;
   assert.deepEqual(s.permissions.blockReadsExemptPaths, [proj, link]);
   assert.deepEqual(s.sandbox.filesystem.allowRead.slice(0, 2), [proj, link]);
-  assert.ok(s.sandbox.filesystem.denyRead.includes(`${link}/**/.env`) && s.permissions.deny.includes(`Read(/${link}/**/.env)`));
+  assert.ok(s.sandbox.filesystem.denyRead.includes(`${link}/**/.[eE][nN][vV]`) && s.permissions.deny.includes(`Read(/${link}/**/.[eE][nN][vV])`));
 });
 
 test("the sign-in folder comes from the environment, then the user's settings, then the Claude Code folder", () => {
