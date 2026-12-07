@@ -529,7 +529,8 @@ elsewhere: it says so and leaves it.
   itself is never asked. Removing a folder asks for nothing.
 - **No remote bypass.** The phone cannot switch any session to `bypassPermissions`: the broker refuses it, and the
   wrapper refuses any request or answer that would. The wrapper accepts only an allowlist of control requests from
-  the broker.
+  the broker. Nor can the settings screen make it the default permission mode, by a change, an undo or the first
+  backup: those write back only the modes the screen offers.
 - **Files.** The file viewer reads within a session's folders (the one it started in and Claude Code's
   `additionalDirectories`) and the folders in `fileRoots`, and answers "denied" for anything else, whether it exists
   or not. While a session runs, its Claude Code reads the files in the session's folders under its own read rules;

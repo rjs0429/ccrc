@@ -81,6 +81,14 @@ export function settingField(key: string): SettingField | undefined {
   return CLAUDE_SETTING_FIELDS.find((f) => f.key === key) ?? (effortKeyModel(key) ? { key, kind: "choice", values: MODEL_EFFORTS } : undefined);
 }
 
+// Whether an undo or the first backup may write a value back: any value the key held, but a permission mode only as
+// one of the screen's choices or none.
+export function restorable(key: string, value: unknown): boolean {
+  if (key !== "permissions.defaultMode" || value === undefined || value === null) return true;
+  const f = settingField(key);
+  return f?.kind === "choice" && typeof value === "string" && f.values.includes(value);
+}
+
 // The name Claude Code keys a model's settings by: no 1M suffix, no date.
 export function canonicalModel(model: string): string {
   return model

@@ -72,12 +72,14 @@ async function setup() {
     continueAfterVscode: () => state.continueAfterVscode,
     setContinueAfterVscode: (on: boolean) => void (state.continueAfterVscode = on),
   } as unknown as SessionManager;
-  const status = async () => ({ Peer: { a: { DNSName: "phone.example.ts.net.", TailscaleIPs: ["100.64.0.2"] } } });
+  const status = async () => ({
+    Peer: { a: { DNSName: "phone.example.ts.net.", TailscaleIPs: ["100.64.0.2"] }, b: { DNSName: "tablet.example.ts.net.", TailscaleIPs: ["100.64.0.3"] } },
+  });
   const history = new SettingsHistory();
   const app = await buildServer({
     store,
     leases,
-    gate: new DeviceGate(["phone"], true, status),
+    gate: new DeviceGate(["phone", "tablet"], true, status),
     audit: new Audit(auditFile),
     manager,
     hub: { attach() {} } as unknown as Hub,
@@ -306,4 +308,34 @@ test("a passkey removed comes back for the login that removed it, and a registra
   await t.login(LOCAL);
   assert.equal((await t.undo(await t.login(LOCAL), again.id)).statusCode, 409, "another login does not bring it back");
   await until(() => t.audits().some((a) => a.event === "passkey_restored"));
+});
+
+test("an undo or the first backup never sets a permission mode the phone cannot choose", async () => {
+  const t = await setup();
+  const ph = await t.login();
+  const mode = () => (t.settings().permissions as Record<string, unknown>).defaultMode;
+  const setMode = (m: string) => fs.writeFileSync(SETTINGS, JSON.stringify({ ...t.settings(), permissions: { allow: ["Bash(ls)"], defaultMode: m } }, null, 2) + "\n");
+  setMode("bypassPermissions");
+  const [e] = (await t.put(ph, { "permissions.defaultMode": "default" })).json().entries as HistoryEntry[];
+  assert.deepEqual([e.before, e.after], ["bypassPermissions", "default"]);
+  await t.put(ph, { theme: "dark" });
+  assert.equal((await t.list(ph)).find((x) => x.id === e.id)!.state, "fixed", "listed without an undo");
+  const refused = await t.undo(ph, e.id);
+  assert.deepEqual([refused.statusCode, refused.json().error], [403, "not_allowed"]);
+  assert.equal(mode(), "default");
+
+  setMode("bypassPermissions");
+  await t.list(ph);
+  setMode("plan");
+  const laptop = (await t.list(ph)).find((x) => x.laptop && x.before === "bypassPermissions")!;
+  assert.deepEqual([laptop.key, laptop.after, laptop.state], ["permissions.defaultMode", "plan", "fixed"]);
+  assert.equal((await t.undo(ph, laptop.id)).statusCode, 403);
+  assert.equal(mode(), "plan");
+
+  const plan = await t.get(ph, "/api/settings-history/first");
+  assert.ok(!(plan.changes as { key: string }[]).some((c) => c.key === "permissions.defaultMode"), "the first backup's mode is left out");
+  assert.deepEqual(plan.kept, ["permissions.defaultMode"]);
+  assert.equal((await t.send(ph, "POST", "/api/settings-history/first", { hash: plan.hash })).statusCode, 200);
+  assert.equal(mode(), "plan");
+  assert.equal(t.settings().theme, "my-own-theme", "the rest of the first backup comes back");
 });

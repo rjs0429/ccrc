@@ -53,7 +53,9 @@ your version and the new one, and the lines under "Breaking" separately.
   toasts now tell of failures and of results off the screen. The history button at the top of the Claude Code, the
   notifications and input, and the account and security settings lists earlier changes, the laptop's own edits as
   "Changed on the laptop", each with Undo while nothing has changed it since; the Claude Code list can bring its keys
-  back to the first backup. An undo is a change too, kept and undone in turn. An undo that would overwrite a value
+  back to the first backup. Neither writes back a permission mode the screen does not offer, such as
+  `bypassPermissions`: such a change is listed without Undo, and the first backup leaves that key as it is. An undo is
+  a change too, kept and undone in turn. An undo that would overwrite a value
   changed elsewhere meanwhile leaves it and says so in a band under the header. Putting back a removed file folder asks
   a remote device for a recent passkey, as adding one does, and brings back every entry the removal took; a removed
   passkey comes back from the same login within ten minutes, and undoing a registration removes the passkey, with the

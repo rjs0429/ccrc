@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { restorable } from "../../../../broker/src/admin-protocol.ts";
 import { api, ApiError, type FirstBackupPlan, type HistoryArea, type HistoryList, type HistoryView, type PasskeyMark } from "../../api.ts";
 import { showBand } from "../../components/frame/changes.ts";
 import { Shift } from "../../components/frame/Frame.tsx";
@@ -89,6 +90,7 @@ export function SettingsHistory({ page, onChanged, onClose }: { page: SettingsPa
       </>
     ),
     state: e.state,
+    note: e.area === "claude" && !restorable(e.key, e.before) ? t("이 화면에서 고를 수 없는 값이라 되돌리지 않습니다") : undefined,
   }));
 
   const conflict = (e: HistoryView) => showBand({ tone: "warn", text: t("그사이 다른 곳에서 바뀌어 되돌리지 않았습니다 · {label}", { label: titleOf(e) }) });
@@ -166,9 +168,14 @@ export function SettingsHistory({ page, onChanged, onClose }: { page: SettingsPa
               </li>
             ))}
           </ul>
-        ) : (
+        ) : plan.kept?.length ? null : (
           <p className="text-[13px] text-muted">{t("화면의 설정이 처음 백업과 같습니다")}</p>
         )}
+        {plan.kept?.length ? (
+          <p className="text-[13px] break-words text-muted" data-first-backup-kept>
+            {t("이 화면에서 고를 수 없는 값이라 그대로 둡니다 · {labels}", { labels: plan.kept.map(labelOf).join(", ") })}
+          </p>
+        ) : null}
         <p className="text-xs text-muted">{t("이 화면의 설정만 되돌리고 나머지 설정은 그대로 둡니다. 되돌린 것도 기록에 남습니다.")}</p>
         <div className="flex gap-2">
           <Button className="flex-1" onClick={() => setPlan(undefined)}>

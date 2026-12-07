@@ -56,10 +56,12 @@ export interface HistoryList {
   firstBackup?: number;
 }
 
+// kept: keys that differ from the backup but stay, as its value may not be written back.
 export interface FirstBackupPlan {
   at: number;
   hash: string;
   changes: { key: string; before?: unknown; after?: unknown }[];
+  kept?: string[];
 }
 
 // suggested: recent session folders not listed that the broker would add.

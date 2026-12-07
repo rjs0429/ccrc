@@ -62,6 +62,8 @@ export const g2: Record<string, string> = {
   "그사이 설정 파일이 바뀌었습니다. 다시 확인하세요": "The settings file changed meanwhile. Check again",
   "처음 백업({date})으로 되돌립니다": "Back to the first backup ({date})",
   "화면의 설정이 처음 백업과 같습니다": "The settings here are as in the first backup",
+  "이 화면에서 고를 수 없는 값이라 그대로 둡니다 · {labels}": "Left as they are, as this screen can't choose the backup's value · {labels}",
+  "이 화면에서 고를 수 없는 값이라 되돌리지 않습니다": "Not undone here, as this screen can't choose the value before",
   "이 화면의 설정만 되돌리고 나머지 설정은 그대로 둡니다. 되돌린 것도 기록에 남습니다.": "Only the settings on this screen go back; the rest stay. This too is kept in the history.",
   "처음 백업({date})으로 되돌리기…": "Back to the first backup ({date})…",
   "최근 {n}개 · 백업 {m}개": "{n} recent · {m} backups",

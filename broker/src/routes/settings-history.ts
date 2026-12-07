@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
-import type { ClaudeSettingsView } from "../admin-protocol.ts";
+import { restorable, type ClaudeSettingsView } from "../admin-protocol.ts";
 import { SettingsError, type ClaudeSettings, type KeyChange } from "../claude-settings.ts";
 import { ConfigError, changeConfigKey, setConfigKey } from "../config.ts";
 import { fileRootPath, newRootCheck } from "../file-roots.ts";
@@ -109,7 +109,7 @@ export class SettingsChanges {
   }
 
   private state(e: HistoryEntry, claude: ClaudeSettingsView | undefined, ccrc: Record<string, unknown> | undefined, lease: string | undefined, now: number): HistoryState {
-    if (e.big) return "fixed";
+    if (e.big || (e.area === "claude" && !restorable(e.key, e.before))) return "fixed";
     if (e.area === "passkey") {
       const kept = this.removed.get(e.id);
       return kept && kept.lease === lease && kept.until >= now ? "stands" : "fixed";
@@ -208,18 +208,22 @@ export class SettingsChanges {
     return { entries: this.record("passkey", req.device, [{ key: "passkey", before: undefined, after: mark(kept.passkey) }], { undoes: e.id, target: e.target }, now) };
   }
 
-  // What going back to the first backup changes now: each key of the screen whose value differs from the backup's.
-  firstChanges(now = Date.now()): { at: number; hash: string; changes: KeyChange[] } | { error: string; at?: number } {
+  // What going back to the first backup changes now: each key of the screen whose value differs from the backup's;
+  // kept: those left as they are, as the backup's value may not be written back.
+  firstChanges(now = Date.now()): { at: number; hash: string; changes: KeyChange[]; kept?: string[] } | { error: string; at?: number } {
     const first = this.d.claudeSettings.firstBackup();
     if (!first) return { error: "no_backup" };
     if ("problem" in first) return { error: first.problem, at: first.at };
     const view = this.lookClaude(now);
     if (view.problem) return { error: view.problem };
     const changes: KeyChange[] = [];
+    const kept: string[] = [];
     for (const key of new Set([...Object.keys(view.values), ...Object.keys(first.values)])) {
-      if (!same(view.values[key], first.values[key])) changes.push({ key, before: view.values[key], after: first.values[key] });
+      if (same(view.values[key], first.values[key])) continue;
+      if (restorable(key, first.values[key])) changes.push({ key, before: view.values[key], after: first.values[key] });
+      else kept.push(key);
     }
-    return { at: first.at, hash: view.hash, changes };
+    return { at: first.at, hash: view.hash, changes, ...(kept.length ? { kept } : {}) };
   }
 
   restoreFirst(req: FastifyRequest, reply: FastifyReply, hash: string, now = Date.now()): unknown {

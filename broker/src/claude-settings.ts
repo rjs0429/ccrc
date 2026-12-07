@@ -9,6 +9,7 @@ import {
   isModelName,
   isPermissionRule,
   modelEffortKey,
+  restorable,
   settingField,
   type ClaudeSettingsView,
   type SettingField,
@@ -202,12 +203,12 @@ export class ClaudeSettings {
 
   // Applies the changes ({key: value, or null to remove}) when the file still has the hash they were made against, and
   // returns the keys that changed. `restore` names keys set back to a value the file held before, which need not fit
-  // the screen's choices.
+  // the screen's choices except as `restorable` asks.
   update(changes: unknown, baseHash: unknown, now = Date.now(), restore: ReadonlySet<string> = new Set()): { view: ClaudeSettingsView; changed: string[]; changes: KeyChange[] } {
     if (!isObject(changes) || typeof baseHash !== "string") throw new SettingsError(400, "invalid");
     const keys = Object.keys(changes);
     if (!keys.length) throw new SettingsError(400, "invalid");
-    for (const key of keys) if (!settingField(key)) throw new SettingsError(403, "not_allowed", key);
+    for (const key of keys) if (!settingField(key) || (restore.has(key) && !restorable(key, changes[key]))) throw new SettingsError(403, "not_allowed", key);
     const cur = this.load();
     if (cur.hash !== baseHash) throw new SettingsError(409, "changed");
     if (!cur.data) throw new SettingsError(422, cur.problem ?? "not_json");

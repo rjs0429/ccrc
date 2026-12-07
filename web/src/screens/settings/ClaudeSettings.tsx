@@ -8,6 +8,7 @@ import {
   isAbsoluteDir,
   isPermissionRule,
   modelEffortKey,
+  restorable,
   type ClaudeSettingsView,
   type SettingField,
 } from "../../../../broker/src/admin-protocol.ts";
@@ -103,11 +104,12 @@ export function listShift(before: unknown, after: unknown): string {
   return [...a.filter((x) => !b.includes(x)).map((x) => `+ ${x}`), ...b.filter((x) => !a.includes(x)).map((x) => `− ${x}`)].join(" · ");
 }
 
-// A save shows in its row; a failure there and in a toast, a value changed elsewhere meanwhile there and in the band.
+// A save shows in its row, with an undo unless the value before may not be written back; a failure there and in a
+// toast, a value changed elsewhere meanwhile there and in the band.
 function report(saver: SettingsSaver, r: SaveResult): void {
   const label = labelOf(r.key);
   if (r.t === "saved") {
-    const undo = () => takeBack(saver, r);
+    const undo = restorable(r.key, r.before) ? () => takeBack(saver, r) : undefined;
     return setLine(lineId(r.key), { state: "done", before: r.before, after: r.after, undo });
   }
   if (r.t === "changed") {
