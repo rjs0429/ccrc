@@ -1,0 +1,190 @@
+import { createContext } from "react";
+import type { TempAvailability, TempChip, TempMark, TempRead, TempRequest, TempWhy } from "../../broker/src/protocol.ts";
+import { clearSide } from "./sideQuestions.ts";
+import { k, t } from "./i18n/index.ts";
+import { forgetCopy } from "./offline.ts";
+
+export const CHIPS: TempChip[] = ["isolated", "memory", "tryout", "custom"];
+
+export const CHIP_NAME: Record<TempChip, string> = {
+  isolated: k("완전 격리"),
+  memory: k("기억 읽기만"),
+  tryout: k("고쳐 보기"),
+  custom: k("직접 고르기"),
+};
+
+export const CHIP_LINE: Record<TempChip, string> = {
+  isolated: k("나를 모르는 Claude, 아무것도 남기지 않습니다"),
+  memory: k("내 지침과 고른 폴더를 읽기만 합니다. 바꿔도 원본은 그대로입니다"),
+  tryout: k("폴더를 마음껏 고쳐 보되 원본은 그대로 둡니다. 끝낼 때 바뀐 파일을 골라 적용합니다"),
+  custom: k("읽을 곳, 기억, 인터넷, 지우는 때를 직접 고릅니다"),
+};
+
+const ERASED: Record<TempMark["erase"], string> = { end: k("끝내면 지움"), reboot: k("재부팅 때 지움") };
+
+// Why temporary sessions, or trying out folders, do not work on the laptop, by the broker's code; its English line
+// stays beside it for what the code does not say.
+const WHY: Record<TempWhy, string> = {
+  missing: k("필요한 프로그램(bwrap·socat·unshare)이 노트북에 없습니다"),
+  old_unshare: k("노트북의 unshare(util-linux)가 2.38보다 오래되었습니다"),
+  apparmor: k("AppArmor가 사용자 네임스페이스를 막고 있습니다"),
+  no_userns: k("노트북에서 사용자 네임스페이스를 쓸 수 없습니다"),
+  no_overlay: k("사용자 네임스페이스 안에서 overlay를 쓸 수 없습니다"),
+  not_linux: k("Linux 노트북에서만 됩니다"),
+  failed: k("노트북에서 확인하지 못했습니다"),
+};
+
+export const chipName = (chip: TempChip): string => t(CHIP_NAME[chip]);
+export const eraseName = (erase: TempMark["erase"]): string => t(ERASED[erase]);
+
+// The chip and when the session is erased, as the list and the chat header show them, with a note when it outgrew its
+// space.
+export function markText(mark: TempMark): string {
+  return [chipName(mark.chip), eraseName(mark.erase), mark.full ? t("공간 가득 참") : ""].filter(Boolean).join(" · ");
+}
+
+// Why the laptop cannot do it, or undefined when it can; `english`: the broker's line, for a code it does not word.
+export function whyNot(av: TempAvailability | undefined, what: "sandbox" | "tryout"): { text: string; english?: string } | undefined {
+  if (!av || av[what]) return undefined;
+  const code = av.code?.[what];
+  const english = av.why?.[what];
+  return { text: code && Object.hasOwn(WHY, code) ? t(WHY[code]) : t(WHY.failed), ...(english ? { english } : {}) };
+}
+
+// What a temporary session is asked for, as the new-session screen holds it. folders: those given, in the order picked;
+// tried: the ones of them a custom session tries out. handoff and memoryDirs: the blocks that are on unless turned off.
+export interface TempDraft {
+  on: boolean;
+  chip: TempChip;
+  folders: string[];
+  tried: string[];
+  read: TempRead;
+  memory: "none" | "copy";
+  mcp: boolean;
+  net: boolean;
+  erase: TempMark["erase"];
+  place: "memory" | "disk";
+  handoff: boolean;
+  memoryDirs: boolean;
+  block: string[];
+}
+
+export const FOLDERS_MAX = 8;
+export const BLOCK_MAX = 32;
+
+export const NO_TEMP: TempDraft = {
+  on: false,
+  chip: "isolated",
+  folders: [],
+  tried: [],
+  read: "temp",
+  memory: "none",
+  mcp: false,
+  net: true,
+  erase: "end",
+  place: "memory",
+  handoff: true,
+  memoryDirs: true,
+  block: [],
+};
+
+// What a chip's rules are, as the custom choices start from them.
+export function chipRules(d: TempDraft): Pick<TempDraft, "read" | "memory" | "erase" | "tried"> {
+  if (d.chip === "memory") return { read: d.folders.length ? "allow" : "temp", memory: "copy", erase: "reboot", tried: [] };
+  if (d.chip === "tryout") return { read: "allow", memory: "copy", erase: "reboot", tried: d.folders.slice(0, 1) };
+  return { read: "temp", memory: "none", erase: "end", tried: [] };
+}
+
+export function tempRequest(d: TempDraft): TempRequest {
+  if (d.chip === "isolated") return { chip: "isolated" };
+  if (d.chip === "memory") return { chip: "memory", ...(d.folders.length ? { folders: d.folders.map((path) => ({ path, mode: "read" as const })) } : {}) };
+  if (d.chip === "tryout") return { chip: "tryout", folders: d.folders.slice(0, 1).map((path) => ({ path, mode: "tryout" as const })) };
+  const folders = d.read === "allow" ? d.folders.map((path) => ({ path, mode: d.tried.includes(path) ? ("tryout" as const) : ("read" as const) })) : [];
+  return {
+    chip: "custom",
+    read: d.read,
+    ...(folders.length ? { folders } : {}),
+    ...(d.block.length ? { block: d.block } : {}),
+    keep: { handoff: d.handoff, memory: d.memoryDirs },
+    memory: d.memory,
+    mcp: d.mcp,
+    net: d.net,
+    erase: d.erase,
+    place: d.place,
+  };
+}
+
+// The folders the draft gives the session, and which of them it tries out.
+export function draftFolders(d: TempDraft): { path: string; tryout: boolean }[] {
+  if (d.chip === "isolated" || (d.chip === "custom" && d.read === "temp")) return [];
+  if (d.chip === "tryout") return d.folders.slice(0, 1).map((path) => ({ path, tryout: true }));
+  return d.folders.map((path) => ({ path, tryout: d.chip === "custom" && d.tried.includes(path) }));
+}
+
+export const draftErase = (d: TempDraft): TempMark["erase"] => (d.chip === "custom" ? d.erase : chipRules(d).erase);
+
+// Why the start waits for more, or undefined when the draft can go.
+export function draftProblem(d: TempDraft, av: TempAvailability | undefined): string | undefined {
+  if (!d.on) return undefined;
+  const sandbox = whyNot(av, "sandbox");
+  if (sandbox) return t("임시 세션을 시작할 수 없습니다: {why}", { why: sandbox.text });
+  if (d.chip === "tryout" && !d.folders.length) return t("고쳐 볼 폴더를 고르세요");
+  const tried = draftFolders(d).some((f) => f.tryout);
+  const tryout = tried ? whyNot(av, "tryout") : undefined;
+  if (tryout) return t("폴더를 고쳐 볼 수 없습니다: {why}", { why: tryout.text });
+  return undefined;
+}
+
+// A block entry the broker takes: an absolute path, or a file name of letters, digits and . _ - * (with a letter or
+// digit), within 256 characters.
+export function blockProblem(v: string): string | undefined {
+  if (!v || v.length > 256) return t("256자 안의 절대 경로나 파일 이름을 적으세요");
+  if (v.startsWith("/")) return v === "/" || v.split("/").includes("..") ? t("/ 전체나 ..가 든 경로는 막을 수 없습니다") : undefined;
+  return /^[A-Za-z0-9._*-]+$/.test(v) && /[A-Za-z0-9]/.test(v) ? undefined : t("파일 이름은 영문·숫자와 . _ - *만 씁니다. 경로는 /로 시작하세요");
+}
+
+// What blocked a tool call in a temporary session, as Claude Code words it: a file tool reaching outside the working
+// folders, a deny rule or the sandbox keeping a file from it, the network kept closed or refused on the phone, a folder
+// given to read only.
+export type Blocked = "outside" | "rule" | "net" | "refused" | "readonly";
+
+export function blockedBy(text: string): Blocked | undefined {
+  if (/blockReadsOutsideWorkingDirectories|blockWritesOutsideWorkingDirectories/.test(text)) return "outside";
+  if (/denied by your permission settings|keeps off limits to the file tools/.test(text)) return "rule";
+  if (/deny network-outbound \S+ \(user denied\)/.test(text)) return "refused";
+  if (/deny network-outbound/.test(text)) return "net";
+  if (/Read-only file system/.test(text)) return "readonly";
+  if (/: Permission denied\b|PermissionError: \[Errno 13\]/.test(text)) return "rule";
+  return undefined;
+}
+
+const BLOCKED: Record<Blocked, string> = {
+  outside: k("막음 · 임시 세션 규칙 · 작업 폴더 밖"),
+  rule: k("막음 · 임시 세션 규칙 · 막은 파일"),
+  net: k("막음 · 임시 세션 규칙 · 인터넷 막음"),
+  refused: k("막음 · 인터넷 접속을 거부함"),
+  readonly: k("막음 · 임시 세션 규칙 · 읽기만 하는 폴더"),
+};
+
+export const blockedText = (b: Blocked): string => t(BLOCKED[b]);
+
+// A host on the user's own network or given by number, which a sandboxed command may reach once allowed: numbers,
+// IPv6 literals, single names and the names local networks and tailnets use.
+export function innerHost(host: string): boolean {
+  const h = host.toLowerCase().replace(/^\[|\]$/g, "").replace(/:\d+$/, "");
+  if (/^[\d.]+$/.test(h) || h.includes(":")) return true;
+  if (!h.includes(".")) return true;
+  return /\.(local|lan|home|internal|intranet|corp|localdomain|home\.arpa|ts\.net)$/.test(h);
+}
+
+// What the phone keeps of a temporary session once it is erased: nothing, so its draft, side questions and any copy go.
+export function forgetTemp(sessionId: string): void {
+  try {
+    sessionStorage.removeItem(`ccrc.draft.${sessionId}`);
+  } catch {}
+  clearSide(sessionId);
+  void forgetCopy(sessionId);
+}
+
+// Opens the rule sheet of the temporary session on screen; a tool card there marks a call its rules blocked.
+export const TempRulesLink = createContext<(() => void) | null>(null);

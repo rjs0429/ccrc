@@ -276,9 +276,10 @@ function forgot(ids: readonly string[]): void {
   lastKept = undefined;
 }
 
-// Keeps the end of the chat on screen, as the newest of the copy; a pinned chat keeps more of it.
+// Keeps the end of the chat on screen, as the newest of the copy; a pinned chat keeps more of it. A temporary session
+// is never kept.
 export function keepCopy(chat: Chat, summary?: SessionSummary): Promise<void> {
-  if (!signedIn || !shows() || !chat.loaded) return Promise.resolve();
+  if (!signedIn || !shows() || !chat.loaded || summary?.temp || chat.state?.temp) return Promise.resolve();
   const pinned = copyPinned(chat.sessionId);
   if (!pinned && !autoCount(getPrefs().copySessions)) return Promise.resolve();
   const title = summary?.title || chat.state?.title || "";
@@ -338,10 +339,10 @@ export function trimCopies(): Promise<void> {
 }
 
 // Pins a conversation so it stays in the copy besides the device's count and is written again each time it shows, or
-// lets it go back among the others; false when PIN_MAX are pinned already.
-export function setCopyPinned(session: { id: string; title?: string; cwd?: string }, on: boolean): boolean {
+// lets it go back among the others; false when PIN_MAX are pinned already or it is a temporary session.
+export function setCopyPinned(session: { id: string; title?: string; cwd?: string; temp?: unknown }, on: boolean): boolean {
   if (on === copyPinned(session.id)) return true;
-  if (on && copyPinsFull()) return false;
+  if (on && (copyPinsFull() || session.temp)) return false;
   if (on) writeLogin();
   savePins(on ? [{ sessionId: session.id, title: session.title ?? "", cwd: session.cwd ?? "", at: Date.now() }, ...pins] : pins.filter((p) => p.sessionId !== session.id));
   lastKept = undefined;

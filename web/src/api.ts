@@ -1,7 +1,7 @@
 import type { ClaudeSettingsView } from "../../broker/src/admin-protocol.ts";
 import type { SearchResponse, Thread } from "../../broker/src/search-protocol.ts";
 import type { HistoryArea, HistoryEntry, HistoryView, PasskeyMark } from "../../broker/src/settings-history.ts";
-import type { BrokerSessionsInfo, ModelOption, PermissionModeName, SessionSummary, UploadInfo } from "../../broker/src/protocol.ts";
+import type { BrokerSessionsInfo, ModelOption, PermissionModeName, SessionSummary, TempAvailability, UploadInfo } from "../../broker/src/protocol.ts";
 import { noteAnswered } from "./offline.ts";
 
 // passkey "due": the login holds until a passkey confirms it, and nothing else answers before that; passkeyLeftMs: how
@@ -84,6 +84,8 @@ export interface Options {
   continueAfterVscode?: boolean;
   // Folders every session's file viewer opens, set on the laptop; missing from a broker without the setting.
   fileRoots?: string[];
+  // Whether temporary sessions start here; missing from a broker without them.
+  temp?: TempAvailability;
 }
 
 export class ApiError extends Error {

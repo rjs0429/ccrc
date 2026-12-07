@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type { SessionSummary } from "../../../broker/src/protocol.ts";
 import { TITLE_MAX, cleanTitle } from "../../../broker/src/titles.ts";
@@ -10,12 +10,18 @@ import { PIN_MAX } from "../offlineCopy.ts";
 import { pinCopy } from "../offlinePin.ts";
 import { getPrefs } from "../prefs.ts";
 import { call, callFolder, getState, patchSession, refreshSessions, toast } from "../state.ts";
+import { markText } from "../temp.ts";
 import { setLine } from "./frame/changes.ts";
 import { groupFolder } from "../worktree.ts";
+import { TempEndSheet, TempRulesSheet, TempTakeOutSheet } from "./sheets/Temp.tsx";
 import { ArchiveWorktree } from "./sheets/Worktree.tsx";
-import { Button, Choice, Sheet, Spinner } from "./ui.tsx";
+import { FileViewer } from "./viewer/lazy.ts";
+import { Button, Choice, Icon, Sheet, Spinner } from "./ui.tsx";
 
-type Target = Pick<SessionSummary, "id" | "title" | "state" | "host" | "archived" | "vscodeArchived" | "unread" | "muted" | "hidden" | "folderHidden" | "folderMuted"> & { cwd?: string };
+type Target = Pick<SessionSummary, "id" | "title" | "state" | "host" | "archived" | "vscodeArchived" | "unread" | "muted" | "hidden" | "folderHidden" | "folderMuted" | "temp"> & {
+  cwd?: string;
+};
+type Step = "menu" | "rename" | "archive" | "rules" | "end" | "out";
 
 const RENAME_HOW: Partial<Record<SessionSummary["state"], string>> = {
   owned: k("Claude Code가 이름을 저장합니다."),
@@ -252,11 +258,54 @@ export function renameBlocked(s: Pick<SessionSummary, "state" | "host">): string
   return s.state === "live" ? t("{host}에서 열려 있어 여기서는 바꿀 수 없습니다", { host: hostLabel(s.host) }) : undefined;
 }
 
+// What a temporary session's menu offers: no archive, hiding, muting or copy on the phone, as it leaves no trace once
+// ended; its rules, taking files out and ending instead.
+function TempMenu({ session, onStep, onClose }: { session: Target & { temp: NonNullable<Target["temp"]> }; onStep: (step: Step) => void; onClose: () => void }) {
+  const unableId = useId();
+  const off = { disabled: true, describedBy: unableId };
+  const ending = session.temp.erase === "end" || session.state === "inactive";
+  return (
+    <Sheet title={sessionTitle(session)} onClose={onClose}>
+      <p className="mb-1 flex items-center gap-1.5 px-3 text-xs text-muted" data-temp-menu-mark>
+        <Icon.shield className="size-3.5 shrink-0" />
+        {markText(session.temp)}
+      </p>
+      <Choice label={t("이름 바꾸기")} hint={t("세션을 지우면 이름도 함께 사라집니다")} onClick={() => flushSync(() => onStep("rename"))} />
+      <Choice
+        label={session.unread ? t("읽음으로 표시") : t("읽지 않음으로 표시")}
+        hint={session.unread ? t("목록의 점을 지웁니다") : t("다시 열 때까지 목록에 점이 남습니다")}
+        onClick={() => {
+          void setUnread(session.id, !session.unread);
+          onClose();
+        }}
+      />
+      <Choice label={t("규칙 보기")} hint={t("읽을 수 있는 곳, 막은 것, 쓰는 공간")} next onClick={() => onStep("rules")} />
+      <Choice label={t("파일 꺼내기")} hint={t("임시 폴더의 파일과 고쳐 본 폴더의 바뀐 파일")} next onClick={() => onStep("out")} />
+      <Choice
+        label={ending ? t("끝내고 지우기") : t("끝내기")}
+        hint={ending ? t("대화 기록과 임시 폴더를 지웁니다") : t("멈추거나 지금 지웁니다")}
+        next
+        onClick={() => onStep("end")}
+      />
+      <div className="mx-3 my-1.5 h-px bg-line" />
+      <Choice label={t("보관하기")} {...off} onClick={() => {}} />
+      <Choice label={t("숨기기")} {...off} onClick={() => {}} />
+      <Choice label={t("알림 끄기")} {...off} onClick={() => {}} />
+      <Choice label={t("오프라인 저장 켜기")} {...off} onClick={() => {}} />
+      <p id={unableId} className="mt-1 px-3 text-xs break-keep text-muted" data-temp-unable>
+        {t("임시 세션은 보관·숨김·알림 끄기·오프라인 저장을 하지 않습니다. 끝내면 흔적 없이 지웁니다.")}
+      </p>
+    </Sheet>
+  );
+}
+
 // A session's actions: the menu a long press opens and the rename step, which a tap on the chat title opens directly.
 // The step that shows the field commits within the tap, as iOS raises the keyboard only for a focus made there.
-// Archiving a session in a worktree goes through a step that offers to remove the worktree too.
+// Archiving a session in a worktree goes through a step that offers to remove the worktree too. A temporary session's
+// rules, files and end open from its menu as steps of their own.
 export function SessionActions({ session, step: first, onClose }: { session: Target; step: "menu" | "rename" | "archive"; onClose: () => void }) {
-  const [step, setStep] = useState(first);
+  const [step, setStep] = useState<Step>(first);
+  const [file, setFile] = useState<string | null>(null);
   // The field starts from, and Save compares with, the name as Claude Code would keep it; a title the list made from
   // the first prompt can run past the limit.
   const current = cleanTitle(session.title);
@@ -291,6 +340,17 @@ export function SessionActions({ session, step: first, onClose }: { session: Tar
     );
   };
 
+  if (step === "menu" && session.temp) return <TempMenu session={{ ...session, temp: session.temp }} onStep={setStep} onClose={onClose} />;
+  if (step === "rules") return <TempRulesSheet sessionId={session.id} onClose={onClose} onEnd={() => setStep("end")} onTakeOut={() => setStep("out")} />;
+  if (step === "end") return <TempEndSheet sessionId={session.id} onClose={onClose} onTakeOut={() => setStep("out")} onErased={onClose} />;
+  if (step === "out") {
+    return (
+      <>
+        <TempTakeOutSheet sessionId={session.id} onClose={onClose} onFile={setFile} onEnd={() => setStep("end")} />
+        {file && <FileViewer sessionId={session.id} cwd={session.cwd ?? ""} target={{ href: file }} onClose={() => setFile(null)} />}
+      </>
+    );
+  }
   if (step === "menu") {
     return (
       <Sheet title={sessionTitle(session)} onClose={onClose}>

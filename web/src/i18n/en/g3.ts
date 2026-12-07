@@ -278,4 +278,27 @@ export const g3: Record<string, string> = {
   "{model} 모델의 안전장치가 위 응답을 멈췄습니다 · 이를 알리고 한 번 이어 갑니다": "{model}'s safeguards stopped the response above · continuing once with that noted",
   '자리를 비운 사이 써 둔 요약으로 대화를 압축했습니다 · 끄려면 settings.json에 "idleCompaction": false':
     'Compacted using a summary written while you were away · turn off with "idleCompaction": false in settings.json',
+  "규칙 보기": "View rules",
+  끝내기: "End",
+  "멈추거나 지금 지웁니다": "Stop it, or erase it now",
+  "끝내고 지우기": "End and erase",
+  "세션을 지우면 이름도 함께 사라집니다": "The name goes when the session is erased",
+  "파일 꺼내기": "Take out files",
+  "임시 폴더의 파일과 고쳐 본 폴더의 바뀐 파일": "Files of its own folder and changed files of tried-out folders",
+  "대화 기록과 임시 폴더를 지웁니다": "Erases the transcript and the temporary folder",
+  "임시 세션은 보관·숨김·알림 끄기·오프라인 저장을 하지 않습니다. 끝내면 흔적 없이 지웁니다.":
+    "Temporary sessions aren't archived, hidden, muted or saved offline. Ending one erases it without a trace.",
+  "읽을 수 있는 곳, 막은 것, 쓰는 공간": "What it reads, what's blocked, the space it uses",
+  임시: "Temp",
+  "지우지 않으면 재부팅 때 사라집니다.": "Unless erased, it goes at the next reboot.",
+  "임시 세션을 지웠습니다": "Temporary session erased",
+  "임시 세션은 보관하거나 갈래로 뗄 수 없습니다": "A temporary session can't be archived or forked",
+  "임시 세션은 내보내기·알림 끄기·오프라인 저장을 하지 않습니다. 끝내면 흔적 없이 지웁니다.":
+    "Temporary sessions aren't exported, muted or saved offline. Ending one erases it without a trace.",
+  "멈춘 임시 세션입니다. 메시지를 보내면 같은 규칙으로 이어 갑니다.": "This temporary session is stopped. Send a message to go on by the same rules.",
+  "멈춘 임시 세션은 보관하거나 갈래로 떼거나 되돌릴 수 없습니다": "A stopped temporary session can't be archived, forked or rewound",
+  "임시 폴더가 쓸 수 있는 공간을 넘어 턴을 멈췄습니다. Claude에게 파일을 지우게 하거나, 멈춘 뒤 파일을 꺼내세요.":
+    "The temporary folder outgrew its space, so the turn was stopped. Have Claude delete files, or stop the session and take files out.",
+  "지금 지우기": "Erase now",
+  "임시 세션 규칙": "Temporary session rules",
 };

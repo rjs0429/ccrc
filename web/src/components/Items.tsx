@@ -5,6 +5,7 @@ import { k, t, tc } from "../i18n/index.ts";
 import { clock, noteText } from "../labels.ts";
 import { usePrefs } from "../prefs.ts";
 import { useApp } from "../state.ts";
+import { TempRulesLink, blockedBy, blockedText } from "../temp.ts";
 import { DiffView, PatchStats } from "./diff/DiffView.tsx";
 import { Markdown, StreamMarkdown } from "./Markdown.tsx";
 import { NoticeLine } from "./NoticeLine.tsx";
@@ -291,6 +292,8 @@ function ToolItem({ item, running }: { item: Extract<DisplayItem, { kind: "tool"
   // A subagent known by its id alone has done nothing to show yet.
   const sub = item.sub && (item.sub.tools || item.sub.recent.length || item.sub.text) ? item.sub : undefined;
   const notice = item.name === "PushNotification" && !item.result?.isError;
+  const openRules = useContext(TempRulesLink);
+  const blocked = openRules && item.result?.isError ? blockedBy(item.result.text) : undefined;
   const status =
     item.result && !background ? (
       notice ? (
@@ -315,6 +318,13 @@ function ToolItem({ item, running }: { item: Extract<DisplayItem, { kind: "tool"
         {sub && !active && !open && <span className="shrink-0 text-xs text-muted">{t("도구 {n}회", { n: sub.tools })}</span>}
         <Icon.chevronDown className={`size-4 shrink-0 text-muted transition-transform ${open ? "" : "-rotate-90"}`} />
       </button>
+      {blocked && openRules && (
+        <button onClick={openRules} className="flex min-h-11 w-full items-center gap-2 border-t border-line px-3 text-left text-xs text-warn" data-temp-blocked={blocked}>
+          <Icon.shield className="size-3.5 shrink-0" />
+          <span className="min-w-0 flex-1">{blockedText(blocked)}</span>
+          <span className="shrink-0 font-medium text-accent">{t("규칙 보기")}</span>
+        </button>
+      )}
       {item.result?.images && <ToolImages call={item.id} images={item.result.images} />}
       {sub && (active || open) && <SubActivity sub={sub} running={active} />}
       {open && (

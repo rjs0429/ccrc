@@ -8,7 +8,7 @@ const PAGES_MAX = 12;
 
 // Pins a session in the phone's copy, or lets it go; false when the pins are full. A pinned session is saved at once:
 // the chat on screen as it is, another from the broker.
-export function pinCopy(session: { id: string; title?: string; cwd?: string }, on: boolean): boolean {
+export function pinCopy(session: { id: string; title?: string; cwd?: string; temp?: unknown }, on: boolean): boolean {
   if (!setCopyPinned(session, on)) return false;
   if (on) void saveNow(session).catch(() => {});
   return true;

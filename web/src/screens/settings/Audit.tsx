@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import type { AuditEntry, AuditPage } from "../../../../broker/src/admin-protocol.ts";
+import type { TempChip } from "../../../../broker/src/protocol.ts";
 import { request } from "../../api.ts";
+import { CHIPS, chipName } from "../../temp.ts";
 import { Skeleton, SkeletonBlock, SkeletonRows, Spinner } from "../../components/ui.tsx";
 import { k, kc, t, tc, type Placed } from "../../i18n/index.ts";
 import { EFFORT_LABEL, MODE_LABEL, baseName, shortPath } from "../../labels.ts";
@@ -195,6 +197,7 @@ function detail(e: AuditEntry): string {
     case "new_session":
       return [
         typeof e.cwd === "string" ? placeLabel(e.cwd) : "",
+        typeof e.temp === "string" ? t("임시 세션 · {chip}", { chip: CHIPS.includes(e.temp as TempChip) ? chipName(e.temp as TempChip) : e.temp }) : "",
         e.ultracode ? "Ultracode" : "",
         e.fast ? "Fast" : "",
         e.thinking === false ? t("Thinking 끔") : "",

@@ -4,6 +4,7 @@ import type { Answer, DialogInfo, ElicitField, ElicitInfo, ElicitValue, OutsideW
 import { k, t, tc } from "../i18n/index.ts";
 import { allowAlwaysLabel, creditsText, dialogLabel, modelLabel, outsideWaitText, peerHoldText, refusalText } from "../labels.ts";
 import { useApp } from "../state.ts";
+import { innerHost } from "../temp.ts";
 import { Switch } from "../screens/settings/common.tsx";
 import { LineMarks, Markdown } from "./Markdown.tsx";
 import { lineSpan, planComments, planFeedback, planQuote, type PlanComment } from "./planComments.ts";
@@ -46,29 +47,46 @@ function DenyBox({ placeholder, label, onSend }: { placeholder: string; label: s
   );
 }
 
-// A request that must not be approved by a stray tap puts deny first and offers allow without emphasis.
+// A request that must not be approved by a stray tap puts deny first and offers allow without emphasis. A sandboxed
+// command asking for a host on the user's own network, or one given by number, is such a request.
 function PermissionCard({ request, reply, agent }: { request: PendingRequest; reply: Reply; agent?: string }) {
   const deny = <DenyBox placeholder={t("Claude에게 대신 할 일 (선택)")} label={t("거부")} onSend={(message) => reply({ kind: "permission", decision: "deny", message })} />;
+  const host = request.toolName === "SandboxNetworkAccess" && typeof request.input.host === "string" ? request.input.host : undefined;
+  const inner = host !== undefined && innerHost(host);
+  const cautious = request.defaultToNo || inner;
+  const what = host !== undefined ? t("인터넷 접속") : `${request.toolName}${request.description ? ` · ${request.description}` : ""}`;
   return (
-    <Card title={t("권한 요청")} sub={`${agent ? `${agent} · ` : ""}${request.toolName}${request.description ? ` · ${request.description}` : ""}`}>
+    <Card title={t("권한 요청")} sub={`${agent ? `${agent} · ` : ""}${what}`}>
       {request.title && <div className="text-sm">{request.title}</div>}
       {request.decisionReason && <div className="text-xs text-muted">{request.decisionReason}</div>}
-      <div className="selectable">
-        <ToolInput name={request.toolName} input={request.input} />
-      </div>
+      {host !== undefined ? (
+        <div className="space-y-2" data-net-host={host}>
+          <div className="selectable rounded-xl bg-surface-2 px-3 py-2.5 font-mono text-[13px] break-all">{host}</div>
+          <p className="text-xs text-muted">{t("샌드박스 안의 명령이 이 호스트에 접속하려 합니다.")}</p>
+          {inner && (
+            <p className="rounded-xl bg-surface-2 px-3 py-2.5 text-sm text-warn" data-net-inner>
+              {t("내 네트워크의 기기이거나 숫자로 쓴 주소입니다. 허용하면 명령이 노트북이 닿는 다른 기기에 접속할 수 있습니다.")}
+            </p>
+          )}
+        </div>
+      ) : (
+        <div className="selectable">
+          <ToolInput name={request.toolName} input={request.input} />
+        </div>
+      )}
       {request.personOnly && <div className="rounded-xl bg-surface-2 px-3 py-2.5 text-sm text-muted">{t("자동 모드가 막은 동작입니다. 직접 정하세요.")}</div>}
       {request.localOnly ? (
         <div className="rounded-xl bg-surface-2 px-3 py-2.5 text-sm text-muted">{t("이 요청은 VS Code에서만 응답할 수 있습니다.")}</div>
       ) : (
         <div className="grid gap-2">
-          {request.defaultToNo && deny}
-          <Button kind={request.defaultToNo ? undefined : "primary"} onClick={() => reply({ kind: "permission", decision: "allow" })}>
+          {cautious && deny}
+          <Button kind={cautious ? undefined : "primary"} onClick={() => reply({ kind: "permission", decision: "allow" })}>
             {t("허용")}
           </Button>
           {request.allowAlways && (
             <Button onClick={() => reply({ kind: "permission", decision: "allow_always" })}>{allowAlwaysLabel(request.suggestions)}</Button>
           )}
-          {!request.defaultToNo && deny}
+          {!cautious && deny}
         </div>
       )}
     </Card>

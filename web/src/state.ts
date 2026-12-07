@@ -677,7 +677,8 @@ function ask(msg: (id: number) => ClientMsg, ms: number, progress?: (p: CallProg
 }
 
 const START_WAIT_MS = 60_000;
-// A start in a new worktree also waits for Claude Code to make it, which the broker allows a minute.
+// A start in a new worktree also waits for Claude Code to make it, and a temporary session for its folder and sandbox,
+// which the broker allows a minute.
 const WORKTREE_START_WAIT_MS = 90_000;
 type NewSessionMsg = Extract<ClientMsg, { t: "new_session" }>;
 type Start = { id: string; msg: NewSessionMsg };
@@ -722,7 +723,7 @@ export function startNewSession(start: Omit<NewSessionMsg, "draftId">): boolean 
   if (unanswered && sameStart(unanswered.msg, msg)) msg.draftId = unanswered.id;
   if (!send(msg)) return false;
   unanswered = undefined;
-  startingSent = { id: msg.draftId!, msg, timer: window.setTimeout(startTimedOut, msg.worktree ? WORKTREE_START_WAIT_MS : START_WAIT_MS) };
+  startingSent = { id: msg.draftId!, msg, timer: window.setTimeout(startTimedOut, msg.worktree || msg.temp ? WORKTREE_START_WAIT_MS : START_WAIT_MS) };
   setState({ starting: msg.draftId });
   return true;
 }

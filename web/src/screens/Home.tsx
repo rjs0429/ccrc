@@ -14,6 +14,7 @@ import { t, tc } from "../i18n/index.ts";
 import { baseName, brokerSessionsBlocked, hostLabel, needsAnswer, outsideWait, relTime, sessionTitle, shortPath } from "../labels.ts";
 import { kept, nav, useKept, useLayerState } from "../nav.ts";
 import { loggedOut, openAt, refreshAll, refreshSessions, useApp } from "../state.ts";
+import { markText } from "../temp.ts";
 import { toTop } from "../topTap.ts";
 import { groupFolder, placeLabel, shownBranch } from "../worktree.ts";
 
@@ -30,6 +31,9 @@ const QUERY_MAX = 200;
 // A list in portrait; cards in columns once the screen is wide, as in landscape.
 const CARDS = "sm:grid sm:grid-cols-2 sm:gap-2 sm:px-3 xl:grid-cols-3";
 const CARD = "border-b border-line sm:rounded-xl sm:border sm:bg-surface";
+// Temporary sessions sit apart at the top, in a dashed box in portrait and as dashed cards once the screen is wide.
+const TEMP_CARDS = "mx-3 mb-3 overflow-hidden rounded-xl border border-dashed border-accent/50 sm:mx-0 sm:grid sm:grid-cols-2 sm:gap-2 sm:overflow-visible sm:rounded-none sm:border-0 sm:px-3 xl:grid-cols-3";
+const TEMP_CARD = "border-b border-line last:border-b-0 sm:rounded-xl sm:border sm:border-dashed sm:border-accent/50 sm:bg-surface";
 const HEAD = "flex flex-wrap items-center gap-x-2 gap-y-2 px-safe-3 pt-2.5 pb-2 short:flex-nowrap short:py-1.5";
 const CHIPS = "flex gap-1.5 overflow-x-auto px-4 py-2.5 short:py-2";
 const SESSION_ROW = "flex w-full items-start gap-3 px-4 py-3";
@@ -162,14 +166,17 @@ function status(s: SessionSummary): { text: string; dot: string } {
 function SessionRow({ s, view, line, onActions }: { s: SessionSummary; view: Filter; line?: Line; onActions: (s: SessionSummary) => void }) {
   const press = useLongPress(() => onActions(s));
   const st = status(s);
-  const meta = [st.text, placeLabel(s.cwd), shownBranch(s.cwd, s.branch) ?? "", relTime(s.lastModified)].filter(Boolean).join(" · ");
+  const meta = (s.temp ? [st.text, markText(s.temp), relTime(s.lastModified)] : [st.text, placeLabel(s.cwd), shownBranch(s.cwd, s.branch) ?? "", relTime(s.lastModified)])
+    .filter(Boolean)
+    .join(" · ");
   const restore = view === "archived" && s.archived;
   const unhide = view === "hidden" && s.hidden && !s.folderHidden;
   const row = (
     <button
       {...press}
       onClick={() => nav.open({ name: "chat", sessionId: s.id })}
-      className={`${SESSION_ROW} text-left select-none [-webkit-touch-callout:none] active:bg-surface-2 ${line || restore || unhide ? "min-w-0 flex-1 sm:rounded-xl" : CARD}`}
+      className={`${SESSION_ROW} text-left select-none [-webkit-touch-callout:none] active:bg-surface-2 ${line || restore || unhide ? "min-w-0 flex-1 sm:rounded-xl" : s.temp ? TEMP_CARD : CARD}`}
+      {...(s.temp ? { "data-temp-row": s.temp.chip } : {})}
     >
       <span className={`mt-1.5 size-2.5 shrink-0 rounded-full ${st.dot}`} />
       <span className="min-w-0 flex-1">
@@ -414,12 +421,15 @@ export function Home() {
     },
     [filter, folder, tab],
   );
+  // Temporary sessions belong to no folder: they show in their own group above the list, by the same chips.
+  const regular = useMemo(() => (sessions ?? []).filter((s) => !s.temp), [sessions]);
+  const temps = useMemo(() => (folder ? [] : (sessions ?? []).filter((s) => s.temp && listed(s, filter, null))), [sessions, folder, filter]);
   const shown = useMemo(
-    () => (sessions ?? []).filter((s) => (!folder || groupFolder(s.cwd) === folder) && (listed(s, filter, folder) || lines.has(s.id))),
-    [sessions, folder, filter, lines],
+    () => regular.filter((s) => (!folder || groupFolder(s.cwd) === folder) && (listed(s, filter, folder) || lines.has(s.id))),
+    [regular, folder, filter, lines],
   );
-  const folders = useMemo(() => groupFolders((sessions ?? []).filter((s) => !hiddenOf(s) || folderLines.has(groupFolder(s.cwd)))), [sessions, folderLines]);
-  const hiddenFolders = useMemo(() => groupFolders((sessions ?? []).filter((s) => s.folderHidden || folderLines.has(groupFolder(s.cwd)))), [sessions, folderLines]);
+  const folders = useMemo(() => groupFolders(regular.filter((s) => !hiddenOf(s) || folderLines.has(groupFolder(s.cwd)))), [regular, folderLines]);
+  const hiddenFolders = useMemo(() => groupFolders(regular.filter((s) => s.folderHidden || folderLines.has(groupFolder(s.cwd)))), [regular, folderLines]);
 
   const waiting = (sessions ?? []).filter(needsAnswer).length;
   const unread = (sessions ?? []).filter((s) => s.unread && !hiddenOf(s)).length;
@@ -595,6 +605,19 @@ export function Home() {
                 </button>
               </div>
             )}
+            {temps.length > 0 && (
+              <section data-temp-group>
+                <h2 className="flex items-center gap-1.5 px-4 pb-1.5 text-xs font-semibold text-muted sm:px-4">
+                  <Icon.shield className="size-3.5 shrink-0" />
+                  {t("임시 세션")}
+                </h2>
+                <div className={TEMP_CARDS}>
+                  {temps.map((s) => (
+                    <SessionRow key={s.id} s={s} view={filter} line={lines.get(s.id)} onActions={(x) => setActions(x.id)} />
+                  ))}
+                </div>
+              </section>
+            )}
             <div className={CARDS}>
               {filter === "hidden" &&
                 !folder &&
@@ -603,7 +626,7 @@ export function Home() {
                 <SessionRow key={s.id} s={s} view={filter} line={lines.get(s.id)} onActions={(x) => setActions(x.id)} />
               ))}
             </div>
-            {shown.length === 0 && !(filter === "hidden" && !folder && hiddenFolders.length) && (
+            {shown.length === 0 && !temps.length && !(filter === "hidden" && !folder && hiddenFolders.length) && (
               <div className="px-4 py-10 text-center text-sm text-muted">
                 {filter === "archived"
                   ? t("보관한 세션이 없습니다")

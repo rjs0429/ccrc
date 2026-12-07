@@ -51,6 +51,33 @@ export function snippetHunk(before: string, after: string): Hunk {
   return { oldStart: 1, oldLines: a.length, newStart: 1, newLines: b.length, lines };
 }
 
+// A whole file before and after as hunks of its changed lines with `context` lines around them, numbered from the
+// file's first line.
+export function fileHunks(before: string, after: string, context = 3): Hunk[] {
+  const all = snippetHunk(before, after).lines;
+  const olds: number[] = [];
+  const news: number[] = [];
+  let oldNo = 1;
+  let newNo = 1;
+  for (const l of all) {
+    olds.push(oldNo);
+    news.push(newNo);
+    if (l[0] !== "+") oldNo++;
+    if (l[0] !== "-") newNo++;
+  }
+  const ranges: [number, number][] = [];
+  all.forEach((l, i) => {
+    if (l[0] !== "+" && l[0] !== "-") return;
+    const last = ranges.at(-1);
+    if (last && i - context <= last[1] + 1) last[1] = Math.min(all.length - 1, i + context);
+    else ranges.push([Math.max(0, i - context), Math.min(all.length - 1, i + context)]);
+  });
+  return ranges.map(([s, e]) => {
+    const lines = all.slice(s, e + 1);
+    return { oldStart: olds[s], oldLines: lines.filter((l) => l[0] !== "+").length, newStart: news[s], newLines: lines.filter((l) => l[0] !== "-").length, lines };
+  });
+}
+
 // Removed and added lines around the longest common subsequence of the two sides; very large inputs
 // are shown as all removed then all added.
 function changed(a: string[], b: string[]): string[] {
