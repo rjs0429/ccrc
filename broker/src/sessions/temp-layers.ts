@@ -190,18 +190,19 @@ const within = (p: string, root: string): boolean => p === root || p.startsWith(
 
 const code = (e: unknown): string => (e as NodeJS.ErrnoException | undefined)?.code ?? (e instanceof Error ? e.message : "");
 
-// Opens the folders of `rel` under the real folder `root` one part at a time, never through a link: on Linux each from
-// the descriptor of the one before it, so nothing put in a folder's place meanwhile is followed. Gives the descriptor
-// path of the last folder and the last part's name; done closes the folder.
-function folderUnder(root: string, rel: string): { at: string; name: string; done: () => void } {
+// Opens the folders of `rel` under the real folder `root` one part at a time, never through a link, making those
+// missing when `make`: on Linux each from the descriptor of the one before it, so nothing put in a folder's place
+// meanwhile is followed. Gives the descriptor path of the last folder and the last part's name; done closes the folder.
+function folderUnder(root: string, rel: string, make = false): { at: string; name: string; done: () => void } {
   const segs = rel.split("/");
   const name = segs.pop()!;
   if (!LINUX) {
     let at = root;
     for (const s of segs) {
       at = path.join(at, s);
-      const st = fs.lstatSync(at);
-      if (!st.isDirectory()) throw Error(st.isSymbolicLink() ? "link" : "invalid");
+      const st = fs.lstatSync(at, { throwIfNoEntry: !make });
+      if (!st) fs.mkdirSync(at, { mode: 0o755 });
+      else if (!st.isDirectory()) throw Error(st.isSymbolicLink() ? "link" : "invalid");
     }
     return { at, name, done: () => {} };
   }
@@ -210,6 +211,7 @@ function folderUnder(root: string, rel: string): { at: string; name: string; don
     const at = `/proc/self/fd/${dir}/${s}`;
     let next: number;
     try {
+      if (make && !fs.lstatSync(at, { throwIfNoEntry: false })) fs.mkdirSync(at, { mode: 0o755 });
       next = fs.openSync(at, O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
     } catch (e) {
       const why = fs.lstatSync(at, { throwIfNoEntry: false })?.isSymbolicLink() ? "link" : failure(e);
@@ -447,20 +449,6 @@ export function layerDiff(layer: Layer, rel: string, since: Since): TempDiff {
   };
 }
 
-// Makes the folders of `rel` under `root`, refusing a link or a file on the way, and gives the folder the file goes in.
-function folderFor(root: string, rel: string, make = true): string {
-  let at = fs.realpathSync(root);
-  for (const seg of rel.split("/").slice(0, -1)) {
-    const next = path.join(at, seg);
-    const st = fs.lstatSync(next, { throwIfNoEntry: false });
-    if (!st && !make) throw Error("not_found");
-    if (!st) fs.mkdirSync(next, { mode: 0o755 });
-    else if (!st.isDirectory()) throw Error(st.isSymbolicLink() ? "link" : "invalid");
-    at = next;
-  }
-  return at;
-}
-
 // Writes a file in place of `target` through a new file beside it, so a reader sees the old file or the new one whole.
 function writeBeside(target: string, data: Buffer, mode: number): void {
   const temp = path.join(path.dirname(target), `.${path.basename(target)}.ccrc-${randomBytes(4).toString("hex")}`);
@@ -492,19 +480,22 @@ export function applyLayer(layer: Layer, rels: string[], since: Since, force: bo
       if (up.isSymbolicLink()) throw Error("link");
       if (!whiteout(up) && !up.isFile()) throw Error("invalid");
       const data = whiteout(up) ? undefined : readUnder(upper, rel);
-      const dir = folderFor(layer.folder, rel, !whiteout(up));
-      if (!within(dir, fs.realpathSync(layer.folder))) throw Error("invalid");
-      const target = path.join(dir, path.basename(rel));
-      const low = fs.lstatSync(target, { throwIfNoEntry: false });
-      if (low?.isSymbolicLink()) throw Error("link");
-      if (low && !low.isFile()) throw Error("invalid");
-      if (low && low.mtimeMs > since(rel) && !force) throw Error("original_changed");
-      if (!data) {
-        if (low) fs.unlinkSync(target);
-        applied(rel, Date.now());
-      } else {
-        writeBeside(target, data, up.mode);
-        applied(rel, fs.lstatSync(target).mtimeMs);
+      const f = folderUnder(fs.realpathSync(layer.folder), rel, Boolean(data));
+      try {
+        const target = path.join(f.at, f.name);
+        const low = fs.lstatSync(target, { throwIfNoEntry: false });
+        if (low?.isSymbolicLink()) throw Error("link");
+        if (low && !low.isFile()) throw Error("invalid");
+        if (low && low.mtimeMs > since(rel) && !force) throw Error("original_changed");
+        if (!data) {
+          if (low) fs.unlinkSync(target);
+          applied(rel, Date.now());
+        } else {
+          writeBeside(target, data, up.mode);
+          applied(rel, fs.lstatSync(target).mtimeMs);
+        }
+      } finally {
+        f.done();
       }
       done.push(rel);
     } catch (e) {
@@ -578,12 +569,16 @@ export function copyOut(from: string, rels: string[], to: string, overwrite: boo
       if (st.isSymbolicLink()) throw Error("link");
       if (!st.isFile()) throw Error("invalid");
       const data = readUnder(root, rel);
-      const dir = folderFor(to, rel);
-      const target = path.join(dir, path.basename(rel));
-      const there = fs.lstatSync(target, { throwIfNoEntry: false });
-      if (there?.isSymbolicLink()) throw Error("link");
-      if (there && (!there.isFile() || !overwrite)) throw Error(there.isFile() ? "exists" : "invalid");
-      writeBeside(target, data, st.mode);
+      const f = folderUnder(fs.realpathSync(to), rel, true);
+      try {
+        const target = path.join(f.at, f.name);
+        const there = fs.lstatSync(target, { throwIfNoEntry: false });
+        if (there?.isSymbolicLink()) throw Error("link");
+        if (there && (!there.isFile() || !overwrite)) throw Error(there.isFile() ? "exists" : "invalid");
+        writeBeside(target, data, st.mode);
+      } finally {
+        f.done();
+      }
       done.push(rel);
     } catch (e) {
       const why = code(e) === "exists" ? "exists" : failure(e);
