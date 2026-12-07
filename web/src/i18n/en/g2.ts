@@ -53,8 +53,6 @@ export const g2: Record<string, string> = {
   "값이 커서 남기지 않았습니다": "Too large to keep",
   등록: "Registered",
   "노트북에서 바뀜": "Changed on the laptop",
-  되돌림: "Undone",
-  "처음 백업으로": "Back to the first backup",
   "그사이 다른 곳에서 바뀌어 되돌리지 않았습니다 · {label}": "Changed elsewhere meanwhile, so it was not undone · {label}",
   "되살릴 폴더": "Folders to put back",
   "이 로그인에서 10분 안에 지운 패스키만 되살립니다": "Only a passkey removed in this login within 10 minutes comes back",
