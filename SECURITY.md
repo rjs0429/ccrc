@@ -35,7 +35,8 @@ lies in or holds Claude Code's folder or one of ccrc's) or opening a window, swi
 Temporary sessions are in scope too: a temporary session reading or writing outside its working folders, the folders
 given to it and the tool folders it reads, its commands reading the runtime folder, `/tmp` or another session's folders
 or reaching this machine's own services, reading a blocked file, your sign-in or your Claude Code folder (also through
-the copies of instructions it gets), changing a tried-out folder other than through an apply you made, an apply,
+the copies of instructions it gets), changing a tried-out folder other than through an apply you made, something the
+session wrote running outside Claude Code's sandbox, an apply,
 copy-out, diff or patch reading or writing outside the folder it names or through a link, the broker taking up at start
 a session folder it did not make, or what it leaves on the machine beyond what is listed below. What stays and what it
 does not prevent (also in the README):

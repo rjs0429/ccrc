@@ -577,11 +577,14 @@ does the file.
   its own), never through a link, a blocked name or a record of Claude Code's sessions. A tried-out folder gets a layer
   of the session's own laid over it at the same path, in user, mount and process namespaces only the session's process
   sees, made by bwrap with no capability left once Claude Code starts: the session changes the layer and the folder stays
-  as it is. Files leave the session (copied out, applied, shown as a diff or a patch) only once its Claude Code has
-  stopped, read without following a link on the way. Changes reach the folder only when you apply them from the phone,
-  file by file: never a link, never through a linked folder, never the files of `.git`, and a file changed in the folder
-  meanwhile only when you insist. The session's folder goes when it is ended and erased, or at the next boot. The
-  broker takes back at start only sessions in a base folder of yours alone, laid out and ruled as it makes them. What
+  as it is. Claude Code and the launcher run no program from a tried-out folder or the session's own: `PATH` holds none
+  of these folders and no relative one, no other variable names a place in them, and a session whose Claude Code lies in
+  a tried-out folder does not start. Files leave the session (copied out, applied, shown as a diff or a patch) only once
+  its Claude Code has stopped, read without following a link on the way. Changes reach the folder only when you apply
+  them from the phone, file by file: never a link, never through a linked folder, never the files of `.git`, and a file
+  changed in the folder meanwhile only when you insist. The session's folder goes when it is ended and erased, or at the
+  next boot. The broker takes back at start only sessions in a base folder of yours alone, laid out and ruled as it
+  makes them. What
   stays and what this does not prevent:
   - Conversations go to Anthropic's servers as in any session. A temporary session is about leaving nothing on this
     computer.

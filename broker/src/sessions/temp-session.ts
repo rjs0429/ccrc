@@ -60,10 +60,14 @@ const overlap = (a: string, b: string): boolean => inside(a, b) || inside(b, a);
 const unique = (list: string[]): string[] => [...new Set(list)];
 
 function realOrSelf(p: string): string {
+  return realOrNone(p) ?? p;
+}
+
+function realOrNone(p: string): string | undefined {
   try {
     return fs.realpathSync(p);
   } catch {
-    return p;
+    return undefined;
   }
 }
 
@@ -584,25 +588,28 @@ export class TempSessions {
   }
 
   // What Claude Code starts with: where, its environment, and the options that keep it in.
-  launch(e: TempEntry): { cwd: string; env: Record<string, string>; settings: Settings; dirs: string[]; mcpServers: Record<string, McpServerConfig>; wrap?: (command: string, args: string[]) => { command: string; args: string[] } } {
+  launch(e: TempEntry): { cwd: string; env: Record<string, string | undefined>; settings: Settings; dirs: string[]; mcpServers: Record<string, McpServerConfig>; wrap?: (command: string, args: string[]) => { command: string; args: string[] } } {
     const signIn = claudeSignInDir();
     fs.mkdirSync(e.tmp, { recursive: true, mode: 0o700 });
     const ignore = path.join(e.tmp, "git-ignore");
     fs.writeFileSync(ignore, SANDBOX_STANDINS.map((n) => `/${n}`).join("\n") + "\n", { mode: 0o600 });
     const git = Number(process.env.GIT_CONFIG_COUNT) || 0;
-    // The sandbox shows a folder read only at its real path, so a PATH entry that reaches one through a link goes by
-    // the real path.
-    const bound = [...e.rules.folders.map((f) => f.path), ...e.tools.dirs];
-    const search = unique([
-      ...(e.tools.bin ? [e.tools.bin] : []),
-      ...(process.env.PATH ?? "").split(":").map((d) => {
-        const real = d ? realOrSelf(d) : d;
-        return bound.some((b) => inside(real, b)) ? real : d;
+    // Claude Code runs programs outside the command sandbox by PATH, and sees a tried-out folder with the session's
+    // files in it. So PATH lists existing folders by their real paths, as the sandbox shows them, outside the tried-out
+    // and temporary folders, and no other variable names a place in those.
+    const writable = [...e.layers.map((l) => l.folder), tempPaths.memory, tempPaths.disk].map(realOrSelf);
+    const reaches = (p: string) => writable.some((w) => inside(p, w));
+    const search = unique(
+      [...(e.tools.bin ? [e.tools.bin] : []), ...(process.env.PATH ?? "").split(":")].flatMap((d) => {
+        const real = path.isAbsolute(d) ? realOrNone(d) : undefined;
+        return real && !reaches(real) ? [real] : [];
       }),
-    ]).join(":");
+    ).join(":");
+    const naming = Object.keys(process.env).filter((k) => k !== "PATH" && (process.env[k] ?? "").split(":").some((p) => path.isAbsolute(p) && (reaches(path.resolve(p)) || reaches(realOrSelf(p)))));
     return {
       cwd: e.cwd,
       env: {
+        ...Object.fromEntries(naming.map((k) => [k, undefined])),
         CLAUDE_CONFIG_DIR: e.claude,
         CLAUDE_SECURESTORAGE_CONFIG_DIR: signIn.value,
         TMPDIR: e.tmp,
@@ -611,7 +618,7 @@ export class TempSessions {
         GIT_CONFIG_COUNT: String(git + 1),
         [`GIT_CONFIG_KEY_${git}`]: "core.excludesFile",
         [`GIT_CONFIG_VALUE_${git}`]: ignore,
-        ...(search ? { PATH: search } : {}),
+        PATH: search || undefined,
       },
       settings: tempSettings(e.rules, { signIn: signIn.dir, own: [e.work, e.tmp], tools: e.tools.dirs, hide: sharedPlaces(), hosts: localHosts() }),
       dirs: e.dirs,

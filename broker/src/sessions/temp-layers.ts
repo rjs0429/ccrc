@@ -53,13 +53,14 @@ const OUTER = [
 
 // Run in the outer namespace: lays each layer over its folder, enters the folder again so the process stands on the
 // layer, and goes back to the user's own ids in a namespace below, where no capability is left, before starting the
-// command. Arguments: count, then folder upper work for each, then the folder to start in, uid, gid, command.
+// command. Arguments: mount and unshare by path, count, then folder upper work for each, then the folder to start in,
+// uid, gid, command.
 const SCRIPT = [
   "set -e",
-  "n=$1; shift",
-  'while [ "$n" -gt 0 ]; do mount -t overlay overlay -o "lowerdir=$1,upperdir=$2,workdir=$3,userxattr" "$1"; shift 3; n=$((n - 1)); done',
+  "mount=$1; unshare=$2; n=$3; shift 3",
+  'while [ "$n" -gt 0 ]; do "$mount" -t overlay overlay -o "lowerdir=$1,upperdir=$2,workdir=$3,userxattr" "$1"; shift 3; n=$((n - 1)); done',
   'cd "$1"; uid=$2; gid=$3; shift 3',
-  'exec unshare --user --map-user="$uid" --map-group="$gid" "$@"',
+  'exec "$unshare" --user --map-user="$uid" --map-group="$gid" "$@"',
 ].join("\n");
 
 // A sandbox like the one Claude Code runs commands in: bwrap with namespaces of its own.
@@ -68,13 +69,38 @@ export const SANDBOX_PROBE = ["--ro-bind", "/", "/", "--unshare-user", "--unshar
 // A folder that overlay options cannot name, as they split at these characters.
 export const unlayerable = (folder: string): boolean => /[,:\\\n]/.test(folder);
 
-// The command line that starts `command` with the layers laid over their folders, in `cwd`. Only that process and its
-// children see the layers; the folders stay as they are for everything else.
+const realOr = (p: string): string => {
+  try {
+    return fs.realpathSync(p);
+  } catch {
+    return path.resolve(p);
+  }
+};
+
+function program(name: string, folders: string[]): string {
+  for (const dir of (process.env.PATH ?? "").split(":")) {
+    if (!path.isAbsolute(dir)) continue;
+    try {
+      const p = fs.realpathSync(path.join(dir, name));
+      fs.accessSync(p, fs.constants.X_OK);
+      if (fs.statSync(p).isFile() && !folders.some((f) => within(p, f))) return p;
+    } catch {}
+  }
+  throw Error(`${name} is not installed`);
+}
+
+// The command line that starts `command` with the layers laid over their folders, in `cwd`; only that process and its
+// children see them. A tried-out folder there holds the session's files, so the launcher's programs, the command and a
+// file it is given to run come from outside the tried-out folders.
 export function launchCommand(layers: Layer[], cwd: string, command: string, args: string[]): { command: string; args: string[] } {
   const { uid, gid } = os.userInfo();
+  const folders = layers.map((l) => l.folder);
+  const [bwrap, sh, mount, unshare] = ["bwrap", "sh", "mount", "unshare"].map((n) => program(n, folders));
+  for (const p of [command, ...args].filter((a) => path.isAbsolute(a) && (a === command || fs.statSync(a, { throwIfNoEntry: false })?.isFile())))
+    if (folders.some((f) => within(path.resolve(p), f) || within(realOr(p), f))) throw Error(`${p} is in a tried-out folder`);
   return {
-    command: "bwrap",
-    args: [...OUTER, "--", "sh", "-c", SCRIPT, "sh", String(layers.length), ...layers.flatMap((l) => [l.folder, l.upper, l.work]), cwd, String(uid), String(gid), command, ...args],
+    command: bwrap,
+    args: [...OUTER, "--", sh, "-c", SCRIPT, "sh", mount, unshare, String(layers.length), ...layers.flatMap((l) => [l.folder, l.upper, l.work]), cwd, String(uid), String(gid), command, ...args],
   };
 }
 
@@ -132,7 +158,8 @@ export async function probeLayers(base: string): Promise<{ ok: boolean; code?: T
     const r = await runQuiet(run.command, run.args, PROBE_MS);
     return r.ok ? { ok: true } : { ok: false, ...whyFailed(r) };
   } catch (e) {
-    return { ok: false, code: "failed", why: e instanceof Error ? e.message : String(e) };
+    const why = e instanceof Error ? e.message : String(e);
+    return { ok: false, code: why.endsWith(" is not installed") ? "missing" : "failed", why };
   } finally {
     if (dir) removeTree(dir);
   }

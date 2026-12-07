@@ -41,6 +41,7 @@ fs.mkdirSync(path.join(proj, "sub"), { recursive: true });
 fs.mkdirSync(other, { recursive: true });
 const asIs = (p: string) => p;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const onPath = (name: string) => (process.env.PATH ?? "").split(":").map((d) => path.join(d, name)).find((p) => path.isAbsolute(p) && fs.existsSync(p));
 
 after(() => {
   for (const d of fs.readdirSync(path.join(home, "run", "temp"), { withFileTypes: true }).filter((e) => e.isDirectory())) fs.chmodSync(path.join(home, "run", "temp", d.name), 0o700);
@@ -160,6 +161,29 @@ test("commands get the broker's Node and the home folder's tool folders on its P
     if (inside(fs.realpathSync(process.execPath), home)) assert.equal(t.bin, path.dirname(fs.realpathSync(process.execPath)));
   } finally {
     process.env.PATH = savedPath;
+  }
+});
+
+test("a session's PATH and environment name no folder it writes, and PATH none by a relative path", () => {
+  const savedPath = process.env.PATH;
+  const tried = path.join(work, "tried");
+  fs.mkdirSync(path.join(tried, "bin"), { recursive: true });
+  fs.mkdirSync(path.join(tried, "lib"), { recursive: true });
+  const toTried = path.join(home, "to-tried");
+  fs.symlinkSync(path.join(tried, "bin"), toTried);
+  const temps = new TempSessions(() => "b");
+  const e = temps.make("7e7e7e7e-0000-4000-8000-000000000040", tempRules({ chip: "tryout", folders: [{ path: tried, mode: "tryout" }] }, asIs));
+  fs.mkdirSync(path.join(e.work, "bin"));
+  try {
+    process.env.PATH = [path.join(tried, "bin"), toTried, "", "node_modules/.bin", path.join(e.work, "bin"), path.join(home, "missing"), "/usr/bin"].join(":");
+    process.env.LD_LIBRARY_PATH = `/usr/lib:${path.join(tried, "lib")}`;
+    const l = temps.launch(e);
+    assert.deepEqual(l.env.PATH?.split(":").filter((d) => d !== e.tools.bin), [fs.realpathSync("/usr/bin")]);
+    assert.ok("LD_LIBRARY_PATH" in l.env && l.env.LD_LIBRARY_PATH === undefined);
+  } finally {
+    process.env.PATH = savedPath;
+    delete process.env.LD_LIBRARY_PATH;
+    temps.erase(e.id);
   }
 });
 
@@ -473,7 +497,7 @@ test("the launcher lays the layers on in a namespace of their own and starts in 
   const l = layerOf("ns");
   fs.mkdirSync(l.work);
   fs.writeFileSync(path.join(l.folder, "a.txt"), "orig\n");
-  assert.equal(launchCommand([l], l.folder, "true", []).command, "bwrap");
+  assert.equal(launchCommand([l], l.folder, "true", []).command, fs.realpathSync(String(onPath("bwrap"))));
   const script = "echo changed > a.txt && echo made > b.txt && cat a.txt && id -u && grep -E '^(CapEff|NoNewPrivs):' /proc/self/status | tr -s '\\t' ' ' && ls /proc | grep -c '^[0-9]' && (umount . 2>/dev/null || echo kept)";
   const run = launchCommand([l], l.folder, "sh", ["-c", script]);
   const { spawnSync } = await import("node:child_process");
@@ -485,6 +509,27 @@ test("the launcher lays the layers on in a namespace of their own and starts in 
   assert.equal(fs.readFileSync(path.join(l.folder, "a.txt"), "utf8"), "orig\n", "the original stays");
   assert.ok(!fs.existsSync(path.join(l.folder, "b.txt")));
   assert.equal(fs.readFileSync(path.join(l.upper, "b.txt"), "utf8"), "made\n");
+});
+
+test("the launcher takes its programs, the command and a file it runs from outside the tried-out folders", { skip: !["bwrap", "sh", "mount", "unshare"].every(onPath) }, () => {
+  const l = layerOf("progs");
+  const bin = path.join(l.folder, "bin");
+  fs.mkdirSync(bin);
+  for (const n of ["bwrap", "sh", "mount", "unshare"]) fs.writeFileSync(path.join(bin, n), "#!/bin/sh\n", { mode: 0o755 });
+  fs.writeFileSync(path.join(l.folder, "cli.js"), "");
+  const savedPath = process.env.PATH;
+  try {
+    process.env.PATH = `${bin}:${savedPath}`;
+    const run = launchCommand([l], l.folder, "true", []);
+    assert.ok(![run.command, ...run.args].some((a) => a.startsWith(`${bin}/`)), "no program of the tried-out folder");
+    assert.throws(() => launchCommand([l], l.folder, path.join(bin, "sh"), []), /is in a tried-out folder/);
+    assert.throws(() => launchCommand([l], l.folder, process.execPath, [path.join(l.folder, "cli.js")]), /is in a tried-out folder/);
+    assert.doesNotThrow(() => launchCommand([l], l.folder, process.execPath, ["--add-dir", l.folder]));
+    process.env.PATH = bin;
+    assert.throws(() => launchCommand([l], l.folder, "true", []), /bwrap is not installed/);
+  } finally {
+    process.env.PATH = savedPath;
+  }
 });
 
 test("a failed test run says why by a code the phone words", () => {
