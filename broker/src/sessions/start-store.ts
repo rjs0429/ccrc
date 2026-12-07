@@ -10,7 +10,9 @@ const SESSION_ID = /^[0-9a-f-]{36}$/;
 
 type Saved = Record<string, { at: number; start: StartSettings }>;
 
-function settingsOf(v: unknown): StartSettings | undefined {
+// The start settings in `v` of the right form, each checked alone. A switch is kept only when it differs from how
+// Claude Code starts anyway.
+export function startSettingsOf(v: unknown): StartSettings | undefined {
   if (!v || typeof v !== "object") return undefined;
   const o = v as Record<string, unknown>;
   const out: StartSettings = {};
@@ -71,7 +73,7 @@ export class StartStore {
       if (!saved || typeof saved !== "object" || Array.isArray(saved)) return this.loaded;
       for (const [id, v] of Object.entries(saved as Record<string, unknown>)) {
         const e = v as { at?: unknown; start?: unknown } | null;
-        const start = settingsOf(e?.start);
+        const start = startSettingsOf(e?.start);
         if (SESSION_ID.test(id) && start && typeof e?.at === "number" && Number.isFinite(e.at)) this.loaded.set(id, { at: e.at, start });
       }
     } catch {}

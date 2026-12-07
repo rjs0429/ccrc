@@ -133,6 +133,8 @@ const UNSUPPORTED = /^Unsupported control request subtype/;
 // How often a running temporary session's space is measured, and how long it may take to start before it is erased.
 const TEMP_WATCH_MS = 15_000;
 const TEMP_START_MS = 60_000;
+// The permission mode a temporary session runs in when none was chosen.
+const TEMP_MODE: PermissionModeName = "acceptEdits";
 // What a temporary session does not do: nothing of it goes to a store, a copy or another program.
 const TEMP_REFUSED = new Set<CallOp>(["archive", "hide", "mute", "fork", "export", "worktree_remove", "inbox_send"]);
 // What only its running Claude Code answers for it: once stopped, the broker would read the original folders instead.
@@ -1590,8 +1592,8 @@ export class SessionManager extends EventEmitter {
     return this.get(sessionId).interrupt();
   }
 
-  // Model, mode, effort and ultracode change a running session at once; a session without a process keeps
-  // them for when the broker next starts it.
+  // Model, mode, effort and ultracode change a running session at once, and a temporary one goes on with them once
+  // resumed; a session without a process keeps them for when the broker next starts it.
   async setMode(sessionId: string, mode: PermissionModeName): Promise<void> {
     const s = this.controlled(sessionId);
     if (s) return s.setMode(mode);
@@ -1601,29 +1603,41 @@ export class SessionManager extends EventEmitter {
 
   async setModel(sessionId: string, model: string): Promise<void> {
     const s = this.controlled(sessionId);
-    if (s) return s.setModel(model);
+    if (s) return this.keepTemp(s.setModel(model), sessionId, { model });
     if (!MODEL_NAME.test(model) || (this.models.length && !this.models.some((m) => m.value === model))) throw Error("unknown model");
     return this.setStart(sessionId, { model });
   }
 
   setEffort(sessionId: string, effort: EffortName): Promise<void> {
-    return this.controlled(sessionId)?.setEffort(effort) ?? this.setStart(sessionId, { effort });
+    const s = this.controlled(sessionId);
+    return s ? this.keepTemp(s.setEffort(effort), sessionId, { effort }) : this.setStart(sessionId, { effort });
   }
 
   setUltracode(sessionId: string, on: boolean): Promise<void> {
-    return this.controlled(sessionId)?.setUltracode(on) ?? this.setStart(sessionId, { ultracode: on });
+    const s = this.controlled(sessionId);
+    return s ? this.keepTemp(s.setUltracode(on), sessionId, { ultracode: on }) : this.setStart(sessionId, { ultracode: on });
   }
 
   setFast(sessionId: string, on: boolean): Promise<void> {
-    return this.controlled(sessionId)?.setFast(on) ?? this.setStart(sessionId, { fast: on });
+    const s = this.controlled(sessionId);
+    return s ? this.keepTemp(s.setFast(on), sessionId, { fast: on }) : this.setStart(sessionId, { fast: on });
   }
 
   setThinking(sessionId: string, on: boolean): Promise<void> {
-    return this.controlled(sessionId)?.setThinking(on) ?? this.setStart(sessionId, { thinking: on });
+    const s = this.controlled(sessionId);
+    return s ? this.keepTemp(s.setThinking(on), sessionId, { thinking: on }) : this.setStart(sessionId, { thinking: on });
   }
 
+  private async keepTemp(changed: Promise<void>, sessionId: string, change: StartSettings): Promise<void> {
+    await changed;
+    const e = this.temps.get(sessionId);
+    if (e) this.temps.keepStart(e, change);
+  }
+
+  // Not for a stopped temporary session: it goes on with what it last ran with, which only its own folder keeps.
   private async setStart(sessionId: string, change: StartSettings): Promise<void> {
     if (this.starting.has(sessionId)) throw Error("session is starting");
+    if (this.temps.has(sessionId)) throw Error("a stopped temporary session changes these once it goes on");
     const info = await this.info(sessionId);
     if (!info?.cwd) throw Error("unknown session");
     const other = liveProcesses({ fresh: true }).find((l) => l.sessionId === sessionId);
@@ -2092,10 +2106,11 @@ export class SessionManager extends EventEmitter {
     if (rules.folders.some((f) => f.mode === "tryout") && !av.tryout) throw Error(`folders cannot be tried out here: ${av.why?.tryout ?? ""}`);
     const hidden = await gitHiddenFolders(rules);
     const cli = await this.claude();
-    const e = this.temps.make(randomUUID(), hidden.length ? { ...rules, gitHidden: hidden } : rules);
+    const start = { ...opts, mode: opts.mode ?? TEMP_MODE };
+    const e = this.temps.make(randomUUID(), hidden.length ? { ...rules, gitHidden: hidden } : rules, start);
     let s: BrokerSession;
     try {
-      s = this.startTemp(e, { ...opts, mode: opts.mode ?? "acceptEdits", claudePath: cli.path, env });
+      s = this.startTemp(e, { ...start, claudePath: cli.path, env });
     } catch (err) {
       this.temps.erase(e.id);
       throw err;
@@ -2116,6 +2131,11 @@ export class SessionManager extends EventEmitter {
     const l = this.temps.launch(e);
     const s = new BrokerSession(e.id, l.cwd, history, title);
     s.tempMark = () => this.temps.mark(e.id);
+    // The mode it runs in, however that changed, is the mode it goes on with.
+    s.on("state", () => {
+      const mode = PERMISSION_MODES.find((m) => m === s.permissionMode);
+      if (mode && this.controlled(e.id) === s) this.temps.keepStart(e, { mode });
+    });
     this.adopt(s);
     s.start({
       ...opts,
@@ -2126,14 +2146,14 @@ export class SessionManager extends EventEmitter {
     return s;
   }
 
-  // A stopped temporary session goes on from its own transcript, by the same rules.
+  // A stopped temporary session goes on from its own transcript, by the same rules and with the settings it last had.
   private async resumeTemp(e: TempEntry): Promise<SessionCore> {
     const env = this.launchEnv();
     const history = await loadHistory(e.id, e.cwd).catch(() => []);
     const cli = await this.claude();
     const now = this.controlled(e.id);
     if (now) return now;
-    const s = this.startTemp(e, { resume: true, mode: "acceptEdits", claudePath: cli.path, env }, history);
+    const s = this.startTemp(e, { resume: true, ...e.start, mode: e.start?.mode ?? TEMP_MODE, claudePath: cli.path, env }, history);
     this.logCli(s.id, cli);
     return s;
   }
@@ -2143,7 +2163,7 @@ export class SessionManager extends EventEmitter {
     const items = await loadHistory(sessionId, e.cwd).catch(() => []);
     const unsent = this.ended.get(sessionId)?.unsent ?? [];
     const temp = this.temps.mark(sessionId);
-    return { items: unsent.length ? [...items, ...unsent] : items, state: { sessionId, cwd: e.cwd, state: "inactive", busy: false, ...(temp ? { temp } : {}) } };
+    return { items: unsent.length ? [...items, ...unsent] : items, state: { sessionId, cwd: e.cwd, state: "inactive", busy: false, ...(temp ? { temp } : {}), ...(e.start ? { start: e.start } : {}) } };
   }
 
   // A temporary session's unread mark is kept only with it; true when the session is one.

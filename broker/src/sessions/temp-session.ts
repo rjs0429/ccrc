@@ -5,9 +5,10 @@ import os from "node:os";
 import path from "node:path";
 import type { McpServerConfig, Settings } from "@anthropic-ai/claude-agent-sdk";
 import { claudeSignInDir, paths, tempPaths } from "../paths.ts";
-import type { TempAvailability, TempChip, TempFolder, TempInfo, TempMark, TempRead, TempRules } from "../protocol.ts";
+import type { StartSettings, TempAvailability, TempChip, TempFolder, TempInfo, TempMark, TempRead, TempRules } from "../protocol.ts";
 import { projectDirName } from "./history.ts";
 import { isSecretPath } from "./secret-paths.ts";
+import { startSettingsOf } from "./start-store.ts";
 import { setTempClaudeDir } from "./temp-dirs.ts";
 import { launchCommand, probeLayers, probeSandbox, readUnder, removeTree, spaceOf, unlayerable, type Layer } from "./temp-layers.ts";
 
@@ -438,6 +439,8 @@ export interface TempEntry {
   tools: { dirs: string[]; bin?: string };
   // The files this session applied to an original, by "<layer>:<path>", with the original's time after it.
   applied: Record<string, number>;
+  // What it goes on with once a message resumes it: the settings it started with, as changed while it ran.
+  start?: StartSettings;
   unread?: boolean;
   full?: boolean;
 }
@@ -448,6 +451,7 @@ interface PolicyFile {
   createdAt: number;
   bootId: string;
   limit: number;
+  start?: StartSettings;
 }
 
 // The machine's boot, which tells a session's folder left from this boot from one left from an earlier one.
@@ -525,7 +529,7 @@ export function startupFileIn(folder: string): string | undefined {
 
 // The temporary sessions of this broker, running or not, by id. A session's whole life is its folder: work/ where Claude
 // Code starts, claude/ its CLAUDE_CONFIG_DIR, tmp/ its TMPDIR, layers/ for tried-out folders and policy.json with the
-// rules and the boot.
+// rules, the boot and the settings it goes on with.
 export class TempSessions {
   private entries = new Map<string, TempEntry>();
   private availability?: { at: number; value: TempAvailability };
@@ -558,7 +562,7 @@ export class TempSessions {
     return place === "disk" ? tempPaths.disk : tempPaths.memory;
   }
 
-  private entry(id: string, root: string, rules: TempRules, createdAt: number, limit: number): TempEntry {
+  private entry(id: string, root: string, rules: TempRules, createdAt: number, limit: number, start: StartSettings | undefined): TempEntry {
     const layers: Layer[] = rules.folders
       .filter((f) => f.mode === "tryout")
       .map((f, n) => ({ n, folder: f.path, upper: path.join(root, "layers", String(n), "upper"), work: path.join(root, "layers", String(n), "work") }));
@@ -582,12 +586,13 @@ export class TempSessions {
       limit,
       tools: toolFolders(claudeSignInDir().dir),
       applied,
+      ...(start ? { start } : {}),
     };
   }
 
   // Lays the session's folder out: its own folders, the user's display settings, its rules and the copies of
   // instructions and memory they ask for as its instructions, the layers' folders and the policy file.
-  make(id: string, rules: TempRules): TempEntry {
+  make(id: string, rules: TempRules, start?: StartSettings): TempEntry {
     if (!ID.test(id)) throw new TempError("invalid session id");
     const base = ownBase(this.base(rules.place));
     const root = path.join(base, id);
@@ -595,17 +600,40 @@ export class TempSessions {
     try {
       const free = freeBytes(base);
       const limit = Math.max(LIMIT.least, Math.min(LIMIT[rules.place], Math.floor(free / 2)));
-      const e = this.entry(id, root, rules, Date.now(), limit);
+      const e = this.entry(id, root, rules, Date.now(), limit, startSettingsOf(start));
       for (const d of [e.work, e.claude, e.tmp, ...e.layers.flatMap((l) => [l.upper, l.work])]) fs.mkdirSync(d, { recursive: true, mode: 0o700 });
       this.writeClaudeFolder(e);
-      const policy: PolicyFile = { v: 1, rules, createdAt: e.createdAt, bootId: this.boot(), limit };
-      fs.writeFileSync(path.join(root, POLICY), JSON.stringify(policy) + "\n", { mode: 0o600 });
+      fs.writeFileSync(path.join(root, POLICY), this.policy(e), { mode: 0o600 });
       this.entries.set(id, e);
       setTempClaudeDir(id, e.claude);
       return e;
     } catch (err) {
       removeTree(root);
       throw err;
+    }
+  }
+
+  private policy(e: TempEntry): string {
+    const policy: PolicyFile = { v: 1, rules: e.rules, createdAt: e.createdAt, bootId: this.boot(), limit: e.limit, ...(e.start ? { start: e.start } : {}) };
+    return JSON.stringify(policy) + "\n";
+  }
+
+  // Keeps a change of what the session goes on with, replacing its policy file whole inside the folder already there.
+  keepStart(e: TempEntry, change: StartSettings): void {
+    if (this.entries.get(e.id) !== e) return;
+    const start = startSettingsOf({ ...e.start, ...change });
+    if (JSON.stringify(start) === JSON.stringify(e.start)) return;
+    e.start = start;
+    const file = path.join(e.root, POLICY);
+    const next = `${file}.next`;
+    try {
+      fs.rmSync(next, { force: true });
+      fs.writeFileSync(next, this.policy(e), { mode: 0o600, flag: "wx" });
+      fs.renameSync(next, file);
+    } catch {
+      try {
+        fs.rmSync(next, { force: true });
+      } catch {}
     }
   }
 
@@ -764,7 +792,7 @@ export class TempSessions {
     if (!isObject(policy) || policy.v !== 1 || policy.bootId !== boot || typeof policy.createdAt !== "number" || typeof policy.limit !== "number") return undefined;
     const rules = storedRules(policy.rules, folderOf);
     if (!rules) return undefined;
-    return this.entry(name, root, rules, policy.createdAt, policy.limit);
+    return this.entry(name, root, rules, policy.createdAt, policy.limit, startSettingsOf(policy.start));
   }
 
   async usage(e: TempEntry): Promise<{ used: number; files: number; over?: boolean }> {
