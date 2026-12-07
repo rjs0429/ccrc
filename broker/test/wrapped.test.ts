@@ -825,6 +825,24 @@ test("a hook's reason for asking in VS Code reaches the phone with the request, 
   assert.equal(added[0]?.decisionReason, "PreToolUse hook: writes here need a second look");
 });
 
+test("a scheduled task's turn in VS Code shows as a line under its command's id, with the prompt once Claude Code echoes it", async () => {
+  const { s, wrapper } = await session();
+  const items: DisplayItem[] = [];
+  s.on("item", (i: DisplayItem) => items.push(i));
+  wrapper.out({ type: "command_lifecycle", command_uuid: "c9", state: "started", wakeup_source: "schedule_wakeup", uuid: "l1", session_id: SID });
+  wrapper.out({ type: "system", subtype: "init", session_id: SID });
+  const echo = { type: "user", uuid: "c9", isReplay: true, isSynthetic: true, message: { role: "user", content: [] }, parent_tool_use_id: null, session_id: SID };
+  wrapper.out({ ...echo, wakeup_source: "schedule_wakeup", wakeup_prompt: { text: "check the deploy" } });
+  for (let i = 0; i < 50 && items.length < 2; i++) await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(
+    items.map((i) => (i.kind === "note" ? [i.id, i.code, i.text ?? null] : [i.id, i.kind])),
+    [
+      ["c9", "scheduled", null],
+      ["c9", "scheduled", "check the deploy"],
+    ],
+  );
+});
+
 test("MCP servers are listed without VS Code's own and changed only by a name Claude Code reported", async () => {
   const { s, wrapper } = await session();
   const seen: Msg[] = [];

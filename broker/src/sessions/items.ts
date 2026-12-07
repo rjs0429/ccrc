@@ -68,7 +68,18 @@ export interface RawMessage {
   local_command_source?: unknown;
   usage_report?: unknown;
   context_usage?: unknown;
+  // A turn a scheduled task or a /loop wakeup started: its command_lifecycle as it starts, and the echo with its prompt
+  // that Claude Code writes only for VS Code's panel (history.ts gives a transcript's row the same form).
+  command_uuid?: unknown;
+  state?: unknown;
+  wakeup_source?: unknown;
+  wakeup_prompt?: { text?: unknown };
 }
+
+const ROUNDS = new Map<unknown, NoteCode>([
+  ["schedule_wakeup", "scheduled"],
+  ["loop_wakeup", "loop"],
+]);
 
 // Text blocks that carry editor or harness context rather than something the user typed.
 const CONTEXT_TAGS =
@@ -551,12 +562,26 @@ export class ItemBuilder {
         return this.system(m, ts);
       case "result":
         return this.result(m, ts);
+      case "command_lifecycle":
+        return m.state === "started" ? this.round(m, str(m.command_uuid), undefined, ts) : [];
       default:
         return [];
     }
   }
 
+  // A turn's start the user did not type, under the id of the command that started it; a later form with the prompt
+  // takes its place.
+  private round(m: RawMessage, id: string | undefined, prompt: string | undefined, ts?: string): DisplayItem[] {
+    const code = ROUNDS.get(m.wakeup_source);
+    if (!code || !id) return [];
+    const was = this.items[this.pos.get(id) ?? -1];
+    const text = prompt?.trim() ? clipped(prompt.trim(), NOTICE_TEXT_LIMIT) : was?.kind === "note" ? was.text : undefined;
+    const item = this.note(code, text, was?.ts ?? ts, id);
+    return item ? [item] : [];
+  }
+
   private user(m: RawMessage, ts?: string): DisplayItem[] {
+    if (m.wakeup_prompt) return this.round(m, m.uuid, str(m.wakeup_prompt.text), ts);
     const out: DisplayItem[] = [];
     const content = m.message?.content;
     const blocks: Block[] = typeof content === "string" ? [{ type: "text", text: content }] : blockList(content);

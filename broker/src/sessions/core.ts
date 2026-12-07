@@ -806,6 +806,7 @@ export abstract class SessionCore extends EventEmitter {
     }
     if (m.type === "command_lifecycle") {
       this.onLifecycle(m);
+      for (const item of this.builder.add(m, at)) this.emit("item", item);
       return;
     }
     // A guess comes after its turn's result; one that comes once another turn has begun is stale.

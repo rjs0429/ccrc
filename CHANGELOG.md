@@ -49,6 +49,8 @@ your version and the new one, and the lines under "Breaking" separately.
 - A conversation ends with a warning when Claude Code could not save part of it, or its changes to `~/.claude.json`, as
   it exited with the disk or its quota full (Claude Code 2.1.337). The line on earlier messages a resumed session could
   not load reads in the app's words.
+- A turn a scheduled task or a `/loop` wakeup started begins with a line saying so, with its prompt where Claude Code
+  gives it: in VS Code sessions as it starts, and in any session once the conversation loads again.
 - After a turn, a chip above the empty message box offers the next message Claude Code suggests; a tap puts it in the
   box and sends nothing. Sessions the broker starts ask for suggestions unless VS Code's `claudeCode.promptSuggestions`
   is false, and VS Code sessions have them while VS Code shows the session.

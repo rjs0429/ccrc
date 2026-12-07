@@ -3,7 +3,7 @@ import type { DisplayItem } from "../../../broker/src/protocol.ts";
 import { t } from "../i18n/index.ts";
 
 // The user's message the first item in view follows, when it lies wholly above the list's top: the message a reply in
-// view answers. The list holds one row per item, in order.
+// view answers. A turn a scheduled task or a /loop started answers none. The list holds one row per item, in order.
 function answered(list: HTMLElement, content: HTMLElement, items: DisplayItem[]): string | undefined {
   const top = list.getBoundingClientRect().top;
   const rows = content.querySelectorAll<HTMLElement>(":scope > [data-item]");
@@ -22,6 +22,7 @@ function answered(list: HTMLElement, content: HTMLElement, items: DisplayItem[])
   for (let i = at - 1; i >= 0; i--) {
     const item = items[i];
     if (item.kind === "user") return item.text.trim() ? item.id : undefined;
+    if (item.kind === "note" && (item.code === "scheduled" || item.code === "loop")) return undefined;
   }
   return undefined;
 }

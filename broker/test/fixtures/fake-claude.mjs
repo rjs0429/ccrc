@@ -36,7 +36,8 @@
 // "PEERHOLD expire" drops every held one. mcp_authenticate answers with a sign-in page that redirects to this machine and the parts of
 // the flow a host does not need; mcp_oauth_callback_url accepts only a redirect carrying state=s1 and a code.
 // --version prints a version and exits. "KEEPALIVE" writes a keep_alive line before its answer. "SUGGEST <text>" ends its
-// turn with <text> as the next message it suggests, when initialize asked for suggestions.
+// turn with <text> as the next message it suggests, when initialize asked for suggestions. "FIRE <text>" is followed,
+// FAKE_FIRE_MS later, by the turn of a scheduled task with <text> as its prompt.
 // rename_session is checked and saved as Claude Code saves a name (custom-title and agent-name rows when the transcript
 // under CLAUDE_CONFIG_DIR exists, the title file beside it) and announced with session_title_changed, which a resume
 // of a named session also sends before its init line.
@@ -179,6 +180,17 @@ async function two() {
   await new Promise((r) => setTimeout(r, 300));
   await Promise.all([first, run("toolu_t2", 100)]);
   out({ type: "assistant", session_id: sid, uuid: randomUUID(), message: { content: [{ type: "text", text: "two done" }] } });
+  out({ type: "result", subtype: "success", session_id: sid, is_error: false, total_cost_usd: 0.001 });
+}
+
+// A scheduled task's turn as Claude Code 2.1.337 starts it: the echo with its prompt goes only to VS Code's panel.
+function fire(prompt) {
+  const command_uuid = randomUUID();
+  out({ type: "command_lifecycle", command_uuid, state: "started", wakeup_source: "schedule_wakeup", uuid: randomUUID(), session_id: sid });
+  if (process.env.FAKE_INIT_AT_TURN) sayInit();
+  if (process.env.CLAUDE_CODE_ENTRYPOINT === "claude-vscode")
+    out({ type: "user", uuid: command_uuid, isReplay: true, isSynthetic: true, message: { role: "user", content: [] }, parent_tool_use_id: null, session_id: sid, wakeup_source: "schedule_wakeup", wakeup_prompt: { text: prompt } });
+  out({ type: "assistant", session_id: sid, uuid: randomUUID(), message: { content: [{ type: "text", text: `fired: ${prompt}` }] } });
   out({ type: "result", subtype: "success", session_id: sid, is_error: false, total_cost_usd: 0.001 });
 }
 
@@ -440,6 +452,7 @@ function handle(m) {
     out({ type: "assistant", session_id: sid, uuid: randomUUID(), message: { content: [{ type: "text", text: reply }] } });
     out({ type: "result", subtype: "success", session_id: sid, is_error: false, total_cost_usd: 0.001 });
     if (suggests && text.startsWith("SUGGEST ")) out({ type: "prompt_suggestion", suggestion: text.slice(8), uuid: randomUUID(), session_id: sid });
+    if (text.startsWith("FIRE ")) setTimeout(() => fire(text.slice(5)), Number(process.env.FAKE_FIRE_MS ?? 300));
     return;
   }
   if (m.type === "control_request") {

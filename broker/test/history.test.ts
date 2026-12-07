@@ -385,6 +385,52 @@ test("a compacted conversation's summary is not shown as the user's message", as
   );
 });
 
+test("a turn a scheduled task or a /loop started loads as the line the live view shows, with the prompt it was given", async () => {
+  const sid = "5d2e8f41-7c3a-4b9e-a061-2f8d4c7b1e93";
+  const base = { isSidechain: false, userType: "external", entrypoint: "sdk-ts", cwd, sessionId: sid, version: "2.1.337", gitBranch: "HEAD" };
+  const say = (uuid: string, parentUuid: string, timestamp: string, text: string) => ({ ...base, parentUuid, type: "assistant", uuid, timestamp, message: { role: "assistant", content: [{ type: "text", text }] } });
+  // Rows as Claude Code 2.1.337 writes them when a scheduled task fires and a /loop wakes with words of its own.
+  const fired = (uuid: string, parentUuid: string, timestamp: string, source: string, wakeupText: string, content: string) => ({
+    ...base,
+    parentUuid,
+    type: "user",
+    uuid,
+    timestamp,
+    message: { role: "user", content },
+    isMeta: true,
+    promptSource: "system",
+    wakeupSource: source,
+    wakeupText,
+    rowSource: "recorded",
+    turnOrigin: "scheduled",
+  });
+  const rows = [
+    { ...base, parentUuid: null, type: "user", uuid: "s1", timestamp: "2026-12-07T05:50:06.289Z", origin: { kind: "human" }, message: { role: "user", content: "Check the deploy every minute" } },
+    say("s2", "s1", "2026-12-07T05:50:10.000Z", "Scheduled."),
+    { type: "queue-operation", operation: "enqueue", timestamp: "2026-12-07T05:51:27.385Z", sessionId: sid, content: "check the deploy" },
+    fired("s3", "s2", "2026-12-07T05:51:27.399Z", "schedule_wakeup", "as_scheduled", "check the deploy"),
+    { ...base, parentUuid: "s3", type: "attachment", uuid: "s4", timestamp: "2026-12-07T05:51:27.400Z", attachment: { type: "total_tokens_reminder", text: "<total_tokens>1000 tokens left</total_tokens>" } },
+    say("s5", "s4", "2026-12-07T05:51:30.000Z", "Deploy is green."),
+    fired("s6", "s5", "2026-12-07T06:00:00.000Z", "loop_wakeup", "for_model", "# /loop tick\nWork through the tasks."),
+    say("s7", "s6", "2026-12-07T06:00:02.000Z", "Nothing to do."),
+  ];
+  const dir = path.join(home, ".claude", "projects", projectDirName(cwd));
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, `${sid}.jsonl`), rows.map((r) => JSON.stringify(r)).join("\n") + "\n");
+  const items = await loadHistory(sid, cwd);
+  assert.deepEqual(
+    items.map((i) => (i.kind === "note" ? [i.id, i.code, i.text ?? null, i.ts] : [i.id, i.kind])),
+    [
+      ["s1", "user"],
+      ["s2:0", "assistant"],
+      ["s3", "scheduled", "check the deploy", "2026-12-07T05:51:27.399Z"],
+      ["s5:0", "assistant"],
+      ["s6", "loop", null, "2026-12-07T06:00:00.000Z"],
+      ["s7:0", "assistant"],
+    ],
+  );
+});
+
 test("a reload keeps the transcript ids of a background subagent and a workflow run", async () => {
   const sid = "4f8a2c6e-1b3d-4e5f-9a7b-0c2d4e6f8a1b";
   const base = { isSidechain: false, userType: "external", cwd, sessionId: sid, version: "2.1.296", gitBranch: "HEAD" };

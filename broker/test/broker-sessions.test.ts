@@ -168,3 +168,20 @@ test("Claude Code suggests the next message in the sessions the broker starts un
     delete process.env.XDG_CONFIG_HOME;
   }
 });
+
+test("a scheduled task's turn in a session the broker started shows as a line before its reply", async () => {
+  const { m } = manager("subscription");
+  try {
+    const s = await m.create(cwd, {});
+    const ended = new Promise((r) => s.once("turn_end", r));
+    s.send("FIRE check the deploy");
+    await ended;
+    for (let i = 0; i < 100 && !s.builder.items.some((x) => x.kind === "assistant" && x.text.startsWith("fired:")); i++) await new Promise((r) => setTimeout(r, 20));
+    assert.deepEqual(
+      s.builder.items.map((x) => (x.kind === "note" ? `note:${x.code}:${x.text ?? ""}` : x.kind === "assistant" ? x.text : x.kind)),
+      ["user", "echo: FIRE check the deploy", "note:scheduled:", "fired: check the deploy"],
+    );
+  } finally {
+    await m.closeAll();
+  }
+});
