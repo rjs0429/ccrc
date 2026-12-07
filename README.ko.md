@@ -14,8 +14,8 @@ ccrc 는 내 리눅스 컴퓨터에서 작은 브로커를 돌리고, 휴대폰 
 
 | 구성 요소 | 버전 |
 |---|---|
-| Claude Code VS Code 확장과 CLI | 2.1.332 (Claude 가 휴대폰으로 보내는 파일은 2.1.300 이상) |
-| Claude Agent SDK (`@anthropic-ai/claude-agent-sdk`) | 0.3.332 |
+| Claude Code VS Code 확장과 CLI | 2.1.337 (Claude 가 휴대폰으로 보내는 파일은 2.1.300 이상) |
+| Claude Agent SDK (`@anthropic-ai/claude-agent-sdk`) | 0.3.337 |
 | Node.js | 22.18 이상 |
 | OS | systemd 가 있는 리눅스(Ubuntu 24.04, systemd 255), x86_64 또는 aarch64 |
 | Tailscale | 1.104.1 |

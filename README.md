@@ -25,8 +25,8 @@ started by the broker itself.
 
 | Part | Version |
 |---|---|
-| Claude Code VS Code extension and CLI | 2.1.332 (2.1.300 or later for files Claude sends to the phone) |
-| Claude Agent SDK (`@anthropic-ai/claude-agent-sdk`) | 0.3.332 |
+| Claude Code VS Code extension and CLI | 2.1.337 (2.1.300 or later for files Claude sends to the phone) |
+| Claude Agent SDK (`@anthropic-ai/claude-agent-sdk`) | 0.3.337 |
 | Node.js | 22.18 or newer |
 | OS | Linux with systemd (Ubuntu 24.04, systemd 255), x86_64 or aarch64 |
 | Tailscale | 1.104.1 |
