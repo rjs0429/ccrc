@@ -3,6 +3,7 @@ import { test } from "node:test";
 import type { TempAvailability, TempWhy } from "../src/protocol.ts";
 import { fileHunks } from "../../web/src/components/diff/hunks.ts";
 import { setLang } from "../../web/src/i18n/index.ts";
+import { errorText } from "../../web/src/labels.ts";
 import { NO_TEMP, blockProblem, blockedBy, chipRules, draftFolders, draftProblem, innerHost, markText, tempRequest, whyNot, type TempDraft } from "../../web/src/temp.ts";
 
 const AV: TempAvailability = { sandbox: true, tryout: true, free: { memory: 1e9, disk: 1e9 } };
@@ -79,6 +80,23 @@ test("the mark reads chip, erase and a full space, in either language", () => {
   assert.equal(markText({ chip: "memory", erase: "reboot", full: true }), "기억 읽기만 · 재부팅 때 지움 · 공간 가득 참");
   setLang("en");
   assert.equal(markText({ chip: "tryout", erase: "reboot" }), "Try out · Erased at reboot");
+  setLang("ko");
+});
+
+test("the broker's refusals of a temporary session read in the phone's words", () => {
+  setLang("ko");
+  const said = [
+    "folder holds a shell startup file, which Claude Code runs outside the sandbox",
+    "folder is not allowed for a temporary session",
+    "folders overlap",
+    "temporary sessions cannot start here: bwrap is not installed",
+    "stop the temporary session first",
+    "not for a temporary session that is not running",
+  ].map(errorText);
+  assert.ok(said.every((s) => /[가-힣]/.test(s) && !/[a-z]{4,} [a-z]{4,}/.test(s)), JSON.stringify(said));
+  assert.match(said[0], /셸 시작 파일/);
+  setLang("en");
+  assert.match(errorText("folder holds a shell startup file, which Claude Code runs outside the sandbox"), /^A folder that holds a shell startup file/);
   setLang("ko");
 });
 

@@ -680,6 +680,8 @@ export const g1: Record<string, string> = {
   "폴더를 너무 많이 골랐습니다": "Too many folders chosen",
   "고쳐 볼 폴더를 고르세요": "Choose a folder to try out",
   "이 폴더는 고쳐 볼 수 없습니다": "This folder can't be tried out",
+  "셸 시작 파일(.bashrc 등)이 들어 있거나 그리로 이어지는 폴더는 고쳐 볼 수 없습니다. 읽기만으로 주세요":
+    "A folder that holds a shell startup file (.bashrc and the like), or that one is linked into, can't be tried out. Give it read-only",
   "막을 경로나 파일 이름이 올바르지 않습니다": "The path or file name to block isn't valid",
   "임시 폴더를 둘 자리를 다른 사용자도 쓸 수 있어 시작하지 않았습니다": "Not started: other users can write where the temporary folder would go",
   "임시 세션을 먼저 멈추세요": "Stop the temporary session first",

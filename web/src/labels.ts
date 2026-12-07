@@ -368,6 +368,7 @@ ERRORS.push(
   [/^too many folders$/, k("폴더를 너무 많이 골랐습니다")],
   [/^tryout needs a folder$/, k("고쳐 볼 폴더를 고르세요")],
   [/^folder path cannot be tried out$/, k("이 폴더는 고쳐 볼 수 없습니다")],
+  [/^folder holds a shell startup file\b/, k("셸 시작 파일(.bashrc 등)이 들어 있거나 그리로 이어지는 폴더는 고쳐 볼 수 없습니다. 읽기만으로 주세요")],
   [/^invalid block(?: entry)?$/, k("막을 경로나 파일 이름이 올바르지 않습니다")],
   [/^unsafe temp folder: /, k("임시 폴더를 둘 자리를 다른 사용자도 쓸 수 있어 시작하지 않았습니다")],
   [/^stop the temporary session first$/, k("임시 세션을 먼저 멈추세요")],
