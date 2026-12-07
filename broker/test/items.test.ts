@@ -191,6 +191,25 @@ test("a result that names why its turn ended is noted as a stop only when the us
   );
 });
 
+test("a turn auto mode refused unchecked actions in is noted with Claude Code's errors, not Claude's answer", () => {
+  const b = new ItemBuilder(cwd);
+  const said = "Auto mode could not check some actions Claude tried, so they did not run: Bash (2 calls). To run them, use another permission mode.";
+  b.add({ type: "assistant", uuid: "a1", message: { content: [{ type: "text", text: "I could not run the build." }] } });
+  b.add({
+    type: "result",
+    subtype: "success",
+    is_error: true,
+    terminal_reason: "completed",
+    result: "I could not run the build.",
+    permission_denials: [{ tool_name: "Bash", tool_use_id: "toolu_1", tool_input: {}, auto_mode_unchecked: "no_check_in_session" }],
+    errors: [`${said} [auto_mode_unchecked]`],
+  });
+  assert.deepEqual(
+    b.items.map((i) => (i.kind === "note" ? [i.code, i.text] : i.kind)),
+    ["assistant", ["error", said]],
+  );
+});
+
 test("subagent messages stay out of the main conversation", () => {
   const b = new ItemBuilder(cwd);
   b.add({ type: "assistant", uuid: "a1", parent_tool_use_id: "task-1", message: { content: [{ type: "text", text: "inner" }] } });

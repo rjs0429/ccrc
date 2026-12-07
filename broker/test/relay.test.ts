@@ -198,6 +198,18 @@ test("relays both ways unchanged and copies lines to the broker", async () => {
   await t.broker.frames.wait((f) => f.t === "in" && (f.m as Msg).request_id === "host-1", "copied host control request");
 });
 
+test("keep_alive lines reach VS Code unchanged, in their place among the turn's lines", async () => {
+  const t = await setup();
+  await t.broker.frames.wait((f) => f.t === "hello", "hello");
+  t.user("KEEPALIVE");
+  await t.host.wait((m) => m.type === "result", "result");
+  const kept = t.host.raw.map((l) => l.toString()).filter((l) => l.includes('"keep_alive"'));
+  assert.deepEqual(kept, ['{"type":"keep_alive"}']);
+  assert.ok(t.host.items.findIndex((m) => m.type === "keep_alive") < t.host.items.findIndex((m) => m.type === "assistant"));
+  t.user("hi again");
+  await t.host.wait((m) => m.type === "assistant" && JSON.stringify(m).includes("echo: hi again"), "next answer");
+});
+
 test("VS Code answers first: the late remote answer is dropped", async () => {
   const t = await setup();
   await t.broker.frames.wait((f) => f.t === "hello", "hello");

@@ -500,6 +500,22 @@ test("turn state follows session_state_changed and result", async () => {
   assert.equal(s.busy, true);
 });
 
+test("keep_alive lines Claude Code 2.1.333 writes change nothing in the session", async () => {
+  const { s, wrapper, events } = await session();
+  const before = { busy: s.busy, lastActivity: s.lastActivity, items: s.builder.items.length };
+  const outs = new Promise((r) => {
+    let n = 0;
+    s.link.on("out", () => ++n === 3 && r(n));
+  });
+  wrapper.out({ type: "keep_alive" });
+  wrapper.out({ type: "keep_alive", startup_mark: "cli_ready" });
+  wrapper.out({ type: "keep_alive" });
+  await outs;
+  await new Promise((r) => setTimeout(r, 30));
+  assert.deepEqual({ busy: s.busy, lastActivity: s.lastActivity, items: s.builder.items.length }, before);
+  assert.deepEqual(events, []);
+});
+
 test("lines that arrive while the history loads are applied after it", async () => {
   const { s, wrapper, next } = await session({ seed: false });
   const arrived = new Promise((r) => s.link.once("out", r));

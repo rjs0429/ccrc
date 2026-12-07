@@ -121,6 +121,13 @@ test("every broker start path runs Claude Code with the broker's entrypoint; a p
   } finally {
     await manager.closeAll();
   }
+  const args = recorded().flatMap((r) => (Array.isArray(r.args) ? (r.args as string[]) : []));
+  assert.ok(args.length > 0);
+  assert.deepEqual(
+    args.filter((a) => /^--(allowedTools|disallowedTools|tools)(=|$)/.test(a)),
+    [],
+    "no tool lists on the command line",
+  );
   fs.rmSync(requests, { force: true });
   const models = await probeModels(cwd, FAKE);
   assert.ok(models.length > 0);

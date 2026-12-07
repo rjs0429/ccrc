@@ -1,7 +1,7 @@
 import type { DisplayItem, Hunk, NoteCode, NoticeInfo, SubagentActivity, ToolImage, ToolResult, UserAttachment } from "../protocol.ts";
 import { workflowMeta } from "../tools.ts";
 import { attachmentsOf, toolImageBlocks, toolImages } from "./attachments.ts";
-import { classify } from "./outcome.ts";
+import { classify, uncheckedActions } from "./outcome.ts";
 import { PLAN_LIMIT, toolReply } from "./replies.ts";
 import { contextDetail, usageReport } from "./reports.ts";
 import { sentCut, sentFiles } from "./sent-files.ts";
@@ -55,6 +55,7 @@ export interface RawMessage {
   result?: string;
   errors?: string[];
   terminal_reason?: string;
+  permission_denials?: unknown[];
   // A tool's structured output next to its tool_result: tool_use_result live, toolUseResult in a transcript.
   tool_use_result?: unknown;
   toolUseResult?: unknown;
@@ -73,6 +74,8 @@ export interface RawMessage {
 const CONTEXT_TAGS =
   /^<(system-reminder|ide_opened_file|ide_selection|ide_diagnostics|local-command-caveat|task-notification|user-prompt-submit-hook|tick)(?:\s[^>]*)?>[\s\S]*<\/\1(?:\s[^>]*)?>$/;
 const INTERRUPTED = /^\[Request interrupted by user[^\]]*\]$/;
+// The mark Claude Code ends its error about actions auto mode could not check with.
+const UNCHECKED_TAG = /\s*\[auto_mode_unchecked\]/g;
 // A message Claude Code passes on from someone other than the user: maybe a line saying where it came from, the
 // opening tag on a line of its own, the body, and the closing tag on a line of its own.
 const SENT = /^(?:[^<\n][^\n]*\n)?<(agent-message|cross-session-message|channel)((?:[ \t][^>\n]*)?)>\n/;
@@ -735,12 +738,14 @@ export class ItemBuilder {
   }
 
   // A CLI that names why the turn ended tells a stop the user made from a failure; for an older one an
-  // error_during_execution result is a stop.
+  // error_during_execution result is a stop. A turn auto mode refused unchecked actions in shows its errors, as its
+  // result is Claude's answer.
   private result(m: RawMessage, ts?: string): DisplayItem[] {
     if (!m.is_error) return [];
     const stopped = typeof m.terminal_reason === "string" ? classify({ ...m }, {}).outcome === "interrupted" : m.subtype === "error_during_execution";
     const errors = Array.isArray(m.errors) ? m.errors.filter((e) => typeof e === "string").join("\n") : "";
-    const item = stopped ? this.note("interrupted", undefined, ts) : this.note("error", str(m.result) || errors || str(m.subtype), ts);
+    const text = uncheckedActions({ ...m }) ? errors.replace(UNCHECKED_TAG, "").trim() || str(m.subtype) : str(m.result) || errors || str(m.subtype);
+    const item = stopped ? this.note("interrupted", undefined, ts) : this.note("error", text, ts);
     return item ? [item] : [];
   }
 }

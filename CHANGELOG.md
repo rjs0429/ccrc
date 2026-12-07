@@ -72,6 +72,8 @@ your version and the new one, and the lines under "Breaking" separately.
 - A conversation followed at its end that the phone left a little above its bottom, as iOS may when the app comes back,
   goes to the end when it reconnects with what Claude wrote meanwhile, instead of jumping there with the next message.
   With nothing new it stays where it is.
+- A broker session's turn that Claude Code 2.1.337 ends as an error because auto mode could not check some actions
+  shows Claude Code's words on what did not run, not Claude's answer again, and its notification says why it ended.
 
 ## [0.8.6] - 2026-11-30
 
