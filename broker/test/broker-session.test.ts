@@ -229,6 +229,17 @@ test("an ask that must not be approved by a stray tap reaches the phone with den
   assert.deepEqual(await result, { behavior: "allow", updatedInput: { url: "https://bank.example.com" } });
 });
 
+test("a hook's reason for asking reaches the phone with the request, without terminal colours", async () => {
+  const s = new BrokerSession(SID, "/tmp/project");
+  const added: PendingRequest[] = [];
+  s.on("pending_add", (r: PendingRequest) => added.push(r));
+  const canUseTool = (s as unknown as { canUseTool: CanUseTool }).canUseTool;
+  const result = canUseTool("Bash", { command: "./deploy.sh" }, { signal: new AbortController().signal, requestId: "r2", toolUseID: "t2", decisionReason: "\u001b[1mPreToolUse hook\u001b[0m: deploys need a second look" });
+  assert.equal(added[0]?.decisionReason, "PreToolUse hook: deploys need a second look");
+  await s.answer("r2", { kind: "permission", decision: "deny", message: "not now" });
+  assert.equal((await result)?.behavior, "deny");
+});
+
 // The SDK's request(): answers after `ms`, or gives up with its own error when the signal aborts.
 function requester(answer: (r: Record<string, unknown>) => unknown, ms = 20) {
   const asked: Record<string, unknown>[] = [];

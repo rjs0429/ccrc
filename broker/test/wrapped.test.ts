@@ -816,6 +816,15 @@ test("a call the auto-mode classifier handed to a person is answered here by all
   await s.answer("c1", { kind: "permission", decision: "deny", message: "no" });
 });
 
+test("a hook's reason for asking in VS Code reaches the phone with the request, without terminal colours", async () => {
+  const { s, wrapper } = await session();
+  const added: PendingRequest[] = [];
+  s.on("pending_add", (r: PendingRequest) => added.push(r));
+  wrapper.out(ask("h1", { decision_reason: "\u001b[33mPreToolUse hook\u001b[0m: writes here need a second look", decision_reason_type: "hook" }));
+  for (let i = 0; i < 50 && !added.length; i++) await new Promise((r) => setTimeout(r, 10));
+  assert.equal(added[0]?.decisionReason, "PreToolUse hook: writes here need a second look");
+});
+
 test("MCP servers are listed without VS Code's own and changed only by a name Claude Code reported", async () => {
   const { s, wrapper } = await session();
   const seen: Msg[] = [];
