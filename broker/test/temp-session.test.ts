@@ -548,14 +548,15 @@ test("the launcher lays the layers on in a namespace of their own and starts in 
   fs.mkdirSync(l.work);
   fs.writeFileSync(path.join(l.folder, "a.txt"), "orig\n");
   assert.equal(launchCommand([l], l.folder, "true", []).command, fs.realpathSync(String(onPath("bwrap"))));
-  const script = "echo changed > a.txt && echo made > b.txt && cat a.txt && id -u && grep -E '^(CapEff|NoNewPrivs):' /proc/self/status | tr -s '\\t' ' ' && ls /proc | grep -c '^[0-9]' && (umount . 2>/dev/null || echo kept)";
+  const script = "echo changed > a.txt && echo made > b.txt && cat a.txt && id -u && grep -E '^(CapEff|NoNewPrivs):' /proc/self/status | tr -s '\\t' ' ' && ls /proc | grep -c '^[0-9]' && (umount . 2>/dev/null || echo kept) && readlink /proc/self/ns/ipc";
   const run = launchCommand([l], l.folder, "sh", ["-c", script]);
   const { spawnSync } = await import("node:child_process");
   const r = spawnSync(run.command, run.args, { cwd: "/", encoding: "utf8" });
   assert.equal(r.status, 0, r.stderr);
-  const [changed, uid, capEff, nnp, procs, kept] = r.stdout.trim().split("\n");
+  const [changed, uid, capEff, nnp, procs, kept, ipc] = r.stdout.trim().split("\n");
   assert.deepEqual([changed, uid, capEff, nnp, kept], ["changed", String(os.userInfo().uid), "CapEff: 0000000000000000", "NoNewPrivs: 1", "kept"], "the user's own ids, no capability left, and the layer stays on");
   assert.ok(Number(procs) < 8, `only the session's own processes are seen: ${procs}`);
+  assert.notEqual(ipc, fs.readlinkSync("/proc/self/ns/ipc"), "System V IPC of its own");
   assert.equal(fs.readFileSync(path.join(l.folder, "a.txt"), "utf8"), "orig\n", "the original stays");
   assert.ok(!fs.existsSync(path.join(l.folder, "b.txt")));
   assert.equal(fs.readFileSync(path.join(l.upper, "b.txt"), "utf8"), "made\n");

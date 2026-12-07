@@ -605,6 +605,8 @@ does the file.
   - With MCP on, your MCP servers run outside the sandbox, and what their tools do is not held to the session's rules.
   - Claude Code runs your shell's startup files outside the sandbox each time it starts: what they in turn read or run
     from a tried-out folder (such as `~/.cargo/env` while `~/.cargo` is tried out) runs as the session left it.
+  - Commands share System V shared memory and message queues with your other programs, unless the session tries out a
+    folder, and can use the kernel keys the broker's session keyring holds or links (your user keyring under systemd).
 - **Audit log.** Logins, failed logins, denied devices, messages sent, answers, mode and model changes, file reads,
   git changes read, side questions, conversation exports, new sessions, forks, hand-overs to VS Code and turns the
   broker ran on after VS Code closed, the phone's changes to `vscodeArchive` and `continueAfterVscode`, MCP sign-ins (by server, never the address they end on) and passkeys registered, confirmed,

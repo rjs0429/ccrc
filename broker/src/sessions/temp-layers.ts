@@ -26,8 +26,8 @@ const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = fs.constants;
 const O_DIRECTORY = fs.constants.O_DIRECTORY ?? 0;
 
 // The launcher's outer namespace, made by bwrap, which may make user namespaces where AppArmor keeps other programs
-// from it. It sees the whole machine, has its own processes and keeps only what laying overlay (CAP_SYS_ADMIN,
-// CAP_DAC_OVERRIDE) and mapping the user back in a namespace below (CAP_SETFCAP) take.
+// from it. It sees the whole machine, has its own processes and System V IPC, and keeps only what laying overlay
+// (CAP_SYS_ADMIN, CAP_DAC_OVERRIDE) and mapping the user back in a namespace below (CAP_SETFCAP) take.
 const OUTER = [
   "--unshare-user",
   "--uid",
@@ -41,6 +41,7 @@ const OUTER = [
   "--cap-add",
   "CAP_SETFCAP",
   "--unshare-pid",
+  "--unshare-ipc",
   "--die-with-parent",
   "--dev-bind",
   "/",
