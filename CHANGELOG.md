@@ -8,6 +8,11 @@ your version and the new one, and the lines under "Breaking" separately.
 
 ## [Unreleased]
 
+### Changed
+
+- Marking a session read or unread, and "Mark all as read", no longer show a toast: the dot in the list says it. A
+  failure still does.
+
 ### Fixed
 
 - Status and diagnostics (the compatibility check), Passkeys and Claude Code settings say why and offer "Try again" when
