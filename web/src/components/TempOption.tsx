@@ -2,7 +2,7 @@ import { useId, useMemo, useState, type ReactNode } from "react";
 import type { TempAvailability, TempChip } from "../../../broker/src/protocol.ts";
 import { k, t, tc } from "../i18n/index.ts";
 import { shortPath } from "../labels.ts";
-import { ListRow, Segmented, Switch } from "../screens/settings/common.tsx";
+import { ListEmpty, ListRow, Segmented, Switch } from "../screens/settings/common.tsx";
 import { BLOCK_MAX, CHIPS, CHIP_LINE, FOLDERS_MAX, blockProblem, chipName, chipRules, draftErase, eraseName, whyNot, type TempDraft } from "../temp.ts";
 import { placeLabel } from "../worktree.ts";
 import { Button, Icon } from "./ui.tsx";
@@ -267,7 +267,7 @@ export function TempOptions({
                 </div>
               );
             })}
-            {listed.length === 0 && <div className="px-3 py-4 text-center text-sm text-muted">{t("고를 수 있는 폴더가 없습니다")}</div>}
+            {listed.length === 0 && <ListEmpty>{t("고를 수 있는 폴더가 없습니다")}</ListEmpty>}
           </div>
           <p className="mt-1.5 px-1 text-xs break-keep text-pretty text-muted">
             {folderNote} {t("큰 폴더를 주면 명령마다 늦게 시작하니 필요한 폴더만 고르세요.")}

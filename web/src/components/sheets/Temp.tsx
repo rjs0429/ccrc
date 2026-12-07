@@ -4,6 +4,7 @@ import { k, t } from "../../i18n/index.ts";
 import { baseName, errorText, shortPath, sizeText } from "../../labels.ts";
 import { forgetCopy } from "../../offline.ts";
 import { clearSide } from "../../sideQuestions.ts";
+import { ListEmpty } from "../../screens/settings/common.tsx";
 import { call, refreshSessions, useApp } from "../../state.ts";
 import { CHIP_LINE, chipName, eraseName } from "../../temp.ts";
 import { copyText } from "../clipboard.ts";
@@ -442,7 +443,7 @@ export function TempTakeOutSheet({ sessionId, onClose, onFile, onEnd }: { sessio
               </span>
             </button>
           ))}
-          {folders.length === 0 && <div className="px-3 py-4 text-center text-sm text-muted">{t("복사할 수 있는 폴더가 없습니다")}</div>}
+          {folders.length === 0 && <ListEmpty>{t("복사할 수 있는 폴더가 없습니다")}</ListEmpty>}
         </div>
         <p className="mt-2 px-1 text-xs break-keep text-pretty text-muted">{t("새 세션을 시작할 수 있는 폴더와 파일을 열 수 있는 폴더로만 복사합니다. 하위 폴더 구조는 그대로 둡니다.")}</p>
       </Sheet>
@@ -515,7 +516,7 @@ export function TempTakeOutSheet({ sessionId, onClose, onFile, onEnd }: { sessio
                       {showIgnored ? t("git이 무시하는 파일 숨기기") : t("git이 무시하는 파일 {n}개 보기", { n: ignored })}
                     </button>
                   )}
-                  {all.length === 0 && <div className="px-3 py-3 text-sm text-muted">{t("고쳐 본 폴더에 바뀐 파일이 없습니다")}</div>}
+                  {all.length === 0 && <ListEmpty>{t("고쳐 본 폴더에 바뀐 파일이 없습니다")}</ListEmpty>}
                 </div>
               )}
               {pickedChanges.length > 0 && (
@@ -565,7 +566,7 @@ export function TempTakeOutSheet({ sessionId, onClose, onFile, onEnd }: { sessio
                     })}
                   </div>
                 ))}
-                {own.length === 0 && <div className="px-3 py-3 text-sm text-muted">{t("임시 폴더에 파일이 없습니다")}</div>}
+                {own.length === 0 && <ListEmpty>{t("임시 폴더에 파일이 없습니다")}</ListEmpty>}
               </div>
             )}
             {pickedFiles.length > 0 && (
