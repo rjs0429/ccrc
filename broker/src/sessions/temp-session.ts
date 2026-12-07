@@ -20,6 +20,7 @@ const MiB = 1024 ** 2;
 const LIMIT = { memory: 1 * GiB, disk: 20 * GiB, least: 64 * MiB };
 const COPY_FILE_MAX = 256 * 1024;
 const MEMORY_COPY_MAX = 4 * MiB;
+const INSTRUCTIONS_COPY_MAX = 4 * MiB;
 const AVAILABILITY_MS = 60_000;
 const GIT_LIST_MS = 10_000;
 const POLICY = "policy.json";
@@ -329,18 +330,22 @@ function readSmall(file: string, scope: CopyScope): string | undefined {
 
 const shown = (p: string): string => (inside(p, paths.home) ? `~${p.slice(paths.home.length)}` : p);
 
-// An instruction file with what it imports with @path, one level deep, each part under a line naming where it came from.
-function instructionCopy(file: string, own: CopyScope, imports: CopyScope): string | undefined {
+// An instruction file with what it imports with @path, one level deep, each part under a line naming where it came from,
+// as far as the budget the session's copies share goes.
+function instructionCopy(file: string, own: CopyScope, imports: CopyScope, budget: { left: number }): string | undefined {
   const text = readSmall(file, own);
-  if (text === undefined) return undefined;
+  if (text === undefined || text.length > budget.left) return undefined;
+  budget.left -= text.length;
   const parts = [`# Copied from ${shown(file)}\n\n${text.trim()}\n`];
   const seen = new Set<string>([file]);
   for (const m of text.matchAll(/(?:^|\s)@((?:~\/|\/|\.{1,2}\/)[^\s`)]+)/g)) {
     const p = path.resolve(path.dirname(file), m[1].replace(/^~(?=\/)/, paths.home));
-    if (seen.has(p)) continue;
+    if (seen.has(p) || budget.left <= 0) continue;
     seen.add(p);
     const got = readSmall(p, imports);
-    if (got !== undefined) parts.push(`# Imported by it from ${shown(p)}\n\n${got.trim()}\n`);
+    if (got === undefined || got.length > budget.left) continue;
+    budget.left -= got.length;
+    parts.push(`# Imported by it from ${shown(p)}\n\n${got.trim()}\n`);
   }
   return parts.join("\n");
 }
@@ -603,8 +608,9 @@ export class TempSessions {
       refuse: (p) => named(p) || !p.endsWith(".md") || CLAUDE_RECORDS.some((r) => inside(p, path.join(claude, r))) || (signInReal !== claude && inside(p, signInReal)),
     };
     const out: string[] = [];
+    const instructions = { left: INSTRUCTIONS_COPY_MAX };
     if (e.rules.chip !== "tryout") {
-      const text = instructionCopy(path.join(claude, "CLAUDE.md"), { roots: [claude], refuse: named }, global);
+      const text = instructionCopy(path.join(claude, "CLAUDE.md"), { roots: [claude], refuse: named }, global, instructions);
       if (text !== undefined) out.push(text);
     }
     const inFolders: CopyScope = { roots: e.rules.folders.map((f) => f.path), refuse: (p) => named(p) || kept.some((k) => inside(p, k)) };
@@ -613,7 +619,7 @@ export class TempSessions {
       for (const i of folderInstructions(f.path)) {
         if (seen.has(i.file)) continue;
         seen.add(i.file);
-        const text = instructionCopy(i.file, { roots: [i.dir], refuse: (p) => named(p) || kept.some((k) => inside(p, k)) }, inFolders);
+        const text = instructionCopy(i.file, { roots: [i.dir], refuse: (p) => named(p) || kept.some((k) => inside(p, k)) }, inFolders, instructions);
         if (text !== undefined) out.push(text);
       }
     const budget = { left: MEMORY_COPY_MAX };

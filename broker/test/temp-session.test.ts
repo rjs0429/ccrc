@@ -237,6 +237,25 @@ test("a folder that a shell startup file lies in or is reached through is not tr
   }
 });
 
+test("the copies of instructions a session gets stay within one budget, however many files they import", () => {
+  const many = path.join(work, "many");
+  fs.mkdirSync(many, { recursive: true });
+  const lines: string[] = [];
+  for (let i = 0; i < 40; i++) {
+    fs.writeFileSync(path.join(many, `f${i}.md`), "x".repeat(200 * 1024));
+    lines.push(`@./f${i}.md`);
+  }
+  fs.writeFileSync(path.join(many, "CLAUDE.md"), lines.join("\n") + "\n");
+  const temps = new TempSessions(() => "b");
+  const e = temps.make("7e7e7e7e-0000-4000-8000-000000000045", tempRules({ chip: "memory", folders: [{ path: many, mode: "read" }] }, asIs));
+  try {
+    const size = fs.statSync(path.join(e.claude, "CLAUDE.md")).size;
+    assert.ok(size > 3 * 1024 * 1024 && size < 4.5 * 1024 * 1024, String(size));
+  } finally {
+    temps.erase(e.id);
+  }
+});
+
 test("a folder read through a link is read by both spellings", () => {
   const link = path.join(home, "proj-link");
   fs.symlinkSync(proj, link);
