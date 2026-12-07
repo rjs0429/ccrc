@@ -12,6 +12,7 @@ your version and the new one, and the lines under "Breaking" separately.
 
 - Marking a session read or unread, and "Mark all as read", no longer show a toast: the dot in the list says it. A
   failure still does.
+- The Needs input view no longer ends with "Hidden n": the hidden sessions that wait already show in it.
 
 ### Fixed
 

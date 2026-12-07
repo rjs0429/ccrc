@@ -19,7 +19,8 @@ import { toTop } from "../topTap.ts";
 import { groupFolder, placeLabel, shownBranch } from "../worktree.ts";
 
 // "all" leaves archived sessions out; what runs, waits for input or is unread shows archived or not. Hidden sessions
-// show only in "hidden", which the foot of the list opens, and in "waiting", so no request goes unanswered.
+// show only in "hidden" and, so no request goes unanswered, in "waiting"; the foot of the list opens "hidden" from the
+// other views.
 type Filter = "all" | "running" | "waiting" | "unread" | "archived" | "hidden";
 type Tab = "sessions" | "folders";
 const FILTERS: Filter[] = ["all", "running", "waiting", "unread", "archived", "hidden"];
@@ -642,7 +643,9 @@ export function Home() {
                 {t("더 보기 ({n})", { n: shown.length - limit })}
               </button>
             )}
-            {filter !== "hidden" && hiddenHere.length > 0 && <HiddenFoot n={hiddenHere.length} unread={hiddenHere.some((s) => s.unread)} onOpen={() => setFilter("hidden")} />}
+            {filter !== "hidden" && filter !== "waiting" && hiddenHere.length > 0 && (
+              <HiddenFoot n={hiddenHere.length} unread={hiddenHere.some((s) => s.unread)} onOpen={() => setFilter("hidden")} />
+            )}
           </>
         )}
 
