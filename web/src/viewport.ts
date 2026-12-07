@@ -1,3 +1,4 @@
+import { useLayoutEffect, type RefObject } from "react";
 import { note } from "./trail.ts";
 
 // Mirrors the visual viewport into CSS variables; on iOS the keyboard shrinks only the visual viewport.
@@ -31,4 +32,33 @@ export function trackViewport(): void {
   vv.addEventListener("resize", update);
   vv.addEventListener("scroll", update);
   update();
+}
+
+// A scroll box carries data-fits while all of its content shows: an up-and-down drag there goes to the page, which
+// with the iOS keyboard up moves the visible area (styles.css).
+export function markFits(el: Element): void {
+  el.toggleAttribute("data-fits", el.scrollHeight - el.clientHeight < 1);
+}
+
+// Keeps a box's mark as the box, its children or their sizes change; as a ref callback, while the box is there.
+export function watchFits(el: HTMLElement | null): (() => void) | undefined {
+  if (!el) return;
+  const sizes = new ResizeObserver(() => markFits(el));
+  const watch = () => {
+    sizes.disconnect();
+    for (const box of [el, ...el.children]) sizes.observe(box);
+  };
+  const kids = new MutationObserver(watch);
+  kids.observe(el, { childList: true });
+  watch();
+  return () => {
+    sizes.disconnect();
+    kids.disconnect();
+    el.removeAttribute("data-fits");
+  };
+}
+
+// The same for a box held in a ref, watched anew when key changes (a box that comes and goes).
+export function useFits(ref: RefObject<HTMLElement | null>, key?: unknown): void {
+  useLayoutEffect(() => watchFits(ref.current), [ref, key]);
 }

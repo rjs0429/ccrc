@@ -20,6 +20,9 @@ your version and the new one, and the lines under "Breaking" separately.
   in the app. A notification now hands its conversation to the app that is starting instead of opening another page
   for it, and the conversation goes over the session list once the list is on screen. The service log has a line for
   each such tap and for a step back from it (`notification tap`).
+- On iPhone with the keyboard up, a drag up or down that started on a conversation's header, its composer or another
+  part that does not scroll made the screen shake as it held its place. Such a drag now moves nothing, in a new session
+  and a sheet too; the conversation, the message field and lists still scroll, and a swipe back still works.
 - Status and diagnostics (the compatibility check), Passkeys and Claude Code settings say why and offer "Try again" when
   their first read fails, as sheets do, in place of a loading outline that never ended.
 - A session open elsewhere no longer leaves the list for a moment, or notifies again, when the broker reads its file in

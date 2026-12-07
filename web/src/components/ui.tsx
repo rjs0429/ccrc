@@ -1,6 +1,7 @@
 import { Fragment, useId, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { t } from "../i18n/index.ts";
 import { useLayer } from "../nav.ts";
+import { useFits } from "../viewport.ts";
 import { useDragClose } from "./useDragClose.ts";
 
 type IconProps = { className?: string };
@@ -290,6 +291,7 @@ export function Sheet({ title, onClose, children, wide, tall }: { title?: string
   const dimTop = useRef<HTMLDivElement>(null);
   const dim = useRef<HTMLDivElement>(null);
   useDragClose(panel, [handle, heading], [dimTop, dim], dismiss, Boolean(title));
+  useFits(panel);
   return (
     <div className="overlay fixed inset-0 z-40" onClick={dismiss}>
       <div ref={dimTop} className="sheet-dim sheet-dim-top" aria-hidden />

@@ -345,7 +345,7 @@ export function NewSession() {
 
   // With the keyboard up the screen fills what is left in view, so the header keeps the folder there over the composer.
   return (
-    <div className="flex h-dvh flex-col keyboard:fixed keyboard:inset-x-0 keyboard:top-(--vv-top) keyboard:h-(--vv-height)">
+    <div className="keyboard-screen flex h-dvh flex-col keyboard:fixed keyboard:inset-x-0 keyboard:top-(--vv-top) keyboard:h-(--vv-height)">
       <header className="screen-header pt-safe border-b border-line bg-bg">
         <div className="flex items-center gap-1 px-safe-2 py-2 short:py-0.5">
           <button onClick={nav.back} aria-label={t("뒤로")} className="-m-1 rounded-lg p-3">

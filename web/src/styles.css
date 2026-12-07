@@ -223,6 +223,14 @@ body {
   [data-keyboard] :is(.overlay, .pb-safe) {
     --sab: 0px;
   }
+  /* With the keyboard up, a keyboard-screen and a sheet's frame follow the visible area: the page takes no up-and-down
+     drag there to move it. A scroll box keeps its own unless all its content shows (data-fits, viewport.ts) and it is
+     a sheet's panel, wherever drawn, or no box that scrolls holds it; sideways drags stay for a back swipe. */
+  [data-keyboard] :is(.keyboard-screen, .sheet-frame),
+  [data-keyboard] .keyboard-screen [data-fits]:not(.overflow-y-auto [data-fits]),
+  [data-keyboard] .sheet-frame > [data-fits] {
+    touch-action: pan-x;
+  }
   @media (min-width: 40rem) {
     .sheet-frame {
       padding-top: max(0.5rem, var(--sat));

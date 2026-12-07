@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import type { DisplayItem } from "../../../broker/src/protocol.ts";
 import { t } from "../i18n/index.ts";
+import { watchFits } from "../viewport.ts";
 import { currentTodos, type TodoStatus } from "./todos.ts";
 import { Icon } from "./ui.tsx";
 
@@ -23,7 +24,7 @@ export function TodoPanel({ items }: { items: DisplayItem[] }) {
           <Icon.chevronDown className={`size-4 shrink-0 text-muted transition-transform ${open ? "rotate-180" : ""}`} />
         </button>
         {open && (
-          <ul className="max-h-[40dvh] space-y-1 overflow-y-auto pb-2 text-sm">
+          <ul ref={watchFits} className="max-h-[40dvh] space-y-1 overflow-y-auto pb-2 text-sm keyboard:overscroll-y-contain">
             {todos.map((t, n) => (
               <li key={n} className={`flex gap-1.5 ${t.status === "completed" ? "text-muted" : t.status === "in_progress" ? "font-medium" : ""}`}>
                 <span className={`w-3 shrink-0 text-center ${t.status === "in_progress" ? "text-accent" : ""}`}>{MARK[t.status]}</span>

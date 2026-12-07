@@ -1,12 +1,13 @@
 import { t } from "../../i18n/index.ts";
 import { sizeText } from "../../labels.ts";
+import { watchFits } from "../../viewport.ts";
 import { Icon, Spinner } from "../ui.tsx";
 import { removeAttachment, type Attachment } from "./attachments.ts";
 
 export function AttachmentChips({ scope, items, locked }: { scope: string; items: Attachment[]; locked?: boolean }) {
   if (!items.length) return null;
   return (
-    <div className="-mx-1 mb-2 flex gap-1.5 overflow-x-auto px-1">
+    <div ref={watchFits} className="-mx-1 mb-2 flex gap-1.5 overflow-x-auto px-1">
       {items.map((a) => (
         <div key={a.key} className="flex h-10 max-w-44 shrink-0 items-center gap-1.5 rounded-lg bg-surface-2 p-1">
           {a.thumb ? (
