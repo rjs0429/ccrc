@@ -297,7 +297,7 @@ export function Chat({ sessionId }: { sessionId: string }) {
   const rootRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
-  const pinBar = useRef<HTMLButtonElement>(null);
+  const pinBar = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
   const stick = useRef(true);
   // A smooth scroll to the bottom (the jump button, a tap's way down) until it lands or a touch stops it where it is. One
@@ -1705,7 +1705,8 @@ export function Chat({ sessionId }: { sessionId: string }) {
   // With the keyboard up the screen fills the visible area, whatever iOS does with the page's scroll under it.
   return (
     <div ref={rootRef} className="flex h-dvh flex-col keyboard:fixed keyboard:inset-x-0 keyboard:top-(--vv-top) keyboard:h-(--vv-height)">
-      <header className="screen-header pt-safe border-b border-line bg-bg">
+      {/* Above the pinned bar, since the header's buttons can reach a little below it. */}
+      <header className="screen-header pt-safe z-20 border-b border-line bg-bg">
         <div className="flex items-center gap-1 px-safe-2 py-2 short:py-0.5">
           <button onClick={nav.back} aria-label={t("뒤로")} className="relative -m-1 rounded-lg p-3">
             <Icon.back />

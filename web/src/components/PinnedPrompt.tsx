@@ -2,8 +2,10 @@ import { useEffect, useState, type RefObject } from "react";
 import type { DisplayItem } from "../../../broker/src/protocol.ts";
 import { t } from "../i18n/index.ts";
 
-// A list shorter than ROOM_PX, as in landscape with the keyboard up, pins nothing.
+// A drag that starts on the bar does not scroll the list, so a list shorter than ROOM_PX pins nothing, nor one shorter
+// than TYPING_ROOM_PX while a field has focus, as with a phone's keyboard up.
 const ROOM_PX = 160;
+const TYPING_ROOM_PX = 320;
 
 // The user's message the first item in view follows, when it lies wholly above the list's top: the message a reply in
 // view answers. A turn a scheduled task or a /loop started answers none. The list holds one row per item, in order.
@@ -32,7 +34,7 @@ function answered(list: HTMLElement, content: HTMLElement, items: DisplayItem[])
 
 // Holds the message a reply in view answers above the conversation while the message itself is scrolled out of view,
 // as VS Code's claudeCode.pinPrompt does. It sits outside the list and only reads the list's layout, in an animation
-// frame after a scroll or a resize; a tap shows the message.
+// frame after a scroll or a resize; a tap inside the safe area shows the message.
 export function PinnedPrompt({
   bar,
   list,
@@ -40,7 +42,7 @@ export function PinnedPrompt({
   items,
   onOpen,
 }: {
-  bar: RefObject<HTMLButtonElement | null>;
+  bar: RefObject<HTMLDivElement | null>;
   list: RefObject<HTMLElement | null>;
   content: RefObject<HTMLElement | null>;
   items: DisplayItem[];
@@ -53,7 +55,8 @@ export function PinnedPrompt({
     let frame = 0;
     const look = () => {
       frame = 0;
-      setId(content.current && el.clientHeight >= ROOM_PX ? answered(el, content.current, items) : undefined);
+      const room = document.activeElement?.matches("textarea, input") ? TYPING_ROOM_PX : ROOM_PX;
+      setId(content.current && el.clientHeight >= room ? answered(el, content.current, items) : undefined);
     };
     const soon = () => {
       frame ||= requestAnimationFrame(look);
@@ -73,17 +76,18 @@ export function PinnedPrompt({
   if (item?.kind !== "user") return null;
   return (
     <div className="relative z-10 h-0">
-      <button
-        ref={bar}
-        onClick={() => onOpen(item.id)}
-        aria-label={t("내 메시지 보기: {text}", { text: item.text })}
-        className="absolute inset-x-0 top-0 border-b border-line bg-bg px-safe-4 py-1.5 shadow-sm"
-        data-pinned-prompt={item.id}
-      >
-        <span className="mx-auto flex max-w-3xl justify-end">
-          <span className="max-w-[88%] truncate rounded-2xl rounded-br-md bg-surface-2 px-3.5 py-1 text-[15px] leading-relaxed">{item.text}</span>
-        </span>
-      </button>
+      <div ref={bar} className="absolute inset-x-0 top-0 border-b border-line bg-bg px-safe-0 shadow-sm">
+        <button
+          onClick={() => onOpen(item.id)}
+          aria-label={t("내 메시지 보기: {text}", { text: item.text })}
+          className="block w-full px-4 py-1.5"
+          data-pinned-prompt={item.id}
+        >
+          <span className="mx-auto flex max-w-3xl justify-end">
+            <span className="max-w-[88%] truncate rounded-2xl rounded-br-md bg-surface-2 px-3.5 py-1 text-[15px] leading-relaxed">{item.text}</span>
+          </span>
+        </button>
+      </div>
     </div>
   );
 }
