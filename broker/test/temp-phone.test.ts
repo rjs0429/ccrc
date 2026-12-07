@@ -4,7 +4,7 @@ import type { TempAvailability, TempWhy } from "../src/protocol.ts";
 import { fileHunks } from "../../web/src/components/diff/hunks.ts";
 import { setLang } from "../../web/src/i18n/index.ts";
 import { errorText } from "../../web/src/labels.ts";
-import { NO_TEMP, blockProblem, blockedBy, chipRules, draftFolders, draftProblem, innerHost, markText, tempRequest, whyNot, type TempDraft } from "../../web/src/temp.ts";
+import { NO_TEMP, blockProblem, blockedBy, chipRules, draftFolders, draftProblem, innerHost, markText, shownName, tempRequest, whyNot, type TempDraft } from "../../web/src/temp.ts";
 
 const AV: TempAvailability = { sandbox: true, tryout: true, free: { memory: 1e9, disk: 1e9 } };
 const draft = (d: Partial<TempDraft>): TempDraft => ({ ...NO_TEMP, on: true, ...d });
@@ -38,6 +38,22 @@ test("a tool error reads as blocked only in the words Claude Code and the sandbo
 test("a host on the user's own network or given by number warns; a public name does not", () => {
   for (const inner of ["192.0.2.10", "192.0.2.10:8080", "[2001:db8::1]", "2001:db8::1", "printer", "nas.local", "host-a.example.ts.net", "router.lan", "box.home.arpa"]) assert.ok(innerHost(inner), inner);
   for (const outer of ["example.com", "api.example.com:443", "registry.npmjs.org", "local.example.com"]) assert.ok(!innerHost(outer), outer);
+});
+
+test("a host URLs read as a number, or a local name ending in a dot, warns too", () => {
+  for (const inner of ["0xc0.0x0.0x2.0xa", "0XC0.0.2.10", "0xc000020a", "3221225994", "0300.0.02.012", "192.0.2.10.", "printer.", "nas.local.", "host-a.example.ts.net.", "example.0x1", "example.123"]) {
+    assert.ok(innerHost(inner), inner);
+  }
+  for (const outer of ["example.com.", "123.example.com", "0x1.example.com", "a1.example.com:443"]) assert.ok(!innerHost(outer), outer);
+});
+
+test("a name a session made shows its hidden characters written out", () => {
+  assert.equal(shownName("report‮txt.exe"), "report⟨U+202E⟩txt.exe");
+  assert.equal(shownName("pass​words⁦.txt"), "pass⟨U+200B⟩words⟨U+2066⟩.txt");
+  assert.equal(shownName("bell\u0007\nline end"), "bell⟨U+0007⟩⟨U+000A⟩line⟨U+2028⟩end");
+  assert.equal(shownName("blankㅤname"), "blank⟨U+3164⟩name");
+  assert.equal(shownName("src/main.ts"), "src/main.ts");
+  assert.equal(shownName("문서/보고서 초안.md"), "문서/보고서 초안.md");
 });
 
 test("each chip asks the broker for what it names; custom starts from the chip it was on", () => {

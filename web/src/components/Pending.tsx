@@ -4,7 +4,7 @@ import type { Answer, DialogInfo, ElicitField, ElicitInfo, ElicitValue, OutsideW
 import { k, t, tc } from "../i18n/index.ts";
 import { allowAlwaysLabel, creditsText, dialogLabel, modelLabel, outsideWaitText, peerHoldText, refusalText } from "../labels.ts";
 import { useApp } from "../state.ts";
-import { innerHost } from "../temp.ts";
+import { innerHost, shownName } from "../temp.ts";
 import { Switch } from "../screens/settings/common.tsx";
 import { LineMarks, Markdown } from "./Markdown.tsx";
 import { lineSpan, planComments, planFeedback, planQuote, type PlanComment } from "./planComments.ts";
@@ -61,7 +61,7 @@ function PermissionCard({ request, reply, agent }: { request: PendingRequest; re
       {request.decisionReason && <div className="text-xs text-muted">{request.decisionReason}</div>}
       {host !== undefined ? (
         <div className="space-y-2" data-net-host={host}>
-          <div className="selectable rounded-xl bg-surface-2 px-3 py-2.5 font-mono text-[13px] break-all">{host}</div>
+          <div className="selectable rounded-xl bg-surface-2 px-3 py-2.5 font-mono text-[13px] break-all">{shownName(host)}</div>
           <p className="text-xs text-muted">{t("샌드박스 안의 명령이 이 호스트에 접속하려 합니다.")}</p>
           {inner && (
             <p className="rounded-xl bg-surface-2 px-3 py-2.5 text-sm text-warn" data-net-inner>

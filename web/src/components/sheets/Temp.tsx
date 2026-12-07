@@ -4,7 +4,7 @@ import { k, t } from "../../i18n/index.ts";
 import { baseName, errorText, shortPath, sizeText } from "../../labels.ts";
 import { ListEmpty } from "../../screens/settings/common.tsx";
 import { call, refreshSessions, useApp } from "../../state.ts";
-import { CHIP_LINE, chipName, eraseName } from "../../temp.ts";
+import { CHIP_LINE, chipName, eraseName, shownName } from "../../temp.ts";
 import { tempGone } from "../../tempGone.ts";
 import { copyText } from "../clipboard.ts";
 import { DiffView } from "../diff/DiffView.tsx";
@@ -385,9 +385,11 @@ export function TempTakeOutSheet({ sessionId, onClose, onFile, onEnd }: { sessio
     setBusy(false);
   };
 
-  const row = (key: string, title: string, detail: string, opts: { warn?: boolean; disabled?: boolean; onOpen: () => void; open?: boolean; mark: Record<string, string> }) => {
+  // A file's path, which the session named, shows whole and with its hidden characters written out.
+  const row = (key: string, path: string, detail: string, opts: { warn?: boolean; disabled?: boolean; onOpen: () => void; open?: boolean; mark: Record<string, string> }) => {
     const line = lines.get(key);
     const on = chosen.has(key) && !opts.disabled;
+    const title = shownName(path);
     return (
       <div className="flex items-center gap-2 px-3 py-2" data-changed={changedMark(line)} {...opts.mark}>
         <button
@@ -402,7 +404,7 @@ export function TempTakeOutSheet({ sessionId, onClose, onFile, onEnd }: { sessio
         </button>
         <button onClick={opts.onOpen} className="flex min-w-0 flex-1 items-center gap-2 py-0.5 text-left">
           <span className="min-w-0 flex-1">
-            <span className="block truncate font-mono text-[13px]">{title}</span>
+            <span className="block font-mono text-[13px] break-all">{title}</span>
             {line ? <ChangeLine line={line} /> : <span className={`block truncate text-xs ${opts.warn ? "text-warn" : "text-muted"}`}>{detail}</span>}
           </span>
           {opts.open !== undefined ? (

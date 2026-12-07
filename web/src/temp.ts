@@ -166,13 +166,20 @@ const BLOCKED: Record<Blocked, string> = {
 
 export const blockedText = (b: Blocked): string => t(BLOCKED[b]);
 
-// A host on the user's own network or given by number, which a sandboxed command may reach once allowed: numbers,
-// IPv6 literals, single names and the names local networks and tailnets use.
+// A host on the user's own network or given by number, which a sandboxed command may reach once allowed: numbers (any
+// name whose last label URLs read as one, digits or 0x hex), IPv6 literals, single names and the names local networks
+// and tailnets use, with or without the final dot.
 export function innerHost(host: string): boolean {
-  const h = host.toLowerCase().replace(/^\[|\]$/g, "").replace(/:\d+$/, "");
-  if (/^[\d.]+$/.test(h) || h.includes(":")) return true;
+  const h = host.toLowerCase().replace(/^\[|\]$/g, "").replace(/:\d+$/, "").replace(/\.+$/, "");
+  if (h.includes(":") || /^(\d+|0x[\da-f]*)$/.test(h.slice(h.lastIndexOf(".") + 1))) return true;
   if (!h.includes(".")) return true;
   return /\.(local|lan|home|internal|intranet|corp|localdomain|home\.arpa|ts\.net)$/.test(h);
+}
+
+// A name a session made, as the phone shows it: each character that hides or reorders what is shown (controls, format
+// characters such as bidirectional overrides, line separators, invisible fillers) written out as ⟨U+XXXX⟩.
+export function shownName(name: string): string {
+  return name.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/gu, (c) => `⟨U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}⟩`);
 }
 
 // Opens the rule sheet of the temporary session on screen; a tool card there marks a call its rules blocked.
