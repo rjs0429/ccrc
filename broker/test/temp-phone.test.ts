@@ -116,6 +116,12 @@ test("the broker's refusals of a temporary session read in the phone's words", (
   setLang("ko");
 });
 
+test("not_found, which the broker also says of routes and entries, reads as not found rather than as a missing file", () => {
+  setLang("ko");
+  assert.equal(errorText("not_found"), "찾을 수 없습니다");
+  assert.equal(errorText("too_large"), "파일이 너무 큽니다");
+});
+
 test("a whole file's diff ends at its last line when both sides end with a newline", () => {
   const [h] = fileHunks("one\n", "two\n");
   assert.deepEqual(h.lines, ["-one", "+two"]);

@@ -689,6 +689,7 @@ export const g1: Record<string, string> = {
   "멈춘 임시 세션에서는 할 수 없습니다. 파일 꺼내기를 쓰세요": "Not available in a stopped temporary session. Use Take out files",
   "이미 지운 임시 세션입니다": "This temporary session was already erased",
   "파일이 없습니다": "File not found",
+  "찾을 수 없습니다": "Not found",
   "파일이 너무 큽니다": "The file is too large",
   "임시 세션 · {chip}": "Temporary session · {chip}",
 };

@@ -375,7 +375,7 @@ ERRORS.push(
   [/^not for a temporary session$/, k("임시 세션에서는 할 수 없습니다")],
   [/^not for a temporary session that is not running$/, k("멈춘 임시 세션에서는 할 수 없습니다. 파일 꺼내기를 쓰세요")],
   [/^not a temporary session$/, k("이미 지운 임시 세션입니다")],
-  [/^not_found$/, k("파일이 없습니다")],
+  [/^not_found$/, k("찾을 수 없습니다")],
   [/^too_large$/, k("파일이 너무 큽니다")],
   [/^not running in the foreground$/, k("이미 끝났거나 백그라운드에서 실행 중입니다")],
   [/^(?:Error: )?Background tasks are disabled in this session\.?$/, k("이 세션은 백그라운드 작업이 꺼져 있습니다")],
