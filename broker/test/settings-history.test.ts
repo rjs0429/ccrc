@@ -355,3 +355,36 @@ test("a removed passkey comes back only on the device that removed it", async ()
   assert.equal((await t.undo(ph, removed.id)).statusCode, 200);
   assert.deepEqual(t.passkeys.list().map((p) => p.id), [id]);
 });
+
+test("a torn last line keeps the next entry, a line of another shape is left out, and only the days kept are listed", () => {
+  const dir = tempDir();
+  const h = new SettingsHistory(path.join(dir, "h.jsonl"), path.join(dir, "seen.json"));
+  const now = Date.now();
+  h.add({ area: "claude", key: "model", before: "a", after: "b" }, now - 200 * 86_400_000);
+  const kept = h.add({ area: "claude", key: "model", before: "b", after: "c" }, now - 2000);
+  assert.deepEqual(h.entries().map((e) => e.id), [kept.id], "a change older than the days kept is not listed");
+  fs.appendFileSync(h.file, '{"id":"torn","at":1');
+  const next = h.add({ area: "claude", key: "theme", after: "dark" }, now - 1000);
+  fs.appendFileSync(h.file, JSON.stringify({ id: "odd", at: now, area: "claude", key: "permissions.allow", added: "Bash(ls)" }) + "\n");
+  assert.deepEqual(h.entries().map((e) => e.id), [kept.id, next.id]);
+});
+
+test("a list only reordered or with an item doubled is no change", () => {
+  const dir = tempDir();
+  const h = new SettingsHistory(path.join(dir, "h.jsonl"), path.join(dir, "seen.json"));
+  h.observe("claude", { "permissions.allow": ["Read", "Bash(ls)"] }, undefined, 1000);
+  assert.deepEqual(h.observe("claude", { "permissions.allow": ["Bash(ls)", "Read", "Read"] }, undefined, 2000), []);
+  const [made] = h.observe("claude", { "permissions.allow": ["Bash(ls)", "Read", "Write"] }, undefined, 3000);
+  assert.deepEqual([made.added, made.removed], [["Write"], []]);
+  assert.equal(h.entries(4000).length, 1);
+});
+
+test("two undos of one change at once: one takes it back, the other is refused", async () => {
+  const t = await setup();
+  const ph = await t.login();
+  const [e] = (await t.put(ph, { theme: "dark" })).json().entries as HistoryEntry[];
+  const both = await Promise.all([t.undo(ph, e.id), t.undo(ph, e.id)]);
+  assert.deepEqual(both.map((r) => r.statusCode).sort(), [200, 409]);
+  assert.equal(t.settings().theme, "my-own-theme");
+  assert.equal((await t.list(ph)).filter((x) => x.undoes === e.id).length, 1);
+});

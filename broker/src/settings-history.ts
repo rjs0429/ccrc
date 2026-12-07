@@ -49,6 +49,7 @@ const KEEP = 300;
 const MAX_LINES = 400;
 const MAX_BYTES = 256 * 1024;
 const KEEP_DAYS = 180;
+const DAY_MS = 86_400_000;
 const ENTRY_BYTES = 8 * 1024;
 
 export const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
@@ -88,9 +89,10 @@ export function undone(e: HistoryEntry, current: unknown): unknown {
   return out.length ? out : undefined;
 }
 
-// The settings changes made from the phone and found made on the laptop, one JSON line each, newest last. The file is
-// cut down to the newest KEEP entries within KEEP_DAYS once it passes MAX_LINES or MAX_BYTES. settings-seen.json holds
-// the values last seen of each area, which tell what the laptop changed since.
+// The settings changes made from the phone and found made on the laptop, one JSON line each, newest last. Only the
+// entries within KEEP_DAYS are listed, and the file is cut down to the newest KEEP of them once it passes MAX_LINES or
+// MAX_BYTES. A line torn or of another shape is skipped. settings-seen.json holds the values last seen of each area,
+// which tell what the laptop changed since.
 export class SettingsHistory {
   readonly file: string;
   readonly seenFile: string;
@@ -101,7 +103,7 @@ export class SettingsHistory {
     this.seenFile = seenFile;
   }
 
-  entries(): HistoryEntry[] {
+  private all(): HistoryEntry[] {
     let st: fs.Stats;
     try {
       st = fs.statSync(this.file);
@@ -114,11 +116,16 @@ export class SettingsHistory {
       if (!line.trim()) continue;
       try {
         const e = JSON.parse(line) as HistoryEntry;
-        if (typeof e.id === "string" && typeof e.at === "number" && HISTORY_AREAS.includes(e.area) && typeof e.key === "string") entries.push(e);
+        if (typeof e.id === "string" && typeof e.at === "number" && HISTORY_AREAS.includes(e.area) && typeof e.key === "string" && [e.added, e.removed].every((x) => x === undefined || isList(x))) entries.push(e);
       } catch {}
     }
     this.cache = { size: st.size, mtimeMs: st.mtimeMs, entries };
     return entries;
+  }
+
+  entries(now = Date.now()): HistoryEntry[] {
+    const since = now - KEEP_DAYS * DAY_MS;
+    return this.all().filter((e) => e.at >= since);
   }
 
   find(id: string): HistoryEntry | undefined {
@@ -132,18 +139,32 @@ export class SettingsHistory {
       entry = { ...rest, big: true };
     }
     ensureDir(path.dirname(this.file));
-    fs.appendFileSync(this.file, JSON.stringify(entry) + "\n", { mode: 0o600 });
+    fs.appendFileSync(this.file, (this.endsOpen() ? "\n" : "") + JSON.stringify(entry) + "\n", { mode: 0o600 });
     this.cache = undefined;
     const st = fs.statSync(this.file);
-    if (st.size > MAX_BYTES || this.entries().length > MAX_LINES) this.cut(now);
+    if (st.size > MAX_BYTES || this.all().length > MAX_LINES) this.cut(now);
     return entry;
   }
 
+  // Whether the file's last line was left without its end, so the next entry starts on a line of its own.
+  private endsOpen(): boolean {
+    let fd: number;
+    try {
+      fd = fs.openSync(this.file, "r");
+    } catch {
+      return false;
+    }
+    try {
+      const { size } = fs.fstatSync(fd);
+      const last = Buffer.alloc(1);
+      return size > 0 && fs.readSync(fd, last, 0, 1, size - 1) === 1 && last[0] !== 0x0a;
+    } finally {
+      fs.closeSync(fd);
+    }
+  }
+
   private cut(now: number): void {
-    const since = now - KEEP_DAYS * 86_400_000;
-    const kept = this.entries()
-      .filter((e) => e.at >= since)
-      .slice(-KEEP);
+    const kept = this.entries(now).slice(-KEEP);
     writeFileAtomic(this.file, kept.map((e) => JSON.stringify(e) + "\n").join(""));
     this.cache = undefined;
   }
@@ -158,18 +179,20 @@ export class SettingsHistory {
   }
 
   // Compares an area's values now with those last seen and keeps what the laptop changed meanwhile, dated `at` (when
-  // the file changed) when that falls between. The first look only notes the values.
+  // the file changed) when that falls between. A list that gained and lost nothing is no change. The first look only
+  // notes the values.
   observe(area: HistoryArea, values: Values, at?: number, now = Date.now()): HistoryEntry[] {
     const seen = this.readSeen();
     const last = seen[area];
     const made: HistoryEntry[] = [];
     if (last) {
-      const when = at !== undefined && at > last.at && at <= now ? at : now;
-      for (const key of new Set([...Object.keys(last.values), ...Object.keys(values)])) {
-        if (same(last.values[key], values[key])) continue;
-        made.push(this.add(changeEntry({ area, key, laptop: true }, last.values[key], values[key]), when));
+      const when = Math.round(at !== undefined && at > last.at && at <= now ? at : now);
+      const keys = [...new Set([...Object.keys(last.values), ...Object.keys(values)])].filter((key) => !same(last.values[key], values[key]));
+      for (const key of keys) {
+        const change = changeEntry({ area, key, laptop: true }, last.values[key], values[key]);
+        if (!(change.added?.length === 0 && change.removed?.length === 0)) made.push(this.add(change, when));
       }
-      if (!made.length) return made;
+      if (!keys.length) return made;
     }
     writeFileAtomic(this.seenFile, JSON.stringify({ ...seen, [area]: { at: now, values } }) + "\n");
     return made;
