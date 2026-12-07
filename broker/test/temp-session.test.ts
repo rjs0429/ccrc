@@ -21,7 +21,7 @@ fs.mkdirSync(path.join(home, "run"), { mode: 0o700 });
 fs.mkdirSync(path.join(home, "disk"), { mode: 0o700 });
 
 const { SessionManager } = await import("../src/sessions/manager.ts");
-const { TempSessions, tempRules, tempSettings, toolFolders } = await import("../src/sessions/temp-session.ts");
+const { TempSessions, startupFileIn, tempRules, tempSettings, thisMachineAddress, toolFolders } = await import("../src/sessions/temp-session.ts");
 const { applyLayer, copyOut, launchCommand, layerChanges, layerDiff, layerPatch, listFiles, probeLayers, safeRelative, whyFailed } = await import("../src/sessions/temp-layers.ts");
 const inside = (p: string, root: string) => p === root || p.startsWith(`${root}/`);
 const { transcriptPath, projectDirName } = await import("../src/sessions/history.ts");
@@ -41,6 +41,7 @@ fs.mkdirSync(path.join(proj, "sub"), { recursive: true });
 fs.mkdirSync(other, { recursive: true });
 const asIs = (p: string) => p;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const onPath = (name: string) => (process.env.PATH ?? "").split(":").map((d) => path.join(d, name)).find((p) => path.isAbsolute(p) && fs.existsSync(p));
 
 after(() => {
   for (const d of fs.readdirSync(path.join(home, "run", "temp"), { withFileTypes: true }).filter((e) => e.isDirectory())) fs.chmodSync(path.join(home, "run", "temp", d.name), 0o700);
@@ -160,6 +161,116 @@ test("commands get the broker's Node and the home folder's tool folders on its P
     if (inside(fs.realpathSync(process.execPath), home)) assert.equal(t.bin, path.dirname(fs.realpathSync(process.execPath)));
   } finally {
     process.env.PATH = savedPath;
+  }
+});
+
+test("a session's PATH and environment name no folder it writes, and PATH none by a relative path", () => {
+  const savedPath = process.env.PATH;
+  const tried = path.join(work, "tried");
+  fs.mkdirSync(path.join(tried, "bin"), { recursive: true });
+  fs.mkdirSync(path.join(tried, "lib"), { recursive: true });
+  const toTried = path.join(home, "to-tried");
+  fs.symlinkSync(path.join(tried, "bin"), toTried);
+  const temps = new TempSessions(() => "b");
+  const e = temps.make("7e7e7e7e-0000-4000-8000-000000000040", tempRules({ chip: "tryout", folders: [{ path: tried, mode: "tryout" }] }, asIs));
+  fs.mkdirSync(path.join(e.work, "bin"));
+  try {
+    process.env.PATH = [path.join(tried, "bin"), toTried, "", "node_modules/.bin", path.join(e.work, "bin"), path.join(home, "missing"), "/usr/bin"].join(":");
+    process.env.LD_LIBRARY_PATH = `/usr/lib:${path.join(tried, "lib")}`;
+    const l = temps.launch(e);
+    assert.deepEqual(l.env.PATH?.split(":").filter((d) => d !== e.tools.bin), [fs.realpathSync("/usr/bin")]);
+    assert.ok("LD_LIBRARY_PATH" in l.env && l.env.LD_LIBRARY_PATH === undefined);
+  } finally {
+    process.env.PATH = savedPath;
+    delete process.env.LD_LIBRARY_PATH;
+    temps.erase(e.id);
+  }
+});
+
+test("a session folder holding a chain too deep for a path to name goes when erased, and at start without stopping the others", { skip: process.platform !== "linux" }, () => {
+  const chain = (dir: string, depth: number) => {
+    let fd = fs.openSync(dir, "r");
+    for (let i = 0; i < depth; i++) {
+      fs.mkdirSync(`/proc/self/fd/${fd}/d`);
+      const next = fs.openSync(`/proc/self/fd/${fd}/d`, "r");
+      if (i % 500 === 499) fs.fchmodSync(fd, 0o500);
+      fs.closeSync(fd);
+      fd = next;
+    }
+    fs.closeSync(fd);
+  };
+  const temps = new TempSessions(() => "b");
+  const e = temps.make("7e7e7e7e-0000-4000-8000-000000000041", tempRules({ chip: "isolated", place: "disk" }, asIs));
+  chain(e.work, 2500);
+  temps.erase(e.id);
+  assert.ok(!fs.existsSync(e.root));
+  const kept = temps.make("7e7e7e7e-0000-4000-8000-000000000042", tempRules({ chip: "isolated", place: "disk" }, asIs));
+  const stale = path.join(path.dirname(kept.root), "7e7e7e7e-0000-4000-8000-000000000043");
+  fs.mkdirSync(stale, { mode: 0o700 });
+  chain(stale, 2500);
+  const later = new TempSessions(() => "b");
+  later.load(asIs);
+  assert.ok(!fs.existsSync(stale) && later.has(kept.id));
+  later.erase(kept.id);
+});
+
+test("a folder that a shell startup file lies in or is reached through is not tried out", () => {
+  const dots = path.join(work, "dots");
+  fs.mkdirSync(dots, { recursive: true });
+  fs.writeFileSync(path.join(dots, "bashrc"), "");
+  fs.writeFileSync(path.join(home, "plain-profile"), "");
+  fs.symlinkSync(path.join(home, "plain-profile"), path.join(dots, "to-plain"));
+  const temps = new TempSessions(() => "b");
+  const e = temps.make("7e7e7e7e-0000-4000-8000-000000000044", tempRules({ chip: "tryout", folders: [{ path: dots, mode: "tryout" }] }, asIs));
+  try {
+    assert.equal(startupFileIn(dots), undefined);
+    fs.symlinkSync(path.join(dots, "to-plain"), path.join(home, ".profile"));
+    assert.equal(startupFileIn(dots), path.join(home, ".profile"), "a link on the way leads through the folder");
+    fs.rmSync(path.join(home, ".profile"));
+    fs.symlinkSync(path.join(dots, "bashrc"), path.join(home, ".bashrc"));
+    assert.equal(startupFileIn(dots), path.join(home, ".bashrc"));
+    assert.throws(() => temps.launch(e), /shell startup file/);
+  } finally {
+    fs.rmSync(path.join(home, ".profile"), { force: true });
+    fs.rmSync(path.join(home, ".bashrc"), { force: true });
+    temps.erase(e.id);
+  }
+});
+
+test("the copies of instructions a session gets stay within one budget, however many files they import", () => {
+  const many = path.join(work, "many");
+  fs.mkdirSync(many, { recursive: true });
+  const lines: string[] = [];
+  for (let i = 0; i < 40; i++) {
+    fs.writeFileSync(path.join(many, `f${i}.md`), "x".repeat(200 * 1024));
+    lines.push(`@./f${i}.md`);
+  }
+  fs.writeFileSync(path.join(many, "CLAUDE.md"), lines.join("\n") + "\n");
+  const temps = new TempSessions(() => "b");
+  const e = temps.make("7e7e7e7e-0000-4000-8000-000000000045", tempRules({ chip: "memory", folders: [{ path: many, mode: "read" }] }, asIs));
+  try {
+    const size = fs.statSync(path.join(e.claude, "CLAUDE.md")).size;
+    assert.ok(size > 3 * 1024 * 1024 && size < 4.5 * 1024 * 1024, String(size));
+  } finally {
+    temps.erase(e.id);
+  }
+});
+
+test("the sandbox's ask for this machine by any address form is refused without asking, other hosts are put to the user", () => {
+  for (const host of ["127.0.0.2", "127.1", "0x7f.1", "2130706433", "0177.0.0.1", "[::1]", "::ffff:127.0.0.2", "[::ffff:7f00:2]", "0.0.0.0", "::", "169.254.169.254", "fe80::1"])
+    assert.ok(thisMachineAddress(host), host);
+  for (const host of ["example.com", "localhost", "192.0.2.10", "2001:db8::1", "", 7]) assert.ok(!thisMachineAddress(host), String(host));
+  const own = Object.values(os.networkInterfaces()).flatMap((l) => l ?? [])[0];
+  if (own) assert.ok(thisMachineAddress(own.address.replace(/%.*$/, "")));
+  const temps = new TempSessions(() => "b");
+  const e = temps.make("7e7e7e7e-0000-4000-8000-000000000046", tempRules({ chip: "isolated", place: "disk" }, asIs));
+  try {
+    const { refuse } = temps.launch(e);
+    assert.match(String(refuse("SandboxNetworkAccess", { host: "127.0.0.2" })), /does not reach this machine/);
+    assert.equal(refuse("SandboxNetworkAccess", { host: "example.com" }), undefined);
+    assert.equal(refuse("Bash", { command: "curl 127.0.0.2" }), undefined);
+  } finally {
+    temps.erase(e.id);
   }
 });
 
@@ -473,18 +584,40 @@ test("the launcher lays the layers on in a namespace of their own and starts in 
   const l = layerOf("ns");
   fs.mkdirSync(l.work);
   fs.writeFileSync(path.join(l.folder, "a.txt"), "orig\n");
-  assert.equal(launchCommand([l], l.folder, "true", []).command, "bwrap");
-  const script = "echo changed > a.txt && echo made > b.txt && cat a.txt && id -u && grep -E '^(CapEff|NoNewPrivs):' /proc/self/status | tr -s '\\t' ' ' && ls /proc | grep -c '^[0-9]' && (umount . 2>/dev/null || echo kept)";
+  assert.equal(launchCommand([l], l.folder, "true", []).command, fs.realpathSync(String(onPath("bwrap"))));
+  const script = "echo changed > a.txt && echo made > b.txt && cat a.txt && id -u && grep -E '^(CapEff|NoNewPrivs):' /proc/self/status | tr -s '\\t' ' ' && ls /proc | grep -c '^[0-9]' && (umount . 2>/dev/null || echo kept) && readlink /proc/self/ns/ipc";
   const run = launchCommand([l], l.folder, "sh", ["-c", script]);
   const { spawnSync } = await import("node:child_process");
   const r = spawnSync(run.command, run.args, { cwd: "/", encoding: "utf8" });
   assert.equal(r.status, 0, r.stderr);
-  const [changed, uid, capEff, nnp, procs, kept] = r.stdout.trim().split("\n");
+  const [changed, uid, capEff, nnp, procs, kept, ipc] = r.stdout.trim().split("\n");
   assert.deepEqual([changed, uid, capEff, nnp, kept], ["changed", String(os.userInfo().uid), "CapEff: 0000000000000000", "NoNewPrivs: 1", "kept"], "the user's own ids, no capability left, and the layer stays on");
   assert.ok(Number(procs) < 8, `only the session's own processes are seen: ${procs}`);
+  assert.notEqual(ipc, fs.readlinkSync("/proc/self/ns/ipc"), "System V IPC of its own");
   assert.equal(fs.readFileSync(path.join(l.folder, "a.txt"), "utf8"), "orig\n", "the original stays");
   assert.ok(!fs.existsSync(path.join(l.folder, "b.txt")));
   assert.equal(fs.readFileSync(path.join(l.upper, "b.txt"), "utf8"), "made\n");
+});
+
+test("the launcher takes its programs, the command and a file it runs from outside the tried-out folders", { skip: !["bwrap", "sh", "mount", "unshare"].every(onPath) }, () => {
+  const l = layerOf("progs");
+  const bin = path.join(l.folder, "bin");
+  fs.mkdirSync(bin);
+  for (const n of ["bwrap", "sh", "mount", "unshare"]) fs.writeFileSync(path.join(bin, n), "#!/bin/sh\n", { mode: 0o755 });
+  fs.writeFileSync(path.join(l.folder, "cli.js"), "");
+  const savedPath = process.env.PATH;
+  try {
+    process.env.PATH = `${bin}:${savedPath}`;
+    const run = launchCommand([l], l.folder, "true", []);
+    assert.ok(![run.command, ...run.args].some((a) => a.startsWith(`${bin}/`)), "no program of the tried-out folder");
+    assert.throws(() => launchCommand([l], l.folder, path.join(bin, "sh"), []), /is in a tried-out folder/);
+    assert.throws(() => launchCommand([l], l.folder, process.execPath, [path.join(l.folder, "cli.js")]), /is in a tried-out folder/);
+    assert.doesNotThrow(() => launchCommand([l], l.folder, process.execPath, ["--add-dir", l.folder]));
+    process.env.PATH = bin;
+    assert.throws(() => launchCommand([l], l.folder, "true", []), /bwrap is not installed/);
+  } finally {
+    process.env.PATH = savedPath;
+  }
 });
 
 test("a failed test run says why by a code the phone words", () => {

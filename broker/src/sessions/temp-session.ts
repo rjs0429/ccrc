@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 import fs from "node:fs";
+import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import type { McpServerConfig, Settings } from "@anthropic-ai/claude-agent-sdk";
@@ -20,6 +21,7 @@ const MiB = 1024 ** 2;
 const LIMIT = { memory: 1 * GiB, disk: 20 * GiB, least: 64 * MiB };
 const COPY_FILE_MAX = 256 * 1024;
 const MEMORY_COPY_MAX = 4 * MiB;
+const INSTRUCTIONS_COPY_MAX = 4 * MiB;
 const AVAILABILITY_MS = 60_000;
 const GIT_LIST_MS = 10_000;
 const POLICY = "policy.json";
@@ -60,10 +62,14 @@ const overlap = (a: string, b: string): boolean => inside(a, b) || inside(b, a);
 const unique = (list: string[]): string[] => [...new Set(list)];
 
 function realOrSelf(p: string): string {
+  return realOrNone(p) ?? p;
+}
+
+function realOrNone(p: string): string | undefined {
   try {
     return fs.realpathSync(p);
   } catch {
-    return p;
+    return undefined;
   }
 }
 
@@ -247,6 +253,33 @@ export function localHosts(): string[] {
   return unique(hosts.filter(Boolean));
 }
 
+const LOCAL_RANGES = new net.BlockList();
+for (const [address, prefix] of [["127.0.0.0", 8], ["0.0.0.0", 8], ["169.254.0.0", 16]] as const) LOCAL_RANGES.addSubnet(address, prefix, "ipv4");
+LOCAL_RANGES.addAddress("::1", "ipv6");
+LOCAL_RANGES.addAddress("::", "ipv6");
+LOCAL_RANGES.addSubnet("fe80::", 10, "ipv6");
+
+const hostOf = (host: string): string | undefined => {
+  try {
+    return new URL(`http://${host.includes(":") && !host.startsWith("[") ? `[${host}]` : host}/`).hostname.replace(/^\[|\]$/g, "");
+  } catch {
+    return undefined;
+  }
+};
+
+// Whether a host the sandbox's proxy asks for is this machine by address, in any form a URL takes (other bases, IPv4 in
+// IPv6): loopback, unspecified, link-local or one of its own. The proxy's own list matches addresses as written.
+export function thisMachineAddress(host: unknown): boolean {
+  const name = typeof host === "string" && host ? hostOf(host) : undefined;
+  if (!name) return false;
+  const mapped = name.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/i);
+  const address = mapped ? [mapped[1], mapped[2]].flatMap((h) => [parseInt(h, 16) >> 8, parseInt(h, 16) & 255]).join(".") : name;
+  const kind = net.isIP(address);
+  if (!kind) return false;
+  if (LOCAL_RANGES.check(address, kind === 4 ? "ipv4" : "ipv6")) return true;
+  return Object.values(os.networkInterfaces()).some((list) => (list ?? []).some((a) => hostOf(a.address.replace(/%.*$/, "")) === address));
+}
+
 // The places every program of the user shares, which a session's commands do not see: the runtime folder, the
 // temporary folders, and the roots temporary sessions live under.
 export function sharedPlaces(): string[] {
@@ -325,18 +358,22 @@ function readSmall(file: string, scope: CopyScope): string | undefined {
 
 const shown = (p: string): string => (inside(p, paths.home) ? `~${p.slice(paths.home.length)}` : p);
 
-// An instruction file with what it imports with @path, one level deep, each part under a line naming where it came from.
-function instructionCopy(file: string, own: CopyScope, imports: CopyScope): string | undefined {
+// An instruction file with what it imports with @path, one level deep, each part under a line naming where it came from,
+// as far as the budget the session's copies share goes.
+function instructionCopy(file: string, own: CopyScope, imports: CopyScope, budget: { left: number }): string | undefined {
   const text = readSmall(file, own);
-  if (text === undefined) return undefined;
+  if (text === undefined || text.length > budget.left) return undefined;
+  budget.left -= text.length;
   const parts = [`# Copied from ${shown(file)}\n\n${text.trim()}\n`];
   const seen = new Set<string>([file]);
   for (const m of text.matchAll(/(?:^|\s)@((?:~\/|\/|\.{1,2}\/)[^\s`)]+)/g)) {
     const p = path.resolve(path.dirname(file), m[1].replace(/^~(?=\/)/, paths.home));
-    if (seen.has(p)) continue;
+    if (seen.has(p) || budget.left <= 0) continue;
     seen.add(p);
     const got = readSmall(p, imports);
-    if (got !== undefined) parts.push(`# Imported by it from ${shown(p)}\n\n${got.trim()}\n`);
+    if (got === undefined || got.length > budget.left) continue;
+    budget.left -= got.length;
+    parts.push(`# Imported by it from ${shown(p)}\n\n${got.trim()}\n`);
   }
   return parts.join("\n");
 }
@@ -447,6 +484,44 @@ function ownBase(base: string): string {
 }
 
 const onPath = (name: string): boolean => (process.env.PATH ?? "").split(":").some((d) => d && fs.existsSync(path.join(d, name)));
+
+// The files a login shell reads, which Claude Code's snapshot of the shell runs outside the command sandbox each time it
+// starts.
+function shellStartupFiles(): string[] {
+  const own = [".profile", ".bash_profile", ".bash_login", ".bashrc", ".bash_logout", ".zshenv", ".zprofile", ".zshrc", ".zlogin", ".zlogout"];
+  let profiles: string[] = [];
+  try {
+    profiles = fs.readdirSync("/etc/profile.d").map((n) => path.join("/etc/profile.d", n));
+  } catch {}
+  return [
+    ...unique([paths.home, process.env.ZDOTDIR ?? paths.home]).flatMap((d) => own.map((n) => path.join(d, n))),
+    ...["/etc/profile", "/etc/profile.d", "/etc/bash.bashrc", "/etc/zsh", "/etc/zshenv", "/etc/zprofile", "/etc/zshrc", "/etc/zlogin"],
+    ...profiles,
+  ];
+}
+
+// Every place the way to `p` passes: its folders and itself, and where each link on the way leads.
+function wayTo(p: string, links = 0): string[] {
+  const parts = path.resolve(p).split("/").filter(Boolean);
+  const way: string[] = [];
+  let at = "/";
+  for (const [i, part] of parts.entries()) {
+    const next = path.join(at, part);
+    way.push(next);
+    try {
+      if (links < 40 && fs.lstatSync(next).isSymbolicLink()) return [...way, ...wayTo(path.join(path.resolve(at, fs.readlinkSync(next)), ...parts.slice(i + 1)), links + 1)];
+    } catch {
+      break;
+    }
+    at = next;
+  }
+  return way;
+}
+
+// A shell startup file that lies in `folder` or is reached through it.
+export function startupFileIn(folder: string): string | undefined {
+  return shellStartupFiles().find((f) => wayTo(f).some((p) => inside(p, folder)));
+}
 
 // The temporary sessions of this broker, running or not, by id. A session's whole life is its folder: work/ where Claude
 // Code starts, claude/ its CLAUDE_CONFIG_DIR, tmp/ its TMPDIR, layers/ for tried-out folders and policy.json with the
@@ -561,8 +636,9 @@ export class TempSessions {
       refuse: (p) => named(p) || !p.endsWith(".md") || CLAUDE_RECORDS.some((r) => inside(p, path.join(claude, r))) || (signInReal !== claude && inside(p, signInReal)),
     };
     const out: string[] = [];
+    const instructions = { left: INSTRUCTIONS_COPY_MAX };
     if (e.rules.chip !== "tryout") {
-      const text = instructionCopy(path.join(claude, "CLAUDE.md"), { roots: [claude], refuse: named }, global);
+      const text = instructionCopy(path.join(claude, "CLAUDE.md"), { roots: [claude], refuse: named }, global, instructions);
       if (text !== undefined) out.push(text);
     }
     const inFolders: CopyScope = { roots: e.rules.folders.map((f) => f.path), refuse: (p) => named(p) || kept.some((k) => inside(p, k)) };
@@ -571,7 +647,7 @@ export class TempSessions {
       for (const i of folderInstructions(f.path)) {
         if (seen.has(i.file)) continue;
         seen.add(i.file);
-        const text = instructionCopy(i.file, { roots: [i.dir], refuse: (p) => named(p) || kept.some((k) => inside(p, k)) }, inFolders);
+        const text = instructionCopy(i.file, { roots: [i.dir], refuse: (p) => named(p) || kept.some((k) => inside(p, k)) }, inFolders, instructions);
         if (text !== undefined) out.push(text);
       }
     const budget = { left: MEMORY_COPY_MAX };
@@ -584,25 +660,29 @@ export class TempSessions {
   }
 
   // What Claude Code starts with: where, its environment, and the options that keep it in.
-  launch(e: TempEntry): { cwd: string; env: Record<string, string>; settings: Settings; dirs: string[]; mcpServers: Record<string, McpServerConfig>; wrap?: (command: string, args: string[]) => { command: string; args: string[] } } {
+  launch(e: TempEntry): { cwd: string; env: Record<string, string | undefined>; settings: Settings; dirs: string[]; mcpServers: Record<string, McpServerConfig>; wrap?: (command: string, args: string[]) => { command: string; args: string[] }; refuse: (toolName: string, input: Record<string, unknown>) => string | undefined } {
+    if (e.layers.some((l) => startupFileIn(l.folder))) bad("folder holds a shell startup file, which Claude Code runs outside the sandbox");
     const signIn = claudeSignInDir();
     fs.mkdirSync(e.tmp, { recursive: true, mode: 0o700 });
     const ignore = path.join(e.tmp, "git-ignore");
     fs.writeFileSync(ignore, SANDBOX_STANDINS.map((n) => `/${n}`).join("\n") + "\n", { mode: 0o600 });
     const git = Number(process.env.GIT_CONFIG_COUNT) || 0;
-    // The sandbox shows a folder read only at its real path, so a PATH entry that reaches one through a link goes by
-    // the real path.
-    const bound = [...e.rules.folders.map((f) => f.path), ...e.tools.dirs];
-    const search = unique([
-      ...(e.tools.bin ? [e.tools.bin] : []),
-      ...(process.env.PATH ?? "").split(":").map((d) => {
-        const real = d ? realOrSelf(d) : d;
-        return bound.some((b) => inside(real, b)) ? real : d;
+    // Claude Code runs programs outside the command sandbox by PATH, and sees a tried-out folder with the session's
+    // files in it. So PATH lists existing folders by their real paths, as the sandbox shows them, outside the tried-out
+    // and temporary folders, and no other variable names a place in those.
+    const writable = [...e.layers.map((l) => l.folder), tempPaths.memory, tempPaths.disk].map(realOrSelf);
+    const reaches = (p: string) => writable.some((w) => inside(p, w));
+    const search = unique(
+      [...(e.tools.bin ? [e.tools.bin] : []), ...(process.env.PATH ?? "").split(":")].flatMap((d) => {
+        const real = path.isAbsolute(d) ? realOrNone(d) : undefined;
+        return real && !reaches(real) ? [real] : [];
       }),
-    ]).join(":");
+    ).join(":");
+    const naming = Object.keys(process.env).filter((k) => k !== "PATH" && (process.env[k] ?? "").split(":").some((p) => path.isAbsolute(p) && (reaches(path.resolve(p)) || reaches(realOrSelf(p)))));
     return {
       cwd: e.cwd,
       env: {
+        ...Object.fromEntries(naming.map((k) => [k, undefined])),
         CLAUDE_CONFIG_DIR: e.claude,
         CLAUDE_SECURESTORAGE_CONFIG_DIR: signIn.value,
         TMPDIR: e.tmp,
@@ -611,12 +691,13 @@ export class TempSessions {
         GIT_CONFIG_COUNT: String(git + 1),
         [`GIT_CONFIG_KEY_${git}`]: "core.excludesFile",
         [`GIT_CONFIG_VALUE_${git}`]: ignore,
-        ...(search ? { PATH: search } : {}),
+        PATH: search || undefined,
       },
       settings: tempSettings(e.rules, { signIn: signIn.dir, own: [e.work, e.tmp], tools: e.tools.dirs, hide: sharedPlaces(), hosts: localHosts() }),
       dirs: e.dirs,
       mcpServers: e.rules.mcp ? userMcpServers() : {},
       ...(e.layers.length ? { wrap: (command: string, args: string[]) => launchCommand(e.layers, e.cwd, command, args) } : {}),
+      refuse: (toolName: string, input: Record<string, unknown>) => (toolName === "SandboxNetworkAccess" && thisMachineAddress(input.host) ? "a temporary session does not reach this machine" : undefined),
     };
   }
 
@@ -641,8 +722,8 @@ export class TempSessions {
   }
 
   // At start: folders left from an earlier boot go, and this boot's come back as sessions without a process. Only a base
-  // folder that is this user's alone is looked in, and only a session folder laid out as make() lays it out, with rules
-  // tempRules would settle (folderOf as when the session was made), comes back; anything else in it is removed.
+  // folder of this user's alone is looked in, and only a folder laid out and ruled as make() makes it comes back (folderOf
+  // as when it was made); anything else is removed, and one that cannot be does not stop the others.
   load(folderOf: (p: string) => string): void {
     const now = this.boot();
     for (const base of new Set([tempPaths.memory, tempPaths.disk])) {
@@ -657,7 +738,9 @@ export class TempSessions {
         const root = path.join(base, name);
         const e = this.loadOne(name, root, now, folderOf);
         if (!e) {
-          if (!name.startsWith(".probe-")) removeTree(root);
+          try {
+            if (!name.startsWith(".probe-")) removeTree(root);
+          } catch {}
           continue;
         }
         this.entries.set(name, e);

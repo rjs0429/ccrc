@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -26,8 +26,8 @@ const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = fs.constants;
 const O_DIRECTORY = fs.constants.O_DIRECTORY ?? 0;
 
 // The launcher's outer namespace, made by bwrap, which may make user namespaces where AppArmor keeps other programs
-// from it. It sees the whole machine, has its own processes and keeps only what laying overlay (CAP_SYS_ADMIN,
-// CAP_DAC_OVERRIDE) and mapping the user back in a namespace below (CAP_SETFCAP) take.
+// from it. It sees the whole machine, has its own processes and System V IPC, and keeps only what laying overlay
+// (CAP_SYS_ADMIN, CAP_DAC_OVERRIDE) and mapping the user back in a namespace below (CAP_SETFCAP) take.
 const OUTER = [
   "--unshare-user",
   "--uid",
@@ -41,6 +41,7 @@ const OUTER = [
   "--cap-add",
   "CAP_SETFCAP",
   "--unshare-pid",
+  "--unshare-ipc",
   "--die-with-parent",
   "--dev-bind",
   "/",
@@ -53,13 +54,14 @@ const OUTER = [
 
 // Run in the outer namespace: lays each layer over its folder, enters the folder again so the process stands on the
 // layer, and goes back to the user's own ids in a namespace below, where no capability is left, before starting the
-// command. Arguments: count, then folder upper work for each, then the folder to start in, uid, gid, command.
+// command. Arguments: mount and unshare by path, count, then folder upper work for each, then the folder to start in,
+// uid, gid, command.
 const SCRIPT = [
   "set -e",
-  "n=$1; shift",
-  'while [ "$n" -gt 0 ]; do mount -t overlay overlay -o "lowerdir=$1,upperdir=$2,workdir=$3,userxattr" "$1"; shift 3; n=$((n - 1)); done',
+  "mount=$1; unshare=$2; n=$3; shift 3",
+  'while [ "$n" -gt 0 ]; do "$mount" -t overlay overlay -o "lowerdir=$1,upperdir=$2,workdir=$3,userxattr" "$1"; shift 3; n=$((n - 1)); done',
   'cd "$1"; uid=$2; gid=$3; shift 3',
-  'exec unshare --user --map-user="$uid" --map-group="$gid" "$@"',
+  'exec "$unshare" --user --map-user="$uid" --map-group="$gid" "$@"',
 ].join("\n");
 
 // A sandbox like the one Claude Code runs commands in: bwrap with namespaces of its own.
@@ -68,13 +70,38 @@ export const SANDBOX_PROBE = ["--ro-bind", "/", "/", "--unshare-user", "--unshar
 // A folder that overlay options cannot name, as they split at these characters.
 export const unlayerable = (folder: string): boolean => /[,:\\\n]/.test(folder);
 
-// The command line that starts `command` with the layers laid over their folders, in `cwd`. Only that process and its
-// children see the layers; the folders stay as they are for everything else.
+const realOr = (p: string): string => {
+  try {
+    return fs.realpathSync(p);
+  } catch {
+    return path.resolve(p);
+  }
+};
+
+function program(name: string, folders: string[]): string {
+  for (const dir of (process.env.PATH ?? "").split(":")) {
+    if (!path.isAbsolute(dir)) continue;
+    try {
+      const p = fs.realpathSync(path.join(dir, name));
+      fs.accessSync(p, fs.constants.X_OK);
+      if (fs.statSync(p).isFile() && !folders.some((f) => within(p, f))) return p;
+    } catch {}
+  }
+  throw Error(`${name} is not installed`);
+}
+
+// The command line that starts `command` with the layers laid over their folders, in `cwd`; only that process and its
+// children see them. A tried-out folder there holds the session's files, so the launcher's programs, the command and a
+// file it is given to run come from outside the tried-out folders.
 export function launchCommand(layers: Layer[], cwd: string, command: string, args: string[]): { command: string; args: string[] } {
   const { uid, gid } = os.userInfo();
+  const folders = layers.map((l) => l.folder);
+  const [bwrap, sh, mount, unshare] = ["bwrap", "sh", "mount", "unshare"].map((n) => program(n, folders));
+  for (const p of [command, ...args].filter((a) => path.isAbsolute(a) && (a === command || fs.statSync(a, { throwIfNoEntry: false })?.isFile())))
+    if (folders.some((f) => within(path.resolve(p), f) || within(realOr(p), f))) throw Error(`${p} is in a tried-out folder`);
   return {
-    command: "bwrap",
-    args: [...OUTER, "--", "sh", "-c", SCRIPT, "sh", String(layers.length), ...layers.flatMap((l) => [l.folder, l.upper, l.work]), cwd, String(uid), String(gid), command, ...args],
+    command: bwrap,
+    args: [...OUTER, "--", sh, "-c", SCRIPT, "sh", mount, unshare, String(layers.length), ...layers.flatMap((l) => [l.folder, l.upper, l.work]), cwd, String(uid), String(gid), command, ...args],
   };
 }
 
@@ -132,26 +159,23 @@ export async function probeLayers(base: string): Promise<{ ok: boolean; code?: T
     const r = await runQuiet(run.command, run.args, PROBE_MS);
     return r.ok ? { ok: true } : { ok: false, ...whyFailed(r) };
   } catch (e) {
-    return { ok: false, code: "failed", why: e instanceof Error ? e.message : String(e) };
+    const why = e instanceof Error ? e.message : String(e);
+    return { ok: false, code: why.endsWith(" is not installed") ? "missing" : "failed", why };
   } finally {
     if (dir) removeTree(dir);
   }
 }
 
-// Removes a folder tree, opening up the folders overlay leaves without permissions first.
+// Removes a folder tree. What is left, such as folders overlay leaves without permissions or a tree too deep for a path
+// to name, chmod and rm open up and remove in child processes, which walk it one folder at a time.
 export function removeTree(dir: string): void {
   try {
     fs.rmSync(dir, { recursive: true, force: true });
     return;
   } catch {}
-  const open = (d: string): void => {
-    try {
-      fs.chmodSync(d, 0o700);
-      for (const e of fs.readdirSync(d, { withFileTypes: true })) if (e.isDirectory()) open(path.join(d, e.name));
-    } catch {}
-  };
-  open(dir);
-  fs.rmSync(dir, { recursive: true, force: true });
+  if (fs.lstatSync(dir, { throwIfNoEntry: false })?.isDirectory()) spawnSync("chmod", ["-R", "u+rwx", "--", dir], { stdio: "ignore" });
+  spawnSync("rm", ["-rf", "--", dir], { stdio: "ignore" });
+  if (fs.lstatSync(dir, { throwIfNoEntry: false })) throw Error(`${dir} could not be removed`);
 }
 
 // A path relative to a folder that names something in it: no climbing out, nothing absolute, nothing of git's own.
@@ -166,18 +190,19 @@ const within = (p: string, root: string): boolean => p === root || p.startsWith(
 
 const code = (e: unknown): string => (e as NodeJS.ErrnoException | undefined)?.code ?? (e instanceof Error ? e.message : "");
 
-// Opens the folders of `rel` under the real folder `root` one part at a time, never through a link: on Linux each from
-// the descriptor of the one before it, so nothing put in a folder's place meanwhile is followed. Gives the descriptor
-// path of the last folder and the last part's name; done closes the folder.
-function folderUnder(root: string, rel: string): { at: string; name: string; done: () => void } {
+// Opens the folders of `rel` under the real folder `root` one part at a time, never through a link, making those
+// missing when `make`: on Linux each from the descriptor of the one before it, so nothing put in a folder's place
+// meanwhile is followed. Gives the descriptor path of the last folder and the last part's name; done closes the folder.
+function folderUnder(root: string, rel: string, make = false): { at: string; name: string; done: () => void } {
   const segs = rel.split("/");
   const name = segs.pop()!;
   if (!LINUX) {
     let at = root;
     for (const s of segs) {
       at = path.join(at, s);
-      const st = fs.lstatSync(at);
-      if (!st.isDirectory()) throw Error(st.isSymbolicLink() ? "link" : "invalid");
+      const st = fs.lstatSync(at, { throwIfNoEntry: !make });
+      if (!st) fs.mkdirSync(at, { mode: 0o755 });
+      else if (!st.isDirectory()) throw Error(st.isSymbolicLink() ? "link" : "invalid");
     }
     return { at, name, done: () => {} };
   }
@@ -186,6 +211,7 @@ function folderUnder(root: string, rel: string): { at: string; name: string; don
     const at = `/proc/self/fd/${dir}/${s}`;
     let next: number;
     try {
+      if (make && !fs.lstatSync(at, { throwIfNoEntry: false })) fs.mkdirSync(at, { mode: 0o755 });
       next = fs.openSync(at, O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
     } catch (e) {
       const why = fs.lstatSync(at, { throwIfNoEntry: false })?.isSymbolicLink() ? "link" : failure(e);
@@ -423,20 +449,6 @@ export function layerDiff(layer: Layer, rel: string, since: Since): TempDiff {
   };
 }
 
-// Makes the folders of `rel` under `root`, refusing a link or a file on the way, and gives the folder the file goes in.
-function folderFor(root: string, rel: string, make = true): string {
-  let at = fs.realpathSync(root);
-  for (const seg of rel.split("/").slice(0, -1)) {
-    const next = path.join(at, seg);
-    const st = fs.lstatSync(next, { throwIfNoEntry: false });
-    if (!st && !make) throw Error("not_found");
-    if (!st) fs.mkdirSync(next, { mode: 0o755 });
-    else if (!st.isDirectory()) throw Error(st.isSymbolicLink() ? "link" : "invalid");
-    at = next;
-  }
-  return at;
-}
-
 // Writes a file in place of `target` through a new file beside it, so a reader sees the old file or the new one whole.
 function writeBeside(target: string, data: Buffer, mode: number): void {
   const temp = path.join(path.dirname(target), `.${path.basename(target)}.ccrc-${randomBytes(4).toString("hex")}`);
@@ -468,19 +480,22 @@ export function applyLayer(layer: Layer, rels: string[], since: Since, force: bo
       if (up.isSymbolicLink()) throw Error("link");
       if (!whiteout(up) && !up.isFile()) throw Error("invalid");
       const data = whiteout(up) ? undefined : readUnder(upper, rel);
-      const dir = folderFor(layer.folder, rel, !whiteout(up));
-      if (!within(dir, fs.realpathSync(layer.folder))) throw Error("invalid");
-      const target = path.join(dir, path.basename(rel));
-      const low = fs.lstatSync(target, { throwIfNoEntry: false });
-      if (low?.isSymbolicLink()) throw Error("link");
-      if (low && !low.isFile()) throw Error("invalid");
-      if (low && low.mtimeMs > since(rel) && !force) throw Error("original_changed");
-      if (!data) {
-        if (low) fs.unlinkSync(target);
-        applied(rel, Date.now());
-      } else {
-        writeBeside(target, data, up.mode);
-        applied(rel, fs.lstatSync(target).mtimeMs);
+      const f = folderUnder(fs.realpathSync(layer.folder), rel, Boolean(data));
+      try {
+        const target = path.join(f.at, f.name);
+        const low = fs.lstatSync(target, { throwIfNoEntry: false });
+        if (low?.isSymbolicLink()) throw Error("link");
+        if (low && !low.isFile()) throw Error("invalid");
+        if (low && low.mtimeMs > since(rel) && !force) throw Error("original_changed");
+        if (!data) {
+          if (low) fs.unlinkSync(target);
+          applied(rel, Date.now());
+        } else {
+          writeBeside(target, data, up.mode);
+          applied(rel, fs.lstatSync(target).mtimeMs);
+        }
+      } finally {
+        f.done();
       }
       done.push(rel);
     } catch (e) {
@@ -554,12 +569,16 @@ export function copyOut(from: string, rels: string[], to: string, overwrite: boo
       if (st.isSymbolicLink()) throw Error("link");
       if (!st.isFile()) throw Error("invalid");
       const data = readUnder(root, rel);
-      const dir = folderFor(to, rel);
-      const target = path.join(dir, path.basename(rel));
-      const there = fs.lstatSync(target, { throwIfNoEntry: false });
-      if (there?.isSymbolicLink()) throw Error("link");
-      if (there && (!there.isFile() || !overwrite)) throw Error(there.isFile() ? "exists" : "invalid");
-      writeBeside(target, data, st.mode);
+      const f = folderUnder(fs.realpathSync(to), rel, true);
+      try {
+        const target = path.join(f.at, f.name);
+        const there = fs.lstatSync(target, { throwIfNoEntry: false });
+        if (there?.isSymbolicLink()) throw Error("link");
+        if (there && (!there.isFile() || !overwrite)) throw Error(there.isFile() ? "exists" : "invalid");
+        writeBeside(target, data, st.mode);
+      } finally {
+        f.done();
+      }
       done.push(rel);
     } catch (e) {
       const why = code(e) === "exists" ? "exists" : failure(e);

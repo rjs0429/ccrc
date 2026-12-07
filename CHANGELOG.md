@@ -53,7 +53,8 @@ your version and the new one, and the lines under "Breaking" separately.
   with its folder when ended or at the next boot. Its commands get the broker's Node.js and your home folder's tool
   folders on `PATH`, read only. "Memory read only" gives it folders to read and copies of your instructions and the
   folders' memory; "Try out" lays a layer of its own over a folder at the same path, so it can change and build it
-  while the folder stays as it is, and once the session stops the changes are listed with diffs to apply file by file
+  while the folder stays as it is (Claude Code runs no program from it: its folders are left off `PATH`, and a folder
+  holding a startup file of your shell is not tried out), and once the session stops the changes are listed with diffs to apply file by file
   or take as a patch. Notifications of a temporary session say only "Temporary session" and what kind they are, the
   audit log keeps only its start, end and copy-outs, and its attachments leave the uploads folder once sent. It needs
   bubblewrap, allowed to make user namespaces, and socat (the new `sandbox` step of `ccrc setup` checks them and says

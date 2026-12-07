@@ -38,7 +38,8 @@ The recent passkey guards only the phone's settings API: with the same login, a 
 Temporary sessions are in scope too: a temporary session reading or writing outside its working folders, the folders
 given to it and the tool folders it reads, its commands reading the runtime folder, `/tmp` or another session's folders
 or reaching this machine's own services, reading a blocked file, your sign-in or your Claude Code folder (also through
-the copies of instructions it gets), changing a tried-out folder other than through an apply you made, an apply,
+the copies of instructions it gets), changing a tried-out folder other than through an apply you made, something the
+session wrote running outside Claude Code's sandbox, an apply,
 copy-out, diff or patch reading or writing outside the folder it names or through a link, the broker taking up at start
 a session folder it did not make, or what it leaves on the machine beyond what is listed below. What stays and what it
 does not prevent (also in the README):
@@ -52,13 +53,17 @@ does not prevent (also in the README):
 - Memory (tmpfs) can go to swap when RAM runs short. The space a session may use is measured every 15 seconds, so a
   session can fill the memory place (shared with the desktop) between two measures; its turn then stops.
 - With the internet allowed, commands can send things out, and each host asked for is put to you, other machines of
-  your network included; only this machine is never reached.
+  your network included; only this machine is never reached, and an ask for it by address is refused without you.
 - What you paste or attach goes into the conversation. Attachments leave ccrc's uploads folder once sent.
 - Blocks go by name: another copy of a blocked file (a backup, a file of another name, git's history of a folder whose
   git does not keep the file now) is not blocked.
 - Commands see your `~/.gitconfig` (name and email), which Claude Code's sandbox shows for git, and, read only, the
   broker's Node.js and the folders of your `PATH` in your home folder.
 - With MCP on, your MCP servers run outside the sandbox, and what their tools do is not held to the session's rules.
+- Claude Code runs your shell's startup files outside the sandbox each time it starts: what they in turn read or run
+  from a tried-out folder (such as `~/.cargo/env` while `~/.cargo` is tried out) runs as the session left it.
+- Commands share System V shared memory and message queues with your other programs, unless the session tries out a
+  folder, and can use the kernel keys the broker's session keyring holds or links (your user keyring under systemd).
 
 Claude Code's own sandbox and read and write rules, which temporary sessions rely on, are Anthropic's: a way around them
 that ccrc does not cause goes to Anthropic.
