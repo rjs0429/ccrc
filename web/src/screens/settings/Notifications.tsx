@@ -97,6 +97,9 @@ export function NotificationsSection({ round = 0 }: { round?: number }) {
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const saves = useRef(0);
+  // The device as last shown or asked for, which a row's undo changes from whenever it is tapped.
+  const latest = useRef(device);
+  latest.current = device;
   const lines = useLines("push:");
 
   const fail = (e: unknown) => {
@@ -171,13 +174,15 @@ export function NotificationsSection({ round = 0 }: { round?: number }) {
     // Shown at once; only the answer to the latest change is applied, since answers can arrive out of order. The changed
     // row shows it, with an undo that is a change of its own; a failure turns the row red.
     const update = (patch: Partial<PushPrefs>) => {
-      const before = device;
+      const before = latest.current;
+      if (!before?.status.prefs) return;
       const seq = ++saves.current;
       const [key] = Object.keys(patch) as (keyof PushPrefs)[];
-      const was = prefs[key];
-      setDevice({ ...device, status: { ...device.status, prefs: { ...prefs, ...patch } } });
+      const was = before.status.prefs[key];
+      latest.current = { ...before, status: { ...before.status, prefs: { ...before.status.prefs, ...patch } } };
+      setDevice(latest.current);
       setLine(`push:${key}`, { state: "busy", before: was, after: patch[key] });
-      savePrefs(device, patch).then(
+      savePrefs(before, patch).then(
         (saved) => {
           setLine(`push:${key}`, { state: "done", before: was, after: patch[key], undo: () => update({ [key]: was }) });
           if (seq === saves.current) setDevice((d) => d && { ...d, status: { ...d.status, prefs: saved } });
