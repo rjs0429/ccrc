@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { SessionSummary } from "../../../broker/src/protocol.ts";
 import type { Mark, SearchResponse, SearchResult, SearchSnippet } from "../../../broker/src/search-protocol.ts";
 import { ApiError, api } from "../api.ts";
@@ -19,7 +19,8 @@ import { toTop } from "../topTap.ts";
 import { groupFolder, placeLabel, shownBranch } from "../worktree.ts";
 
 // "all" leaves archived sessions out; what runs, waits for input or is unread shows archived or not. Hidden sessions
-// show only in "hidden", which the foot of the list opens, and in "waiting", so no request goes unanswered.
+// show only in "hidden" and, so no request goes unanswered, in "waiting"; the foot of the list opens "hidden" from the
+// other views.
 type Filter = "all" | "running" | "waiting" | "unread" | "archived" | "hidden";
 type Tab = "sessions" | "folders";
 const FILTERS: Filter[] = ["all", "running", "waiting", "unread", "archived", "hidden"];
@@ -449,17 +450,25 @@ export function Home() {
     if (sessions && filter === "hidden" && !hiddenHere.length && !held) setFilter("all");
   }, [sessions, filter, hiddenHere.length, held]);
 
-  // The chosen view's chip is scrolled into sight: the archived and hidden ones stand at the row's end, past a narrow screen.
+  // The chosen view's chip is scrolled into sight before the row is drawn, and again when the row changes size (a turned
+  // screen): the archived and hidden ones stand at the row's end, past a narrow screen.
   const chipRow = useRef<HTMLDivElement>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const row = chipRow.current;
-    const chip = row?.querySelector("[aria-pressed='true']");
-    if (!row || !chip) return;
-    const pad = parseFloat(getComputedStyle(row).paddingLeft) || 0;
-    const r = row.getBoundingClientRect();
-    const c = chip.getBoundingClientRect();
-    if (c.right > r.right - pad) row.scrollLeft += c.right - r.right + pad;
-    else if (c.left < r.left + pad) row.scrollLeft -= r.left + pad - c.left;
+    if (!row) return;
+    const show = () => {
+      const chip = row.querySelector("[aria-pressed='true']");
+      if (!chip) return;
+      const pad = parseFloat(getComputedStyle(row).paddingLeft) || 0;
+      const r = row.getBoundingClientRect();
+      const c = chip.getBoundingClientRect();
+      if (c.right > r.right - pad) row.scrollLeft += c.right - r.right + pad;
+      else if (c.left < r.left + pad) row.scrollLeft -= r.left + pad - c.left;
+    };
+    show();
+    const resized = new ResizeObserver(show);
+    resized.observe(row);
+    return () => resized.disconnect();
   }, [filter, tab, searching, !sessions]);
 
   const openFolder = (g: FolderGroup) => {
@@ -642,7 +651,9 @@ export function Home() {
                 {t("더 보기 ({n})", { n: shown.length - limit })}
               </button>
             )}
-            {filter !== "hidden" && hiddenHere.length > 0 && <HiddenFoot n={hiddenHere.length} unread={hiddenHere.some((s) => s.unread)} onOpen={() => setFilter("hidden")} />}
+            {filter !== "hidden" && filter !== "waiting" && hiddenHere.length > 0 && (
+              <HiddenFoot n={hiddenHere.length} unread={hiddenHere.some((s) => s.unread)} onOpen={() => setFilter("hidden")} />
+            )}
           </>
         )}
 

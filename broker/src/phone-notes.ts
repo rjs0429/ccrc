@@ -1,5 +1,5 @@
 // What a page reports of its own screen goes to the log as one line of short words and numbers, at most once every
-// NOTE_EVERY_MS; a report with anything else in it is dropped.
+// NOTE_EVERY_MS for each kind of report (its `what`); a report with anything else in it is dropped.
 const NOTE_EVERY_MS = 10_000;
 const WORD = /^[a-z][a-z-]{0,23}$/;
 const FLAGS = /^[a-z ]{0,80}$/;
@@ -76,12 +76,14 @@ export function phoneNoteLine(m: Record<string, unknown>): string | undefined {
 
 // A logger of page reports for one broker.
 export function phoneNotes(log: (line: string) => void = (line) => console.error(line), every = NOTE_EVERY_MS): (m: unknown, now?: number) => boolean {
-  let at = -Infinity;
+  const at = new Map<string, number>();
   return (m, now = Date.now()) => {
-    if (now - at < every || m === null || typeof m !== "object") return false;
+    if (m === null || typeof m !== "object") return false;
     const line = phoneNoteLine(m as Record<string, unknown>);
     if (!line) return false;
-    at = now;
+    const what = String((m as Record<string, unknown>).what);
+    if (now - (at.get(what) ?? -Infinity) < every) return false;
+    at.set(what, now);
     log(line);
     return true;
   };

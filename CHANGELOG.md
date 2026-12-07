@@ -8,6 +8,23 @@ your version and the new one, and the lines under "Breaking" separately.
 
 ## [Unreleased]
 
+### Changed
+
+- Marking a session read or unread, and "Mark all as read", no longer show a toast: the dot in the list says it. A
+  failure still does.
+- The Needs input view no longer ends with "Hidden n": the hidden sessions that wait already show in it.
+
+### Fixed
+
+- Status and diagnostics (the compatibility check), Passkeys and Claude Code settings say why and offer "Try again" when
+  their first read fails, as sheets do, in place of a loading outline that never ended.
+- A session open elsewhere no longer leaves the list for a moment, or notifies again, when the broker reads its file in
+  Claude Code's `sessions` folder while Claude Code is rewriting it.
+- On a narrow screen the chosen view's chip (Archived, Hidden) is in sight as soon as it is drawn, and again after the
+  screen turns.
+- The broker logs each kind of diagnosis line from the phone at most once every 10 seconds on its own, so one kind no
+  longer keeps out another.
+
 ## [0.9.0] - 2026-12-07
 
 ### Added

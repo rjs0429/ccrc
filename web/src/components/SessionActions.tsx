@@ -72,12 +72,12 @@ export function setArchived(sessionId: string, on: boolean, vscode = false): voi
   );
 }
 
-// Marks a session unread until it is opened again, or read; the list follows at once. Resolves to whether it took.
+// Marks a session unread until it is opened again, or read; the list's dot follows at once, and only a failure toasts.
+// Resolves to whether it took.
 export function setUnread(sessionId: string, on: boolean): Promise<boolean> {
   return call(sessionId, "mark_unread", { unread: on }).then(
     () => {
       patchSession(sessionId, { unread: on || undefined });
-      toast(on ? t("읽지 않음으로 표시했습니다") : t("읽음으로 표시했습니다"));
       return true;
     },
     (e: Error) => {
@@ -93,7 +93,7 @@ export async function markAllRead(sessionIds: string[]): Promise<void> {
     sessionIds.map((id) => call(id, "mark_unread", { unread: false }).then(() => patchSession(id, { unread: undefined }))),
   );
   const failed = done.find((r) => r.status === "rejected");
-  toast(failed ? errorText((failed.reason as Error).message) : t("모두 읽음으로 표시했습니다"));
+  if (failed) toast(errorText((failed.reason as Error).message));
 }
 
 // Turns a session's notifications off, all but those of what waits for an answer, or on again.
