@@ -22,7 +22,7 @@ import { stepUpRequired } from "./passkeys.ts";
 import type { RouteDeps } from "./types.ts";
 
 const LIST_MAX = 100;
-// A removed passkey stays this long in memory, for the login that removed it to put back.
+// A removed passkey stays this long in memory, for the login and device that removed it to put back.
 const RESTORE_MS = 10 * 60_000;
 const SWITCHES = ["vscodeArchive", "continueAfterVscode"] as const;
 
@@ -43,7 +43,7 @@ class Refused extends Error {
 // while they still stand, so nothing changed since on the laptop or another device is overwritten.
 export class SettingsChanges {
   private d: Deps;
-  private removed = new Map<string, { passkey: StoredPasskey; lease: string; until: number }>();
+  private removed = new Map<string, { passkey: StoredPasskey; lease: string; device: string; until: number }>();
 
   constructor(d: Deps) {
     this.d = d;
@@ -88,12 +88,12 @@ export class SettingsChanges {
     const [e] = this.record("passkey", device, [{ key: "passkey", before: mark(p), after: undefined }], { target: p.id.slice(0, 12) }, now);
     const lease = this.d.leases.current()?.tokenHash;
     for (const [id, kept] of this.removed) if (kept.until < now) this.removed.delete(id);
-    if (e && lease) this.removed.set(e.id, { passkey: p, lease, until: now + RESTORE_MS });
+    if (e && lease) this.removed.set(e.id, { passkey: p, lease, device, until: now + RESTORE_MS });
     return e;
   }
 
-  // The entries of the areas, newest first, each with how it stands now.
-  list(areas: HistoryArea[], now = Date.now()): HistoryView[] {
+  // The entries of the areas, newest first, each with how it stands now for the device asking.
+  list(areas: HistoryArea[], device: string, now = Date.now()): HistoryView[] {
     const h = this.history;
     if (!h) return [];
     const claude = areas.includes("claude") ? this.lookClaude(now) : undefined;
@@ -102,17 +102,17 @@ export class SettingsChanges {
     const out: HistoryView[] = [];
     for (const e of [...h.entries()].reverse()) {
       if (!areas.includes(e.area)) continue;
-      out.push({ ...e, state: this.state(e, claude, ccrc, lease, now) });
+      out.push({ ...e, state: this.state(e, claude, ccrc, lease, device, now) });
       if (out.length >= LIST_MAX) break;
     }
     return out;
   }
 
-  private state(e: HistoryEntry, claude: ClaudeSettingsView | undefined, ccrc: Record<string, unknown> | undefined, lease: string | undefined, now: number): HistoryState {
+  private state(e: HistoryEntry, claude: ClaudeSettingsView | undefined, ccrc: Record<string, unknown> | undefined, lease: string | undefined, device: string, now: number): HistoryState {
     if (e.big || (e.area === "claude" && !restorable(e.key, e.before))) return "fixed";
     if (e.area === "passkey") {
       const kept = this.removed.get(e.id);
-      return kept && kept.lease === lease && kept.until >= now ? "stands" : "fixed";
+      return kept && kept.lease === lease && kept.device === device && kept.until >= now ? "stands" : "fixed";
     }
     const values = e.area === "claude" ? (claude?.problem ? undefined : claude?.values) : ccrc;
     if (!values) return "fixed";
@@ -197,11 +197,11 @@ export class SettingsChanges {
     return { entries: this.record("ccrc", req.device, [{ key: "fileRoots", before, after }], { undoes: e.id }, now) };
   }
 
-  // Only a removal is taken back, by the login that made it, within RESTORE_MS of it; a registration is undone by
-  // removing the passkey, which asks for the password.
+  // Only a removal is taken back, by the login and device that made it, within RESTORE_MS of it; a registration is
+  // undone by removing the passkey, which asks for the password.
   private undoPasskey(req: FastifyRequest, e: HistoryEntry, now: number) {
     const kept = this.removed.get(e.id);
-    if (e.before === undefined || !kept || kept.lease !== this.d.leases.current()?.tokenHash || kept.until < now) throw new Refused(409, { error: "not_restorable" });
+    if (e.before === undefined || !kept || kept.lease !== this.d.leases.current()?.tokenHash || kept.device !== req.device || kept.until < now) throw new Refused(409, { error: "not_restorable" });
     if (!this.d.passkeys?.restore(kept.passkey)) throw new Refused(409, { error: "changed", key: "passkey" });
     this.removed.delete(e.id);
     this.d.audit.log("passkey_restored", { device: req.device, passkey: kept.passkey.id.slice(0, 12), left: this.d.passkeys.list().length });
@@ -266,7 +266,7 @@ export async function registerSettingsHistory(app: FastifyInstance, d: RouteDeps
     if (!areas.length) return reply.code(400).send({ error: "invalid" });
     const backups = areas.includes("claude") ? d.claudeSettings!.backupCount() : undefined;
     const first = areas.includes("claude") ? d.claudeSettings!.firstBackup()?.at : undefined;
-    return { entries: changes.list(areas), ...(backups === undefined ? {} : { backups, ...(first ? { firstBackup: first } : {}) }), on: Boolean(d.history) };
+    return { entries: changes.list(areas, req.device), ...(backups === undefined ? {} : { backups, ...(first ? { firstBackup: first } : {}) }), on: Boolean(d.history) };
   });
 
   app.post<{ Body: { id?: unknown } }>("/api/settings-history/undo", auth, async (req, reply) => {

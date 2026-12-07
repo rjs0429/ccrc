@@ -58,8 +58,8 @@ your version and the new one, and the lines under "Breaking" separately.
   a change too, kept and undone in turn. An undo that would overwrite a value
   changed elsewhere meanwhile leaves it and says so in a band under the header. Putting back a removed file folder asks
   a remote device for a recent passkey, as adding one does, and brings back every entry the removal took; a removed
-  passkey comes back from the same login within ten minutes, and undoing a registration removes the passkey, with the
-  password. The changes are kept in `settings-history.jsonl` in the state folder (values before and after of those
+  passkey comes back from the same login on the same device within ten minutes, and undoing a registration removes the
+  passkey, with the password. The changes are kept in `settings-history.jsonl` in the state folder (values before and after of those
   keys only, no `env` values; passkeys by device name), the newest 300 within 180 days.
 
 ### Changed

@@ -339,3 +339,19 @@ test("an undo or the first backup never sets a permission mode the phone cannot 
   assert.equal(mode(), "plan");
   assert.equal(t.settings().theme, "my-own-theme", "the rest of the first backup comes back");
 });
+
+test("a removed passkey comes back only on the device that removed it", async () => {
+  const t = await setup();
+  const ph = await t.login();
+  const key = new Authenticator();
+  const reg = (await t.send(ph, "POST", "/api/passkeys/register/options", { password: PASSWORD })).json().options;
+  const id = (await t.send(ph, "POST", "/api/passkeys/register", { credential: key.create(reg, ORIGIN) })).json().passkey.id as string;
+  const removed = (await t.send(ph, "POST", "/api/passkeys/remove", { id, password: PASSWORD })).json().entry as HistoryEntry;
+  const tablet = { ...ph, "x-forwarded-for": "100.64.0.3" };
+  assert.equal((await t.list(tablet, "passkey")).find((x) => x.id === removed.id)!.state, "fixed");
+  assert.deepEqual((await t.undo(tablet, removed.id)).json(), { error: "not_restorable" }, "the same login on another device");
+  assert.equal(t.passkeys.list().length, 0);
+  assert.equal((await t.list(ph, "passkey")).find((x) => x.id === removed.id)!.state, "stands");
+  assert.equal((await t.undo(ph, removed.id)).statusCode, 200);
+  assert.deepEqual(t.passkeys.list().map((p) => p.id), [id]);
+});
