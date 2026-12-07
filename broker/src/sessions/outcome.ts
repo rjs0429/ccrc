@@ -47,10 +47,16 @@ function texts(content: unknown): string[] {
   return content.flatMap((b) => (isObj(b) && b.type === "text" && typeof b.text === "string" ? [b.text] : []));
 }
 
-// A result Claude Code marks as an error because auto mode refused actions it could not check; its result then holds
-// Claude's last answer and its errors say what did not run.
+// A result Claude Code marks as an error because auto mode refused actions it could not check: its last error, marked
+// [auto_mode_unchecked], says what did not run, and its result holds Claude's last answer. A turn that ended on an API
+// error lists such refusals in permission_denials too, without that error.
 export function uncheckedActions(m: Obj): boolean {
-  return Array.isArray(m.permission_denials) && m.permission_denials.some((d) => isObj(d) && typeof d.auto_mode_unchecked === "string");
+  return (
+    Array.isArray(m.permission_denials) &&
+    m.permission_denials.some((d) => isObj(d) && typeof d.auto_mode_unchecked === "string") &&
+    Array.isArray(m.errors) &&
+    m.errors.some((e) => typeof e === "string" && e.includes("[auto_mode_unchecked]"))
+  );
 }
 
 export function noteFact(f: TurnFacts, m: Obj): void {

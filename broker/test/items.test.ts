@@ -210,6 +210,23 @@ test("a turn auto mode refused unchecked actions in is noted with Claude Code's 
   );
 });
 
+test("a turn that ended on an API error is noted with that error though auto mode refused an unchecked action in it", () => {
+  const b = new ItemBuilder(cwd);
+  b.add({ type: "assistant", uuid: "a1", message: { content: [{ type: "text", text: "Running the build." }] } });
+  b.add({
+    type: "result",
+    subtype: "success",
+    is_error: true,
+    terminal_reason: "api_error",
+    result: "API Error: 529 Overloaded",
+    permission_denials: [{ tool_name: "Bash", tool_use_id: "toolu_1", tool_input: {}, auto_mode_unchecked: "no_verdict" }],
+  });
+  assert.deepEqual(
+    b.items.map((i) => (i.kind === "note" ? [i.code, i.text] : i.kind)),
+    ["assistant", ["error", "API Error: 529 Overloaded"]],
+  );
+});
+
 test("subagent messages stay out of the main conversation", () => {
   const b = new ItemBuilder(cwd);
   b.add({ type: "assistant", uuid: "a1", parent_tool_use_id: "task-1", message: { content: [{ type: "text", text: "inner" }] } });

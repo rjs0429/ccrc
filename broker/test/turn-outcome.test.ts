@@ -93,6 +93,9 @@ test("a turn Claude Code 2.1.337 marks as an error for actions auto mode could n
   assert.deepEqual(classify(optedOut, {}), { outcome: "done" }, "CLAUDE_CODE_DISABLE_UNCHECKED_ACTIONS_ERROR keeps the turn finished");
   const judged = { ...marked, permission_denials: [{ tool_name: "Bash", tool_use_id: "toolu_2", tool_input: {} }] };
   assert.equal(uncheckedActions(judged), false, "a denial auto mode judged is not unchecked");
+  const apiError = { type: "result", subtype: "success", is_error: true, terminal_reason: "api_error", api_error_status: 529, result: "API Error: 529 Overloaded", permission_denials: [denial] };
+  assert.equal(uncheckedActions(apiError), false, "Claude Code does not mark a turn that ended on an API error");
+  assert.deepEqual(classify(apiError, {}), { outcome: "error", reason: "api", status: 529 });
 });
 
 test("local commands, a turn sent to the background and ends that are not errors", () => {
