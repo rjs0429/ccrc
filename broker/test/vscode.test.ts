@@ -80,7 +80,7 @@ test("continuesAfterReload is on unless the setting turns it off", () => {
 });
 
 test("vscodeChat reads the extension's context usage threshold, 50 unless set to a number from 0 to 100", () => {
-  assert.deepEqual(vscodeChat(dataDir()), { contextUsageThreshold: 50, promptSuggestions: true });
+  assert.deepEqual(vscodeChat(dataDir()), { contextUsageThreshold: 50, promptSuggestions: true, pinPrompt: true });
   const threshold = (settings: string) => vscodeChat(dataDir({ settings })).contextUsageThreshold;
   assert.equal(threshold('{ "claudeCode.contextUsageThreshold": 0, }'), 0);
   assert.equal(threshold('{ // mine\n "claudeCode.contextUsageThreshold": 72.5 }'), 72.5);
@@ -90,10 +90,11 @@ test("vscodeChat reads the extension's context usage threshold, 50 unless set to
   assert.equal(threshold("{ broken"), 50);
 });
 
-test("vscodeChat has Claude Code suggest the next message unless the extension's promptSuggestions is false", () => {
-  const suggests = (settings: string) => vscodeChat(dataDir({ settings })).promptSuggestions;
-  assert.equal(suggests('{ "claudeCode.promptSuggestions": false }'), false);
-  assert.equal(suggests('{ "claudeCode.promptSuggestions": true, "claudeCode.contextUsageThreshold": 10 }'), true);
-  assert.equal(suggests('{ "claudeCode.promptSuggestions": "false" }'), true);
-  assert.equal(suggests("{ broken"), true);
+test("vscodeChat has suggestions and the pinned message unless the extension's promptSuggestions or pinPrompt is false", () => {
+  const chat = (settings: string) => vscodeChat(dataDir({ settings }));
+  assert.equal(chat('{ "claudeCode.promptSuggestions": false }').promptSuggestions, false);
+  assert.equal(chat('{ "claudeCode.promptSuggestions": true, "claudeCode.contextUsageThreshold": 10 }').promptSuggestions, true);
+  assert.equal(chat('{ "claudeCode.promptSuggestions": "false" }').promptSuggestions, true);
+  assert.deepEqual(chat('{ "claudeCode.pinPrompt": false }'), { contextUsageThreshold: 50, promptSuggestions: true, pinPrompt: false });
+  assert.deepEqual(chat("{ broken"), { contextUsageThreshold: 50, promptSuggestions: true, pinPrompt: true });
 });

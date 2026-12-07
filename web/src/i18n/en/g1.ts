@@ -267,6 +267,10 @@ export const g1: Record<string, string> = {
   "settings section|대화": "Conversation",
   "Thinking 펼쳐 보기": "Show Thinking expanded",
   "대화와 에이전트 기록의 Thinking을 처음부터 펼쳐 보여 줍니다.": "Thinking in conversations and agent transcripts starts expanded.",
+  "내 메시지를 맨 위에 고정": "Pin my message at the top",
+  "Claude의 답을 스크롤하는 동안 그 답을 부른 내 메시지를 대화 맨 위에 보입니다. 바꾸기 전에는 VS Code의 claudeCode.pinPrompt를 따릅니다.":
+    "While you scroll through Claude's reply, the message it answers stays at the top of the conversation. Until you change this here, it follows VS Code's claudeCode.pinPrompt.",
+  "내 메시지 보기: {text}": "Show my message: {text}",
   "노트북에서 ccrc 설정 파일을 쓰지 못했습니다": "Couldn't write the ccrc config file on the laptop",
   "세션 목록": "Session list",
   "VS Code에서 보관한 세션도 보관으로 보기": "Show sessions archived in VS Code as archived",

@@ -12,6 +12,9 @@ export interface Prefs {
   copySessions: number;
   // Thinking shows open from the start, as it streams too; a box opened or closed by hand keeps that.
   thinkingOpen: boolean;
+  // The message a reply answers stays at the top of the conversation while the reply scrolls by; unset, as VS Code's
+  // claudeCode.pinPrompt says.
+  pinPrompt?: boolean;
   // The language of the app, here and on the login screen.
   lang: LangPref;
 }

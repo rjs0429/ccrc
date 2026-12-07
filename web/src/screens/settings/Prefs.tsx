@@ -28,9 +28,26 @@ export function PrefsSection() {
 
 export function ChatSection() {
   const prefs = usePrefs();
+  const vscodePin = useApp((s) => s.options?.vscodeChat?.pinPrompt);
+  const pin = prefs.pinPrompt ?? vscodePin ?? true;
   return (
     <section className="space-y-2">
       <SectionTitle>{tc("settings section", "대화")}</SectionTitle>
+      <button
+        role="switch"
+        aria-checked={pin}
+        onClick={() => setPrefs({ pinPrompt: !pin })}
+        className="flex w-full items-center gap-3 rounded-xl bg-surface p-3.5 text-left"
+        data-setting="pin-prompt"
+      >
+        <span className="min-w-0 flex-1">
+          <span className="block text-[15px]">{t("내 메시지를 맨 위에 고정")}</span>
+          <span className="block text-xs break-keep text-pretty text-muted">
+            {t("Claude의 답을 스크롤하는 동안 그 답을 부른 내 메시지를 대화 맨 위에 보입니다. 바꾸기 전에는 VS Code의 claudeCode.pinPrompt를 따릅니다.")}
+          </span>
+        </span>
+        <Switch on={pin} />
+      </button>
       <button
         role="switch"
         aria-checked={prefs.thinkingOpen}

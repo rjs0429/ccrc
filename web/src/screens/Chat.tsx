@@ -9,6 +9,7 @@ import { reattach } from "../components/composer/attachments.ts";
 import { afterKeyboard } from "../components/composer/picker.ts";
 import { commandSheet } from "../components/commandSheets.ts";
 import { OutsideWaitCard, PendingCard } from "../components/Pending.tsx";
+import { PinnedPrompt } from "../components/PinnedPrompt.tsx";
 import { Pull } from "../components/Pull.tsx";
 import { ArchivedBadge, CopyChoice, MuteChoice, SessionActions, renameBlocked, setArchived, setUnread } from "../components/SessionActions.tsx";
 import { TodoPanel } from "../components/TodoPanel.tsx";
@@ -44,6 +45,7 @@ import { layered, nameLayer, nav, renameLayer, useLayerState, useReviver } from 
 import { call, composerInsert, dropParked, fieldHidden, focusDone, getState, joinParked, listMoved, loadMore, onReading, openAt, openSettingsFrom, parkedFor, refreshChat, requestShown, send, sendMessage, toast, trimChat, useApp, type ListMoved } from "../state.ts";
 import { withEarlier } from "../chatItems.ts";
 import { markShown, newest, type PeerSent } from "../peerSent.ts";
+import { usePrefs } from "../prefs.ts";
 import { takeSent } from "../sentPreviews.ts";
 import { glideTo, glideTop, useToTop } from "../topTap.ts";
 import { note, trail } from "../trail.ts";
@@ -253,6 +255,9 @@ export function Chat({ sessionId }: { sessionId: string }) {
   const summary = useApp((s) => s.sessions?.find((x) => x.id === sessionId));
   const models = useApp((s) => s.options?.models ?? NO_MODELS);
   const brokerOff = brokerSessionsBlocked(useApp((s) => s.options?.brokerSessions));
+  const pinPref = usePrefs().pinPrompt;
+  const vscodePin = useApp((s) => s.options?.vscodeChat?.pinPrompt);
+  const pinPrompt = pinPref ?? vscodePin ?? true;
   const othersWaiting = useApp((s) => (s.sessions ?? []).some((x) => x.id !== sessionId && needsAnswer(x)));
   // The ⋯ menu decides as it opens whether it offers 이번 턴 중지 and keeps that row while open, enabled while a turn
   // runs, so a turn starting or ending moves none of its rows.
@@ -1346,12 +1351,12 @@ export function Chat({ sessionId }: { sessionId: string }) {
     return w ? `${t("워크플로 에이전트")} · ${w.label}` : t("서브에이전트");
   };
 
-  // Shows an element of the list in its middle, which then holds its place.
-  const reveal = (el: Element) => {
+  // Shows an element of the list in its middle, or at its top, which then holds its place.
+  const reveal = (el: Element, block: ScrollLogicalPosition = "center") => {
     const list = listRef.current!;
     stopScroll();
     askedAt.current = performance.now();
-    el.scrollIntoView({ block: "center" });
+    el.scrollIntoView({ block });
     glide.current = false;
     pinned.current = gapBelow(list) < PIN_PX;
     follow(gapBelow(list) < NEAR_BOTTOM_PX);
@@ -1364,6 +1369,15 @@ export function Chat({ sessionId }: { sessionId: string }) {
     const el = listRef.current?.querySelector(`[data-item="${CSS.escape(itemId)}"]`);
     if (!el) return openAt(sessionId, itemId);
     reveal(el);
+    setFlash(itemId);
+  };
+
+  // A tap on the pinned message shows it at the top of the list, unless it may be meant to stop a fling, as for the jump
+  // button.
+  const openPinned = (itemId: string) => {
+    const el = listRef.current?.querySelector(`[data-item="${CSS.escape(itemId)}"]`);
+    if (!el || performance.now() - movedAt.current < JUMP_GUARD_MS) return;
+    reveal(el, "start");
     setFlash(itemId);
   };
 
@@ -1710,6 +1724,7 @@ export function Chat({ sessionId }: { sessionId: string }) {
         </div>
       </header>
 
+      {pinPrompt && chat?.loaded && <PinnedPrompt list={listRef} content={contentRef} items={items} onOpen={openPinned} />}
       {/* A pull from the top asks for the conversation again once all of it is here; until then the top loads the part before. */}
       <Pull box={listRef} refresh={refreshChat} on={Boolean(chat?.loaded && !chat.hasMore)} atTop>
         <div

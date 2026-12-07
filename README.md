@@ -296,6 +296,10 @@ broker is down, and the wrapper reconnects when it comes back.
   `claudeCode.promptSuggestions` is false (read as each starts); a VS Code session has them while its Claude Code tab or
   panel is in view, as the extension asks for them only then. Claude Code's own `promptSuggestionEnabled: false`
   setting turns them off everywhere. Suggestions add a little to usage.
+- While you scroll through Claude's reply, the message it answers stays pinned above the conversation, as with
+  `claudeCode.pinPrompt`; a tap brings the message itself into view. On the phone, "Pin my message at the top" under
+  Settings > Notifications and input > Conversation turns it on or off; until then the phone follows
+  `claudeCode.pinPrompt` (on unless false).
 
 ### Sessions open elsewhere
 

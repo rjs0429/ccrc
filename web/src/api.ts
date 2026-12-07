@@ -65,7 +65,7 @@ export interface Options {
   // Folders every session's file viewer opens, set on the laptop; missing from a broker without the setting.
   fileRoots?: string[];
   // The Claude Code extension's chat settings the phone follows; missing from an older broker.
-  vscodeChat?: { contextUsageThreshold?: number };
+  vscodeChat?: { contextUsageThreshold?: number; pinPrompt?: boolean };
 }
 
 export class ApiError extends Error {

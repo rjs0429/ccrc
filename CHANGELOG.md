@@ -52,6 +52,9 @@ your version and the new one, and the lines under "Breaking" separately.
 - After a turn, a chip above the empty message box offers the next message Claude Code suggests; a tap puts it in the
   box and sends nothing. Sessions the broker starts ask for suggestions unless VS Code's `claudeCode.promptSuggestions`
   is false, and VS Code sessions have them while VS Code shows the session.
+- While a reply scrolls by, the message it answers stays pinned above the conversation, and a tap shows it. Settings >
+  Notifications and input > Conversation turns it on or off; until then the phone follows VS Code's
+  `claudeCode.pinPrompt`.
 
 ### Changed
 

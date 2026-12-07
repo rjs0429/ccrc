@@ -132,10 +132,11 @@ export async function permissionArgs(args: string[], dataDir: string | undefined
 
 // Settings of the Claude Code extension's chat that ccrc follows, from VS Code's user settings (they apply to the whole
 // application) or the extension's defaults: show context usage once more than this percentage is used; have Claude Code
-// suggest the next message after each turn.
+// suggest the next message after each turn; keep the user's message at the top while its reply scrolls by.
 export interface VscodeChat {
   contextUsageThreshold: number;
   promptSuggestions: boolean;
+  pinPrompt: boolean;
 }
 
 export function vscodeChat(dataDir: string): VscodeChat {
@@ -147,6 +148,7 @@ export function vscodeChat(dataDir: string): VscodeChat {
   return {
     contextUsageThreshold: typeof threshold === "number" && Number.isFinite(threshold) ? Math.min(100, Math.max(0, threshold)) : 50,
     promptSuggestions: s["claudeCode.promptSuggestions"] !== false,
+    pinPrompt: s["claudeCode.pinPrompt"] !== false,
   };
 }
 
