@@ -121,6 +121,51 @@ test("each kind of report is taken once in a while on its own: kinds a moment ap
   );
 });
 
+const nav = {
+  t: "diag",
+  what: "nav",
+  why: "back",
+  how: "address",
+  length: 3,
+  entries: [2, 0],
+  hidden: 1,
+  lead: "a",
+  age: 9013.2,
+  ago: 8200,
+  waited: 640,
+  flags: "cached home mended",
+  trail: [
+    ["nav-mend", 4000, 1],
+    ["nav-back", 20, 1],
+  ],
+};
+
+test("a page's report of the history around a notification tap says how the tap came and what lies before the page", () => {
+  assert.equal(
+    phoneNoteLine(nav),
+    "ccrc: the phone's history around a notification tap (back, address): history 3, listed 2 at 0, unlisted 1, before the page a, page 9013ms old, 8200ms after the tap, worker waited 640ms, cached home mended; before: nav-mend 4000ms, nav-back 20ms",
+  );
+  assert.match(phoneNoteLine({ ...nav, why: "open", ago: undefined, waited: undefined, lead: "", flags: "", trail: [] })!, /\(open, address\): .*, before the page nothing, page 9013ms old; before: nothing$/);
+  assert.equal(phoneNoteLine({ ...nav, why: "away" }), undefined);
+  assert.equal(phoneNoteLine({ ...nav, how: "/home/user/x" }), undefined);
+  assert.equal(phoneNoteLine({ ...nav, lead: "abz" }), undefined);
+  assert.equal(phoneNoteLine({ ...nav, entries: [2] }), undefined);
+  assert.equal(phoneNoteLine({ ...nav, ago: "8200" }), undefined);
+});
+
+test("each moment of the history around a tap has a limit of its own, apart from the screen's reports", () => {
+  const lines: string[] = [];
+  const note = phoneNotes((l) => lines.push(l), 10_000);
+  assert.equal(note(report, 1000), true);
+  assert.equal(note({ ...nav, why: "open" }, 2000), true);
+  assert.equal(note(nav, 3000), true);
+  assert.equal(note({ ...nav, why: "open" }, 4000), false);
+  assert.equal(note({ ...nav, why: "away" }, 4000), false);
+  assert.equal(note(report, 5000), false);
+  assert.equal(note({ ...nav, why: "open" }, 12_500), true);
+  assert.equal(lines.length, 4);
+});
+
 test("a phone's request for a part the conversation no longer has is logged with the session's first characters only, once in a while", () => {
   const lines: string[] = [];
   const missed = missedNotes((l) => lines.push(l), 10_000);

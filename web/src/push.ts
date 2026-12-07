@@ -2,7 +2,7 @@ import { settled } from "../../broker/src/push/attention.ts";
 import type { PushBadge, PushPrefs, PushRecent, PushStatus } from "../../broker/src/push/types.ts";
 import { ApiError, request } from "./api.ts";
 import { lang, t } from "./i18n/index.ts";
-import { nav, parseRoute } from "./nav.ts";
+import { openTapped, parseRoute, tapAddress } from "./nav.ts";
 
 const SW = "/sw.js";
 const READY_MS = 10_000;
@@ -25,8 +25,7 @@ export function pushBlock(): PushBlock | undefined {
 }
 
 // Where the last notification tap took the app, and when: the service worker's message to the open app, or the address
-// the worker opened the app at, which it marks with TAP_PARAM.
-const TAP_PARAM = "tap";
+// the worker opened the app at (tapAddress).
 let tap: { at: number; hash: string } | undefined;
 
 export function lastTap(): { at: number; hash: string } | undefined {
@@ -34,15 +33,11 @@ export function lastTap(): { at: number; hash: string } | undefined {
 }
 
 // The service worker shows the notifications; tapping one while the app is open sends the app to its session, right
-// over home.
+// over home. A tap the worker still holds for an app that is starting (it waits for the app's window rather than open
+// another) comes when the app asks for it.
 export function registerServiceWorker(): void {
   if (!window.isSecureContext || !("serviceWorker" in navigator)) return;
-  const opened = new URL(location.href);
-  if (opened.searchParams.has(TAP_PARAM)) {
-    tap = { at: Date.now(), hash: opened.hash };
-    opened.searchParams.delete(TAP_PARAM);
-    history.replaceState(history.state, "", `${opened.pathname}${opened.search}${opened.hash}`);
-  }
+  tap = tapAddress();
   navigator.serviceWorker.register(SW).catch(() => {});
   // An app left open across an update gets the new worker as it comes to the front, not only when it opens again.
   let updated = Date.now();
@@ -55,13 +50,14 @@ export function registerServiceWorker(): void {
       .catch(() => {});
   });
   navigator.serviceWorker.addEventListener("message", (e: MessageEvent) => {
-    const msg = e.data as { t?: unknown; url?: unknown } | null;
+    const msg = e.data as { t?: unknown; url?: unknown; how?: unknown; waited?: unknown } | null;
     if (msg?.t !== "navigate" || typeof msg.url !== "string") return;
     const url = new URL(msg.url, location.origin);
     if (url.origin !== location.origin) return;
     tap = { at: Date.now(), hash: url.hash };
-    if (url.hash.startsWith("#/")) nav.top(parseRoute(url.hash));
+    if (url.hash.startsWith("#/")) openTapped(parseRoute(url.hash), msg.how === "asked" ? "asked" : "message", typeof msg.waited === "number" ? msg.waited : undefined);
   });
+  void navigator.serviceWorker.ready.then((r) => r.active?.postMessage({ t: "tap?" })).catch(() => {});
 }
 
 async function ready(): Promise<ServiceWorkerRegistration> {

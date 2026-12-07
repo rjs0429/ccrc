@@ -1,4 +1,5 @@
 import { useCallback, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { note, trail } from "./trail.ts";
 
 export type SettingsPage = "claude" | "alerts" | "account" | "status";
 export type SettingsPart = "permissions";
@@ -423,7 +424,13 @@ function mend(): void {
   if (!outside && cur.below < 2) return;
   const entry: Entry = { ...cur };
   const url = location.href;
-  step(-1, () => write(entry, url, true));
+  const key = steps()?.currentEntry?.key;
+  step(-1, () => {
+    write(entry, url, true);
+    note("nav-mend");
+    const t = tapped();
+    if (t && t.key === key) keepTapped({ ...t, key: steps()?.currentEntry?.key, mended: true });
+  });
 }
 
 function onActive(e: Event): void {
@@ -437,9 +444,12 @@ function onActive(e: Event): void {
 interface Step {
   key: string;
   sameDocument: boolean;
+  url?: string | null;
+  index?: number;
 }
 
-const steps = () => (globalThis as { navigation?: { entries?: () => Step[]; currentEntry?: Step | null } }).navigation;
+const steps = () =>
+  (globalThis as { navigation?: { entries?: () => Step[]; currentEntry?: Step | null; addEventListener?: (type: string, fn: (e: Event) => void) => void } }).navigation;
 // The keys of the home entries the app's pages started from, which the pages of one tab share.
 const STARTS_KEY = "ccrc.navStarts";
 const STARTS_KEPT = 20;
@@ -477,6 +487,169 @@ function homeOver(before: number): void {
   cur = { ccrc: 1, below: 0 };
   write({ ccrc: 1, below: 0 }, `${location.pathname}${routeHash({ name: "home" })}`, false);
 }
+
+// The search parameter the service worker marks an app it opens from a notification with.
+const TAP_PARAM = "tap";
+let tapAt: { at: number; hash: string } | undefined;
+
+// Where the address the app started at from a notification took it, and when.
+export function tapAddress(): { at: number; hash: string } | undefined {
+  return tapAt;
+}
+
+// WebKit puts a new page's frames on screen only once it has loaded or looks full, and an entry pushed before then takes
+// a blank picture of the screen it leaves, which the swipe back to that screen shows. So a notification's conversation
+// goes over home once home has been on screen, or after SHOWN_MAX_MS.
+const SHOWN_MAX_MS = 1500;
+let onScreen = false;
+const showing: (() => void)[] = [];
+
+function whenOnScreen(fn: () => void): void {
+  if (onScreen) fn();
+  else showing.push(fn);
+}
+
+function watchScreen(): void {
+  const done = () => {
+    if (onScreen) return;
+    onScreen = true;
+    for (const fn of showing.splice(0)) fn();
+  };
+  const frame = (fn: () => void) => (typeof requestAnimationFrame === "function" ? requestAnimationFrame(fn) : window.setTimeout(fn, 16));
+  const frames = () => frame(() => frame(() => frame(done)));
+  if (document.readyState === "complete") frames();
+  else window.addEventListener("load", frames);
+  window.setTimeout(done, SHOWN_MAX_MS);
+}
+
+// Takes the app to a notification's conversation right over home, once the page has been on screen; how: the way the tap
+// came (the worker's message, or its answer to the app asking as it started), waited: how long the worker waited for
+// the app's window.
+export function openTapped(route: Route, how: string, waited?: number): void {
+  whenOnScreen(() => {
+    nav.top(route);
+    const opened = () => {
+      if (routeHash(parseRoute()) === routeHash(route)) tappedOpen(how, waited);
+    };
+    if (!busy(opened)) opened();
+  });
+}
+
+// What a notification's tap opened, for the record of the history around it: how it came, when, the conversation's
+// entry, the page that opened it, whether a tap of the user's pushed that entry again, and the worker's wait.
+interface Tapped {
+  how: string;
+  at: number;
+  page: string;
+  key?: string;
+  mended?: true;
+  waited?: number;
+}
+const TAPPED_KEY = "ccrc.navTap";
+// A step through the history this long after the tap no longer counts as one around it.
+const TAPPED_MS = 30 * 60_000;
+
+function tapped(): Tapped | undefined {
+  try {
+    const t = JSON.parse(sessionStorage.getItem(TAPPED_KEY) ?? "null") as Partial<Tapped> | null;
+    if (!t || typeof t.how !== "string" || typeof t.at !== "number" || typeof t.page !== "string" || !(Date.now() - t.at < TAPPED_MS)) return undefined;
+    return t as Tapped;
+  } catch {
+    return undefined;
+  }
+}
+
+function keepTapped(t: Tapped | undefined): void {
+  try {
+    sessionStorage.setItem(TAPPED_KEY, JSON.stringify(t ?? null));
+  } catch {}
+}
+
+// What the history looks like around a notification's tap: as its conversation opened (open), as a back left it for a
+// page of the app (back), or as a step forward came back to it (return). lead: the listed entries before the page's own
+// (a: an app page's start, b: a blank page, o: another), hidden: those the Navigation API does not list.
+export interface NavNote {
+  why: "open" | "back" | "return";
+  how: string;
+  length: number;
+  entries: [number, number];
+  hidden: number;
+  lead: string;
+  age: number;
+  ago?: number;
+  waited?: number;
+  flags: string;
+  trail: [string, number, number, number?][];
+}
+
+const noteFns = new Set<(n: NavNote) => void>();
+const held: NavNote[] = [];
+
+// Hears each NavNote; those made before anyone listened come at once.
+export function onNavNote(fn: (n: NavNote) => void): () => void {
+  noteFns.add(fn);
+  for (const n of held.splice(0)) fn(n);
+  return () => noteFns.delete(fn);
+}
+
+function tell(why: NavNote["why"], t: Tapped, flags: string[]): void {
+  const list = steps()?.entries?.() ?? [];
+  const at = list.findIndex((e) => e.key === steps()?.currentEntry?.key);
+  const own = list.findIndex((e) => e.sameDocument);
+  const known = starts();
+  const n: NavNote = {
+    why,
+    how: t.how,
+    length: history.length,
+    entries: [list.length, at],
+    hidden: list.length ? history.length - list.length : -1,
+    lead: list
+      .slice(0, Math.max(0, own))
+      .map((e) => (known.includes(e.key) ? "a" : e.url === "about:blank" ? "b" : "o"))
+      .join("")
+      .slice(-20),
+    age: Math.round(performance.now()),
+    ...(why === "open" ? {} : { ago: Date.now() - t.at }),
+    ...(t.waited === undefined ? {} : { waited: t.waited }),
+    flags: [...flags, ...(cur.outside ? ["outside"] : []), ...(cur.bare ? ["bare"] : []), ...(t.mended ? ["mended"] : [])].join(" "),
+    trail: trail(),
+  };
+  if (noteFns.size) for (const fn of noteFns) fn(n);
+  else if (held.push(n) > 4) held.shift();
+}
+
+function tappedOpen(how: string, waited?: number): void {
+  const key = steps()?.currentEntry?.key;
+  const t: Tapped = { how, at: Date.now(), page: LOAD, ...(key ? { key } : {}), ...(waited === undefined ? {} : { waited }) };
+  keepTapped(t);
+  note("nav-tap");
+  tell("open", t, []);
+}
+
+// A back the app did not ask for, from the conversation a notification's tap opened on this page.
+function leftTapped(e: Event): void {
+  const from = (e as Event & { from?: Step }).from;
+  const t = tapped();
+  if (moving || !from || !t || t.page !== LOAD || t.key !== from.key) return;
+  if ((steps()?.currentEntry?.index ?? 0) >= (from.index ?? 0)) return;
+  note("nav-back");
+  keepTapped(undefined);
+  window.setTimeout(() => tell("back", t, ["same", ...(parseRoute().name === "home" ? ["home"] : [])]), 0);
+}
+
+// The page shown by a step through the history from another page (how: cached or loaded): forward to the conversation a
+// notification's tap opened (return), or back to a page of the app before it (back; home: the page shows home for it).
+function cameBack(how: string, home: boolean): void {
+  const t = tapped();
+  if (!t) return;
+  const key = steps()?.currentEntry?.key;
+  if (t.key && t.key === key) return tell("return", t, [how]);
+  if (t.page === LOAD) return;
+  keepTapped(undefined);
+  tell("back", t, [how, ...(home ? ["home"] : [])]);
+}
+
+const traversed = () => (performance.getEntriesByType?.("navigation")[0] as PerformanceNavigationTiming | undefined)?.type === "back_forward";
 
 // Closes the top layer as a back would.
 export function dismissTop(): void {
@@ -542,8 +715,15 @@ function onKey(e: KeyboardEvent): void {
 // one come back to over a later start of the app is home.
 export function startNav(): void {
   history.scrollRestoration = "manual";
+  const url = new URL(location.href);
+  if (url.searchParams.has(TAP_PARAM)) {
+    tapAt = { at: Date.now(), hash: url.hash };
+    url.searchParams.delete(TAP_PARAM);
+    history.replaceState(history.state, "", `${url.pathname}${url.search}${url.hash}`);
+  }
   const st: unknown = history.state;
   const over = isEntry(st) ? overLater() : -1;
+  let tapRoute: Route | undefined;
   if (over >= 0) homeOver(over);
   else if (isEntry(st) && history.length > st.below) {
     cur = st;
@@ -553,25 +733,34 @@ export function startNav(): void {
   } else {
     outside = history.length > 1;
     const href = location.href;
-    const chain = lineage(parseRoute());
-    chain.forEach((r, i) => {
+    const route = parseRoute();
+    const chain = lineage(route);
+    if (tapAt && route.name === "chat") tapRoute = route;
+    (tapRoute ? chain.slice(0, 1) : chain).forEach((r, i) => {
       write({ ccrc: 1, below: i }, i === chain.length - 1 ? href : `${location.pathname}${routeHash(r)}`, i > 0);
       if (!i) noteStart();
     });
   }
   shown = routeHash(parseRoute());
   if (over >= 0) show(true);
+  watchScreen();
+  if (tapRoute) openTapped(tapRoute, "address");
+  if (traversed()) cameBack("loaded", over >= 0);
+  steps()?.addEventListener?.("currententrychange", leftTapped);
   window.addEventListener("popstate", (e) => land(e.state));
   window.addEventListener("hashchange", () => {
     if (!isEntry(history.state) || routeHash(parseRoute()) !== shown) land(history.state);
   });
   window.addEventListener("pageshow", (e) => {
-    const before = e.persisted ? overLater() : -1;
-    if (before < 0) return;
-    for (const l of live.splice(0).reverse()) l.close();
-    stack = [];
-    homeOver(before);
-    show();
+    if (!e.persisted) return;
+    const before = overLater();
+    if (before >= 0) {
+      for (const l of live.splice(0).reverse()) l.close();
+      stack = [];
+      homeOver(before);
+      show();
+    }
+    cameBack("cached", before >= 0);
   });
   // A tap or a key, as the browser counts them for the user's activation; a touch that scrolls ends in pointercancel.
   for (const type of ["pointerup", "mousedown", "click"]) window.addEventListener(type, onActive, true);

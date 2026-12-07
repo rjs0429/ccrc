@@ -16,6 +16,10 @@ your version and the new one, and the lines under "Breaking" separately.
 
 ### Fixed
 
+- On iPhone, a swipe back from a conversation a notification opened could still show a blank page before the first tap
+  in the app. A notification now hands its conversation to the app that is starting instead of opening another page
+  for it, and the conversation goes over the session list once the list is on screen. The service log has a line for
+  each such tap and for a step back from it (`notification tap`).
 - Status and diagnostics (the compatibility check), Passkeys and Claude Code settings say why and offer "Try again" when
   their first read fails, as sheets do, in place of a loading outline that never ended.
 - A session open elsewhere no longer leaves the list for a moment, or notifies again, when the broker reads its file in
