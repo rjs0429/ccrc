@@ -2,6 +2,9 @@ import { useEffect, useState, type RefObject } from "react";
 import type { DisplayItem } from "../../../broker/src/protocol.ts";
 import { t } from "../i18n/index.ts";
 
+// A list shorter than ROOM_PX, as in landscape with the keyboard up, pins nothing.
+const ROOM_PX = 160;
+
 // The user's message the first item in view follows, when it lies wholly above the list's top: the message a reply in
 // view answers. A turn a scheduled task or a /loop started answers none. The list holds one row per item, in order.
 function answered(list: HTMLElement, content: HTMLElement, items: DisplayItem[]): string | undefined {
@@ -50,7 +53,7 @@ export function PinnedPrompt({
     let frame = 0;
     const look = () => {
       frame = 0;
-      setId(content.current ? answered(el, content.current, items) : undefined);
+      setId(content.current && el.clientHeight >= ROOM_PX ? answered(el, content.current, items) : undefined);
     };
     const soon = () => {
       frame ||= requestAnimationFrame(look);
