@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 import fs from "node:fs";
+import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import type { McpServerConfig, Settings } from "@anthropic-ai/claude-agent-sdk";
@@ -250,6 +251,33 @@ export function localHosts(): string[] {
   if (name) hosts.push(name, `${name}.local`);
   for (const list of Object.values(os.networkInterfaces())) for (const a of list ?? []) hosts.push(a.address.replace(/%.*$/, ""));
   return unique(hosts.filter(Boolean));
+}
+
+const LOCAL_RANGES = new net.BlockList();
+for (const [address, prefix] of [["127.0.0.0", 8], ["0.0.0.0", 8], ["169.254.0.0", 16]] as const) LOCAL_RANGES.addSubnet(address, prefix, "ipv4");
+LOCAL_RANGES.addAddress("::1", "ipv6");
+LOCAL_RANGES.addAddress("::", "ipv6");
+LOCAL_RANGES.addSubnet("fe80::", 10, "ipv6");
+
+const hostOf = (host: string): string | undefined => {
+  try {
+    return new URL(`http://${host.includes(":") && !host.startsWith("[") ? `[${host}]` : host}/`).hostname.replace(/^\[|\]$/g, "");
+  } catch {
+    return undefined;
+  }
+};
+
+// Whether a host the sandbox's proxy asks for is this machine by address, in any form a URL takes (other bases, IPv4 in
+// IPv6): loopback, unspecified, link-local or one of its own. The proxy's own list matches addresses as written.
+export function thisMachineAddress(host: unknown): boolean {
+  const name = typeof host === "string" && host ? hostOf(host) : undefined;
+  if (!name) return false;
+  const mapped = name.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/i);
+  const address = mapped ? [mapped[1], mapped[2]].flatMap((h) => [parseInt(h, 16) >> 8, parseInt(h, 16) & 255]).join(".") : name;
+  const kind = net.isIP(address);
+  if (!kind) return false;
+  if (LOCAL_RANGES.check(address, kind === 4 ? "ipv4" : "ipv6")) return true;
+  return Object.values(os.networkInterfaces()).some((list) => (list ?? []).some((a) => hostOf(a.address.replace(/%.*$/, "")) === address));
 }
 
 // The places every program of the user shares, which a session's commands do not see: the runtime folder, the
@@ -632,7 +660,7 @@ export class TempSessions {
   }
 
   // What Claude Code starts with: where, its environment, and the options that keep it in.
-  launch(e: TempEntry): { cwd: string; env: Record<string, string | undefined>; settings: Settings; dirs: string[]; mcpServers: Record<string, McpServerConfig>; wrap?: (command: string, args: string[]) => { command: string; args: string[] } } {
+  launch(e: TempEntry): { cwd: string; env: Record<string, string | undefined>; settings: Settings; dirs: string[]; mcpServers: Record<string, McpServerConfig>; wrap?: (command: string, args: string[]) => { command: string; args: string[] }; refuse: (toolName: string, input: Record<string, unknown>) => string | undefined } {
     if (e.layers.some((l) => startupFileIn(l.folder))) bad("folder holds a shell startup file, which Claude Code runs outside the sandbox");
     const signIn = claudeSignInDir();
     fs.mkdirSync(e.tmp, { recursive: true, mode: 0o700 });
@@ -669,6 +697,7 @@ export class TempSessions {
       dirs: e.dirs,
       mcpServers: e.rules.mcp ? userMcpServers() : {},
       ...(e.layers.length ? { wrap: (command: string, args: string[]) => launchCommand(e.layers, e.cwd, command, args) } : {}),
+      refuse: (toolName: string, input: Record<string, unknown>) => (toolName === "SandboxNetworkAccess" && thisMachineAddress(input.host) ? "a temporary session does not reach this machine" : undefined),
     };
   }
 

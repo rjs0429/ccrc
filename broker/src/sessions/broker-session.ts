@@ -106,8 +106,15 @@ export interface StartOptions {
   // Laid over the session's environment, for its sign-in; an undefined value leaves the variable out.
   env?: Record<string, string | undefined>;
   // A temporary session (temp-session.ts): the flag settings it runs by instead of the user's settings files, the MCP
-  // servers it gets and no others, the other folders it may write, and the command line it starts through.
-  isolated?: { settings: Settings; mcpServers: Record<string, McpServerConfig>; dirs: string[]; wrap?: (command: string, args: string[]) => { command: string; args: string[] } };
+  // servers it gets and no others, the other folders it may write, the command line it starts through, and why a
+  // request its rules refuse is denied without asking.
+  isolated?: {
+    settings: Settings;
+    mcpServers: Record<string, McpServerConfig>;
+    dirs: string[];
+    wrap?: (command: string, args: string[]) => { command: string; args: string[] };
+    refuse?: (toolName: string, input: Record<string, unknown>) => string | undefined;
+  };
 }
 
 class InputQueue {
@@ -166,6 +173,7 @@ export class BrokerSession extends SessionCore {
   private done: Promise<void> = Promise.resolve();
   private modelsRequested = false;
   private resolvers = new Map<string, (result: PermissionResult) => void>();
+  private refuse?: (toolName: string, input: Record<string, unknown>) => string | undefined;
   private elicits = new Map<string, (result: ElicitAnswer) => void>();
   private dialogs = new Map<string, (result: DialogResult) => void>();
   elicitMs = ELICIT_MS;
@@ -220,6 +228,7 @@ export class BrokerSession extends SessionCore {
     // The first message waits for the settings applied after start, so its turn already runs with them.
     let ready = () => {};
     const own = opts.isolated;
+    this.refuse = own?.refuse;
     if (opts.later) this.input.held = timed(new Promise<void>((r) => (ready = r)), LATER_WAIT_MS).catch(() => {});
     this.q = query({
       prompt: this.input.messages(),
@@ -693,8 +702,10 @@ export class BrokerSession extends SessionCore {
     return this.q;
   }
 
-  private canUseTool: CanUseTool = (toolName, input, opts) =>
-    new Promise<PermissionResult>((resolve, reject) => {
+  private canUseTool: CanUseTool = (toolName, input, opts) => {
+    const refused = this.refuse?.(toolName, input);
+    if (refused) return Promise.resolve({ behavior: "deny", message: refused });
+    return new Promise<PermissionResult>((resolve, reject) => {
       this.resolvers.set(opts.requestId, resolve);
       this.ask({
         requestId: opts.requestId,
@@ -719,6 +730,7 @@ export class BrokerSession extends SessionCore {
         { once: true },
       );
     });
+  };
 
   // ccrc sends Claude's notifications itself, and Claude reads what became of each.
   private pushHook: HookCallback = async (input, toolUseId) => {

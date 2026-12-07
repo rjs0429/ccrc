@@ -50,7 +50,7 @@ does not prevent (also in the README):
 - Memory (tmpfs) can go to swap when RAM runs short. The space a session may use is measured every 15 seconds, so a
   session can fill the memory place (shared with the desktop) between two measures; its turn then stops.
 - With the internet allowed, commands can send things out, and each host asked for is put to you, other machines of
-  your network included; only this machine is never reached.
+  your network included; only this machine is never reached, and an ask for it by address is refused without you.
 - What you paste or attach goes into the conversation. Attachments leave ccrc's uploads folder once sent.
 - Blocks go by name: another copy of a blocked file (a backup, a file of another name, git's history of a folder whose
   git does not keep the file now) is not blocked.

@@ -21,7 +21,7 @@ fs.mkdirSync(path.join(home, "run"), { mode: 0o700 });
 fs.mkdirSync(path.join(home, "disk"), { mode: 0o700 });
 
 const { SessionManager } = await import("../src/sessions/manager.ts");
-const { TempSessions, startupFileIn, tempRules, tempSettings, toolFolders } = await import("../src/sessions/temp-session.ts");
+const { TempSessions, startupFileIn, tempRules, tempSettings, thisMachineAddress, toolFolders } = await import("../src/sessions/temp-session.ts");
 const { applyLayer, copyOut, launchCommand, layerChanges, layerDiff, layerPatch, listFiles, probeLayers, safeRelative, whyFailed } = await import("../src/sessions/temp-layers.ts");
 const inside = (p: string, root: string) => p === root || p.startsWith(`${root}/`);
 const { transcriptPath, projectDirName } = await import("../src/sessions/history.ts");
@@ -251,6 +251,24 @@ test("the copies of instructions a session gets stay within one budget, however 
   try {
     const size = fs.statSync(path.join(e.claude, "CLAUDE.md")).size;
     assert.ok(size > 3 * 1024 * 1024 && size < 4.5 * 1024 * 1024, String(size));
+  } finally {
+    temps.erase(e.id);
+  }
+});
+
+test("the sandbox's ask for this machine by any address form is refused without asking, other hosts are put to the user", () => {
+  for (const host of ["127.0.0.2", "127.1", "0x7f.1", "2130706433", "0177.0.0.1", "[::1]", "::ffff:127.0.0.2", "[::ffff:7f00:2]", "0.0.0.0", "::", "169.254.169.254", "fe80::1"])
+    assert.ok(thisMachineAddress(host), host);
+  for (const host of ["example.com", "localhost", "192.0.2.10", "2001:db8::1", "", 7]) assert.ok(!thisMachineAddress(host), String(host));
+  const own = Object.values(os.networkInterfaces()).flatMap((l) => l ?? [])[0];
+  if (own) assert.ok(thisMachineAddress(own.address.replace(/%.*$/, "")));
+  const temps = new TempSessions(() => "b");
+  const e = temps.make("7e7e7e7e-0000-4000-8000-000000000046", tempRules({ chip: "isolated", place: "disk" }, asIs));
+  try {
+    const { refuse } = temps.launch(e);
+    assert.match(String(refuse("SandboxNetworkAccess", { host: "127.0.0.2" })), /does not reach this machine/);
+    assert.equal(refuse("SandboxNetworkAccess", { host: "example.com" }), undefined);
+    assert.equal(refuse("Bash", { command: "curl 127.0.0.2" }), undefined);
   } finally {
     temps.erase(e.id);
   }
