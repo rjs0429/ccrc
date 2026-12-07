@@ -123,7 +123,8 @@ export async function registerPasskeys(app: FastifyInstance, d: PasskeyDeps): Pr
       const p = d.passkeys.register(l, req.body?.credential, req.device);
       if (first) d.leases.verified(req.device);
       d.audit.log("passkey_registered", { device: req.device, passkey: p.id.slice(0, 12), backedUp: Boolean(p.backedUp) });
-      return { passkey: view(p, p.rpId, req.device) };
+      const entry = d.changes.passkeyAdded(req.device, p);
+      return { passkey: view(p, p.rpId, req.device), ...(entry ? { entry } : {}) };
     } catch (e) {
       return fail(req, reply, e, "register");
     }
@@ -185,8 +186,10 @@ export async function registerPasskeys(app: FastifyInstance, d: PasskeyDeps): Pr
     const id = req.body?.id;
     if (typeof id !== "string" || !id || id.length > ID_MAX) return reply.code(400).send({ error: "invalid" });
     if (!(await password(req, reply))) return reply;
-    if (!d.passkeys.remove(id)) return reply.code(404).send({ error: "not_found" });
+    const gone = d.passkeys.remove(id);
+    if (!gone) return reply.code(404).send({ error: "not_found" });
     d.audit.log("passkey_removed", { device: req.device, passkey: id.slice(0, 12), left: d.passkeys.list().length });
-    return { ok: true };
+    const entry = d.changes.passkeyRemoved(req.device, gone);
+    return { ok: true, ...(entry ? { entry } : {}) };
   });
 }

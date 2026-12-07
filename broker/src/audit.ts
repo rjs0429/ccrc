@@ -49,6 +49,7 @@ export type AuditEvent =
   | "passkey_verified"
   | "passkey_failed"
   | "passkey_removed"
+  | "passkey_restored"
   | "passkey_reset"
   | "file_root_added"
   | "file_root_removed"

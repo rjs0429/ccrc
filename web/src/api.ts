@@ -1,4 +1,6 @@
+import type { ClaudeSettingsView } from "../../broker/src/admin-protocol.ts";
 import type { SearchResponse, Thread } from "../../broker/src/search-protocol.ts";
+import type { HistoryArea, HistoryEntry, HistoryView, PasskeyMark } from "../../broker/src/settings-history.ts";
 import type { BrokerSessionsInfo, ModelOption, PermissionModeName, SessionSummary, UploadInfo } from "../../broker/src/protocol.ts";
 import { noteAnswered } from "./offline.ts";
 
@@ -42,6 +44,24 @@ export interface FileRootView {
   unused?: string;
   byLink?: true;
   missing?: true;
+}
+
+export type { HistoryArea, HistoryEntry, HistoryView, PasskeyMark };
+
+// The changes of the areas asked for, newest first; for Claude Code's settings also how many backups lie beside the
+// file and when the first was made.
+export interface HistoryList {
+  entries: HistoryView[];
+  backups?: number;
+  firstBackup?: number;
+}
+
+// kept: keys that differ from the backup but stay, as its value may not be written back.
+export interface FirstBackupPlan {
+  at: number;
+  hash: string;
+  changes: { key: string; before?: unknown; after?: unknown }[];
+  kept?: string[];
 }
 
 // suggested: recent session folders not listed that the broker would add.
@@ -164,17 +184,21 @@ export const api = {
   options: () => request<Options>("GET", "/api/options"),
   search: (q: string) => request<SearchResponse>("POST", "/api/search", { q }),
   thread: (sessionId: string, itemId: string) => request<Thread>("POST", "/api/thread", { sessionId, itemId }),
-  setVscodeArchive: (on: boolean) => request<{ vscodeArchive: boolean }>("POST", "/api/options/vscode-archive", { on }),
-  setContinueAfterVscode: (on: boolean) => request<{ continueAfterVscode: boolean }>("POST", "/api/options/continue-after-vscode", { on }),
+  setVscodeArchive: (on: boolean) => request<{ vscodeArchive: boolean; entry?: HistoryEntry }>("POST", "/api/options/vscode-archive", { on }),
+  setContinueAfterVscode: (on: boolean) => request<{ continueAfterVscode: boolean; entry?: HistoryEntry }>("POST", "/api/options/continue-after-vscode", { on }),
   upload,
   passkeys: () => request<PasskeyList>("GET", "/api/passkeys"),
   passkeyRegisterOptions: (password: string) => request<WebAuthnOptions>("POST", "/api/passkeys/register/options", { password }),
-  passkeyRegister: (credential: unknown) => request<{ passkey: PasskeyView }>("POST", "/api/passkeys/register", { credential }),
+  passkeyRegister: (credential: unknown) => request<{ passkey: PasskeyView; entry?: HistoryEntry }>("POST", "/api/passkeys/register", { credential }),
   passkeyVerifyOptions: () => request<{ options?: Record<string, unknown>; enroll?: true }>("POST", "/api/passkeys/verify/options", {}),
   passkeyVerify: (credential: unknown) => request<{ ok: true }>("POST", "/api/passkeys/verify", { credential }),
-  passkeyRemove: (id: string, password: string) => request<{ ok: true }>("POST", "/api/passkeys/remove", { id, password }),
+  passkeyRemove: (id: string, password: string) => request<{ ok: true; entry?: HistoryEntry }>("POST", "/api/passkeys/remove", { id, password }),
   stepUpOptions: () => request<{ fresh?: true; options?: Record<string, unknown>; enroll?: true }>("POST", "/api/passkeys/step-up/options", {}),
   stepUp: (credential: unknown) => request<{ ok: true }>("POST", "/api/passkeys/step-up", { credential }),
   fileRoots: () => request<FileRootList>("GET", "/api/file-roots"),
-  changeFileRoots: (change: { add: string } | { remove: string }) => request<FileRootList>("POST", "/api/file-roots", change),
+  changeFileRoots: (change: { add: string } | { remove: string }) => request<FileRootList & { entries?: HistoryEntry[] }>("POST", "/api/file-roots", change),
+  history: (areas: HistoryArea[]) => request<HistoryList>("GET", `/api/settings-history?areas=${areas.join(",")}`),
+  undoChange: (id: string) => request<{ entries: HistoryEntry[]; view?: ClaudeSettingsView }>("POST", "/api/settings-history/undo", { id }),
+  firstBackup: () => request<FirstBackupPlan>("GET", "/api/settings-history/first"),
+  restoreFirst: (hash: string) => request<{ entries: HistoryEntry[]; view: ClaudeSettingsView }>("POST", "/api/settings-history/first", { hash }),
 };

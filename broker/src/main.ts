@@ -42,6 +42,7 @@ import { ensureOomPolicy } from "./setup/service.ts";
 import { Store } from "./store.ts";
 import { Uploads } from "./uploads.ts";
 import { UPDATE_CHANNELS, type UpdateChannel } from "./releases.ts";
+import { SettingsHistory } from "./settings-history.ts";
 import { UpdateCheck } from "./update-check.ts";
 import { rollback, update, updateStatus, type UpdateOptions } from "./update.ts";
 import { envLang } from "./wrapper/hold.ts";
@@ -153,7 +154,8 @@ async function serve(): Promise<void> {
   });
 
   const search = new SessionSearch();
-  const app = await buildServer({ store, leases, gate, audit, manager, hub, uploads, push, doctor, updates, search, passkeys, webDir: paths.webDir, logLevel: process.env.CCRC_LOG_LEVEL });
+  const history = new SettingsHistory();
+  const app = await buildServer({ store, leases, gate, audit, manager, hub, uploads, push, doctor, updates, search, passkeys, history, webDir: paths.webDir, logLevel: process.env.CCRC_LOG_LEVEL });
   await app.listen({ host: config.host, port: config.port });
   // The first search after a start finds the transcripts already read.
   const warm = async () => search.prewarm(await manager.list());

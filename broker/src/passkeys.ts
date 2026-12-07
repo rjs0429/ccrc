@@ -235,11 +235,20 @@ export class Passkeys {
     return hits.length === 1 ? hits[0] : undefined;
   }
 
-  remove(id: string): boolean {
+  // The passkey removed, undefined when there is none with this id.
+  remove(id: string): StoredPasskey | undefined {
     const data = this.read();
-    const kept = data.passkeys.filter((p) => p.id !== id);
-    if (kept.length === data.passkeys.length) return false;
-    this.write({ ...data, passkeys: kept });
+    const gone = data.passkeys.find((p) => p.id === id);
+    if (!gone) return undefined;
+    this.write({ ...data, passkeys: data.passkeys.filter((p) => p.id !== id) });
+    return gone;
+  }
+
+  // Puts a removed passkey back as it was; false when it is there again or the list is full.
+  restore(passkey: StoredPasskey): boolean {
+    const data = this.read();
+    if (data.passkeys.some((p) => p.id === passkey.id) || data.passkeys.length >= PASSKEYS_MAX) return false;
+    this.write({ ...data, passkeys: [...data.passkeys, passkey] });
     return true;
   }
 

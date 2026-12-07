@@ -57,6 +57,7 @@ const EVENT_LABEL: Record<string, string | Placed> = {
   passkey_verified: kc("audit", "패스키로 확인"),
   passkey_failed: k("패스키 확인 실패"),
   passkey_removed: k("패스키 지움"),
+  passkey_restored: k("패스키 되살림"),
   passkey_reset: k("패스키 모두 지움"),
   file_root_added: k("파일 열 폴더 넣음"),
   file_root_removed: k("파일 열 폴더 뺌"),
@@ -256,8 +257,11 @@ function detail(e: AuditEntry): string {
   }
 }
 
+// A settings change made by an undo or by going back to the first backup says so.
+const made = (e: AuditEntry): string => (e.undo === true ? t("되돌림") : e.first === true ? t("처음 백업으로") : "");
+
 function Entry({ e }: { e: AuditEntry }) {
-  const more = detail(e);
+  const more = [detail(e), made(e)].filter(Boolean).join(" · ");
   const who = [e.device === "local" ? t("노트북") : named(e.device), named(e.sessionId).slice(0, 8)].filter(Boolean).join(" · ");
   const origin = original(e);
   return (

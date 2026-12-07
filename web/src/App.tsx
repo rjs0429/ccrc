@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { AppBoundary } from "./components/Boundary.tsx";
+import { clearChanges } from "./components/frame/changes.ts";
 import { Notice, Skeleton, SkeletonBlock, SkeletonBubbles, SkeletonCircle, SkeletonLine, SkeletonRows, screenRows } from "./components/ui.tsx";
 import { t } from "./i18n/index.ts";
 import { useLangKey } from "./i18n/react.ts";
@@ -60,6 +61,7 @@ const routeKey = (r: Route): string => (r.name === "chat" ? `chat/${r.sessionId}
 // app to go to.
 export function App() {
   const shown = useApp((s) => routeKey(s.route));
+  useEffect(() => clearChanges(), [shown]);
   return (
     <AppBoundary resetKey={shown}>
       <Screens key={useLangKey()} />

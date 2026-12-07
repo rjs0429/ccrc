@@ -44,12 +44,12 @@ test("the screens read Korean until English is chosen; a sentence without Englis
 });
 
 test("a place with its own English for a sentence reads that one, and Korean stays the sentence", () => {
-  assert.equal(tc("settings toast", "되돌리기"), "되돌리기");
-  assert.equal(t(kc("settings toast", "되돌리기")), "되돌리기");
+  assert.equal(tc("undo", "되돌리기"), "되돌리기");
+  assert.equal(t(kc("undo", "되돌리기")), "되돌리기");
   english(() => {
     assert.equal(t("되돌리기"), "Rewind");
-    assert.equal(tc("settings toast", "되돌리기"), "Undo");
-    assert.equal(t(kc("settings toast", "되돌리기")), "Undo", "a table's kc() reads as tc() where t() shows it");
+    assert.equal(tc("undo", "되돌리기"), "Undo");
+    assert.equal(t(kc("undo", "되돌리기")), "Undo", "a table's kc() reads as tc() where t() shows it");
     assert.equal(t(kc("no such place", "{n}분 전"), { n: 5 }), "5m ago");
     assert.equal(tc("no such place", "되돌리기"), "Rewind", "a place without its own English takes the sentence's");
     assert.equal(tc("no such place", "아직 영어가 없는 문장 {n}", { n: 2 }), "아직 영어가 없는 문장 2");

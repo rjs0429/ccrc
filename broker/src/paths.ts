@@ -75,6 +75,13 @@ export const paths = {
   get auditFile(): string {
     return path.join(this.stateDir, "audit.jsonl");
   },
+  // Settings changes made from the phone or found made on the laptop, and the values last seen (settings-history.ts).
+  get settingsHistoryFile(): string {
+    return path.join(this.stateDir, "settings-history.jsonl");
+  },
+  get settingsSeenFile(): string {
+    return path.join(this.stateDir, "settings-seen.json");
+  },
   codeRoot,
   webDir: path.join(codeRoot, "web", "dist") + "/",
 };

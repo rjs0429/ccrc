@@ -3,13 +3,14 @@ import { flushSync } from "react-dom";
 import type { SessionSummary } from "../../../broker/src/protocol.ts";
 import { TITLE_MAX, cleanTitle } from "../../../broker/src/titles.ts";
 import { worktreeOf } from "../../../broker/src/worktree-names.ts";
-import { k, t } from "../i18n/index.ts";
+import { k, t, tc } from "../i18n/index.ts";
 import { baseName, errorText, hostLabel, sessionTitle } from "../labels.ts";
 import { copyPinned, copyPinsFull } from "../offline.ts";
 import { PIN_MAX } from "../offlineCopy.ts";
 import { pinCopy } from "../offlinePin.ts";
 import { getPrefs } from "../prefs.ts";
-import { call, callFolder, patchSession, refreshSessions, toast } from "../state.ts";
+import { call, callFolder, getState, patchSession, refreshSessions, toast } from "../state.ts";
+import { setLine } from "./frame/changes.ts";
 import { groupFolder } from "../worktree.ts";
 import { ArchiveWorktree } from "./sheets/Worktree.tsx";
 import { Button, Choice, Sheet, Spinner } from "./ui.tsx";
@@ -22,14 +23,46 @@ const RENAME_HOW: Partial<Record<SessionSummary["state"], string>> = {
   inactive: k("세션을 실행하지 않고 이름만 바꿉니다."),
 };
 
+// Where a session's or a folder's change shows: on the screens that list them (home, notifications and input) in its
+// row, whose undo leaves the row as it was; elsewhere in a toast with that undo.
+function told(id: string, what: string, away: string, undo: () => Promise<unknown>): void {
+  const listed = () => {
+    const r = getState().route;
+    return r.name === "home" || (r.name === "settings" && r.page === "alerts");
+  };
+  const run = () => {
+    if (!listed()) return void undo().catch((e: Error) => toast(errorText(e.message)));
+    setLine(id, { state: "busy", what });
+    undo().then(
+      () => setLine(id),
+      (e: Error) => setLine(id, { state: "failed", what, error: errorText(e.message), retry: run }),
+    );
+  };
+  if (listed()) setLine(id, { state: "done", what, undo: run });
+  else toast(away, { label: tc("undo", "되돌리기"), run });
+}
+
+// Turns a session's or a folder's mark on or off: send asks the broker, then the change is told before the list
+// follows, so a row the change takes out of its view stays there with its undo, which does the opposite.
+function toggle(id: string, on: boolean, send: (on: boolean) => Promise<unknown>, follow: (on: boolean) => unknown, what: string, away: string): void {
+  send(on).then(
+    () => {
+      told(id, what, away, () => send(!on).then(() => follow(!on)));
+      void follow(on);
+    },
+    (e: Error) => toast(errorText(e.message)),
+  );
+}
+
 // Archives a session in ccrc or brings it back; the list follows at once. vscode: VS Code archived it, and keeps it so.
 export function setArchived(sessionId: string, on: boolean, vscode = false): void {
-  call(sessionId, "archive", { archived: on }).then(
-    () => {
-      patchSession(sessionId, { archived: on || undefined });
-      toast(on ? t("보관했습니다") : vscode ? t("보관을 풀었습니다 · VS Code에서는 그대로 보관됩니다") : t("보관을 풀었습니다"));
-    },
-    (e: Error) => toast(e.message),
+  toggle(
+    `session:${sessionId}`,
+    on,
+    (v) => call(sessionId, "archive", { archived: v }),
+    (v) => patchSession(sessionId, { archived: v || undefined }),
+    on ? t("보관함") : vscode ? t("보관 풀림 · VS Code에서는 그대로 보관됩니다") : t("보관 풀림"),
+    on ? t("보관했습니다") : vscode ? t("보관을 풀었습니다 · VS Code에서는 그대로 보관됩니다") : t("보관을 풀었습니다"),
   );
 }
 
@@ -59,23 +92,25 @@ export async function markAllRead(sessionIds: string[]): Promise<void> {
 
 // Turns a session's notifications off, all but those of what waits for an answer, or on again.
 export function setMuted(sessionId: string, on: boolean): void {
-  call(sessionId, "mute", { muted: on }).then(
-    () => {
-      patchSession(sessionId, { muted: on || undefined });
-      toast(on ? t("이 세션의 알림을 껐습니다") : t("이 세션의 알림을 켰습니다"));
-    },
-    (e: Error) => toast(errorText(e.message)),
+  toggle(
+    `session:${sessionId}`,
+    on,
+    (v) => call(sessionId, "mute", { muted: v }),
+    (v) => patchSession(sessionId, { muted: v || undefined }),
+    on ? t("알림 끔") : t("알림 켬"),
+    on ? t("이 세션의 알림을 껐습니다") : t("이 세션의 알림을 켰습니다"),
   );
 }
 
 // The same for every session of a folder, those to come too.
 export function setFolderMuted(folder: string, on: boolean): void {
-  callFolder(folder, "mute", { muted: on }).then(
-    () => {
-      void refreshSessions();
-      toast(on ? t("이 폴더의 알림을 껐습니다") : t("이 폴더의 알림을 켰습니다"));
-    },
-    (e: Error) => toast(errorText(e.message)),
+  toggle(
+    `folder:${folder}`,
+    on,
+    (v) => callFolder(folder, "mute", { muted: v }),
+    refreshSessions,
+    on ? t("알림 끔") : t("알림 켬"),
+    on ? t("이 폴더의 알림을 껐습니다") : t("이 폴더의 알림을 켰습니다"),
   );
 }
 
@@ -108,23 +143,25 @@ export function MuteChoice({ session, onClose }: { session: Pick<SessionSummary,
 
 // Leaves a session out of the home list, the folder tab and search, or brings it back; the list follows at once.
 export function setHidden(sessionId: string, on: boolean): void {
-  call(sessionId, "hide", { hidden: on }).then(
-    () => {
-      patchSession(sessionId, { hidden: on || undefined });
-      toast(on ? t("숨겼습니다 · 목록 맨 아래 숨김에 모입니다") : t("숨김을 풀었습니다"));
-    },
-    (e: Error) => toast(errorText(e.message)),
+  toggle(
+    `session:${sessionId}`,
+    on,
+    (v) => call(sessionId, "hide", { hidden: v }),
+    (v) => patchSession(sessionId, { hidden: v || undefined }),
+    on ? t("숨김 · 목록 맨 아래 숨김에 모입니다") : t("숨김 풀림"),
+    on ? t("숨겼습니다 · 목록 맨 아래 숨김에 모입니다") : t("숨김을 풀었습니다"),
   );
 }
 
 // The same for every session of a folder, those to come too.
 export function setFolderHidden(folder: string, on: boolean): void {
-  callFolder(folder, "hide", { hidden: on }).then(
-    () => {
-      void refreshSessions();
-      toast(on ? t("폴더를 숨겼습니다 · 목록 맨 아래 숨김에 모입니다") : t("폴더 숨김을 풀었습니다"));
-    },
-    (e: Error) => toast(errorText(e.message)),
+  toggle(
+    `folder:${folder}`,
+    on,
+    (v) => callFolder(folder, "hide", { hidden: v }),
+    refreshSessions,
+    on ? t("숨김 · 목록 맨 아래 숨김에 모입니다") : t("숨김 풀림"),
+    on ? t("폴더를 숨겼습니다 · 목록 맨 아래 숨김에 모입니다") : t("폴더 숨김을 풀었습니다"),
   );
 }
 

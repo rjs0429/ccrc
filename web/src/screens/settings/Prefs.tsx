@@ -1,49 +1,52 @@
 import { useState } from "react";
-import { api } from "../../api.ts";
+import { api, ApiError, type HistoryEntry } from "../../api.ts";
+import { setLine, showBand, useLine } from "../../components/frame/changes.ts";
 import { t, tc } from "../../i18n/index.ts";
-import { setPrefs, usePrefs } from "../../prefs.ts";
+import { getPrefs, setPrefs, usePrefs } from "../../prefs.ts";
 import { refreshOptions, refreshSessions, useApp } from "../../state.ts";
-import { SectionTitle, Switch, showError } from "./common.tsx";
+import { SectionTitle, SwitchCard, showError } from "./common.tsx";
+
+type Local = "enterToSend" | "thinkingOpen";
+
+// A choice kept on this device: it shows in its row, whose undo is a change of its own.
+function changePref(key: Local, next: boolean): void {
+  const before = getPrefs()[key];
+  setPrefs({ [key]: next });
+  setLine(`pref:${key}`, { state: "done", before, after: next, undo: () => changePref(key, before) });
+}
 
 export function PrefsSection() {
   const prefs = usePrefs();
+  const line = useLine("pref:enterToSend");
   return (
     <section className="space-y-2">
       <SectionTitle>{t("입력")}</SectionTitle>
-      <button
-        role="switch"
-        aria-checked={prefs.enterToSend}
-        onClick={() => setPrefs({ enterToSend: !prefs.enterToSend })}
-        className="flex w-full items-center gap-3 rounded-xl bg-surface p-3.5 text-left"
-      >
-        <span className="min-w-0 flex-1">
-          <span className="block text-[15px]">{t("Enter로 보내기")}</span>
-          <span className="block text-xs text-muted">{t("켜면 Shift+Enter로 줄을 바꿉니다. 끄면 ⌘/Ctrl+Enter로 보냅니다.")}</span>
-        </span>
-        <Switch on={prefs.enterToSend} />
-      </button>
+      <SwitchCard
+        setting="enter-to-send"
+        title={t("Enter로 보내기")}
+        detail={t("켜면 Shift+Enter로 줄을 바꿉니다. 끄면 ⌘/Ctrl+Enter로 보냅니다.")}
+        on={prefs.enterToSend}
+        line={line}
+        onToggle={() => changePref("enterToSend", !prefs.enterToSend)}
+      />
     </section>
   );
 }
 
 export function ChatSection() {
   const prefs = usePrefs();
+  const line = useLine("pref:thinkingOpen");
   return (
     <section className="space-y-2">
       <SectionTitle>{tc("settings section", "대화")}</SectionTitle>
-      <button
-        role="switch"
-        aria-checked={prefs.thinkingOpen}
-        onClick={() => setPrefs({ thinkingOpen: !prefs.thinkingOpen })}
-        className="flex w-full items-center gap-3 rounded-xl bg-surface p-3.5 text-left"
-        data-setting="thinking-open"
-      >
-        <span className="min-w-0 flex-1">
-          <span className="block text-[15px]">{t("Thinking 펼쳐 보기")}</span>
-          <span className="block text-xs break-keep text-pretty text-muted">{t("대화와 에이전트 기록의 Thinking을 처음부터 펼쳐 보여 줍니다.")}</span>
-        </span>
-        <Switch on={prefs.thinkingOpen} />
-      </button>
+      <SwitchCard
+        setting="thinking-open"
+        title={t("Thinking 펼쳐 보기")}
+        detail={t("대화와 에이전트 기록의 Thinking을 처음부터 펼쳐 보여 줍니다.")}
+        on={prefs.thinkingOpen}
+        line={line}
+        onToggle={() => changePref("thinkingOpen", !prefs.thinkingOpen)}
+      />
     </section>
   );
 }
@@ -53,33 +56,57 @@ const BROKER_SWITCHES = {
   continueAfterVscode: { set: api.setContinueAfterVscode, attr: "continue-after-vscode", sessions: false },
 };
 
-// A broker setting, so every device follows it; a broker without it shows no switch.
+const UNWRITABLE = () => ({ config_unwritable: t("노트북에서 ccrc 설정 파일을 쓰지 못했습니다") });
+
+// A broker setting, so every device follows it; a broker without it shows no switch. Its row's undo goes through the
+// settings history, which leaves a value another device or the laptop set since.
 function BrokerSwitch({ name, title, detail }: { name: keyof typeof BROKER_SWITCHES; title: string; detail: string }) {
   const saved = useApp((s) => s.options?.[name]);
   const [wanted, setWanted] = useState<boolean>();
+  const line = useLine(`ccrc:${name}`);
   const on = wanted ?? saved === true;
   if (saved === undefined) return null;
   const { set, attr, sessions } = BROKER_SWITCHES[name];
-  const turn = () => {
-    const next = !on;
-    setWanted(next);
-    set(next).then(
-      () => void Promise.all([refreshOptions(), sessions && refreshSessions()]).then(() => setWanted(undefined)),
+  const id = `ccrc:${name}`;
+  const settled = () => void Promise.all([refreshOptions(), sessions && refreshSessions()]).then(() => setWanted(undefined));
+  const shown = (before: boolean, after: boolean, entry?: HistoryEntry) =>
+    setLine(id, { state: "done", before, after, undo: () => (entry ? takeBack(entry, before, after) : turn(before)) });
+  const takeBack = (entry: HistoryEntry, before: boolean, after: boolean) => {
+    setLine(id, { state: "busy", before, after });
+    setWanted(before);
+    api.undoChange(entry.id).then(
+      (r) => {
+        shown(after, before, r.entries[0]);
+        settled();
+      },
       (e: unknown) => {
         setWanted(undefined);
-        showError(e, { config_unwritable: t("노트북에서 ccrc 설정 파일을 쓰지 못했습니다") });
+        if (e instanceof ApiError && e.status === 409) {
+          setLine(id, { state: "conflict", error: t("그사이 다른 곳에서 바뀐 값을 그대로 둡니다") });
+          showBand({ tone: "warn", text: t("그사이 다른 곳에서 바뀌어 되돌리지 않았습니다 · {label}", { label: title }) });
+          return settled();
+        }
+        setLine(id, { state: "failed", retry: () => takeBack(entry, before, after) });
+        showError(e, UNWRITABLE());
       },
     );
   };
-  return (
-    <button role="switch" aria-checked={on} onClick={turn} className="flex w-full items-center gap-3 rounded-xl bg-surface p-3.5 text-left" data-setting={attr}>
-      <span className="min-w-0 flex-1">
-        <span className="block text-[15px]">{title}</span>
-        <span className="block text-xs break-keep text-pretty text-muted">{detail}</span>
-      </span>
-      <Switch on={on} />
-    </button>
-  );
+  const turn = (next: boolean) => {
+    const before = on;
+    setWanted(next);
+    set(next).then(
+      (r) => {
+        shown(before, next, r.entry);
+        settled();
+      },
+      (e: unknown) => {
+        setWanted(undefined);
+        setLine(id, { state: "failed", retry: () => turn(next) });
+        showError(e, UNWRITABLE());
+      },
+    );
+  };
+  return <SwitchCard setting={attr} title={title} detail={detail} on={on} line={line} onToggle={() => turn(!on)} />;
 }
 
 export function ListSection() {

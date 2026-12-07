@@ -441,6 +441,21 @@ body {
     opacity: 0;
   }
 }
+
+/* A row whose change line just came is tinted for a moment. */
+@keyframes change-flash {
+  from {
+    background-color: var(--accent-soft);
+  }
+}
+[data-changed="fresh"] {
+  animation: change-flash 1.6s ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-changed="fresh"] {
+    animation: none;
+  }
+}
 .caret::after {
   content: "▍";
   margin-left: 1px;

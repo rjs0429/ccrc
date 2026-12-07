@@ -1,11 +1,14 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { PushPrefs, TurnEndMode } from "../../../../broker/src/push/types.ts";
 import { ApiError } from "../../api.ts";
+import { setLine, useLines } from "../../components/frame/changes.ts";
+import { ChangeLine, Shift, changedMark } from "../../components/frame/Frame.tsx";
 import { Button, Icon, Skeleton, SkeletonBlock, SkeletonLine, SkeletonRows } from "../../components/ui.tsx";
 import { k, t } from "../../i18n/index.ts";
 import { relTime } from "../../labels.ts";
 import { isIos, loadDevice, pushBlock, pushErrorText, savePrefs, sendTest, turnOff, turnOn, type PushBlock, type PushDevice } from "../../push.ts";
 import { loggedOut, toast } from "../../state.ts";
+import { onOffText } from "./common.tsx";
 
 const BLOCKED: Record<PushBlock, string> = {
   insecure: k("HTTPS 주소로 접속해야 알림을 받을 수 있습니다."),
@@ -31,27 +34,31 @@ function Note({ children }: { children: ReactNode }) {
   return <p className="rounded-xl bg-surface p-3.5 text-sm text-muted">{children}</p>;
 }
 
-function Toggle({ label, hint, on, onChange }: { label: string; hint: string; on: boolean; onChange: (on: boolean) => void }) {
+// A changed toggle's line goes under it, outside its button, with the undo.
+function Toggle({ label, hint, on, line, onChange }: { label: string; hint: string; on: boolean; line?: ReactNode; onChange: (on: boolean) => void }) {
   return (
-    <button role="switch" aria-checked={on} onClick={() => onChange(!on)} className="flex w-full items-center justify-between gap-3 px-3.5 py-3 text-left">
-      <span className="min-w-0">
-        <span className="block text-[15px]">{label}</span>
-        <span className="block text-xs text-muted">{hint}</span>
-      </span>
-      <span className={`relative h-6 w-10 shrink-0 rounded-full transition-colors ${on ? "bg-accent" : "bg-surface-2"}`}>
-        <span className={`absolute top-0.5 left-0 size-5 rounded-full bg-white shadow transition-transform ${on ? "translate-x-[18px]" : "translate-x-0.5"}`} />
-      </span>
-    </button>
+    <div data-line-for={label} data-changed={line ? "fresh" : undefined}>
+      <button role="switch" aria-checked={on} onClick={() => onChange(!on)} className="flex w-full items-center justify-between gap-3 px-3.5 py-3 text-left">
+        <span className="min-w-0">
+          <span className="block text-[15px]">{label}</span>
+          <span className="block text-xs text-muted">{hint}</span>
+        </span>
+        <span className={`relative h-6 w-10 shrink-0 rounded-full transition-colors ${on ? "bg-accent" : "bg-surface-2"}`}>
+          <span className={`absolute top-0.5 left-0 size-5 rounded-full bg-white shadow transition-transform ${on ? "translate-x-[18px]" : "translate-x-0.5"}`} />
+        </span>
+      </button>
+      {line && <div className="-mt-2 px-3.5 pb-3">{line}</div>}
+    </div>
   );
 }
 
-function TurnEndChoice({ value, onChange }: { value: TurnEndMode; onChange: (mode: TurnEndMode) => void }) {
+function TurnEndChoice({ value, line, onChange }: { value: TurnEndMode; line?: ReactNode; onChange: (mode: TurnEndMode) => void }) {
   const id = useId();
   return (
-    <div className="space-y-2 px-3.5 py-3">
+    <div className="space-y-2 px-3.5 py-3" data-line-for="push-turn-end" data-changed={line ? "fresh" : undefined}>
       <div>
         <div className="text-[15px]">{t("작업 완료 알림")}</div>
-        <div className="text-xs text-muted">{t("작업을 마치거나 오류로 멈추면 알립니다")}</div>
+        {line ?? <div className="text-xs text-muted">{t("작업을 마치거나 오류로 멈추면 알립니다")}</div>}
       </div>
       <div role="radiogroup" aria-label={t("작업 완료 알림")} className="space-y-0.5">
         {TURN_ENDS.map(([mode, label, hint]) => (
@@ -90,6 +97,10 @@ export function NotificationsSection({ round = 0 }: { round?: number }) {
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const saves = useRef(0);
+  // The device as last shown or asked for, which a row's undo changes from whenever it is tapped.
+  const latest = useRef(device);
+  latest.current = device;
+  const lines = useLines("push:");
 
   const fail = (e: unknown) => {
     if (e instanceof ApiError && e.status === 401) return loggedOut("expired");
@@ -160,19 +171,35 @@ export function NotificationsSection({ round = 0 }: { round?: number }) {
     );
   else {
     const { prefs, lastSent, lastError } = device.status;
-    // Shown at once; only the answer to the latest change is applied, since answers can arrive out of order.
+    // Shown at once; only the answer to the latest change is applied, since answers can arrive out of order. The changed
+    // row shows it, with an undo that is a change of its own; a failure turns the row red.
     const update = (patch: Partial<PushPrefs>) => {
-      const before = device;
+      const before = latest.current;
+      if (!before?.status.prefs) return;
       const seq = ++saves.current;
-      setDevice({ ...device, status: { ...device.status, prefs: { ...prefs, ...patch } } });
-      savePrefs(device, patch).then(
-        (saved) => seq === saves.current && setDevice((d) => d && { ...d, status: { ...d.status, prefs: saved } }),
+      const [key] = Object.keys(patch) as (keyof PushPrefs)[];
+      const was = before.status.prefs[key];
+      latest.current = { ...before, status: { ...before.status, prefs: { ...before.status.prefs, ...patch } } };
+      setDevice(latest.current);
+      setLine(`push:${key}`, { state: "busy", before: was, after: patch[key] });
+      savePrefs(before, patch).then(
+        (saved) => {
+          setLine(`push:${key}`, { state: "done", before: was, after: patch[key], undo: () => update({ [key]: was }) });
+          if (seq === saves.current) setDevice((d) => d && { ...d, status: { ...d.status, prefs: saved } });
+        },
         (e) => {
           if (seq === saves.current) setDevice(before);
+          setLine(`push:${key}`, { state: "failed", retry: () => update(patch) });
           fail(e);
         },
       );
     };
+    const lineOf = (key: keyof PushPrefs, words: (v: unknown) => string) => {
+      const l = lines.get(key);
+      return l && <ChangeLine line={l} text={<Shift before={words(l.before)} after={words(l.after)} />} />;
+    };
+    const delayText = (v: unknown) => t(DELAYS.find(([sec]) => sec === v)?.[1] ?? "") || String(v);
+    const turnEndText = (v: unknown) => t(TURN_ENDS.find(([mode]) => mode === v)?.[1] ?? "") || String(v);
     const test = () =>
       void run(async () => {
         const error = await sendTest(device).then(
@@ -198,10 +225,10 @@ export function NotificationsSection({ round = 0 }: { round?: number }) {
           ) : null}
         </div>
         <div className="divide-y divide-line rounded-xl bg-surface">
-          <div className="space-y-2 px-3.5 py-3">
+          <div className="space-y-2 px-3.5 py-3" data-line-for="push-delay" data-changed={changedMark(lines.get("vscodeDelaySec"))}>
             <div>
               <div className="text-[15px]">{t("VS Code 세션 알림")}</div>
-              <div className="text-xs text-muted">{t("노트북에서 먼저 답하거나 이어 할 수 있게 기다렸다가 알립니다")}</div>
+              {lineOf("vscodeDelaySec", delayText) ?? <div className="text-xs text-muted">{t("노트북에서 먼저 답하거나 이어 할 수 있게 기다렸다가 알립니다")}</div>}
             </div>
             <div role="radiogroup" aria-label={t("VS Code 세션 알림")} className="flex gap-1 rounded-xl bg-surface-2 p-1">
               {DELAYS.map(([sec, label]) => (
@@ -217,17 +244,19 @@ export function NotificationsSection({ round = 0 }: { round?: number }) {
               ))}
             </div>
           </div>
-          <TurnEndChoice value={prefs.turnEnd} onChange={(turnEnd) => update({ turnEnd })} />
+          <TurnEndChoice value={prefs.turnEnd} line={lineOf("turnEnd", turnEndText)} onChange={(turnEnd) => update({ turnEnd })} />
           <Toggle
             label={t("Claude가 보내는 알림")}
             hint={t("'끝나면 알려줘'처럼 Claude가 알릴 일이라고 판단하면 바로 알립니다. 그 작업의 완료 알림은 생략합니다")}
             on={prefs.claude}
+            line={lineOf("claude", onOffText)}
             onChange={(on) => update({ claude: on })}
           />
           <Toggle
             label={t("도구 이름 표시")}
             hint={t("권한 요청 알림에 도구 이름을, 입력 요청 알림에 MCP 서버 이름을, 파일 알림에 보낸 파일 이름을, Claude가 보낸 알림에 그 내용을 함께 보여 줍니다. 잠금 화면에도 보입니다")}
             on={prefs.details}
+            line={lineOf("details", onOffText)}
             onChange={(on) => update({ details: on })}
           />
         </div>
