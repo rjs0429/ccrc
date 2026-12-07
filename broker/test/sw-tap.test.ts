@@ -146,6 +146,17 @@ test("a page that came without a window the worker sees leaves the tap to an ope
   assert.deepEqual(w.opened, [OPENED]);
 });
 
+test("where the browser launches the app itself, a page that came without a window opens none past the 2 s a tap allows and leaves the tap for the app to ask", async () => {
+  const w = worker(IPHONE);
+  w.load();
+  w.tap();
+  await w.pass(1200);
+  w.arrive();
+  await w.pass(1500);
+  assert.deepEqual([w.opened, w.sent], [[], []]);
+  assert.deepEqual(w.ask(), [{ t: "navigate", url: TAP, how: "asked", waited: 2700 }]);
+});
+
 test("an app the worker cannot see yet gets the tap it holds when it asks as it starts, and no window opens", async () => {
   const w = worker(IPHONE);
   w.load();

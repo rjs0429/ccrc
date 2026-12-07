@@ -151,6 +151,7 @@ async function setBadge(n) {
 // before home that a swipe back lands on: a tap waits for the window while a page is on its way, and where the browser
 // launches the app itself (WebKit) for WINDOW_WAIT_MS, under the 2 s a tap lets the worker open one.
 const WINDOW_WAIT_MS = 1500;
+const OPEN_WITHIN_MS = 1900;
 const WINDOW_POLL_MS = 100;
 // A page answered this recently is a window about to show.
 const ARRIVED_MS = 1000;
@@ -190,7 +191,7 @@ async function hand(url) {
     if (waited >= PAGE_WAIT_MS + WINDOW_WAIT_MS || (!coming() && (!launches || waited >= WINDOW_WAIT_MS))) break;
     await new Promise((resolve) => setTimeout(resolve, WINDOW_POLL_MS));
   }
-  if (coming()) return;
+  if (coming() || (launches && Date.now() - tap.at >= OPEN_WITHIN_MS)) return;
   held = undefined;
   return self.clients.openWindow(tapped(url)).catch(() => {});
 }
