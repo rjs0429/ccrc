@@ -30,7 +30,19 @@ function answered(list: HTMLElement, content: HTMLElement, items: DisplayItem[])
 // Holds the message a reply in view answers above the conversation while the message itself is scrolled out of view,
 // as VS Code's claudeCode.pinPrompt does. It sits outside the list and only reads the list's layout, in an animation
 // frame after a scroll or a resize; a tap shows the message.
-export function PinnedPrompt({ list, content, items, onOpen }: { list: RefObject<HTMLElement | null>; content: RefObject<HTMLElement | null>; items: DisplayItem[]; onOpen: (id: string) => void }) {
+export function PinnedPrompt({
+  bar,
+  list,
+  content,
+  items,
+  onOpen,
+}: {
+  bar: RefObject<HTMLButtonElement | null>;
+  list: RefObject<HTMLElement | null>;
+  content: RefObject<HTMLElement | null>;
+  items: DisplayItem[];
+  onOpen: (id: string) => void;
+}) {
   const [id, setId] = useState<string>();
   useEffect(() => {
     const el = list.current;
@@ -59,6 +71,7 @@ export function PinnedPrompt({ list, content, items, onOpen }: { list: RefObject
   return (
     <div className="relative z-10 h-0">
       <button
+        ref={bar}
         onClick={() => onOpen(item.id)}
         aria-label={t("내 메시지 보기: {text}", { text: item.text })}
         className="absolute inset-x-0 top-0 border-b border-line bg-bg px-safe-4 py-1.5 shadow-sm"

@@ -80,8 +80,9 @@ const ASKED_MS = 4000;
 const ANCHORS_IN_VIEW = 4;
 const ANCHORS_ABOVE = 4;
 // A change of the list's width (a rotation) keeps the text read at the list's top there: the character found
-// MARK_X_PX in from the content's left edge (past its padding) and MARK_Y_PX below the list's top, when its line is
-// within MARK_NEAR_PX of that point, else the block there. The width has settled once it stays for TURN_MS.
+// MARK_X_PX in from the content's left edge (past its padding) and MARK_Y_PX below the list's top or the pinned message
+// over it, when its line is within MARK_NEAR_PX of that point, else the block there. The width has settled once it stays
+// for TURN_MS.
 const MARK_X_PX = 24;
 const MARK_Y_PX = 8;
 const MARK_NEAR_PX = 40;
@@ -294,6 +295,7 @@ export function Chat({ sessionId }: { sessionId: string }) {
   const rootRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
+  const pinBar = useRef<HTMLButtonElement>(null);
   const pinned = useRef(true);
   const stick = useRef(true);
   // A smooth scroll to the bottom (the jump button, a tap's way down) until it lands or a touch stops it where it is. One
@@ -708,7 +710,7 @@ export function Chat({ sessionId }: { sessionId: string }) {
     if (!el || !content) return;
     const box = el.getBoundingClientRect();
     const x = content.getBoundingClientRect().left + MARK_X_PX;
-    const y = box.top + MARK_Y_PX;
+    const y = Math.max(box.top, pinBar.current?.getBoundingClientRect().bottom ?? box.top) + MARK_Y_PX;
     const m = mark.current;
     const still = m && m.offset >= 0 && m.node.isConnected && content.contains(m.node) ? charTop(m.node, m.offset) : undefined;
     if (m && still !== undefined && Math.abs(still - y) < MARK_NEAR_PX) {
@@ -1724,7 +1726,7 @@ export function Chat({ sessionId }: { sessionId: string }) {
         </div>
       </header>
 
-      {pinPrompt && chat?.loaded && <PinnedPrompt list={listRef} content={contentRef} items={items} onOpen={openPinned} />}
+      {pinPrompt && chat?.loaded && <PinnedPrompt bar={pinBar} list={listRef} content={contentRef} items={items} onOpen={openPinned} />}
       {/* A pull from the top asks for the conversation again once all of it is here; until then the top loads the part before. */}
       <Pull box={listRef} refresh={refreshChat} on={Boolean(chat?.loaded && !chat.hasMore)} atTop>
         <div
