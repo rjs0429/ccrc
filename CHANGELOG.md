@@ -8,6 +8,12 @@ your version and the new one, and the lines under "Breaking" separately.
 
 ## [Unreleased]
 
+### Fixed
+
+- On iPhone with the keyboard up, a drag up or down that started on a conversation's header, its composer or another
+  part that does not scroll made the screen shake as it held its place. Such a drag now moves nothing, in a new session
+  and a sheet too; the conversation, the message field and lists still scroll, and a swipe back still works.
+
 ## [0.9.0] - 2026-12-07
 
 ### Added

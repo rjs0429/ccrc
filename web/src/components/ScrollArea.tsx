@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { kept, useKeep } from "../nav.ts";
 import { glideTop, useToTop } from "../topTap.ts";
+import { useFits } from "../viewport.ts";
 import { Pull } from "./Pull.tsx";
 
 // How long a screen coming back waits for its content to reach where it was scrolled to.
@@ -11,6 +12,7 @@ const RESTORE_MS = 1500;
 export function ScrollArea({ children, className = "", onRefresh }: { children: ReactNode; className?: string; onRefresh?: () => unknown }) {
   const ref = useRef<HTMLElement>(null);
   const restoring = useRef<() => void>(undefined);
+  useFits(ref);
   useKeep("scroll", () => ref.current?.scrollTop ?? 0);
   useToTop(() => {
     restoring.current?.();

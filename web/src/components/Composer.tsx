@@ -8,6 +8,7 @@ import { useLayerState } from "../nav.ts";
 import { usePrefs } from "../prefs.ts";
 import { rememberSent } from "../sentPreviews.ts";
 import { cancelSend, getState, holdReload, onSent, toast, useApp } from "../state.ts";
+import { markFits, useFits } from "../viewport.ts";
 import { commandName, isDialogCommand, parseCommand } from "../../../broker/src/dialog-commands.ts";
 import { bareCommandSheet, withPhoneCommands } from "./commandSheets.ts";
 import { CacheClock } from "./CacheClock.tsx";
@@ -419,6 +420,7 @@ export function Composer({
       document.fonts.removeEventListener("loadingdone", update);
     };
   }, [shownField]);
+  useFits(ref, shownField);
 
   // Under an outline the composer keeps at least the height of the form it first took, its contents at its foot, while
   // the options and the session's state may still turn it into another form; once the window's width changes, the
@@ -458,6 +460,7 @@ export function Composer({
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, MAX_INPUT_PX)}px`;
     box.style.minHeight = "";
+    markFits(el);
   };
   useLayoutEffect(() => {
     fit();
@@ -676,7 +679,7 @@ export function Composer({
       }}
       onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
       onKeyDown={onKeyDown}
-      className="block max-h-42 w-full resize-none bg-transparent text-[16px] leading-relaxed outline-none placeholder:text-muted short:max-h-20 short:leading-snug tiny:max-h-11"
+      className="block max-h-42 w-full resize-none bg-transparent text-[16px] leading-relaxed outline-none placeholder:text-muted short:max-h-20 short:leading-snug tiny:max-h-11 keyboard:overscroll-y-contain"
     />
   );
 

@@ -51,6 +51,7 @@ import { usePrefs } from "../prefs.ts";
 import { takeSent } from "../sentPreviews.ts";
 import { glideTo, glideTop, useToTop } from "../topTap.ts";
 import { note, trail } from "../trail.ts";
+import { useFits } from "../viewport.ts";
 import { worktreeOf } from "../../../broker/src/worktree-names.ts";
 import { placeLabel, shownBranch } from "../worktree.ts";
 import { FileViewer } from "../components/viewer/lazy.ts";
@@ -298,6 +299,7 @@ export function Chat({ sessionId }: { sessionId: string }) {
   const listRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const pinBar = useRef<HTMLDivElement>(null);
+  useFits(listRef);
   const pinned = useRef(true);
   const stick = useRef(true);
   // A smooth scroll to the bottom (the jump button, a tap's way down) until it lands or a touch stops it where it is. One
@@ -1704,7 +1706,7 @@ export function Chat({ sessionId }: { sessionId: string }) {
 
   // With the keyboard up the screen fills the visible area, whatever iOS does with the page's scroll under it.
   return (
-    <div ref={rootRef} className="flex h-dvh flex-col keyboard:fixed keyboard:inset-x-0 keyboard:top-(--vv-top) keyboard:h-(--vv-height)">
+    <div ref={rootRef} className="keyboard-screen flex h-dvh flex-col keyboard:fixed keyboard:inset-x-0 keyboard:top-(--vv-top) keyboard:h-(--vv-height)">
       {/* Above the pinned bar, since the header's buttons can reach a little below it. */}
       <header className="screen-header pt-safe z-20 border-b border-line bg-bg">
         <div className="flex items-center gap-1 px-safe-2 py-2 short:py-0.5">

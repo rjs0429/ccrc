@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { useFits } from "../../viewport.ts";
 
 export interface SuggestRow {
   key: string;
@@ -10,6 +11,7 @@ export interface SuggestRow {
 // The "@" file and "/" command choices, shown above the input.
 export function Suggestions({ rows, active, onPick }: { rows: SuggestRow[]; active: number; onPick: (index: number) => void }) {
   const ref = useRef<HTMLDivElement>(null);
+  useFits(ref);
   useEffect(() => {
     const box = ref.current;
     const row = box?.children[active] as HTMLElement | undefined;
