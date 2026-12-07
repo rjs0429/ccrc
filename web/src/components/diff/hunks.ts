@@ -52,9 +52,10 @@ export function snippetHunk(before: string, after: string): Hunk {
 }
 
 // A whole file before and after as hunks of its changed lines with `context` lines around them, numbered from the
-// file's first line.
+// file's first line. A newline that ends both sides ends their last line rather than starting another.
 export function fileHunks(before: string, after: string, context = 3): Hunk[] {
-  const all = snippetHunk(before, after).lines;
+  const ended = before.endsWith("\n") && after.endsWith("\n");
+  const all = snippetHunk(ended ? before.slice(0, -1) : before, ended ? after.slice(0, -1) : after).lines;
   const olds: number[] = [];
   const news: number[] = [];
   let oldNo = 1;

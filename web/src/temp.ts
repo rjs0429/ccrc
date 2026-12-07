@@ -1,8 +1,6 @@
 import { createContext } from "react";
 import type { TempAvailability, TempChip, TempMark, TempRead, TempRequest, TempWhy } from "../../broker/src/protocol.ts";
-import { clearSide } from "./sideQuestions.ts";
 import { k, t } from "./i18n/index.ts";
-import { forgetCopy } from "./offline.ts";
 
 export const CHIPS: TempChip[] = ["isolated", "memory", "tryout", "custom"];
 
@@ -175,15 +173,6 @@ export function innerHost(host: string): boolean {
   if (/^[\d.]+$/.test(h) || h.includes(":")) return true;
   if (!h.includes(".")) return true;
   return /\.(local|lan|home|internal|intranet|corp|localdomain|home\.arpa|ts\.net)$/.test(h);
-}
-
-// What the phone keeps of a temporary session once it is erased: nothing, so its draft, side questions and any copy go.
-export function forgetTemp(sessionId: string): void {
-  try {
-    sessionStorage.removeItem(`ccrc.draft.${sessionId}`);
-  } catch {}
-  clearSide(sessionId);
-  void forgetCopy(sessionId);
 }
 
 // Opens the rule sheet of the temporary session on screen; a tool card there marks a call its rules blocked.

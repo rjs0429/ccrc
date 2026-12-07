@@ -2,8 +2,10 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { TempChange, TempDiff, TempDone, TempFile } from "../../../../broker/src/protocol.ts";
 import { k, t } from "../../i18n/index.ts";
 import { baseName, errorText, shortPath, sizeText } from "../../labels.ts";
+import { forgetCopy } from "../../offline.ts";
+import { clearSide } from "../../sideQuestions.ts";
 import { call, refreshSessions, useApp } from "../../state.ts";
-import { CHIP_LINE, chipName, eraseName, forgetTemp } from "../../temp.ts";
+import { CHIP_LINE, chipName, eraseName } from "../../temp.ts";
 import { copyText } from "../clipboard.ts";
 import { DiffView } from "../diff/DiffView.tsx";
 import { fileHunks } from "../diff/hunks.ts";
@@ -138,6 +140,15 @@ export function TempRulesSheet({ sessionId, onClose, onEnd, onTakeOut }: { sessi
       )}
     </Sheet>
   );
+}
+
+// What the phone keeps of a temporary session once it is erased: nothing, so its draft, side questions and any copy go.
+function forgetTemp(sessionId: string): void {
+  try {
+    sessionStorage.removeItem(`ccrc.draft.${sessionId}`);
+  } catch {}
+  clearSide(sessionId);
+  void forgetCopy(sessionId);
 }
 
 // Ending a temporary session: erased with its folder and transcript, or, for one kept until the next boot, stopped
