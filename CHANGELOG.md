@@ -8,6 +8,8 @@ your version and the new one, and the lines under "Breaking" separately.
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-08
+
 ### Changed
 
 - Marking a session read or unread, and "Mark all as read", no longer show a toast: the dot in the list says it. A
@@ -1073,7 +1075,8 @@ The first public release: an installer, updates, and the changes needed to run o
 - Idle broker session processes close after 15 minutes; an audit log without message contents; light and dark themes.
 - `ccrc serve | passwd | status | logout` and `deploy/install-service.sh`.
 
-[Unreleased]: https://github.com/rjs0429/ccrc/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/rjs0429/ccrc/compare/v0.9.1...HEAD
+[0.9.1]: https://github.com/rjs0429/ccrc/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/rjs0429/ccrc/compare/v0.8.6...v0.9.0
 [0.8.6]: https://github.com/rjs0429/ccrc/compare/v0.8.5...v0.8.6
 [0.8.5]: https://github.com/rjs0429/ccrc/compare/v0.8.4...v0.8.5

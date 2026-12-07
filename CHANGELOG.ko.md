@@ -6,6 +6,8 @@ ccrc 의 주요 변경을 여기에 적는다. 형식은 [Keep a Changelog](http
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-08
+
 ### 변경
 
 - 세션을 읽음·읽지 않음으로 표시하거나 "모두 읽음"을 눌러도 토스트가 뜨지 않고 목록의 점만 바뀐다. 실패는 전처럼 토스트로 알린다.
@@ -476,7 +478,8 @@ ccrc 의 주요 변경을 여기에 적는다. 형식은 [Keep a Changelog](http
 - 쉬는 브로커 세션 프로세스는 15분 뒤 닫는다. 메시지 내용 없는 감사 로그. 라이트·다크 테마.
 - `ccrc serve | passwd | status | logout` 과 `deploy/install-service.sh`.
 
-[Unreleased]: https://github.com/rjs0429/ccrc/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/rjs0429/ccrc/compare/v0.9.1...HEAD
+[0.9.1]: https://github.com/rjs0429/ccrc/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/rjs0429/ccrc/compare/v0.8.6...v0.9.0
 [0.8.6]: https://github.com/rjs0429/ccrc/compare/v0.8.5...v0.8.6
 [0.8.5]: https://github.com/rjs0429/ccrc/compare/v0.8.4...v0.8.5
