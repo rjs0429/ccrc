@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -165,20 +165,16 @@ export async function probeLayers(base: string): Promise<{ ok: boolean; code?: T
   }
 }
 
-// Removes a folder tree, opening up the folders overlay leaves without permissions first.
+// Removes a folder tree. What is left, such as folders overlay leaves without permissions or a tree too deep for a path
+// to name, chmod and rm open up and remove in child processes, which walk it one folder at a time.
 export function removeTree(dir: string): void {
   try {
     fs.rmSync(dir, { recursive: true, force: true });
     return;
   } catch {}
-  const open = (d: string): void => {
-    try {
-      fs.chmodSync(d, 0o700);
-      for (const e of fs.readdirSync(d, { withFileTypes: true })) if (e.isDirectory()) open(path.join(d, e.name));
-    } catch {}
-  };
-  open(dir);
-  fs.rmSync(dir, { recursive: true, force: true });
+  if (fs.lstatSync(dir, { throwIfNoEntry: false })?.isDirectory()) spawnSync("chmod", ["-R", "u+rwx", "--", dir], { stdio: "ignore" });
+  spawnSync("rm", ["-rf", "--", dir], { stdio: "ignore" });
+  if (fs.lstatSync(dir, { throwIfNoEntry: false })) throw Error(`${dir} could not be removed`);
 }
 
 // A path relative to a folder that names something in it: no climbing out, nothing absolute, nothing of git's own.

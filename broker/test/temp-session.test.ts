@@ -187,6 +187,33 @@ test("a session's PATH and environment name no folder it writes, and PATH none b
   }
 });
 
+test("a session folder holding a chain too deep for a path to name goes when erased, and at start without stopping the others", { skip: process.platform !== "linux" }, () => {
+  const chain = (dir: string, depth: number) => {
+    let fd = fs.openSync(dir, "r");
+    for (let i = 0; i < depth; i++) {
+      fs.mkdirSync(`/proc/self/fd/${fd}/d`);
+      const next = fs.openSync(`/proc/self/fd/${fd}/d`, "r");
+      if (i % 500 === 499) fs.fchmodSync(fd, 0o500);
+      fs.closeSync(fd);
+      fd = next;
+    }
+    fs.closeSync(fd);
+  };
+  const temps = new TempSessions(() => "b");
+  const e = temps.make("7e7e7e7e-0000-4000-8000-000000000041", tempRules({ chip: "isolated", place: "disk" }, asIs));
+  chain(e.work, 2500);
+  temps.erase(e.id);
+  assert.ok(!fs.existsSync(e.root));
+  const kept = temps.make("7e7e7e7e-0000-4000-8000-000000000042", tempRules({ chip: "isolated", place: "disk" }, asIs));
+  const stale = path.join(path.dirname(kept.root), "7e7e7e7e-0000-4000-8000-000000000043");
+  fs.mkdirSync(stale, { mode: 0o700 });
+  chain(stale, 2500);
+  const later = new TempSessions(() => "b");
+  later.load(asIs);
+  assert.ok(!fs.existsSync(stale) && later.has(kept.id));
+  later.erase(kept.id);
+});
+
 test("a folder read through a link is read by both spellings", () => {
   const link = path.join(home, "proj-link");
   fs.symlinkSync(proj, link);

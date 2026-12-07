@@ -648,8 +648,8 @@ export class TempSessions {
   }
 
   // At start: folders left from an earlier boot go, and this boot's come back as sessions without a process. Only a base
-  // folder that is this user's alone is looked in, and only a session folder laid out as make() lays it out, with rules
-  // tempRules would settle (folderOf as when the session was made), comes back; anything else in it is removed.
+  // folder of this user's alone is looked in, and only a folder laid out and ruled as make() makes it comes back (folderOf
+  // as when it was made); anything else is removed, and one that cannot be does not stop the others.
   load(folderOf: (p: string) => string): void {
     const now = this.boot();
     for (const base of new Set([tempPaths.memory, tempPaths.disk])) {
@@ -664,7 +664,9 @@ export class TempSessions {
         const root = path.join(base, name);
         const e = this.loadOne(name, root, now, folderOf);
         if (!e) {
-          if (!name.startsWith(".probe-")) removeTree(root);
+          try {
+            if (!name.startsWith(".probe-")) removeTree(root);
+          } catch {}
           continue;
         }
         this.entries.set(name, e);
