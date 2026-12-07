@@ -154,6 +154,7 @@ test("labels read in English once English is chosen", () => {
     assert.equal(errorText("Claude Code process exited with code 3. stderr: boom"), "Claude Code exited (code 3): boom");
     assert.equal(errorText("push_failed 0"), "Couldn't reach the push service");
     assert.equal(errorText("fork failed: unknown session"), "Couldn't fork: Session not found");
+    assert.equal(errorText("a stopped temporary session changes these once it goes on"), "The model and mode can change once it goes on.");
     assert.equal(errorText("something new"), "something new");
     assert.equal(noteText("unsent", "hi", 1), "Message Claude Code did not receive (1 attachment): hi");
     assert.equal(noteText("unsent", undefined, 3), "Message Claude Code did not receive (3 attachments)");

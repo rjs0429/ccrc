@@ -1922,8 +1922,7 @@ export function Chat({ sessionId }: { sessionId: string }) {
         state={st}
         models={models}
         controllable={controllable}
-        // A stopped temporary session takes no start settings; they change once a message has resumed it.
-        deferred={deferred && !temp}
+        deferred={deferred}
         starting={starting || sentStart}
         disabledReason={disabledReason}
         placeholder={t("Claude에게 메시지")}
