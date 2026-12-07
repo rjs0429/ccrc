@@ -299,6 +299,13 @@ async function syncBadge(): Promise<void> {
 // latest request's failure is told.
 let listAsked = 0;
 let listShown = 0;
+const listHooks = new Set<(sessions: SessionSummary[]) => void>();
+
+// Called with each list of the broker's the page shows.
+export function onSessions(fn: (sessions: SessionSummary[]) => void): () => void {
+  listHooks.add(fn);
+  return () => listHooks.delete(fn);
+}
 
 export async function refreshSessions(): Promise<void> {
   const n = ++listAsked;
@@ -307,6 +314,7 @@ export async function refreshSessions(): Promise<void> {
     if (n < listShown) return;
     listShown = n;
     setState({ sessions });
+    for (const fn of listHooks) fn(sessions);
   } catch (e) {
     if (n === listAsked) handleApiError(e);
   }
@@ -677,7 +685,8 @@ function ask(msg: (id: number) => ClientMsg, ms: number, progress?: (p: CallProg
 }
 
 const START_WAIT_MS = 60_000;
-// A start in a new worktree also waits for Claude Code to make it, which the broker allows a minute.
+// A start in a new worktree also waits for Claude Code to make it, and a temporary session for its folder and sandbox,
+// which the broker allows a minute.
 const WORKTREE_START_WAIT_MS = 90_000;
 type NewSessionMsg = Extract<ClientMsg, { t: "new_session" }>;
 type Start = { id: string; msg: NewSessionMsg };
@@ -722,7 +731,7 @@ export function startNewSession(start: Omit<NewSessionMsg, "draftId">): boolean 
   if (unanswered && sameStart(unanswered.msg, msg)) msg.draftId = unanswered.id;
   if (!send(msg)) return false;
   unanswered = undefined;
-  startingSent = { id: msg.draftId!, msg, timer: window.setTimeout(startTimedOut, msg.worktree ? WORKTREE_START_WAIT_MS : START_WAIT_MS) };
+  startingSent = { id: msg.draftId!, msg, timer: window.setTimeout(startTimedOut, msg.worktree || msg.temp ? WORKTREE_START_WAIT_MS : START_WAIT_MS) };
   setState({ starting: msg.draftId });
   return true;
 }
@@ -998,8 +1007,12 @@ function onServer(msg: ServerMsg): void {
       // A new window follows nothing yet.
       endFollows();
       setState({ conn: "ready" });
-      // Back after a drop, the login may have changed meanwhile: a new password drops the phone's copy.
-      if (readyBefore) void api.me().then(meAgain, () => {});
+      // Back after a drop, the login may have changed meanwhile: a new password drops the phone's copy. The list is asked
+      // for again too, as its changes meanwhile went unheard.
+      if (readyBefore) {
+        void api.me().then(meAgain, () => {});
+        void refreshSessions();
+      }
       readyBefore = true;
       send({ t: "visibility", visible: document.visibilityState === "visible" });
       send(viewMsg());
@@ -1082,8 +1095,10 @@ function onServer(msg: ServerMsg): void {
         else startDone();
       }
       setState({ chat: { sessionId: msg.sessionId, loaded: false, items: [], pending: [], hasMore: false } });
-      // The conversation takes the new-session screen's place; from anywhere else it opens right over home.
+      // The conversation takes the new-session screen's place; from anywhere else it opens right over home. The list
+      // takes the new session at once.
       (state.route.name === "new" ? nav.replace : nav.top)({ name: "chat", sessionId: msg.sessionId });
+      void refreshSessions();
       return;
     }
     case "sessions_changed":

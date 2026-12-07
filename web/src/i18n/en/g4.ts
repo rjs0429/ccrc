@@ -253,4 +253,8 @@ export const g4: Record<string, string> = {
   "이 대화에서는 내 세션 메시지를 항상 전달": "Always deliver messages from my sessions in this conversation",
   "이 대화에서는 모든 메시지를 항상 전달": "Always deliver every message in this conversation",
   버리기: "Drop",
+  "인터넷 접속": "Internet access",
+  "샌드박스 안의 명령이 이 호스트에 접속하려 합니다.": "A command in the sandbox wants to connect to this host.",
+  "내 네트워크의 기기이거나 숫자로 쓴 주소입니다. 허용하면 명령이 노트북이 닿는 다른 기기에 접속할 수 있습니다.":
+    "This is a device on your own network, or an address given by number. Allowing it lets the command reach other devices the laptop can reach.",
 };

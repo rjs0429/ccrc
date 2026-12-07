@@ -6,12 +6,14 @@ import { commandSheet } from "../components/commandSheets.ts";
 import { NEW_SESSION_SCOPE, takeAttachments } from "../components/composer/attachments.ts";
 import { ScrollArea } from "../components/ScrollArea.tsx";
 import { UsageSheet } from "../components/sheets/Usage.tsx";
+import { TempOptions, TempSwitch } from "../components/TempOption.tsx";
 import { Icon, Sheet, Spinner } from "../components/ui.tsx";
 import { WorktreeOption, worktreeBlocked, worktreeChoice, type FolderGit, type WorktreeDraft } from "../components/WorktreeOption.tsx";
 import { k, t, tc, type Placed } from "../i18n/index.ts";
 import { brokerSessionsBlocked, errorText, shortPath } from "../labels.ts";
 import { nav } from "../nav.ts";
 import { rememberSent } from "../sentPreviews.ts";
+import { NO_TEMP, chipName, draftErase, draftProblem, eraseName, tempRequest, type TempDraft } from "../temp.ts";
 import { offeredFolder, placeLabel } from "../worktree.ts";
 import { callFolder, onDraftFailed, onDraftStarted, openSettingsFrom, refreshAll, startNewSession, toast, useApp } from "../state.ts";
 
@@ -27,10 +29,45 @@ const AFTER_START: Record<string, string> = {
 // The folder and start settings chosen here last a visit to the settings page and a reload, like the message the
 // composer keeps.
 const KEPT_KEY = "ccrc.newSession";
-type Kept = { cwd: string | null; start: StartSettings; worktree?: WorktreeDraft };
+type Kept = { cwd: string | null; start: StartSettings; worktree?: WorktreeDraft; temp?: TempDraft };
 const NO_WORKTREE: WorktreeDraft = { on: false, base: "fresh" };
 // The folder last picked by hand on this device, where new sessions start until another is picked.
 const FOLDER_KEY = "ccrc.newSession.folder";
+// The rules of the last temporary session started with "Use these rules next time" on, which the next new session
+// starts from; never what it said.
+const TEMP_KEY = "ccrc.newSession.temp";
+
+function tempDraft(v: unknown): TempDraft | undefined {
+  if (!v || typeof v !== "object") return undefined;
+  const d = { ...NO_TEMP, ...(v as Partial<TempDraft>) };
+  const strings = (a: unknown) => Array.isArray(a) && a.every((s) => typeof s === "string");
+  const ok =
+    ["isolated", "memory", "tryout", "custom"].includes(d.chip) &&
+    strings(d.folders) &&
+    strings(d.tried) &&
+    strings(d.block) &&
+    ["temp", "allow"].includes(d.read) &&
+    ["none", "copy"].includes(d.memory) &&
+    ["end", "reboot"].includes(d.erase) &&
+    ["memory", "disk"].includes(d.place) &&
+    [d.on, d.mcp, d.net, d.handoff, d.memoryDirs].every((b) => typeof b === "boolean");
+  return ok ? d : undefined;
+}
+
+function savedTemp(): TempDraft | undefined {
+  try {
+    return tempDraft(JSON.parse(localStorage.getItem(TEMP_KEY) ?? "null"));
+  } catch {
+    return undefined;
+  }
+}
+
+function saveTemp(d: TempDraft | undefined): void {
+  try {
+    if (d) localStorage.setItem(TEMP_KEY, JSON.stringify({ ...d, on: true }));
+    else localStorage.removeItem(TEMP_KEY);
+  } catch {}
+}
 
 function pickedFolder(): string | null {
   try {
@@ -52,7 +89,8 @@ function loadKept(): Kept {
     if (v && typeof v === "object") {
       const w = v.worktree;
       const worktree = w && typeof w === "object" && (w.base === "fresh" || w.base === "head") ? { on: w.on === true, base: w.base, ...(typeof w.name === "string" ? { name: w.name } : {}) } : undefined;
-      return { cwd: typeof v.cwd === "string" ? v.cwd : null, start: v.start && typeof v.start === "object" ? v.start : {}, ...(worktree ? { worktree } : {}) };
+      const temp = tempDraft(v.temp);
+      return { cwd: typeof v.cwd === "string" ? v.cwd : null, start: v.start && typeof v.start === "object" ? v.start : {}, ...(worktree ? { worktree } : {}), ...(temp ? { temp } : {}) };
     }
   } catch {}
   return { cwd: null, start: {} };
@@ -60,7 +98,7 @@ function loadKept(): Kept {
 
 function saveKept(k: Kept | null): void {
   try {
-    if (k && (k.cwd || Object.keys(k.start).length || k.worktree?.on)) sessionStorage.setItem(KEPT_KEY, JSON.stringify(k));
+    if (k && (k.cwd || Object.keys(k.start).length || k.worktree?.on || k.temp?.on)) sessionStorage.setItem(KEPT_KEY, JSON.stringify(k));
     else sessionStorage.removeItem(KEPT_KEY);
   } catch {}
 }
@@ -131,15 +169,24 @@ export function NewSession() {
   const [worktree, setWorktree] = useState<WorktreeDraft>(kept.worktree ?? NO_WORKTREE);
   const [gits, setGits] = useState<Record<string, FolderGit>>({});
   const [worktreeError, setWorktreeError] = useState<string>();
+  const [temp, setTemp] = useState<TempDraft>(() => kept.temp ?? savedTemp() ?? NO_TEMP);
+  const [again, setAgain] = useState(() => Boolean(savedTemp()));
+  const [tempError, setTempError] = useState<string>();
+  // Temporary sessions show only where the broker has them; a broker without them leaves the switch out.
+  const available = options?.temp;
+  const tempOn = Boolean(available && temp.on);
 
-  // The broker's folders and the sessions', a worktree under its repository when that is offered too, latest first.
+  // The broker's folders and the sessions', a worktree under its repository when that is offered too, latest first. A
+  // temporary session's folder is its own and never offered.
   const all = useMemo(() => {
     const offered = new Set(options?.folders ?? []);
     const place = (cwd: string) => offeredFolder(cwd, offered);
     const last = new Map<string, number>();
-    for (const s of sessions ?? []) last.set(place(s.cwd), Math.max(last.get(place(s.cwd)) ?? 0, s.lastModified));
+    for (const s of sessions ?? []) if (!s.temp) last.set(place(s.cwd), Math.max(last.get(place(s.cwd)) ?? 0, s.lastModified));
     return [...new Set([...offered].map(place).concat([...last.keys()]))].filter(Boolean).sort((a, b) => (last.get(b) ?? 0) - (last.get(a) ?? 0));
   }, [options, sessions]);
+  // A temporary session reads or tries out these: the folders new sessions start in and those the file viewer opens.
+  const tempFolders = useMemo(() => [...new Set([...all, ...(options?.fileRoots ?? [])])], [all, options?.fileRoots]);
   const folders = useMemo(() => {
     const q = query.trim().toLowerCase();
     return all.filter((f) => !q || f.toLowerCase().includes(q));
@@ -159,9 +206,10 @@ export function NewSession() {
   };
 
   useEffect(() => {
-    kept = { cwd: chosen, start, ...(worktree.on || worktree.base !== "fresh" || worktree.name !== undefined ? { worktree } : {}) };
+    kept = { cwd: chosen, start, ...(worktree.on || worktree.base !== "fresh" || worktree.name !== undefined ? { worktree } : {}), ...(temp.on ? { temp } : {}) };
     saveKept(kept);
-  }, [chosen, start, worktree]);
+  }, [chosen, start, worktree, temp]);
+  useEffect(() => setTempError(undefined), [temp]);
 
   // Whether the chosen folder can have a worktree of its own, asked once per folder while the screen is open.
   const git: FolderGit = (cwd && gits[cwd]) || "loading";
@@ -179,9 +227,14 @@ export function NewSession() {
   }, [cwd, conn, unknown]);
   useEffect(() => setWorktreeError(undefined), [cwd, worktree]);
 
-  // A start in a worktree that failed says why under the switch, and the folder is asked about again.
+  // A start in a worktree that failed says why under the switch, and the folder is asked about again; a temporary one
+  // says why under its rules.
   useEffect(() => {
     onDraftFailed((message, failed) => {
+      if (failed.temp) {
+        setTempError(errorText(message));
+        return true;
+      }
       if (!failed.worktree) return false;
       setWorktreeError(errorText(message));
       setGits((g) => {
@@ -262,11 +315,12 @@ export function NewSession() {
     }
   };
 
-  const send = (text: string, attachments: string[]) =>
-    Boolean(cwd) &&
-    startNewSession({
+  // A temporary session starts in a folder of its own, so it names none and never goes into a worktree.
+  const send = (text: string, attachments: string[]) => {
+    if (!tempOn && !cwd) return false;
+    const asked = startNewSession({
       t: "new_session",
-      cwd: cwd!,
+      cwd: tempOn ? "" : cwd!,
       text,
       model: start.model,
       mode: start.mode,
@@ -275,15 +329,19 @@ export function NewSession() {
       ...(start.fast ? { fast: true } : {}),
       ...(start.thinking === false ? { thinking: false } : {}),
       ...(attachments.length ? { attachments } : {}),
-      ...(picked && "choice" in picked ? { worktree: picked.choice } : {}),
+      ...(tempOn ? { temp: tempRequest(temp) } : picked && "choice" in picked ? { worktree: picked.choice } : {}),
     });
+    if (asked && tempOn) saveTemp(again ? temp : undefined);
+    return asked;
+  };
 
   // A worktree asked for and not yet possible holds the start; the composer keeps the message.
   const sendOrHold = (text: string, attachments: string[]) => {
-    if (!worktreeHold) return send(text, attachments);
+    if (tempOn || !worktreeHold) return send(text, attachments);
     toast(worktreeHold);
     return true;
   };
+  const tempHold = tempOn ? draftProblem(temp, available) : undefined;
 
   // With the keyboard up the screen fills what is left in view, so the header keeps the folder there over the composer.
   return (
@@ -294,13 +352,17 @@ export function NewSession() {
             <Icon.back />
           </button>
           <div className="min-w-0 flex-1 short:flex short:items-baseline short:gap-2">
-            <div className="shrink-0 text-[15px] font-semibold">{t("새 세션")}</div>
+            <div className="shrink-0 text-[15px] font-semibold">{tempOn ? t("새 임시 세션") : t("새 세션")}</div>
             <div className="truncate text-xs text-muted" data-new-folder>
-              {cwd ? `${placeLabel(cwd)} · ${shortPath(cwd)}` : t("폴더를 고르세요")}
+              {tempOn
+                ? t("임시 폴더 · {chip} · {erase}", { chip: chipName(temp.chip), erase: eraseName(draftErase(temp)) })
+                : cwd
+                  ? `${placeLabel(cwd)} · ${shortPath(cwd)}`
+                  : t("폴더를 고르세요")}
             </div>
             {starting && (
               <div className="flex items-center gap-1.5 text-xs text-accent" data-start-note>
-                <Spinner className="size-3" /> {picked && "choice" in picked ? t("worktree를 만드는 중…") : t("시작하는 중…")}
+                <Spinner className="size-3" /> {!tempOn && picked && "choice" in picked ? t("worktree를 만드는 중…") : t("시작하는 중…")}
               </div>
             )}
           </div>
@@ -315,27 +377,47 @@ export function NewSession() {
         }}
       >
         <div className="mx-auto max-w-2xl px-4 py-4 short:py-2">
-          <div className="mb-2 text-sm font-semibold text-muted">{t("폴더")}</div>
-          <FolderSearch query={query} onChange={setQuery} />
-          <div className="overflow-hidden rounded-xl border border-line bg-surface">
-            {folders.map((f) => (
-              <Fragment key={f}>
-                <FolderRow folder={f} current={cwd === f} disabled={starting} onPick={() => choose(f)} />
-                {cwd === f && <WorktreeOption info={git} draft={worktree} onChange={setWorktree} error={worktreeError} disabled={starting} />}
-              </Fragment>
-            ))}
-            {folders.length === 0 && <div className="px-3 py-4 text-center text-sm text-muted">{tc("folder list", "폴더가 없습니다")}</div>}
-          </div>
+          {available && <TempSwitch draft={temp} available={available} disabled={starting} onChange={setTemp} />}
+          {tempOn && available ? (
+            <TempOptions
+              draft={temp}
+              available={available}
+              candidates={tempFolders}
+              error={tempError}
+              disabled={starting}
+              again={again}
+              onAgain={(on) => {
+                setAgain(on);
+                if (!on) saveTemp(undefined);
+              }}
+              onChange={setTemp}
+            />
+          ) : (
+            <>
+              <div className="mb-2 text-sm font-semibold text-muted">{t("폴더")}</div>
+              <FolderSearch query={query} onChange={setQuery} />
+              <div className="overflow-hidden rounded-xl border border-line bg-surface">
+                {folders.map((f) => (
+                  <Fragment key={f}>
+                    <FolderRow folder={f} current={cwd === f} disabled={starting} onPick={() => choose(f)} />
+                    {cwd === f && <WorktreeOption info={git} draft={worktree} onChange={setWorktree} error={worktreeError} disabled={starting} />}
+                  </Fragment>
+                ))}
+                {folders.length === 0 && <div className="px-3 py-4 text-center text-sm text-muted">{tc("folder list", "폴더가 없습니다")}</div>}
+              </div>
+            </>
+          )}
         </div>
       </ScrollArea>
 
       <Composer
-        draft={{ cwd: cwd ?? undefined, start }}
+        draft={{ cwd: tempOn ? undefined : (cwd ?? undefined), start }}
         models={models}
         controllable={false}
         starting={starting}
-        disabledReason={brokerOff ?? (cwd ? undefined : t("폴더를 고르세요"))}
-        placeholder={t("무엇을 할까요?")}
+        temp={tempOn}
+        disabledReason={brokerOff ?? (tempOn ? tempHold : cwd ? undefined : t("폴더를 고르세요"))}
+        placeholder={tempOn ? t("임시 세션에서 무엇을 할까요?") : t("무엇을 할까요?")}
         onSend={sendOrHold}
         onStop={() => {}}
         onMode={(mode) => change({ mode })}

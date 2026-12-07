@@ -25,6 +25,8 @@ import { SideQuestionSheet } from "../components/sheets/SideQuestion.tsx";
 import { ForkSheet } from "../components/sheets/Fork.tsx";
 import { MessageActionsSheet } from "../components/sheets/MessageActions.tsx";
 import { ExportSheet } from "../components/sheets/Export.tsx";
+import { TempEndSheet, TempRulesSheet, TempTakeOutSheet } from "../components/sheets/Temp.tsx";
+import { TempRulesLink, markText } from "../temp.ts";
 import { ReplySheet, type Reply } from "../components/sheets/Reply.tsx";
 import { copyText } from "../components/clipboard.ts";
 import { CopyButton } from "../components/CopyButton.tsx";
@@ -157,7 +159,7 @@ const NO_MODELS: ModelOption[] = [];
 // How long a command sent from here may take before its sheet says it gave no result, once the session is idle.
 const RESULT_LATE_MS = 15_000;
 const RESUME_WAIT_MS = 60_000;
-type SheetName = "agents" | "changes" | "context" | "contextUsage" | "export" | "mcp" | "outputStyle" | "rewind" | "usage";
+type SheetName = "agents" | "changes" | "context" | "contextUsage" | "export" | "mcp" | "outputStyle" | "rewind" | "usage" | "tempRules" | "tempEnd" | "tempOut";
 // A smooth scroll of the list under way: where it last stood, since when, and whether it has moved yet.
 interface Motion {
   at: number;
@@ -1148,18 +1150,26 @@ export function Chat({ sessionId }: { sessionId: string }) {
   const title = sessionTitle({ title: named });
   const archived = Boolean(summary?.archived);
   const vscodeArchived = archived && Boolean(summary?.vscodeArchived);
-  const renameTarget = { id: sessionId, title: named, state: kind, host: st?.host ?? summary?.host, archived, vscodeArchived, cwd };
+  // A temporary session: what it is in the header, and what its menu leaves out, as it leaves no trace once ended.
+  const temp = st?.temp ?? summary?.temp;
+  const renameTarget = { id: sessionId, title: named, state: kind, host: st?.host ?? summary?.host, archived, vscodeArchived, cwd, temp };
   const worktree = worktreeOf(cwd);
   const renameRefused = renameBlocked(renameTarget);
   // Why the menu's greyed actions cannot be used; they point to this line.
-  const unable = renameRefused
-    ? t("{host}에서 열려 있어 여기서는 이름을 바꿀 수 없습니다", { host })
-    : folderMissing
-      ? t("작업 폴더가 없어 갈래를 만들거나 되돌릴 수 없습니다")
-      : brokerOff
-        ? t("원격 세션이 꺼져 있어 갈래를 만들 수 없습니다")
-        : undefined;
+  const unable = temp
+    ? deferred
+      ? t("멈춘 임시 세션은 보관하거나 갈래로 떼거나 되돌릴 수 없습니다")
+      : t("임시 세션은 보관하거나 갈래로 뗄 수 없습니다")
+    : renameRefused
+      ? t("{host}에서 열려 있어 여기서는 이름을 바꿀 수 없습니다", { host })
+      : folderMissing
+        ? t("작업 폴더가 없어 갈래를 만들거나 되돌릴 수 없습니다")
+        : brokerOff
+          ? t("원격 세션이 꺼져 있어 갈래를 만들 수 없습니다")
+          : undefined;
+  const openRules = useCallback(() => setSheet("tempRules"), [setSheet]);
   const unableId = useId();
+  const moreUnableId = useId();
   // The header's title and the line under it are one button to rename, its padding reaching over the header's height
   // as the back button's does. The sheet opens within the tap, so its field can take the keyboard on iOS.
   const rename = () => {
@@ -1714,12 +1724,20 @@ export function Chat({ sessionId }: { sessionId: string }) {
               <span className="flex min-w-0 items-baseline gap-1.5 text-xs text-muted">
                 {archived && <ArchivedBadge vscode={vscodeArchived} />}
                 <span className="truncate">
-                  {placeLabel(cwd)}
-                  {shownBranch(cwd, summary?.branch) ? ` · ${summary?.branch}` : ""} · {status}
+                  {temp ? markText(temp) : placeLabel(cwd)}
+                  {!temp && shownBranch(cwd, summary?.branch) ? ` · ${summary?.branch}` : ""} · {status}
                 </span>
               </span>
             </span>
           </button>
+          {temp && (
+            <button onClick={() => setSheet("tempRules")} aria-label={t("임시 세션 규칙")} className="-my-1 flex min-h-11 shrink-0 items-center px-1" data-temp-mark={temp.chip}>
+              <span className="flex items-center gap-1 rounded-md border border-dashed border-accent px-1.5 py-0.5 text-xs font-semibold text-accent">
+                <Icon.shield className="size-3.5" />
+                {t("임시")}
+              </span>
+            </button>
+          )}
           <button onClick={openMenu} aria-label={t("메뉴")} className="relative -m-1 rounded-lg p-3 text-muted">
             <Icon.dots />
           </button>
@@ -1768,6 +1786,7 @@ export function Chat({ sessionId }: { sessionId: string }) {
         >
           <FileLinks.Provider value={openFile}>
             <FileRoots.Provider value={roots}>
+              <TempRulesLink.Provider value={temp ? openRules : null}>
               {/* The bottom keeps 16px on short screens too: the tap target of the last message's or reply's ⋯ reaches that far.
                   Until the conversation comes its outline stands down at the input, clipped at the top, so the list cannot scroll. */}
               <div ref={contentRef} className={`mx-auto max-w-3xl space-y-4 px-4 py-4 short:pt-3 ${chat?.loaded ? "" : "flex h-full flex-col justify-end overflow-hidden"}`}>
@@ -1837,7 +1856,29 @@ export function Chat({ sessionId }: { sessionId: string }) {
                     </button>
                   </div>
                 )}
-                {chat?.loaded && kind === "inactive" && (
+                {chat?.loaded && temp?.full && (
+                  <p className="rounded-xl bg-surface-2 px-3 py-2.5 text-sm break-keep text-warn" data-temp-full>
+                    {t("임시 폴더가 쓸 수 있는 공간을 넘어 턴을 멈췄습니다. Claude에게 파일을 지우게 하거나, 멈춘 뒤 파일을 꺼내세요.")}
+                  </p>
+                )}
+                {chat?.loaded && temp && deferred && (
+                  <div className="space-y-2 rounded-xl bg-surface-2 px-3 py-2.5 text-sm text-muted" data-stopped-note="temp">
+                    <p className="break-keep text-balance">
+                      <span className="block">{t("멈춘 임시 세션입니다. 메시지를 보내면 같은 규칙으로 이어 갑니다.")}</span>
+                      <span className="block">{t("모델과 모드는 이어 간 뒤 바꿀 수 있습니다.")}</span>
+                      <span className="block">{t("지우지 않으면 재부팅 때 사라집니다.")}</span>
+                    </p>
+                    <div className="flex gap-2">
+                      <button onClick={() => setSheet("tempOut")} className="min-h-11 flex-1 rounded-lg bg-surface px-4 font-medium text-accent">
+                        {t("파일 꺼내기")}
+                      </button>
+                      <button onClick={() => setSheet("tempEnd")} className="min-h-11 flex-1 rounded-lg bg-surface px-4 font-medium text-danger">
+                        {t("지금 지우기")}
+                      </button>
+                    </div>
+                  </div>
+                )}
+                {chat?.loaded && kind === "inactive" && !temp && (
                   <div className="flex items-center gap-3 rounded-xl bg-surface-2 px-3 py-2.5 text-sm text-muted" data-stopped-note={folderMissing ? "folder-missing" : ""}>
                     {folderMissing ? (
                       <p className="min-w-0 flex-1 break-keep">
@@ -1867,6 +1908,7 @@ export function Chat({ sessionId }: { sessionId: string }) {
                   </div>
                 )}
               </div>
+              </TempRulesLink.Provider>
             </FileRoots.Provider>
           </FileLinks.Provider>
         </div>
@@ -1880,7 +1922,8 @@ export function Chat({ sessionId }: { sessionId: string }) {
         state={st}
         models={models}
         controllable={controllable}
-        deferred={deferred}
+        // A stopped temporary session takes no start settings; they change once a message has resumed it.
+        deferred={deferred && !temp}
         starting={starting || sentStart}
         disabledReason={disabledReason}
         placeholder={t("Claude에게 메시지")}
@@ -1900,6 +1943,7 @@ export function Chat({ sessionId }: { sessionId: string }) {
         onAgents={() => setSheet("agents")}
         peer={peer ? { notes: inboxNotes(st?.host ?? summary?.host, st?.inbox) } : undefined}
         outline={!chat?.loaded}
+        temp={Boolean(temp)}
       />
 
       {menu && (
@@ -1915,7 +1959,12 @@ export function Chat({ sessionId }: { sessionId: string }) {
                   <Choice label={t("출력 스타일")} value={st?.outputStyle && outputStyleLabel(st.outputStyle)} onClick={() => (setSheet("outputStyle"), setMenu(false))} />
                 </>
               )}
-              <Choice label={t("대화 내보내기")} onClick={() => (setSheet("export"), setMenu(false))} />
+              <Choice
+                label={t("대화 내보내기")}
+                disabled={Boolean(temp)}
+                describedBy={temp ? moreUnableId : undefined}
+                onClick={() => (setSheet("export"), setMenu(false))}
+              />
               <Choice
                 label={t("읽지 않음으로 표시")}
                 onClick={() => {
@@ -1923,11 +1972,23 @@ export function Chat({ sessionId }: { sessionId: string }) {
                   void setUnread(sessionId, true).then((ok) => ok && nav.back());
                 }}
               />
-              {summary && <MuteChoice session={summary} onClose={() => setMenu(false)} />}
-              <CopyChoice session={renameTarget} onClose={() => setMenu(false)} />
-              {(worktree || kind === "owned") && <div className="mx-3 my-1.5 h-px bg-line" />}
+              {temp ? (
+                <>
+                  <Choice label={t("알림 끄기")} disabled describedBy={moreUnableId} onClick={() => {}} />
+                  <Choice label={t("오프라인 저장 켜기")} disabled describedBy={moreUnableId} onClick={() => {}} />
+                  <p id={moreUnableId} className="mt-1 px-3 text-xs break-keep text-muted" data-temp-unable>
+                    {t("임시 세션은 내보내기·알림 끄기·오프라인 저장을 하지 않습니다. 끝내면 흔적 없이 지웁니다.")}
+                  </p>
+                </>
+              ) : (
+                <>
+                  {summary && <MuteChoice session={summary} onClose={() => setMenu(false)} />}
+                  <CopyChoice session={renameTarget} onClose={() => setMenu(false)} />
+                </>
+              )}
+              {(worktree || (kind === "owned" && !temp)) && <div className="mx-3 my-1.5 h-px bg-line" />}
               {worktree && <Choice label={t("worktree 정리")} onClick={() => (setCleaning(true), setMenu(false))} />}
-              {kind === "owned" && (
+              {kind === "owned" && !temp && (
                 <Choice
                   label={t("원격 실행 끝내기")}
                   hint={t("Claude Code 프로세스를 닫습니다. 대화 기록은 남습니다.")}
@@ -1963,13 +2024,15 @@ export function Chat({ sessionId }: { sessionId: string }) {
                   <Tile
                     icon={archived ? <Icon.unarchive /> : <Icon.archive />}
                     label={archived ? t("보관 해제") : t("보관하기")}
+                    disabled={Boolean(temp)}
+                    describedBy={temp ? unableId : undefined}
                     onClick={() => (!archived && worktree ? setArchiving(true) : setArchived(sessionId, !archived, vscodeArchived), setMenu(false))}
                   />
                   <Tile
                     icon={<Icon.branch />}
                     label={t("갈래로 떼기")}
-                    disabled={folderMissing || Boolean(brokerOff)}
-                    describedBy={folderMissing || brokerOff ? unableId : undefined}
+                    disabled={folderMissing || Boolean(brokerOff) || Boolean(temp)}
+                    describedBy={folderMissing || brokerOff || temp ? unableId : undefined}
                     onClick={() => (setFork({}), setMenu(false))}
                   />
                 </Tiles>
@@ -1979,14 +2042,26 @@ export function Chat({ sessionId }: { sessionId: string }) {
                   </p>
                 )}
               </div>
+              {temp && (
+                <>
+                  <Choice label={t("규칙 보기")} next onClick={() => (setSheet("tempRules"), setMenu(false))} />
+                  <Choice label={t("파일 꺼내기")} next onClick={() => (setSheet("tempOut"), setMenu(false))} />
+                  <Choice
+                    label={temp.erase === "end" || deferred ? t("끝내고 지우기") : t("끝내기")}
+                    next
+                    onClick={() => (setSheet("tempEnd"), setMenu(false))}
+                  />
+                  <div className="mx-3 my-1.5 h-px bg-line" />
+                </>
+              )}
               <Choice label={t("곁질문")} onClick={() => (openSide(), setMenu(false))} />
               <Choice
                 label={t("되돌리기")}
-                disabled={folderMissing}
-                describedBy={folderMissing ? unableId : undefined}
+                disabled={folderMissing || Boolean(temp && deferred)}
+                describedBy={folderMissing || (temp && deferred) ? unableId : undefined}
                 onClick={() => (setRewindAt(undefined), setSheet("rewind"), setMenu(false))}
               />
-              <Choice label={t("변경 사항")} onClick={() => (setSheet("changes"), setMenu(false))} />
+              {!(temp && deferred) && <Choice label={t("변경 사항")} onClick={() => (setSheet("changes"), setMenu(false))} />}
               <Choice label={t("Context와 사용량")} onClick={() => (setSheet("contextUsage"), setMenu(false))} />
               <Choice label={t("에이전트 지도")} onClick={() => (setSheet("agents"), setMenu(false))} />
               <Choice ref={menuMore} label={tc("session menu", "더 보기")} next onClick={() => showMore(true)} />
@@ -2000,6 +2075,9 @@ export function Chat({ sessionId }: { sessionId: string }) {
       {archiving && <SessionActions session={renameTarget} step="archive" onClose={() => setArchiving(false)} />}
       {cleaning && <WorktreeSheet sessionId={sessionId} onClose={() => setCleaning(false)} />}
       {sheet === "changes" && <ChangesSheet sessionId={sessionId} onClose={() => setSheet(null)} />}
+      {sheet === "tempRules" && <TempRulesSheet sessionId={sessionId} onClose={() => setSheet(null)} onEnd={() => setSheet("tempEnd")} onTakeOut={() => setSheet("tempOut")} />}
+      {sheet === "tempEnd" && <TempEndSheet sessionId={sessionId} onClose={() => setSheet(null)} onTakeOut={() => setSheet("tempOut")} />}
+      {sheet === "tempOut" && <TempTakeOutSheet sessionId={sessionId} onClose={() => setSheet(null)} onFile={openFile} onEnd={() => setSheet("tempEnd")} />}
       {side && (
         <SideQuestionSheet
           sessionId={sessionId}

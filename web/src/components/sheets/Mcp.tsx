@@ -33,6 +33,8 @@ function keepAuth(sessionId: string, auth: AuthUnderWay | undefined): void {
   } catch {}
 }
 
+export const forgetMcpAuth = (sessionId: string): void => keepAuth(sessionId, undefined);
+
 const STATUS: Record<string, [label: string, dot: string]> = {
   connected: [k("연결됨"), "bg-ok"],
   pending: [k("연결 중"), "bg-info"],

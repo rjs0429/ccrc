@@ -237,6 +237,23 @@ notifications setting says, as you may be at its screen; a background session is
 too. The app icon counts the session while it waits. Claude Code does not document these fields, so a version that
 writes them differently sends no such notification.
 
+A new session can be temporary (see [Security model](#security-model)): turn on Temporary session on the new-session
+screen and choose its rules. Fully isolated starts in an empty folder and is erased when ended; Memory, read-only
+reads your instructions and the folders you choose, through copies where they could be changed; Try out changes one
+folder in a layer of its own while the folder stays as it is; Custom sets what it reads and which folders it tries
+out, memory, MCP, the internet for commands, when it is erased, where it is kept and paths or names to block. Memory,
+read-only and Try out are erased at the next boot, Custom when you choose. What this machine cannot do is greyed with
+the reason. "Use these rules next time" keeps the rules on the phone, never the conversation. Temporary sessions sit
+apart at the top of the home list and in no folder, search, archive, hidden view or offline copy. Their conversation
+shows a Temp mark that opens the rules (what it reads, what is blocked, the space it uses, the tool folders its commands
+see); a tool call the rules blocked says so under the tool; a command asking for a host on your own network, or one
+given by number, is flagged and offers Deny first. End one from its conversation's menu, its rules or a long press in
+the list: one erased when ended goes with its folder and transcript; one kept until reboot can be stopped (a message
+resumes it by the same rules) or erased now. Take out files stops it first, then copies files of its folder into a
+folder new sessions start in or the file viewer opens, opens them in the viewer to download, and lists each tried-out
+folder's changes with their diffs to apply to the original or copy as a patch; a file changed in the original meanwhile
+is applied only when you overwrite it. Once it is erased, nothing of it stays on the phone.
+
 Android with Chrome should work the same way, but has not been tested.
 
 ### VS Code

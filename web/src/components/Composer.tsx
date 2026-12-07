@@ -224,6 +224,8 @@ interface Props {
   peer?: { notes: PeerNote[] };
   // The conversation above shows its outline, which stands on the composer.
   outline?: boolean;
+  // A temporary session's composer, drawn with a dashed box.
+  temp?: boolean;
 }
 
 export function Composer({
@@ -253,6 +255,7 @@ export function Composer({
   onAgents,
   peer,
   outline = false,
+  temp = false,
 }: Props) {
   const scope = sessionId ?? (draft ? NEW_SESSION_SCOPE : undefined);
   const [text, setText] = useState(() => loadDraft(scope));
@@ -747,7 +750,10 @@ export function Composer({
             <span className="min-w-0 truncate">{nextPrompt}</span>
           </button>
         )}
-        <div className="relative rounded-2xl border border-line bg-surface px-3 pt-2.5 pb-1.5 focus-within:border-accent short:pt-1.5 short:pb-1">
+        <div
+          className={`relative rounded-2xl border border-line bg-surface px-3 pt-2.5 pb-1.5 focus-within:border-accent short:pt-1.5 short:pb-1 ${temp ? "border-dashed" : ""}`}
+          data-composer-box={temp ? "temp" : ""}
+        >
           {(fastMark || thinkingMark) && (
             <div
               className={`pointer-events-none absolute -top-[7px] right-4 z-10 flex h-3 items-center gap-1 px-1 before:absolute before:inset-x-0 before:top-[4px] before:z-[-1] before:h-[3px] before:bg-bg ${choosing ? "opacity-60" : ""}`}

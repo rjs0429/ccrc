@@ -1,7 +1,7 @@
 import type { ClaudeSettingsView } from "../../broker/src/admin-protocol.ts";
 import type { SearchResponse, Thread } from "../../broker/src/search-protocol.ts";
 import type { HistoryArea, HistoryEntry, HistoryView, PasskeyMark } from "../../broker/src/settings-history.ts";
-import type { BrokerSessionsInfo, ModelOption, PermissionModeName, SessionSummary, UploadInfo } from "../../broker/src/protocol.ts";
+import type { BrokerSessionsInfo, ModelOption, PermissionModeName, SessionSummary, TempAvailability, UploadInfo } from "../../broker/src/protocol.ts";
 import { noteAnswered } from "./offline.ts";
 
 // passkey "due": the login holds until a passkey confirms it, and nothing else answers before that; passkeyLeftMs: how
@@ -86,6 +86,8 @@ export interface Options {
   fileRoots?: string[];
   // The Claude Code extension's chat settings the phone follows; missing from an older broker.
   vscodeChat?: { contextUsageThreshold?: number; pinPrompt?: boolean };
+  // Whether temporary sessions start here; missing from a broker without them.
+  temp?: TempAvailability;
 }
 
 export class ApiError extends Error {
