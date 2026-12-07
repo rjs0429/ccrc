@@ -1,13 +1,14 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { api, ApiError, type HistoryEntry, type PasskeyList, type PasskeyView } from "../../api.ts";
 import { setLine, useLines } from "../../components/frame/changes.ts";
+import { Failed } from "../../components/sheets/parts.tsx";
 import { Button, Sheet, Skeleton, SkeletonBlock, SkeletonRows, SkeletonText } from "../../components/ui.tsx";
 import { k, t } from "../../i18n/index.ts";
 import { tNode } from "../../i18n/react.ts";
 import { useLayerState } from "../../nav.ts";
 import { createPasskey, passkeyError, passkeysSupported } from "../../passkey.ts";
 import { meAgain } from "../../state.ts";
-import { ListRow, SectionTitle, dateTime, showError } from "./common.tsx";
+import { ListRow, SectionTitle, dateTime, readError, showError } from "./common.tsx";
 
 const INPUT = "w-full rounded-xl border border-line bg-surface px-3.5 py-3 text-[16px] outline-none focus:border-accent";
 
@@ -160,6 +161,8 @@ function RemoveSheet({ passkey, onClose, onRemoved }: { passkey: PasskeyView; on
 // that puts it back, which the broker allows the same login for a while.
 export function PasskeySection({ again = 0 }: { again?: number }) {
   const [list, setList] = useState<PasskeyList>();
+  const [failed, setFailed] = useState<string>();
+  const [tries, setTries] = useState(0);
   const round = useSyncExternalStore(watch, () => changes);
   const [adding, setAdding] = useLayerState<"add">("passkey");
   const [removing, setRemoving] = useState<PasskeyView>();
@@ -168,14 +171,16 @@ export function PasskeySection({ again = 0 }: { again?: number }) {
 
   useEffect(() => {
     let live = true;
+    const shown = Boolean(list);
+    setFailed(undefined);
     api.passkeys().then(
       (r) => live && setList(r),
-      (e: unknown) => live && showError(e),
+      (e: unknown) => live && (shown ? showError(e) : setFailed(readError(e))),
     );
     return () => {
       live = false;
     };
-  }, [round, again]);
+  }, [round, again, tries]);
 
   const added = (p: PasskeyView) => {
     setAdding(null);
@@ -210,7 +215,9 @@ export function PasskeySection({ again = 0 }: { again?: number }) {
   return (
     <section className="space-y-2" data-passkeys>
       <SectionTitle>{t("패스키 (Face ID)")}</SectionTitle>
-      {!list ? (
+      {!list && failed ? (
+        <Failed text={failed} onRetry={() => setTries((n) => n + 1)} />
+      ) : !list ? (
         <Skeleton className="space-y-2">
           <div className="px-1">
             <SkeletonText lines={3} className="text-sm" />

@@ -1,11 +1,12 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { REMOTE_SSH_DETAIL, SEND_FILES_CLI, TEMP_NO_SANDBOX, TEMP_NO_TRYOUT, TEMP_READY, type DoctorCheck, type HealthInfo, type UpdateInfo } from "../../../../broker/src/admin-protocol.ts";
 import { request } from "../../api.ts";
+import { Failed } from "../../components/sheets/parts.tsx";
 import { Button, Icon, Skeleton, SkeletonBlock, SkeletonRows, Spinner } from "../../components/ui.tsx";
 import { k, t } from "../../i18n/index.ts";
 import { brokerSessionsLabel } from "../../labels.ts";
 import { reloadApp } from "../../state.ts";
-import { SectionTitle, dateTime, showError } from "./common.tsx";
+import { SectionTitle, dateTime, readError, showError } from "./common.tsx";
 
 const RECHECK_MS = 3000;
 // A check runs Claude Code through each of its steps, each with its own time limit.
@@ -123,14 +124,25 @@ function UpdateRows({ u }: { u: UpdateInfo }) {
   );
 }
 
-// A new `round` reads it again in place.
+// A new `round` reads it again in place. A read that fails while nothing is shown says so in its place, with a retry.
 export function HealthSection({ round = 0 }: { round?: number }) {
   const [info, setInfo] = useState<HealthInfo>();
+  const [failed, setFailed] = useState<string>();
+  const [tries, setTries] = useState(0);
   const [checking, setChecking] = useState(false);
 
   useEffect(() => {
-    request<HealthInfo>("GET", "/api/health").then(setInfo, (e) => showError(e));
-  }, [round]);
+    let live = true;
+    const shown = Boolean(info);
+    setFailed(undefined);
+    request<HealthInfo>("GET", "/api/health").then(
+      (x) => live && setInfo(x),
+      (e: unknown) => live && (shown ? showError(e) : setFailed(readError(e))),
+    );
+    return () => {
+      live = false;
+    };
+  }, [round, tries]);
 
   useEffect(() => {
     if (!info?.running || checking) return;
@@ -154,7 +166,9 @@ export function HealthSection({ round = 0 }: { round?: number }) {
   return (
     <section className="space-y-2">
       <SectionTitle>{t("호환성 점검")}</SectionTitle>
-      {!info ? (
+      {!info && failed ? (
+        <Failed text={failed} onRetry={() => setTries((n) => n + 1)} />
+      ) : !info ? (
         <Skeleton>
           <div className="divide-y divide-line rounded-xl bg-surface px-3.5">
             <SkeletonRows count={8} row="flex items-center gap-3 py-2.5" meta={null} trail={<SkeletonBlock className="h-3 w-24 shrink-0 rounded" />} />

@@ -4,6 +4,7 @@ import type { Line } from "../../components/frame/changes.ts";
 import { ChangeLine, Shift, UndoPill, changedMark } from "../../components/frame/Frame.tsx";
 import { t } from "../../i18n/index.ts";
 import { dateTime as formatDateTime } from "../../i18n/format.ts";
+import { errorText } from "../../labels.ts";
 import { loggedOut, toast } from "../../state.ts";
 
 export function SectionTitle({ children }: { children: ReactNode }) {
@@ -63,6 +64,14 @@ export function showError(e: unknown, known: Record<string, string> = {}): void 
   if (e instanceof ApiError && e.status === 401) return loggedOut("expired");
   const code = e instanceof ApiError && typeof e.body.error === "string" ? e.body.error : "";
   toast(known[code] ?? (e instanceof Error ? e.message : String(e)));
+}
+
+// Why a section's first read failed, for the Failed box in its place, worded alike in every section; undefined when the
+// login was lost, which logs out.
+export function readError(e: unknown): string | undefined {
+  if (e instanceof ApiError && e.status === 401) return void loggedOut("expired");
+  if (e instanceof TypeError) return t("노트북에 연결하지 못했습니다");
+  return errorText(e instanceof Error ? e.message : String(e));
 }
 
 export function dateTime(ts: string): string {

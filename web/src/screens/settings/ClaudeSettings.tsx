@@ -16,6 +16,7 @@ import type { ModelOption } from "../../../../broker/src/protocol.ts";
 import { ApiError, api, request, type HistoryEntry } from "../../api.ts";
 import { setLine, showBand, useLines, type Line } from "../../components/frame/changes.ts";
 import { ChangeLine, Shift, changedMark } from "../../components/frame/Frame.tsx";
+import { Failed } from "../../components/sheets/parts.tsx";
 import { Button, Choice, Icon, Sheet, Skeleton, SkeletonBlock, SkeletonLine, SkeletonRows, Spinner, screenRows } from "../../components/ui.tsx";
 import { k, t } from "../../i18n/index.ts";
 import { EFFORT_LABEL, modeHints, shortPath } from "../../labels.ts";
@@ -23,7 +24,7 @@ import { useLayerState } from "../../nav.ts";
 import { loggedOut, toast, useApp, type SettingsPart } from "../../state.ts";
 import { ERRORS, PROBLEM, choiceLabels, effortModels, failureText, inheritedEffort, isDefaultModel, modelName, valueText } from "./claudeLabels.ts";
 import { SettingsSaver, same, stored, type SaveResult } from "./claudeSaver.ts";
-import { SectionTitle, Segmented } from "./common.tsx";
+import { SectionTitle, Segmented, readError } from "./common.tsx";
 
 type TextField = Extract<SettingField, { kind: "text" }>;
 
@@ -420,6 +421,8 @@ function thinkingHint(models: ModelOption[]): string {
 export function ClaudeSettingsSection({ part }: { part?: SettingsPart }) {
   const models = useApp((s) => s.options?.models) ?? NO_MODELS;
   const [saver, setSaver] = useState(shared);
+  const [readFailed, setReadFailed] = useState<string>();
+  const [tries, setTries] = useState(0);
   const [, rerender] = useReducer((n: number) => n + 1, 0);
   const lines = useLines("claude:");
   const [sheet, setSheet] = useLayerState<string>("claude-settings");
@@ -427,7 +430,8 @@ export function ClaudeSettingsSection({ part }: { part?: SettingsPart }) {
   useEffect(() => {
     let live = true;
     if (shared) void shared.reload().catch((e: unknown) => live && failed(e));
-    else
+    else {
+      setReadFailed(undefined);
       io.read().then(
         (v) => {
           if (!shared) {
@@ -436,12 +440,13 @@ export function ClaudeSettingsSection({ part }: { part?: SettingsPart }) {
           }
           if (live) setSaver(shared);
         },
-        (e: unknown) => live && failed(e),
+        (e: unknown) => live && setReadFailed(readError(e)),
       );
+    }
     return () => {
       live = false;
     };
-  }, []);
+  }, [tries]);
 
   useEffect(() => saver?.subscribe(rerender), [saver]);
 
@@ -453,12 +458,16 @@ export function ClaudeSettingsSection({ part }: { part?: SettingsPart }) {
     return (
       <section className="space-y-2">
         <SectionTitle>{t("Claude Code 설정")}</SectionTitle>
-        <Skeleton className="space-y-2">
-          <SkeletonLine className="px-1 font-mono text-xs" width="55%" />
-          <div className="divide-y divide-line rounded-xl bg-surface">
-            <SkeletonRows count={screenRows(SETTING_PX)} row="flex items-center gap-3 px-3.5 py-2.5" trail={<SkeletonBlock className="h-7 w-24 shrink-0 rounded-lg" />} />
-          </div>
-        </Skeleton>
+        {readFailed ? (
+          <Failed text={readFailed} onRetry={() => setTries((n) => n + 1)} />
+        ) : (
+          <Skeleton className="space-y-2">
+            <SkeletonLine className="px-1 font-mono text-xs" width="55%" />
+            <div className="divide-y divide-line rounded-xl bg-surface">
+              <SkeletonRows count={screenRows(SETTING_PX)} row="flex items-center gap-3 px-3.5 py-2.5" trail={<SkeletonBlock className="h-7 w-24 shrink-0 rounded-lg" />} />
+            </div>
+          </Skeleton>
+        )}
       </section>
     );
   }
