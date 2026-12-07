@@ -837,6 +837,7 @@ test("a stopped temporary session goes on with the settings it started with or w
   await first.setModel(id, "claude-k9-later");
   await first.setEffort(id, "low");
   await first.setMode(id, "default");
+  (running(first, id) as unknown as EventEmitter).emit("window", "claude-k9-later", { max: 1000 });
   const stop = async (m: Manager) => {
     assert.deepEqual(await m.call(id, "temp_end", { erase: false }), { erased: false });
     await until(() => !running(m, id), "stopped");
@@ -883,4 +884,10 @@ test("a stopped temporary session goes on with the settings it started with or w
   assert.ok(lines.length > 0 && lines.every((l) => Object.keys(l).every((k) => ["ts", "event", "device", "sessionId", "temp", "op"].includes(k))), JSON.stringify(lines));
   assert.deepEqual(await third.call(id, "temp_end", { erase: true }), { erased: true });
   assert.ok(!fs.existsSync(path.dirname(file)), "erased, nothing of what it went on with is left");
+  const naming = (dir: string): string[] =>
+    fs.readdirSync(dir, { withFileTypes: true }).flatMap((d) => {
+      const p = path.join(dir, d.name);
+      return d.isDirectory() ? naming(p) : fs.readFileSync(p, "utf8").includes(id) ? [path.relative(path.join(home, "state"), p)] : [];
+    });
+  assert.deepEqual(naming(path.join(home, "state")), ["audit-start.jsonl"], "of the broker's state only its audit log names it");
 });

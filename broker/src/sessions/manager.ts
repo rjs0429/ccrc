@@ -2000,7 +2000,8 @@ export class SessionManager extends EventEmitter {
       this.emit("changed");
     });
     s.on("state", () => send({ t: "state", sessionId: s.id, state: s.state() }));
-    s.on("window", (model: string | undefined, w: ContextWindow) => this.windows.learn(model, w, s.id));
+    // A temporary session's window is learned for its model only, never under its id.
+    s.on("window", (model: string | undefined, w: ContextWindow) => this.windows.learn(model, w, this.temps.has(s.id) ? undefined : s.id));
     s.on("models", (models: ModelInfo[]) => this.setModels(models));
     s.on("applied", (model: string, ultracode: boolean) => this.ultracodeModels.learn(model, ultracode));
     s.on("turn_end", (end: TurnEnd) => {

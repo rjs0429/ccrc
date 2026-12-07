@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { paths, writeFileAtomic } from "../config.ts";
+import { tempPaths } from "../paths.ts";
 import type { CommandInfo } from "../protocol.ts";
 import { commandInfo } from "./core.ts";
 
@@ -20,15 +21,19 @@ export class CommandMemory {
     this.file = file;
   }
 
-  // An empty list says nothing about the folder, so it does not replace a known one.
+  // An empty list says nothing about the folder, so it does not replace a known one. A temporary session's own folder,
+  // whose path names the session, is not kept: its list becomes only the overall one.
   remember(cwd: string, commands: CommandInfo[]): void {
     if (!commands.length) return;
     const m = this.load();
     const json = JSON.stringify(commands);
-    if (JSON.stringify(m.folders.get(cwd)) === json && JSON.stringify(m.last) === json) return;
-    m.folders.delete(cwd);
-    m.folders.set(cwd, commands);
-    for (const old of [...m.folders.keys()].slice(0, -KEEP_FOLDERS)) m.folders.delete(old);
+    const own = !inTempBase(cwd);
+    if ((!own || JSON.stringify(m.folders.get(cwd)) === json) && JSON.stringify(m.last) === json) return;
+    if (own) {
+      m.folders.delete(cwd);
+      m.folders.set(cwd, commands);
+      for (const old of [...m.folders.keys()].slice(0, -KEEP_FOLDERS)) m.folders.delete(old);
+    }
     m.last = commands;
     const saved: Saved = { last: m.last, folders: [...m.folders] };
     try {
@@ -54,6 +59,17 @@ export class CommandMemory {
     } catch {}
     return this.loaded;
   }
+}
+
+function inTempBase(cwd: string): boolean {
+  const bases = [tempPaths.memory, tempPaths.disk].flatMap((b) => {
+    try {
+      return [b, fs.realpathSync(b)];
+    } catch {
+      return [b];
+    }
+  });
+  return bases.some((b) => cwd === b || cwd.startsWith(`${b}/`));
 }
 
 let shared: CommandMemory | undefined;
