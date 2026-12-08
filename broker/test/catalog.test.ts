@@ -170,6 +170,25 @@ test("a transcript that continued in another session leaves the list as listSess
   await same(catalog, "the first gone");
 });
 
+test("a transcript that continued in a session with no message yet leaves the list once that session has one", async () => {
+  const a = session(work, "넘겨 준 세션");
+  const b = nextId();
+  const bFile = path.join(projects, projectDirName(work), `${b}.jsonl`);
+  fs.writeFileSync(bFile, JSON.stringify({ type: "custom-title", customTitle: "넘겨 받은 세션", sessionId: b }) + "\n");
+  append(a.file, [{ type: "continued-in", timestamp: new Date().toISOString(), sessionId: a.id, continuedInSessionId: b }]);
+  const { calls, sdk: spy } = counted();
+  const catalog = new SessionCatalog({ sdk: spy });
+  const first = await same(catalog, "first read");
+  assert.ok(first.some((i) => i.sessionId === a.id) && first.some((i) => i.sessionId === b), "both listed while the second names no parent");
+  const q = user(b, work, "넘겨 받아 이어서");
+  append(bFile, [q]);
+  assert.ok(!(await same(catalog, "the second's first message")).some((i) => i.sessionId === a.id), "listSessions() leaves the first out");
+  assert.equal(calls.list, 2);
+  append(bFile, [assistant(b, work, "답함", q.uuid)]);
+  await same(catalog, "the second written on");
+  assert.deepEqual([calls.list, calls.info], [2, [b]], "later rows of the second are asked about one by one");
+});
+
 test("a read lists all again after the interval, and on a rewritten or unlisted transcript", async () => {
   let clock = 1_000_000;
   const a = session(work, "다시 쓸 세션");

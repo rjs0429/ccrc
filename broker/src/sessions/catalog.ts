@@ -7,7 +7,9 @@ import { paths } from "../paths.ts";
 const FULL_MS = 10 * 60_000;
 // The SDK looks for the session a transcript continued in within its last 64 KiB; a little more is read here.
 const TAIL_BYTES = 65_536 + 64;
+const HEAD_BYTES = 65_536;
 const CONTINUED = Buffer.from('"type":"continued-in"');
+const PARENT = Buffer.from('"parentUuid":');
 const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // Files beside a transcript that the SDK reads into its session's info: a name, and whether it is archived.
 const SIDE_FILES = ["custom-title.json", "archived.json"];
@@ -49,27 +51,34 @@ function sdkOrder(a: SDKSessionInfo, b: SDKSessionInfo): number {
   return b.sessionId < a.sessionId ? -1 : b.sessionId > a.sessionId ? 1 : 0;
 }
 
-// Whether the end of a transcript names a session it continued in, which can take it off the SDK's list.
-async function continues(file: string): Promise<boolean> {
+// What a changed transcript can do to other entries: its end may name a session it continued in, which can take it off
+// the SDK's list; and a session another one continued in takes that one off once it names a parent, so a transcript
+// that named none in its first `was` bytes may have just done so.
+async function reach(file: string, was: number): Promise<{ continued: boolean; parented: boolean }> {
   try {
     const fh = await fs.promises.open(file, "r");
     try {
       const { size } = await fh.stat();
-      const length = Math.min(size, TAIL_BYTES);
-      const buf = Buffer.allocUnsafe(length);
-      const { bytesRead } = await fh.read(buf, 0, length, size - length);
-      return buf.subarray(0, bytesRead).includes(CONTINUED);
+      const from = Math.max(0, size - TAIL_BYTES);
+      const buf = Buffer.allocUnsafe(size - from);
+      const end = buf.subarray(0, (await fh.read(buf, 0, buf.length, from)).bytesRead);
+      let parented = end.subarray(0, Math.max(0, was - from)).includes(PARENT);
+      if (!parented) {
+        const head = Buffer.allocUnsafe(Math.min(was, HEAD_BYTES));
+        parented = head.subarray(0, (await fh.read(head, 0, head.length, 0)).bytesRead).includes(PARENT);
+      }
+      return { continued: end.includes(CONTINUED), parented };
     } finally {
       await fh.close();
     }
   } catch {
-    return true;
+    return { continued: true, parented: false };
   }
 }
 
 // The SDK's session list as listSessions() gives it, kept between reads: a read stats the transcripts and the files
-// beside them and asks again only about listed sessions whose files changed. A change that can add a session or take
-// one off (a transcript new, gone, rewritten or unlisted, an id in two folders, a continued-in row) lists all again.
+// beside them and asks again only about listed sessions whose files changed. What can add or drop a session (a new,
+// gone, rewritten or unlisted transcript, an id in two folders, a continued-in or first parent row) lists all again.
 export class SessionCatalog {
   private root: () => string;
   private sdk: CatalogSdk;
@@ -99,16 +108,17 @@ export class SessionCatalog {
     const scan = this.scan();
     if (!scan || this.fullAt === undefined || at - this.fullAt >= this.fullMs) return this.full(scan, at);
     for (const file of this.seen.keys()) if (!scan.files.has(file)) return this.full(scan, at);
-    const changed: [string, Found][] = [];
+    const changed: [string, Found, number][] = [];
     for (const [file, found] of scan.files) {
       const was = this.seen.get(file);
       if (!was) return this.full(scan, at);
       if (was.stamp === found.stamp) continue;
       if (!was.listed || (scan.ids.get(found.id) ?? 0) > 1 || found.ino !== was.ino || found.size < was.size) return this.full(scan, at);
-      changed.push([file, found]);
+      changed.push([file, found, was.size]);
     }
-    for (const [file, found] of changed) {
-      if (await continues(file)) return this.full(scan, at);
+    for (const [file, found, was] of changed) {
+      const end = await reach(file, was);
+      if (end.continued || !end.parented) return this.full(scan, at);
       const info = await this.sdk.getSessionInfo(found.id).catch(() => undefined);
       if (!info) return this.full(scan, at);
       this.infos.set(found.id, info);
