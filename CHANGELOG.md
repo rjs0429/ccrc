@@ -10,6 +10,8 @@ your version and the new one, and the lines under "Breaking" separately.
 
 ### Changed
 
+- The broker takes connections about a second sooner after the laptop starts or ccrc updates: the start-up check of
+  sessions it created reads each conversation file without decoding it unless the file needs a change.
 - Getting search ready after the broker starts takes less CPU: lines of a conversation file that cannot hold searchable
   text are skipped before they are decoded.
 

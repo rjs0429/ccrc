@@ -239,3 +239,32 @@ test("transcripts of stopped sessions the broker created are retagged once, afte
   assert.deepEqual(retagTranscripts({ auditFile, backupDir, running }), []);
   fs.rmSync(path.join(home, ".claude", "sessions", `${process.pid}.json`));
 });
+
+test("only a transcript with a row to retag is checked for a running process", () => {
+  const F = "6f7a8b9c-0d1e-4f2a-9b3c-5d6e7f8a9b0c";
+  const G = "7a8b9c0d-1e2f-4a3b-8c4d-6e7f8a9b0c1d";
+  const H = "8b9c0d1e-2f3a-4b4c-9d5e-7f8a9b0c1d2e";
+  const auditFile = path.join(home, "state", "audit-asked.jsonl");
+  const backupDir = path.join(home, "state", "backup-asked");
+  fs.mkdirSync(path.dirname(auditFile), { recursive: true });
+  fs.writeFileSync(auditFile, [F, G, H].map((sessionId) => JSON.stringify({ ts: "2026-10-14T03:00:00.000Z", event: "new_session", device: "phone", sessionId, cwd })).join("\n") + "\n");
+  const own = (id: string) => sdkRows(id).map((r) => ("entrypoint" in r ? { ...r, entrypoint: ENTRYPOINT } : r));
+  // F names no SDK entrypoint; G only inside a tool result, which is not a row's own.
+  const files = {
+    [F]: writeTranscript(F, own(F).map(({ toolUseResult: _, ...r }) => r)),
+    [G]: writeTranscript(G, own(G)),
+    [H]: writeTranscript(H, sdkRows(H)),
+  };
+  const original = Object.fromEntries(Object.entries(files).map(([id, f]) => [id, fs.readFileSync(f)]));
+  assert.ok(original[G].includes('"entrypoint":"sdk-ts"'));
+  const asked: string[] = [];
+  const done = retagTranscripts({ auditFile, backupDir, running: (id) => (asked.push(id), false) });
+  assert.deepEqual(
+    done.map((r) => r.file),
+    [files[H]],
+  );
+  assert.deepEqual(asked, [H, H], "asked before writing and again before the copy takes the transcript's place");
+  assert.deepEqual(fs.readFileSync(files[F]), original[F]);
+  assert.deepEqual(fs.readFileSync(files[G]), original[G]);
+  assert.equal(listedInVsCode(files[H]), true);
+});
