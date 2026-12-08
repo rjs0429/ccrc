@@ -1,4 +1,4 @@
-import { Suspense, createContext, lazy, memo, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type ReactNode } from "react";
+import { Suspense, createContext, lazy, memo, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { t, tc } from "../../i18n/index.ts";
 import { dismissTop, useLayer, useLayerState } from "../../nav.ts";
@@ -240,12 +240,13 @@ export function ToolActions({ children }: { children: ReactNode }) {
 }
 
 // A tab's scrolling body: its scroll stays its own, and it carries data-fits while all of its content shows, which the
-// keyboard rules of styles.css read.
-export function ToolScroll({ children, className = "" }: { children: ReactNode; className?: string }) {
-  const ref = useRef<HTMLDivElement>(null);
-  useFits(ref);
+// keyboard rules of styles.css read. ref: the box, for a tab that reads or moves its scroll.
+export function ToolScroll({ children, className = "", ref }: { children: ReactNode; className?: string; ref?: RefObject<HTMLDivElement | null> }) {
+  const own = useRef<HTMLDivElement>(null);
+  const box = ref ?? own;
+  useFits(box);
   return (
-    <div ref={ref} className={`min-h-0 flex-1 overflow-y-auto overscroll-contain ${className}`} data-tool-scroll>
+    <div ref={box} className={`min-h-0 flex-1 overflow-y-auto overscroll-contain ${className}`} data-tool-scroll>
       {children}
     </div>
   );
