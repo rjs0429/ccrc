@@ -77,6 +77,7 @@ const TERM_BY: Record<string, string> = {
   off: k("터미널 끔"),
   signal: k("터미널 호스트 멈춤"),
   uninstall: k("ccrc 제거"),
+  rollback: k("ccrc 되돌리기"),
 };
 const TERM_REFUSAL: Record<string, string> = {
   off: k("터미널 꺼짐"),

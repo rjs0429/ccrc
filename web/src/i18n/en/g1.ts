@@ -491,6 +491,7 @@ export const g1: Record<string, string> = {
   "터미널 끔": "Terminals turned off",
   "터미널 호스트 멈춤": "Terminal host stopped",
   "ccrc 제거": "ccrc uninstalled",
+  "ccrc 되돌리기": "ccrc rolled back",
   "터미널 꺼짐": "Terminals off",
   "쓰는 창이 아님": "Not the window in use",
   "패스키 재확인 필요": "Passkey confirmation due",

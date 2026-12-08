@@ -120,7 +120,9 @@ export class TermClient extends EventEmitter {
     if (!(await this.ensure(false))) return;
     const gone = new Promise<void>((resolve) => this.once("down", resolve));
     await this.request({ t: "quit", by }).catch(() => undefined);
-    await Promise.race([gone, new Promise((r) => setTimeout(r, QUIT_WAIT_MS))]);
+    let timer: NodeJS.Timeout | undefined;
+    await Promise.race([gone, new Promise((r) => (timer = setTimeout(r, QUIT_WAIT_MS)))]);
+    clearTimeout(timer);
   }
 
   close(): void {
