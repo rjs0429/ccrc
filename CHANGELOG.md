@@ -14,6 +14,8 @@ your version and the new one, and the lines under "Breaking" separately.
   sessions it created reads each conversation file without decoding it unless the file needs a change.
 - Getting search ready after the broker starts takes less CPU: lines of a conversation file that cannot hold searchable
   text are skipped before they are decoded.
+- Refreshing the session list on the phone costs the laptop less: only conversation files that changed are read again,
+  and all of them only every ten minutes or when a session is added or removed.
 
 ## [0.9.1] - 2026-12-08
 
