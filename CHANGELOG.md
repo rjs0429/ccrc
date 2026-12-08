@@ -8,6 +8,13 @@ your version and the new one, and the lines under "Breaking" separately.
 
 ## [Unreleased]
 
+### Added
+
+- A Git tab among a conversation's tools, where its folder is in a git repository: the repository's commit graph with
+  its branches, worktrees, upstreams and tags, 200 commits at a time, remote-only branches on request. A commit opens
+  its message, author, parents and changed files, and a file its diff; it reads only. Key and token files are left out,
+  and only files in the session's folders show their lines. Commit diffs read are in the audit log.
+
 ## [0.9.1] - 2026-12-08
 
 ### Changed
