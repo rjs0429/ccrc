@@ -196,7 +196,7 @@ ccrc config set terminal on    # 또는 ccrc setup 에서 예라고 답한다. o
 
 `terminalDevices` 는 터미널을 쓸 기기를 좁힌다(이 컴퓨터는 늘 쓴다). 원격 기기는 패스키로 로그인을 확인하고 `stepUpMinutes` 안에만 터미널을 열거나, 셸을 다시 시작하거나, 터미널에 연결한다. 닫기와 이름 바꾸기는 아무것도 묻지 않는다.
 
-브로커는 창이 처음 터미널을 열 때 터미널 호스트(`ccrc term-host`)를 자기 systemd scope(`systemd-run --user --scope`)에서 띄운다. 그래서 창이 닫히거나 다른 창이 자리를 가져가도, 로그인이 끝나도, `ccrc update` 처럼 `ccrc.service` 가 다시 시작해도 터미널은 산다. 터미널에서 돌린 업데이트도 끝까지 간다. 다시 온 창은 화면을 그대로, 그 위 500줄과 함께 받고, 거슬러 볼 줄은 5,000줄까지 남는다. 한 번에 8개까지 돌고, 보는 창이 없는 터미널은 입력도 출력도 없이 `terminalIdleHours` 가 지나면 끝나며, 호스트는 마지막 터미널이 닫히고 1분 뒤 끝난다. `systemd-run` 이 실패하면 호스트는 브로커 자신의 그룹에서 돌고, 터미널은 브로커와 함께 끝난다(`term-host.log` 에 남는다).
+브로커는 창이 처음 터미널을 열 때 터미널 호스트(`ccrc term-host`)를 자기 systemd scope(`systemd-run --user --scope`)에서 띄운다. 그래서 창이 닫히거나 다른 창이 자리를 가져가도, 로그인이 끝나도, `ccrc update` 처럼 `ccrc.service` 가 다시 시작해도 터미널은 산다. 터미널에서 돌린 업데이트도 끝까지 간다. scope 에는 `OOMPolicy=continue` 를 주므로, 한 터미널의 프로그램이 메모리가 모자라 커널에 끝나도 다른 터미널은 산다. 다시 온 창은 화면을 그대로, 그 위 500줄과 함께 받고, 거슬러 볼 줄은 5,000줄까지 남는다. 보는 창이 없는 터미널은 입력도 출력도 없이 `terminalIdleHours` 가 지나면 끝난다. 셸이 끝난 터미널은 출력과 함께 1시간 목록에 남고, 호스트는 마지막 터미널이 없어지고 1분 뒤 끝난다. 터미널은 끝난 것까지 세어 8개까지 둔다. 하나를 더 열면 가장 오래전에 끝난 것을 지우고, 8개가 모두 돌고 있으면 열지 않는다. `systemd-run` 이 실패하면 호스트는 브로커 자신의 그룹에서 돌고, 터미널은 브로커와 함께 끝난다(`term-host.log` 에 남는다).
 
 터미널의 셸은 ccrc·Claude Code·Anthropic·VS Code 의 변수(`CCRC_*`, `CLAUDE*`, `ANTHROPIC_*`, `VSCODE_*`)도, systemd 가 서비스에 넣는 변수도 받지 않는다. `XDG_RUNTIME_DIR` 와 `DBUS_SESSION_BUS_ADDRESS` 는 받아서 그 안에서 `systemctl --user` 가 되고, `CCRC_TERMINAL` 에는 터미널 id 가 들어 있다.
 

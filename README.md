@@ -361,10 +361,13 @@ closing or renaming one asks for nothing.
 The broker starts the terminal host (`ccrc term-host`) when a window first opens a terminal, in a systemd scope of its
 own (`systemd-run --user --scope`). Terminals therefore live on when the window closes or another takes its place, when
 the login ends, and when `ccrc.service` restarts, as it does in `ccrc update`: an update run in a terminal goes on to
-the end. A window that comes back gets the screen as it was and the 500 rows above it; 5,000 rows are kept to scroll
-back through. At most 8 run at once, a terminal no window shows ends after `terminalIdleHours` without input or output,
-and the host ends a minute after its last terminal closes. Where `systemd-run` fails, the host runs in the broker's own
-group and its terminals end with the broker (`term-host.log` says so).
+the end. The scope has `OOMPolicy=continue`: a program one terminal runs that the kernel ends for want of memory leaves
+the others running. A window that comes back gets the screen as it was and the 500 rows above it; 5,000 rows are kept
+to scroll back through. A terminal no window shows ends after `terminalIdleHours` without input or output; one whose
+shell ended stays listed with its output for an hour, and the host ends a minute after its last terminal goes. At most
+8 are kept, ended ones counted: opening another removes the one that ended longest ago, and 8 running refuse it. Where
+`systemd-run` fails, the host runs in the broker's own group and its terminals end with the broker (`term-host.log`
+says so).
 
 A terminal's shell gets neither ccrc's, Claude Code's, Anthropic's or VS Code's variables (`CCRC_*`, `CLAUDE*`,
 `ANTHROPIC_*`, `VSCODE_*`) nor those systemd sets for the service. It gets `XDG_RUNTIME_DIR` and

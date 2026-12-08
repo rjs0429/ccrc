@@ -15,9 +15,9 @@ your version and the new one, and the lines under "Breaking" separately.
   held by a terminal host (`ccrc term-host`) the broker starts in a systemd scope of its own, so terminals live on when
   the window closes, the login ends or `ccrc.service` restarts. The broker side is `/api/terminals` and `/ws/term`:
   only the window in use, on a device of `allowedDevices` and `terminalDevices`, uses them, and a remote device
-  connects, opens one or starts its shell again only within `stepUpMinutes` of a passkey. At most 8 run at once; one no
-  window shows ends after `terminalIdleHours` (24) without input or output, and the host a minute after its last
-  terminal. The audit log records terminals opened, attached to, closed and refused, never their content. See
+  connects, opens one or starts its shell again only within `stepUpMinutes` of a passkey. At most 8 are kept, ended ones
+  counted (a new one takes the place of the one that ended longest ago); one no window shows ends after
+  `terminalIdleHours` (24) without input or output, and the host a minute after its last terminal. The audit log records terminals opened, attached to, closed and refused, never their content. See
   "Terminals" in the README.
 - `ccrc config set` takes `on` and `off` for a key of true or false.
 

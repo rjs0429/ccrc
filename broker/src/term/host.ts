@@ -212,10 +212,12 @@ export class TermHost {
   private emptyTimer?: NodeJS.Timeout;
   private sweeper?: NodeJS.Timeout;
   private listTimer?: NodeJS.Timeout;
+  private stopping = false;
   private quitting?: Promise<void>;
   private done!: () => void;
   private readonly startedAt = Date.now();
   private scope?: string;
+  private own?: { dev: number; ino: number };
 
   constructor(o: TermHostOptions) {
     this.o = { emptyQuitMs: 60_000, endedKeepMs: 3600_000, sweepMs: 60_000, killWaitMs: 3000, codeRoot: paths.codeRoot, unit: paths.termUnit, ...o };
@@ -226,7 +228,8 @@ export class TermHost {
   }
 
   // Listens on the socket (0600, in a 0700 folder of this user's), unless another host answers on it, and writes the
-  // state file.
+  // state file. The socket is bound under a name of its own and renamed into place, as closing a server unlinks the
+  // name it bound; the path and the state file are touched again only while the path leads to this socket.
   async listen(): Promise<void> {
     const dir = path.dirname(this.o.socket);
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -235,21 +238,33 @@ export class TermHost {
     } catch {}
     if (!isPrivateDir(dir)) throw Error(`${dir} must be a folder owned by this user with mode 0700`);
     if (await answers(this.o.socket)) throw new HostRunning(`a terminal host already answers on ${this.o.socket}`);
-    fs.rmSync(this.o.socket, { force: true });
+    const bound = `${this.o.socket}.${randomBytes(4).toString("hex")}`;
     const server = net.createServer((sock) => this.connected(sock));
     await new Promise<void>((resolve, reject) => {
       server.once("error", reject);
-      server.listen(this.o.socket, () => {
+      server.listen(bound, () => {
         server.off("error", reject);
         resolve();
       });
     });
-    fs.chmodSync(this.o.socket, 0o600);
+    fs.chmodSync(bound, 0o600);
+    const st = fs.statSync(bound);
+    this.own = { dev: st.dev, ino: st.ino };
+    fs.renameSync(bound, this.o.socket);
     this.server = server;
     this.scope = termScope(this.o.unit);
-    writeFileAtomic(this.o.stateFile, JSON.stringify(this.state(), null, 2) + "\n");
+    if (this.holdsPath()) writeFileAtomic(this.o.stateFile, JSON.stringify(this.state(), null, 2) + "\n");
     this.sweeper = setInterval(() => this.sweep(), this.o.sweepMs);
     this.checkEmpty();
+  }
+
+  private holdsPath(): boolean {
+    try {
+      const st = fs.statSync(this.o.socket);
+      return st.dev === this.own?.dev && st.ino === this.own.ino;
+    } catch {
+      return false;
+    }
   }
 
   state(): TermHostState {
@@ -267,6 +282,7 @@ export class TermHost {
 
   // Hangs up every terminal, waits for their shells a while, and ends.
   quit(by: string): Promise<void> {
+    this.stopping = true;
     this.quitting ??= (async () => {
       clearInterval(this.sweeper);
       clearTimeout(this.emptyTimer);
@@ -276,6 +292,7 @@ export class TermHost {
       clearTimeout(this.listTimer);
       for (const c of this.conns) c.close();
       await new Promise<void>((resolve) => (this.server ? this.server.close(() => resolve()) : resolve()));
+      if (this.holdsPath()) fs.rmSync(this.o.socket, { force: true });
       if (readTermHostState(this.o.stateFile)?.pid === process.pid) fs.rmSync(this.o.stateFile, { force: true });
       this.done();
     })();
@@ -313,8 +330,8 @@ export class TermHost {
         return reply({ terminals: this.list() });
       case "create": {
         if (!size || typeof m.cwd !== "string" || !device || (m.name !== undefined && !nameOk(m.name))) return reply({ error: "invalid" });
-        if (this.running() >= TERM_MAX) return reply({ error: "too_many" });
         if (!isFolder(m.cwd)) return reply({ error: "bad_cwd" });
+        if (!this.room(1)) return reply({ error: "too_many" });
         const made = this.create(m.cwd, size, device, m.name);
         return reply(typeof made === "string" ? { error: made } : { terminal: this.info(made) });
       }
@@ -356,7 +373,7 @@ export class TermHost {
         if (!term) return reply({ error: "not_found" });
         if (!size || !device) return reply({ error: "invalid" });
         if (term.pty) return reply({ error: "running" });
-        if (this.running() >= TERM_MAX) return reply({ error: "too_many" });
+        if (!this.room(0, term)) return reply({ error: "too_many" });
         const cwd = isFolder(term.cwd) ? term.cwd : os.homedir();
         term.head.resize(size.cols, size.rows);
         if (!this.start(term, size, cwd)) return reply({ error: "spawn_failed" });
@@ -387,8 +404,16 @@ export class TermHost {
     }
   }
 
-  private running(): number {
-    return [...this.terms.values()].filter((t) => t.pty).length;
+  // Whether `more` terminals fit within TERM_MAX, ended ones counted, after removing as many ended ones as that takes:
+  // first those no window shows, each time the one that ended longest ago.
+  private room(more: number, keep?: Term): boolean {
+    const ended = [...this.terms.values()].filter((t) => !t.pty && t !== keep).sort((a, b) => Number(Boolean(a.att)) - Number(Boolean(b.att)) || (a.exit?.at ?? 0) - (b.exit?.at ?? 0));
+    while (this.terms.size + more > TERM_MAX) {
+      const t = ended.shift();
+      if (!t) return false;
+      this.remove(t);
+    }
+    return true;
   }
 
   private create(cwd: string, size: Size, device: string, name?: string): Term | TermError {
@@ -571,7 +596,7 @@ export class TermHost {
   }
 
   private listChanged(): void {
-    if (this.listTimer || this.quitting) return;
+    if (this.listTimer || this.stopping) return;
     this.listTimer = setTimeout(() => {
       this.listTimer = undefined;
       const terminals = this.list();
@@ -589,7 +614,7 @@ export class TermHost {
   }
 
   private checkEmpty(): void {
-    if (this.quitting) return;
+    if (this.stopping) return;
     if (this.terms.size) {
       clearTimeout(this.emptyTimer);
       this.emptyTimer = undefined;

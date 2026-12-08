@@ -7,6 +7,7 @@ export const TERM_PROTO = 1;
 // history: past lines of a terminal on request; restart: a new shell in a terminal whose shell ended.
 export const TERM_CAPS: readonly string[] = ["history", "restart"];
 
+// Terminals a host keeps, those whose shell ended counted.
 export const TERM_MAX = 8;
 export const TERM_SCROLLBACK = 5000;
 export const TERM_REPLAY_LINES = 500;
@@ -44,7 +45,8 @@ export interface TermInfo {
   activeAt: number;
   // A window shows it now.
   attached: boolean;
-  // Set once its shell ended; it stays listed, its output readable, for an hour or until closed.
+  // Set once its shell ended; it stays listed, its output readable, for an hour, until closed or until a new terminal
+  // past TERM_MAX takes its place.
   exit?: TermExit;
 }
 
