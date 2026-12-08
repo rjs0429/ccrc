@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { REMOTE_SSH_DETAIL, SEND_FILES_CLI, TEMP_NO_SANDBOX, TEMP_NO_TRYOUT, TEMP_READY, type DoctorCheck, type HealthInfo, type UpdateInfo } from "../../../../broker/src/admin-protocol.ts";
+import { LOCAL_NAMED_DETAIL, REMOTE_SSH_DETAIL, SEND_FILES_CLI, TEMP_NO_SANDBOX, TEMP_NO_TRYOUT, TEMP_READY, type DoctorCheck, type HealthInfo, type UpdateInfo } from "../../../../broker/src/admin-protocol.ts";
 import { request } from "../../api.ts";
 import { Failed } from "../../components/sheets/parts.tsx";
 import { Button, Icon, Skeleton, SkeletonBlock, SkeletonRows, Spinner } from "../../components/ui.tsx";
@@ -21,6 +21,7 @@ const CHECK_LABEL: Record<string, string> = {
   broker_cli: k("원격 세션 CLI"),
   remote_ssh: k("Remote-SSH 창"),
   temp_sessions: k("임시 세션"),
+  devices: k("허용 기기"),
 };
 
 const CLI_SOURCE: Record<string, string> = {
@@ -43,6 +44,7 @@ const DETAIL: Record<string, string> = {
   "timed out": k("시간 초과"),
   [REMOTE_SSH_DETAIL]: k('Remote-SSH 창에도 이 래퍼 경로가 들어갈 수 있습니다. 원격마다 원격 설정에 "claudeCode.claudeProcessWrapper": "" 를 넣으세요'),
   [TEMP_READY]: k("샌드박스와 고쳐 보기 준비됨"),
+  [LOCAL_NAMED_DETAIL]: k("allowedDevices 나 terminalDevices 에 local 이 있습니다. ccrc 에서 local 은 노트북 자신이라, 그 이름의 tailnet 기기는 받지 않습니다"),
 };
 
 const TEMP_WARN: Record<string, string> = {
@@ -83,6 +85,13 @@ function brokerSessionsText(b: HealthInfo["brokerSessions"]): string {
   if (!b) return "-";
   const label = brokerSessionsLabel(b.mode);
   return b.mode === "apiKey" ? `${label} · ${b.ready ? t("설정됨") : t("키 없음")}` : label;
+}
+
+// The `terminal` setting, which only the laptop changes, and the terminals open now.
+function terminalText(x: NonNullable<HealthInfo["terminal"]>): string {
+  if (!x.on) return t("꺼짐 · 노트북에서 켬");
+  if (!x.pty) return t("켜짐 · 노트북에 맞는 PTY 없음");
+  return x.host ? t("켜짐 · {n}개 열림", { n: x.host.count ?? 0 }) : t("켜짐");
 }
 
 function Row({ label, value }: { label: string; value: ReactNode }) {
@@ -182,6 +191,7 @@ export function HealthSection({ round = 0 }: { round?: number }) {
           {info.update ? <UpdateRows u={info.update} /> : <Row label="ccrc" value={info.brokerVersion ?? "-"} />}
           <Row label={t("VS Code 래퍼")} value={wrapperText(info.wrapper)} />
           <Row label={t("원격 세션 인증")} value={brokerSessionsText(info.brokerSessions)} />
+          {info.terminal && <Row label={t("터미널")} value={terminalText(info.terminal)} />}
         </div>
       )}
       {last && (

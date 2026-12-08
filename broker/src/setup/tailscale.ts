@@ -1,4 +1,4 @@
-import { inThisTailnet } from "../devices.ts";
+import { LOCAL_DEVICE, inThisTailnet } from "../devices.ts";
 import type { Runner } from "./io.ts";
 
 // What setup reads from `tailscale status --json` and `tailscale serve status --json`.
@@ -68,6 +68,8 @@ export interface Phones {
   user?: string;
   // Why no machine can count as that user's, when the status does not tell.
   unknown?: string;
+  // A phone named "local" was left out: the broker never lets a tailnet machine in by that name.
+  local?: boolean;
 }
 
 // A tagged machine belongs to its tags, whatever user the status gives it.
@@ -83,7 +85,10 @@ export function phones(st: TsStatus | undefined): Phones {
   const found = Object.values(st?.Peer ?? {})
     .filter((p) => /^(ios|android)$/i.test(p.OS ?? "") && inThisTailnet(p, self) && machineName(p))
     .sort((a, b) => Number(Boolean(b.Online)) - Number(Boolean(a.Online)) || machineName(a).localeCompare(machineName(b)));
-  for (const p of found) (me !== undefined && owner(p) === me ? out.mine : out.others).push({ name: machineName(p), os: p.OS!, online: Boolean(p.Online) });
+  for (const p of found) {
+    if (machineName(p).toLowerCase() === LOCAL_DEVICE) out.local = true;
+    else (me !== undefined && owner(p) === me ? out.mine : out.others).push({ name: machineName(p), os: p.OS!, online: Boolean(p.Online) });
+  }
   const user = me === undefined ? undefined : st?.User?.[String(me)]?.LoginName;
   if (user) out.user = user;
   if (st && self?.Tags?.length) out.unknown = `this machine is tagged (${self.Tags.join(", ")}), so it belongs to no Tailscale user`;

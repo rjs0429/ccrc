@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
@@ -338,6 +339,7 @@ test("a full run on a new machine does every step, and a second run finds nothin
     devices: "done",
     account: "done",
     config: "done",
+    terminal: "done",
     service: "done",
     serve: "done",
     vscode: "done",
@@ -361,6 +363,7 @@ test("a full run on a new machine does every step, and a second run finds nothin
   assert.equal(config.claudePath, "vscode");
   assert.equal(config.schemaVersion, 1);
   assert.equal(config.port, 8737);
+  assert.equal(config.terminal, false, "terminals stay off unless chosen");
 
   const unit = fs.readFileSync(path.join(m.at.xdgConfigHome, "systemd", "user", "ccrc.service"), "utf8");
   assert.match(unit, new RegExp(`^ExecStart=${m.at.ccrc} serve$`, "m"));
@@ -387,8 +390,9 @@ test("a full run on a new machine does every step, and a second run finds nothin
 test("a machine set up before needs nothing, and keeps its settings", async () => {
   const m = machine(readyWorld());
   fs.mkdirSync(m.at.configDir, { recursive: true });
-  // A 0.6 config, of no format version: broker sessions stay on Claude Code's own login.
-  fs.writeFileSync(m.at.configFile, JSON.stringify({ allowedDevices: ["phone"], roots: ["/home/user/src"] }));
+  // A config of no format version, as 0.6 wrote it, with terminals chosen off: broker sessions stay on Claude Code's own
+  // login.
+  fs.writeFileSync(m.at.configFile, JSON.stringify({ allowedDevices: ["phone"], roots: ["/home/user/src"], terminal: false }));
   fs.writeFileSync(m.at.credentialsFile, JSON.stringify({ user: { id: "me" }, lockout: { failures: 0, lockedUntil: 0 } }));
   fs.writeFileSync(path.join(m.at.vscodeUserDir, "User", "settings.json"), JSON.stringify({ [WRAPPER_SETTING]: m.at.wrapper }));
   fs.writeFileSync(path.join(m.at.configDir, "push.json"), JSON.stringify({ subscriptions: [{ endpoint: "https://push.example.com/1", keys: {} }] }));
@@ -750,6 +754,24 @@ test("devices leaves an allowedDevices list already set as it is, whoever's mach
   }
 });
 
+test("devices never offers or keeps a phone named local, the broker's name for this machine", async () => {
+  const m = machine(readyWorld());
+  m.world.peers = [mine("local"), mine("phone")];
+  fs.mkdirSync(m.at.configDir, { recursive: true });
+  fs.writeFileSync(m.at.configFile, JSON.stringify({ schemaVersion: 1, allowedDevices: ["local"] }));
+  const ctx = ctxOf(m, { only: ["devices"] });
+  assert.deepEqual(outcomes(await runSetup([...STEPS], ctx)), { devices: "done" }, ctx.lines.join("\n"));
+  assert.deepEqual(ctx.ask.offered, [["phone"]]);
+  assert.match(ctx.lines.join("\n"), /A phone named local is not offered: ccrc calls this machine local/);
+  assert.deepEqual(readJson(m.at.configFile).allowedDevices, ["phone"]);
+
+  const only = machine(readyWorld());
+  only.world.peers = [mine("local")];
+  const { ctx: yes, lines } = yesCtx(only, { only: ["devices"] }, false, [], { wait: noWait });
+  assert.deepEqual(outcomes(await runSetup([...STEPS], yes)), { devices: "left" }, lines.join("\n"));
+  assert.ok(!fs.existsSync(only.at.configFile));
+});
+
 test("--dry-run says which phone --yes would add, or that it would add none", async () => {
   const m = machine(readyWorld());
   m.world.peers = [mine("phone"), theirs("phone-b")];
@@ -1087,6 +1109,34 @@ test("uninstall takes VS Code's setting out first, then the service, serve and t
   assert.ok(!fs.existsSync(path.join(m.at.home, ".local", "bin", "ccrc")));
   assert.ok(fs.existsSync(m.at.configFile), "settings stay without --purge");
   assert.ok(fs.readdirSync(path.join(m.at.stateDir, "backup")).length === 1);
+});
+
+test("uninstall ends the terminal host before the version it runs from goes, and does not run in one of its terminals", async (t) => {
+  const m = machine(readyWorld());
+  installed(m);
+  const host = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60_000)", "term-host"], { stdio: "ignore" });
+  t.after(() => host.kill());
+  const state = { pid: host.pid, proto: 1, caps: [], codeRoot: path.join(m.at.dataDir, "versions", VERSION), socket: path.join(tempDir(), "gone.sock"), unit: "ccrc-term-a1b2c3.scope", startedAt: 0 };
+  fs.writeFileSync(path.join(m.at.stateDir, "term-host.json"), JSON.stringify(state));
+  const inTerminal = uninstallCtx(m);
+  assert.equal(await runUninstall({ ...inTerminal.ctx, inTerminal: () => true }), false);
+  assert.match(inTerminal.lines.join("\n"), /runs in one of its terminals/);
+
+  const order: string[] = [];
+  const run = m.runner.run.bind(m.runner);
+  m.runner.run = async (cmd, args) => {
+    if (cmd === "systemctl" && args[1] === "stop") {
+      order.push(`${args.join(" ")}; versions there: ${fs.existsSync(path.join(m.at.dataDir, "versions"))}`);
+      host.kill();
+      await once(host, "exit");
+    }
+    return run(cmd, args);
+  };
+  const { ctx, lines } = uninstallCtx(m, { purge: true });
+  assert.equal(await runUninstall(ctx), true, lines.join("\n"));
+  assert.match(lines.join("\n"), new RegExp(`done: end the terminal host \\(process ${host.pid}\\) and the terminals it holds`));
+  assert.deepEqual(order, ["--user stop ccrc-term-a1b2c3.scope; versions there: true"]);
+  assert.ok(!fs.existsSync(m.at.stateDir));
 });
 
 test("uninstall --purge removes settings and state; it leaves a service and setting of another copy", async () => {

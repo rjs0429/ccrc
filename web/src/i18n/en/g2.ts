@@ -97,6 +97,13 @@ export const g2: Record<string, string> = {
   "원격 세션 CLI": "Remote session CLI",
   "Remote-SSH 창": "Remote-SSH windows",
   "임시 세션": "Temporary sessions",
+  "허용 기기": "Allowed devices",
+  "allowedDevices 나 terminalDevices 에 local 이 있습니다. ccrc 에서 local 은 노트북 자신이라, 그 이름의 tailnet 기기는 받지 않습니다":
+    "allowedDevices or terminalDevices names local. To ccrc, local is the laptop itself, so no tailnet device by that name is let in",
+  터미널: "Terminals",
+  "켜짐 · 노트북에 맞는 PTY 없음": "On · no PTY build for the laptop",
+  "꺼짐 · 노트북에서 켬": "Off · turn on at the laptop",
+  "켜짐 · {n}개 열림": "On · {n} open",
   "샌드박스와 고쳐 보기 준비됨": "Sandbox and folder try-out ready",
   "임시 세션을 시작할 수 없음": "Temporary sessions cannot start",
   "폴더를 고쳐 볼 수 없음": "Folders cannot be tried out",

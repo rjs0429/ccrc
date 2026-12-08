@@ -1,6 +1,5 @@
 import fs from "node:fs";
-import path from "node:path";
-import { paths } from "../paths.ts";
+import { runtimeSocket } from "../paths.ts";
 
 // Frames on the socket between a wrapper (one VS Code conversation process) and the broker,
 // one JSON object per line. Lines copied from either side of the conversation travel unparsed
@@ -82,14 +81,8 @@ export type BrokerFrame =
   // The answer to ask_working.
   | { t: "working"; sessions: WorkingSession[] };
 
-// The user's runtime folder when there is one, else the ccrc state folder; never a shared folder such as /tmp.
 export function linkSocketPath(): string {
-  const env = process.env;
-  if (env.CCRC_LINK_SOCKET) return env.CCRC_LINK_SOCKET;
-  const userRun = `/run/user/${process.getuid?.() ?? 0}`;
-  const runtime = paths.runtimeDir || (fs.existsSync(userRun) ? userRun : undefined);
-  if (runtime) return path.join(runtime, "ccrc", "link.sock");
-  return path.join(paths.stateDir, "link.sock");
+  return process.env.CCRC_LINK_SOCKET || runtimeSocket("link.sock");
 }
 
 // Wrappers and the broker only use a socket whose folder belongs to this user and is closed to everyone else.

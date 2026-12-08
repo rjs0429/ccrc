@@ -9,6 +9,7 @@ import {
   BROKER_SESSIONS,
   CONFIG_KEYS,
   ConfigError,
+  SWITCH_KEYS,
   applyMigrations,
   brokerSessionsOf,
   checkConfig,
@@ -17,8 +18,10 @@ import {
   paths,
   readConfig,
   writeConfig,
+  type Config,
 } from "./config.ts";
-import { DeviceGate } from "./devices.ts";
+import { LOCAL_NAMED_DETAIL } from "./admin-protocol.ts";
+import { DeviceGate, namesLocal } from "./devices.ts";
 import { fileRootUnused } from "./file-roots.ts";
 import { Doctor } from "./doctor.ts";
 import { Hub } from "./hub.ts";
@@ -40,6 +43,9 @@ import { SessionManager } from "./sessions/manager.ts";
 import { SessionSearch } from "./sessions/search.ts";
 import { ensureOomPolicy } from "./setup/service.ts";
 import { Store } from "./store.ts";
+import { TermClient } from "./term/client.ts";
+import { TermService } from "./term/service.ts";
+import { liveTermHost } from "./term/state.ts";
 import { Uploads } from "./uploads.ts";
 import { UPDATE_CHANNELS, type UpdateChannel } from "./releases.ts";
 import { SettingsHistory } from "./settings-history.ts";
@@ -58,7 +64,7 @@ const USAGE = `usage: ccrc <command>
   version                     show the version (also --version)
   config path                 show where config.json is
   config get [key]            show the config, or one key of it
-  config set <key> <value>    change a key; a value that is not JSON is taken as a string
+  config set <key> <value>    change a key; a value that is not JSON is taken as a string, on and off as true and false
   config set-api-key          store the Anthropic API key for brokerSessions "apiKey" (typed hidden, or from stdin)
   migrate [--json]            bring config.json to this version's format (serve does this too)
   update [--check] [--to <version>] [--channel stable|rc] [--yes] [--from <repository>[@<ref>]]
@@ -67,7 +73,8 @@ const USAGE = `usage: ccrc <command>
   passkey [list | remove <id> | reset [--yes]]
                               show or remove the passkeys phones confirm remote logins with; reset when one is lost
   setup [options]             check each part of the setup and do what is missing (setup --help)
-  uninstall [--purge]         remove the install, VS Code's setting first (uninstall --help)`;
+  uninstall [--purge]         remove the install, VS Code's setting first (uninstall --help)
+  term-host                   run the terminal host (serve starts it when a window opens a terminal)`;
 
 // With --json, one line for `ccrc update`: the files changed, as "config/<path>", and the message.
 function migrate(): void {
@@ -107,7 +114,11 @@ async function serve(): Promise<void> {
   manager.remoteReachable = () => hub.connected || push.reaches(leases.current()?.device);
   manager.remoteWatching = () => hub.connected;
   manager.holdLang = () => push.lang(leases.current()?.device) ?? envLang(process.env);
-  const doctor = new Doctor({ brokerCli: () => manager.cli.peek(), temp: () => manager.tempAvailable(true) });
+  const doctor = new Doctor({
+    brokerCli: () => manager.cli.peek(),
+    temp: () => manager.tempAvailable(true),
+    localNamed: () => namesLocal(config.allowedDevices) || namesLocal(config.terminalDevices),
+  });
   doctor.start();
   const updates = new UpdateCheck({
     config,
@@ -123,6 +134,17 @@ async function serve(): Promise<void> {
   passkeys.setStepUpMinutes(config.stepUpMinutes ?? DEFAULT_STEP_UP_MINUTES);
   hub.passkeyDue = (device) => passkeys.due(leases.current(), device);
   leases.on("revoked", (reason: string) => audit.log("lease_revoked", { reason }));
+  const terminals = new TermService({
+    client: new TermClient({ log: (line) => console.log(line) }),
+    leases,
+    passkeys,
+    audit,
+    window: () => hub.activeWindow(),
+    config: () => config,
+    counted: (count, running) => hub.terminalsChanged(count, running),
+  });
+  hub.windowChanged = () => terminals.windowChanged();
+  void terminals.start().catch(() => undefined);
   watchConfig(paths.configFile, config, {
     apply: (c, changed) => {
       gate.update(c.allowedDevices, c.allowLocal);
@@ -133,6 +155,7 @@ async function serve(): Promise<void> {
       if (["brokerSessions", "roots", "vscodeArchive", "continueAfterVscode", "fileRoots"].some((k) => changed.includes(k))) manager.emit("options_changed");
       if (changed.includes("fileRoots")) logUnusedFileRoots(c.fileRoots ?? []);
       if (changed.includes("vscodeArchive")) manager.emit("changed");
+      if (changed.some((k) => k.startsWith("terminal") || k === "allowedDevices")) void terminals.configChanged(changed).catch(() => undefined);
       updates.configChanged(changed);
     },
     log: (line) => console.log(line),
@@ -155,7 +178,7 @@ async function serve(): Promise<void> {
 
   const search = new SessionSearch();
   const history = new SettingsHistory();
-  const app = await buildServer({ store, leases, gate, audit, manager, hub, uploads, push, doctor, updates, search, passkeys, history, webDir: paths.webDir, logLevel: process.env.CCRC_LOG_LEVEL });
+  const app = await buildServer({ store, leases, gate, audit, manager, hub, uploads, push, doctor, updates, search, passkeys, history, terminals, webDir: paths.webDir, logLevel: process.env.CCRC_LOG_LEVEL });
   await app.listen({ host: config.host, port: config.port });
   // The first search after a start finds the transcripts already read.
   const warm = async () => search.prewarm(await manager.list());
@@ -166,6 +189,7 @@ async function serve(): Promise<void> {
     if (stopping) return;
     stopping = true;
     hub.close();
+    terminals.close();
     push.close();
     doctor.close();
     updates.close();
@@ -236,13 +260,22 @@ function status(): void {
   console.log(`listen:      http://${config.host}:${config.port}`);
   console.log(`wrappers:    ${linkSocketPath()}${fs.existsSync(linkSocketPath()) ? "" : " (not listening)"}`);
   console.log(`devices:     ${config.allowedDevices.join(", ") || "(none; local access only)"}`);
+  if (namesLocal(config.allowedDevices) || namesLocal(config.terminalDevices)) console.log(`warning:     ${LOCAL_NAMED_DETAIL}`);
   console.log(`update:      ${config.updateCheck !== false ? updateStatus(brokerVersion()) : "not looked for (updateCheck is false)"}`);
   console.log(`broker sessions: ${brokerSessionsText(brokerSessionsOf(config))}`);
   console.log(`login:       ${user ? `${user.id} (set ${user.changedAt})` : "not set; run: ccrc passwd"}`);
   console.log(`remote use:  ${lease ? `${lease.device}, last active ${new Date(lease.lastSeen).toLocaleString()}` : "none"}`);
   console.log(`passkeys:    ${passkeysText(config.passkeyHours ?? DEFAULT_HOURS)}`);
   console.log(`file roots:  ${fileRootsText(config.fileRoots ?? []) || "(none; each session's own folders only)"}`);
+  console.log(`terminals:   ${terminalsText(config)}`);
   if (lockout.lockedUntil > Date.now()) console.log(`locked until ${new Date(lockout.lockedUntil).toLocaleString()}`);
+}
+
+function terminalsText(c: Config): string {
+  if (c.terminal !== true) return "off (turn on: ccrc config set terminal on)";
+  const who = c.terminalDevices ? ["this machine", ...c.terminalDevices].join(", ") : "this machine and every allowed device";
+  const host = liveTermHost();
+  return `on for ${who}; ${host ? `host pid ${host.pid}${host.unit ? ` in ${host.unit}` : " outside a systemd scope"}` : "no host running"}`;
 }
 
 // The fileRoots entries, each the broker leaves out saying why.
@@ -347,9 +380,13 @@ async function config(): Promise<void> {
       if (!CONFIG_KEYS.includes(key) || key === "schemaVersion") throw new ConfigError(`unknown key "${key}"; keys: ${CONFIG_KEYS.filter((k) => k !== "schemaVersion").join(", ")}`);
       migrateConfigFile();
       const raw = fs.existsSync(file) ? readConfig(file).raw : (newConfig() as unknown as Record<string, unknown>);
-      const next = { ...raw, [key]: configValue(rest[0]) };
+      const onOff = SWITCH_KEYS.includes(key) && (rest[0] === "on" || rest[0] === "off");
+      const next = { ...raw, [key]: onOff ? rest[0] === "on" : configValue(rest[0]) };
       // Checked as the broker will read it, so a value of the wrong type is never written.
       checkConfig(applyMigrations(next, file).config, file);
+      if ((key === "allowedDevices" || key === "terminalDevices") && Array.isArray(next[key]) && namesLocal(next[key] as string[])) {
+        throw new ConfigError(`${key} cannot name "local": ccrc calls this machine local and lets no tailnet machine in by that name`);
+      }
       writeConfig(next, file);
       console.log(`${key} = ${JSON.stringify(next[key])}`);
       if (key === "brokerSessions" && next[key] === "apiKey" && !readApiKey()) console.log("No API key is stored yet: run ccrc config set-api-key");
@@ -416,6 +453,7 @@ const command = process.argv[2] ?? "serve";
 const commands: Record<string, () => unknown> = { serve, passwd, status, logout, version, "--version": version, config, migrate, update: updateCommand, rollback: rollbackCommand, passkey };
 commands.setup = async () => (await import("./setup/cli.ts")).setup(process.argv.slice(3));
 commands.uninstall = async () => (await import("./setup/cli.ts")).uninstall(process.argv.slice(3));
+commands["term-host"] = async () => (await import("./term/host.ts")).runTermHost();
 const run = commands[command];
 if (!run) {
   console.error(USAGE);

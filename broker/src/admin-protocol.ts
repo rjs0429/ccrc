@@ -1,6 +1,7 @@
 // Shapes of the Claude Code settings, audit log and health endpoints, shared by the broker and the web client.
 
 import type { BrokerSessionsInfo } from "./protocol.ts";
+import type { TermHostInfo } from "./term/protocol.ts";
 
 export type SettingField =
   | { key: string; kind: "choice"; values: string[] }
@@ -186,6 +187,9 @@ export interface HealthInfo {
   running: boolean;
   brokerSessions?: BrokerSessionsInfo;
   update?: UpdateInfo;
+  // The terminals: on is the `terminal` setting, pty whether this platform's node-pty binary is installed; the host
+  // while one runs, with how many terminals it holds.
+  terminal?: { on: boolean; pty: boolean; host?: TermHostInfo & { count?: number } };
 }
 
 // ccrc's own version and the newest release the broker found. kind: an install made by install.sh or `ccrc update`,
@@ -209,8 +213,9 @@ export interface UpdateInfo {
 // Claude sends files to the phone from broker sessions only with this Claude Code or newer.
 export const SEND_FILES_CLI = "2.1.300";
 
-// The remote_ssh check's detail, which the phone shows in its own words.
+// The remote_ssh and devices checks' details, which the phone shows in its own words.
 export const REMOTE_SSH_DETAIL = 'Remote-SSH windows may get this wrapper path too: set "claudeCode.claudeProcessWrapper": "" in each remote\'s settings';
+export const LOCAL_NAMED_DETAIL = 'allowedDevices or terminalDevices names "local", which is this machine: no tailnet machine is let in by that name';
 // The temp_sessions check's details, a reason following the two that warn.
 export const TEMP_READY = "sandbox and folder try-out ready";
 export const TEMP_NO_SANDBOX = "temporary sessions cannot start";

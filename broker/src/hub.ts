@@ -169,6 +169,8 @@ export class Hub {
   passkeyDue?: (device: string) => boolean;
   // The build of the web app served now, told to each window as it becomes the one in use.
   webBuild?: () => string | undefined;
+  // Called each time a window becomes the one in use.
+  windowChanged?: () => void;
 
   constructor(manager: SessionManager, leases: Leases, audit: Audit, uploads: Uploads, activity = new RemoteActivity()) {
     this.manager = manager;
@@ -237,6 +239,17 @@ export class Hub {
     return Boolean(this.active);
   }
 
+  // The window in use: the name its page gave itself in /ws?w=, if any, and its device.
+  activeWindow(): { id?: string; device: string } | undefined {
+    if (!this.active) return undefined;
+    const id = this.windows.get(this.active)?.id;
+    return { ...(id ? { id } : {}), device: this.device };
+  }
+
+  terminalsChanged(count: number, running: number): void {
+    if (this.active) send(this.active, { t: "terminals_changed", count, running });
+  }
+
   // Whether the remote user has this session in front of them right now.
   isWatching(sessionId: string): boolean {
     return Boolean(this.active) && this.visible && this.viewing === sessionId;
@@ -267,6 +280,7 @@ export class Hub {
     this.tellViewed();
     const build = this.webBuild?.();
     send(ws, { t: "ready", caps: PHONE_CAPS, ...(build ? { build } : {}) });
+    this.windowChanged?.();
   }
 
   private tellViewed(): void {

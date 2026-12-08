@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { DeviceGate } from "../src/devices.ts";
+import { DeviceGate, LOCAL_DEVICE, namesLocal } from "../src/devices.ts";
 
 const status = async () => ({
   Self: { HostName: "laptop", DNSName: "laptop.example.ts.net.", TailscaleIPs: ["100.64.0.1", "fd7a:115c:a1e0::1"] },
@@ -58,4 +58,18 @@ test("only the MagicDNS name of a machine of this tailnet counts, not the host n
   assert.deepEqual(await gate.check("127.0.0.1", "100.64.0.4"), { ok: false, ip: "100.64.0.4" }, "the same label in another tailnet");
   assert.deepEqual(await gate.check("127.0.0.1", "100.64.0.5"), { ok: false, ip: "100.64.0.5" }, "a sharee machine");
   assert.equal((await gate.check("127.0.0.1", undefined)).ok, false);
+});
+
+test("a tailnet machine named local is never let in, even when allowedDevices names it; this machine's own requests are local", async () => {
+  const st = async () => ({
+    Self: { HostName: "laptop", DNSName: "laptop.example.ts.net.", TailscaleIPs: ["100.64.0.1"] },
+    Peer: { a: { HostName: "phone", DNSName: "phone.example.ts.net.", TailscaleIPs: ["100.64.0.2"] }, b: { HostName: "x", DNSName: "local.example.ts.net.", TailscaleIPs: ["100.64.0.9"] } },
+  });
+  for (const names of [["phone", "local"], ["phone", "Local"]]) {
+    const gate = new DeviceGate(names, true, st);
+    assert.deepEqual(await gate.check("127.0.0.1", "100.64.0.9"), { ok: false, ip: "100.64.0.9" }, names.join());
+    assert.deepEqual(await gate.check("127.0.0.1", "100.64.0.2"), { ok: true, device: "phone" });
+    assert.deepEqual(await gate.check("::1", undefined), { ok: true, device: LOCAL_DEVICE });
+  }
+  assert.deepEqual([namesLocal(["phone", "LOCAL"]), namesLocal(["phone", "locally"]), namesLocal(undefined)], [true, false, false]);
 });

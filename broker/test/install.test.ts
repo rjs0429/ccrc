@@ -153,9 +153,27 @@ test("ccrc config sets keys as the broker reads them, refuses wrong types, and k
   assert.equal(fs.readFileSync(keyFile, "utf8"), "sk-ant-secret\n");
   assert.equal(fs.statSync(keyFile).mode & 0o777, 0o600);
   assert.equal(runCcrc(env, ["config", "set", "brokerSessions", "apiKey"]).status, 0);
+  assert.match(runCcrc(env, ["status"]).stdout, /terminals: +off \(turn on: ccrc config set terminal on\)/);
+  assert.equal(runCcrc(env, ["config", "set", "terminal", "on"]).status, 0);
+  assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).terminal, true, "on and off for a key of true or false");
+  assert.match(runCcrc(env, ["config", "set", "terminalIdleHours", "on"]).stderr, /"terminalIdleHours" must be/);
   const status = runCcrc(env, ["status"]).stdout;
   assert.match(status, /broker sessions: apiKey \(key set\)/);
+  assert.match(status, /terminals: +on for this machine and every allowed device; no host running/);
   assert.doesNotMatch(status, /sk-ant-secret/);
+  assert.doesNotMatch(status, /warning:/);
+  for (const [k, v] of [
+    ["allowedDevices", '["phone","local"]'],
+    ["terminalDevices", '["Local"]'],
+  ]) {
+    const named = runCcrc(env, ["config", "set", k, v]);
+    assert.equal(named.status, 1, k);
+    assert.match(named.stderr, new RegExp(`${k} cannot name "local": ccrc calls this machine local`));
+  }
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")).allowedDevices, ["phone"], "nothing written");
+  const raw = JSON.parse(fs.readFileSync(file, "utf8"));
+  fs.writeFileSync(file, JSON.stringify({ ...raw, terminalDevices: ["local"] }));
+  assert.match(runCcrc(env, ["status"]).stdout, /warning: +allowedDevices or terminalDevices names "local", which is this machine/);
 });
 
 test("ccrc migrate brings an old config to this format once", () => {

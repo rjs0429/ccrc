@@ -10,6 +10,8 @@ import { run, type Runner } from "./run.ts";
 import { inBrokerService, inServiceRefusal } from "./service-cgroup.ts";
 import { whichOn } from "./setup/io.ts";
 import { NEEDED_SSH_KEYGEN, gitSshKeygenProblem, sshKeygenFix } from "./ssh-keygen.ts";
+import { TermClient } from "./term/client.ts";
+import { liveTermHost } from "./term/state.ts";
 import { readUpdateCheck, updateCheckFile, writeUpdateCheck } from "./update-check.ts";
 
 // `ccrc update` and `ccrc rollback` on an install: <dataDir>/versions/<version>/ folders and the <dataDir>/current link.
@@ -31,6 +33,7 @@ const SSH_ONLY_VERIFY = [
   "gpg.minTrustLevel=undefined",
 ].flatMap((setting) => ["-c", setting]);
 export const HISTORY_FILE = "history.json";
+const TERM_HOST_FILE = path.basename(paths.termHostFile);
 const SERVICE = "ccrc.service";
 const PING_WAIT_MS = 30_000;
 const PING_EVERY_MS = 1000;
@@ -230,7 +233,7 @@ class Updater {
     const dir = path.join(this.d.stateDir, "backup", `${name}-${stamp(this.d.now())}`);
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     copyTree(this.d.configDir, path.join(dir, "config"), () => true);
-    copyTree(this.d.stateDir, path.join(dir, "state"), (rel, isDir) => !isDir && !rel.includes("/") && rel.endsWith(".json"));
+    copyTree(this.d.stateDir, path.join(dir, "state"), backedUpState);
     return dir;
   }
 
@@ -249,7 +252,7 @@ class Updater {
   parts(): [string, string, (rel: string, isDir: boolean) => boolean][] {
     return [
       ["config", this.d.configDir, () => true],
-      ["state", this.d.stateDir, (rel, isDir) => !isDir && !rel.includes("/") && rel.endsWith(".json")],
+      ["state", this.d.stateDir, backedUpState],
     ];
   }
 
@@ -487,15 +490,18 @@ class Updater {
     return EXIT_ROLLED_BACK;
   }
 
-  // Keeps the versions named and the one current points at; removes other versions and left-over downloads, but not
-  // one install.sh is still building (versions/.tmp-<its pid>).
+  // Keeps the versions named, the one current points at and the one the terminal host runs from; removes other versions
+  // and left-over downloads, but not one install.sh is still building (versions/.tmp-<its pid>).
   prune(keep: string[]): void {
     const dir = versionsDir(this.d.dataDir);
     const cur = this.current()?.dir;
+    const host = liveTermHost(path.join(this.d.stateDir, TERM_HOST_FILE));
+    const hostDir = host && path.relative(dir, host.codeRoot);
     for (const name of safeList(dir)) {
       const full = path.join(dir, name);
       const installing = /^\.tmp-(\d+)$/.exec(name);
-      if (keep.includes(name) || full === cur || (installing && alive(Number(installing[1])))) continue;
+      if (name === hostDir && full !== cur && !keep.includes(name)) this.d.log(`Kept ${name}: the terminal host runs from it until it ends`);
+      if (keep.includes(name) || full === cur || name === hostDir || (installing && alive(Number(installing[1])))) continue;
       fs.rmSync(full, { recursive: true, force: true });
       this.d.log(`Removed ${name.endsWith(".tmp") ? "the unfinished download" : "old version"} ${name}`);
     }
@@ -551,6 +557,10 @@ function migrateReport(stdout: string): { changed: string[]; message?: string } 
     return undefined;
   }
 }
+
+// The state folder's files a backup holds: its top-level JSON files but the terminal host's, which tells of the host
+// running now whatever the backup's age.
+const backedUpState = (rel: string, isDir: boolean): boolean => !isDir && !rel.includes("/") && rel.endsWith(".json") && rel !== TERM_HOST_FILE;
 
 function alive(pid: number): boolean {
   try {
@@ -829,7 +839,8 @@ export async function update(o: UpdateOptions, deps: Partial<UpdateDeps> = {}): 
 }
 
 // Goes back to the version before the last update, with the config and state files that update's migrate step
-// changed as they were before it.
+// changed as they were before it. A version without terminals cannot reach the terminal host, so going back to one
+// ends it.
 export async function rollback(o: { yes?: boolean }, deps: Partial<UpdateDeps> = {}): Promise<number> {
   const d = { ...defaultDeps(), ...deps };
   const u = new Updater(d);
@@ -876,6 +887,11 @@ export async function rollback(o: { yes?: boolean }, deps: Partial<UpdateDeps> =
       }
       d.log(`current -> versions/${fromName}`);
       u.tryRecord(() => u.record({ from: last.to, to: from, backupDir: ownBackup, at: d.now().toISOString(), rollback: true }));
+      const host = liveTermHost(path.join(d.stateDir, TERM_HOST_FILE));
+      if (host && !fs.existsSync(path.join(u.dirOf(fromName), "broker", "src", "term", "main.ts"))) {
+        await new TermClient({ socket: host.socket, launch: "none" }).quit("rollback");
+        d.log(`Ended the terminal host: ${last.from} has no terminals`);
+      }
       if (svc.state === "current") {
         d.log(`Restarting ${SERVICE}...`);
         let r: { ok: boolean; seen?: string };

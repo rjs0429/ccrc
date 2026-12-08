@@ -19,6 +19,11 @@ const LOOPBACK = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
 const REFRESH_MS = 60_000;
 const MISS_REFRESH_MS = 10_000;
 
+// The device name of a request this machine makes itself. No tailnet machine is let in by it, whatever the lists say.
+export const LOCAL_DEVICE = "local";
+
+export const namesLocal = (list: readonly string[] | undefined): boolean => Boolean(list?.some((n) => n.toLowerCase() === LOCAL_DEVICE));
+
 export function runTailscaleStatus(): Promise<TailscaleStatus> {
   return new Promise((resolve, reject) => {
     execFile("tailscale", ["status", "--json"], { timeout: 5000, maxBuffer: 8 << 20 }, (err, stdout) => {
@@ -84,7 +89,7 @@ export class DeviceGate {
     for (const node of [st.Self, ...Object.values(st.Peer ?? {})]) {
       if (!node || !inThisTailnet(node, st.Self)) continue;
       const label = (node.DNSName ?? "").split(".")[0].toLowerCase();
-      const name = this.names.has(label) ? label : undefined;
+      const name = this.names.has(label) && label !== LOCAL_DEVICE ? label : undefined;
       if (!name) continue;
       for (const ip of node.TailscaleIPs ?? []) map.set(normalizeIp(ip), name);
     }
@@ -95,7 +100,7 @@ export class DeviceGate {
   async check(remoteAddress: string | undefined, forwardedFor: string | string[] | undefined): Promise<DeviceCheck> {
     if (!remoteAddress || !LOOPBACK.has(remoteAddress)) return { ok: false };
     const header = Array.isArray(forwardedFor) ? forwardedFor.join(",") : forwardedFor;
-    if (!header) return this.allowLocal ? { ok: true, device: "local" } : { ok: false };
+    if (!header) return this.allowLocal ? { ok: true, device: LOCAL_DEVICE } : { ok: false };
 
     const ip = normalizeIp(header.split(",").filter((s) => s.trim()).at(-1) ?? "");
     const age = Date.now() - this.refreshedAt;
