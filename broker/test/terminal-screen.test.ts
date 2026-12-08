@@ -160,6 +160,21 @@ test("a terminal that went away is not asked again; one detached while wanted at
   assert.deepEqual([backoff(0), backoff(1), backoff(4), backoff(10)], [1000, 2000, 16_000, 30_000]);
 });
 
+test("another terminal is attached only once the replay before is written", () => {
+  const sent: TermClientMsg[] = [];
+  let written: (() => void) | undefined;
+  const link = new TermLink({ send: (m) => sent.push(m), replay: (_id, _d, _c, _r, done) => (written = done), write: (_id, _d, done) => done() });
+  link.show("aaaaaaaaaaaa");
+  link.frame({ t: "replay", id: "aaaaaaaaaaaa", data: "x".repeat(9000), cols: 80, rows: 24 });
+  link.show("bbbbbbbbbbbb");
+  assert.deepEqual(sent.map((m) => m.t), ["attach"], "nothing while the screen writes the replay");
+  written?.();
+  assert.deepEqual(sent.slice(1), [
+    { t: "detach", id: "aaaaaaaaaaaa" },
+    { t: "attach", id: "bbbbbbbbbbbb", cols: 80, rows: 24 },
+  ]);
+});
+
 test("an attach asked while no connection carried it is asked once more on the next connection, reset as it is ready", () => {
   const { link, sent } = fakeLink();
   link.show("aaaaaaaaaaaa");

@@ -95,12 +95,13 @@ export interface LinkIO {
   write(id: string, data: string, done: () => void): void;
 }
 
-// The terminal a /ws/term connection shows. It attaches one terminal at a time, the next only after the replay of the
-// one before, and sends input, sizes and history requests only once that replay came. Output written is acknowledged;
-// replays are not counted.
+// The terminal a /ws/term connection shows. It attaches one terminal at a time, the next only once the screen has
+// written the replay of the one before, and sends input, sizes and history requests only once that replay came. Output
+// written is acknowledged; replays are not counted.
 export class TermLink {
   private shown?: string;
   private asked?: string;
+  private writing = false;
   private want?: string;
   private size = { cols: 80, rows: 24 };
   private acks = new Acks();
@@ -148,10 +149,12 @@ export class TermLink {
         this.shown = m.id;
         this.acks.reset();
         const { cols, rows } = this.size;
+        this.writing = true;
         this.io.replay(m.id, m.data, m.cols, m.rows, () => {
+          this.writing = false;
           if (this.shown === m.id && (cols !== m.cols || rows !== m.rows)) this.io.send({ t: "resize", id: m.id, ...this.size });
+          this.next();
         });
-        this.next();
         return;
       }
       case "data": {
@@ -190,7 +193,7 @@ export class TermLink {
   }
 
   private next(): void {
-    if (this.asked || this.shown === this.want) return;
+    if (this.asked || this.writing || this.shown === this.want) return;
     if (this.shown) {
       this.io.send({ t: "detach", id: this.shown });
       this.shown = undefined;
