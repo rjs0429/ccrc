@@ -194,7 +194,7 @@ export async function withinRoots(real: string, roots: string[], orRoot = false)
 export const lexicallyWithin = (p: string, roots: string[], files: string[] = []): boolean => roots.some((r) => inside(p, r) || p === r) || files.includes(p);
 
 // A folder whose every file would be secret is itself refused.
-const isSecretFolder = (p: string): boolean => isSecretPath(p) || isSecretPath(path.join(p, "_"));
+export const isSecretFolder = (p: string): boolean => isSecretPath(p) || isSecretPath(path.join(p, "_"));
 
 // The entries of a folder inside the roots, folders first and then by name, without hidden or secret ones; the first
 // FOLDER_MAX of those found among the first `scan` names.

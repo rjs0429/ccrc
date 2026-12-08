@@ -6,6 +6,7 @@ import zlib from "node:zlib";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { DeviceGate } from "../devices.ts";
 import { wideFolder } from "../file-roots.ts";
+import { PLACES, placeLog, samePlace, stepUpOpens, type Access, type Place, type ScopeParts } from "../file-scope.ts";
 import { VIEW_PREFIX, VIEW_SANDBOX } from "../protocol.ts";
 import {
   LOGGED_PATH_MAX,
@@ -20,7 +21,8 @@ import {
   scopedPath,
   viewType,
 } from "../sessions/file-read.ts";
-import type { Access, ReadFile } from "./files.ts";
+import type { ReadFile } from "./files.ts";
+import { stepUpReply } from "./passkeys.ts";
 import { rawHeaders } from "./raw.ts";
 import { sentRef, type SentScope, type SentServer } from "./sent.ts";
 import type { RouteDeps } from "./types.ts";
@@ -211,9 +213,9 @@ const inPage = (real: string, page: PageScope, folder = false): boolean =>
   page.files.includes(real) || page.folders.some((f) => inside(real, f) || (folder && real === f));
 
 interface ViewKey {
-  sessionId: string;
-  // Where the session started when the key was made; its additional folders and the file roots are read at each use.
-  start: string;
+  place: Place;
+  // What the place opened when the key was made (keptAccess reads the rest at each use).
+  parts: ScopeParts;
   sent?: SentScope;
   page: PageScope;
   device: string;
@@ -232,8 +234,10 @@ interface ViewKey {
 export interface ViewDeps {
   sent: SentServer;
   readFile: ReadFile;
+  // What a place opens; throws for a session not known.
+  parts: (place: Place) => Promise<ScopeParts>;
   // Where a key's pages may read now.
-  access: (k: { sessionId: string; start: string; sent?: SentScope }) => Access;
+  access: (k: { place: Place; parts: ScopeParts; device: string; sent?: SentScope }) => Access;
 }
 
 const alive = (k: ViewKey, now: number) => now - k.used < IDLE_MS && now - k.made < MAX_MS;
@@ -254,7 +258,7 @@ function done(k: ViewKey): void {
 }
 
 // An HTML page opens in the app's frame from /api/view/<key>/<its path>: a key the phone asks for (POST .../file/view)
-// for one session, device and login, which reads in the page's folder within what the session may read. It lasts
+// for one session (or home), device and login, which reads in the page's folder within what that place opens. It lasts
 // while the phone renews it, up to two hours, until the phone gives it up; it needs no cookie, the device check has run.
 export async function registerView(app: FastifyInstance, d: RouteDeps, v: ViewDeps): Promise<void> {
   const keys = new Map<string, ViewKey>();
@@ -265,7 +269,7 @@ export async function registerView(app: FastifyInstance, d: RouteDeps, v: ViewDe
   const audit = (req: FastifyRequest, k: ViewKey | undefined, p: string | undefined, outcome: string, extra: Record<string, unknown> = {}) =>
     d.audit.log("file_read", {
       device: req.device,
-      ...(k ? { sessionId: k.sessionId } : {}),
+      ...(k ? placeLog(k.place) : {}),
       ...(p ? { path: p.slice(0, LOGGED_PATH_MAX) } : {}),
       outcome,
       view: true,
@@ -291,18 +295,17 @@ export async function registerView(app: FastifyInstance, d: RouteDeps, v: ViewDe
     return reply.code(status).header("Content-Security-Policy", page.csp).type("text/html; charset=utf-8").send(page.body);
   };
 
-  app.post<{ Params: { id: string }; Body: { path?: unknown; sent?: unknown; within?: unknown; external?: unknown; renew?: unknown; revoke?: unknown } }>(
-    "/api/sessions/:id/file/view",
-    { preHandler: d.requireAuth },
-    async (req, reply) => {
+  for (const [prefix, placeOf] of PLACES) {
+    app.post<{ Body: { path?: unknown; sent?: unknown; within?: unknown; external?: unknown; renew?: unknown; revoke?: unknown } }>(`${prefix}/file/view`, { preHandler: d.requireAuth }, async (req, reply) => {
       reply.header("Cache-Control", "no-store");
       const b = req.body ?? {};
+      const place = placeOf(req);
       const lease = d.leases.current();
       if (!lease) return reply.code(401).send({ error: "unauthorized" });
       const now = Date.now();
       const own = (id: unknown) => {
         const k = typeof id === "string" ? keys.get(id) : undefined;
-        return k && k.sessionId === req.params.id && k.device === req.device && k.lease === lease.tokenHash ? k : undefined;
+        return k && samePlace(k.place, place) && k.device === req.device && k.lease === lease.tokenHash ? k : undefined;
       };
       if (b.renew !== undefined) {
         const k = own(b.renew);
@@ -315,24 +318,26 @@ export async function registerView(app: FastifyInstance, d: RouteDeps, v: ViewDe
         return { ok: true };
       }
       if (b.external !== undefined && typeof b.external !== "boolean") return reply.code(400).send({ error: "invalid" });
+      const session = "session" in place ? place.session : undefined;
+      if (!session && (b.sent !== undefined || b.within !== undefined)) return reply.code(400).send({ error: "invalid" });
       const sent = b.sent === undefined ? undefined : sentRef(b.sent);
       const within = b.within === undefined || b.sent !== undefined ? undefined : sentRef(b.within);
       const p = b.sent === undefined && typeof b.path === "string" && path.isAbsolute(b.path) && !b.path.includes("\0") ? path.resolve(b.path) : undefined;
       const badSent = b.sent !== undefined && !sent;
       const badWithin = b.sent === undefined && b.within !== undefined && !within;
       if (badSent || badWithin || (!sent && !p)) return reply.code(400).send({ error: "invalid" });
-      let start: string;
+      let parts: ScopeParts;
       try {
-        start = (await d.manager.fileAccess(req.params.id)).start;
+        parts = await v.parts(place);
       } catch {
         return reply.code(404).send({ error: "unknown_session" });
       }
       const ref = sent ?? within;
-      const scope = ref ? await v.sent.scope(req.params.id, ref) : undefined;
+      const scope = ref && session ? await v.sent.scope(session, ref) : undefined;
       if (ref && !scope) return reply.code(404).send({ error: "not_found" });
       const doc = sent ? scope!.path : p!;
       if (kindOf(doc) !== "html") return reply.code(400).send({ error: "invalid" });
-      const a = v.access({ sessionId: req.params.id, start, sent: scope });
+      const a = v.access({ place, parts, device: req.device, sent: scope });
       let real: string;
       try {
         if (isSecretPath(doc)) throw new ReadError("denied");
@@ -342,15 +347,16 @@ export async function registerView(app: FastifyInstance, d: RouteDeps, v: ViewDe
         let code = readFailure(e).code;
         // A page outside the folders is refused whether or not it exists.
         if (code === "not_found" && !lexicallyWithin(doc, a.roots, a.files)) code = "denied";
-        audit(req, undefined, doc, code, { sessionId: req.params.id });
+        audit(req, undefined, doc, code, placeLog(place));
+        if (code === "denied" && stepUpOpens(a, doc)) return stepUpReply(d, reply);
         return reply.code(READ_STATUS[code]).send({ error: code });
       }
       prune(now);
       const id = randomBytes(32).toString("base64url");
       const page = await pageScope(doc, real);
       keys.set(id, {
-        sessionId: req.params.id,
-        start,
+        place,
+        parts,
         ...(scope ? { sent: scope } : {}),
         page,
         device: req.device,
@@ -364,8 +370,8 @@ export async function registerView(app: FastifyInstance, d: RouteDeps, v: ViewDe
         waiting: [],
       });
       return { url: viewUrl(id, doc), key: id, expiresInMs: IDLE_MS };
-    },
-  );
+    });
+  }
 
   app.get<{ Params: { key: string } }>(`${VIEW_PREFIX}:key/*`, async (req, reply) => {
     reply.header("Cache-Control", "no-store");

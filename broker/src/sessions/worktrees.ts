@@ -12,7 +12,7 @@ const STATUS_MS = 10_000;
 const REMOVE_MS = 60_000;
 const NAMES_MAX = 200;
 // Repositories here are not vouched for: git runs without their hooks or fsmonitor command, and never prompts.
-const SAFE = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor="];
+export const SAFE = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor="];
 // The lock Claude Code puts on a worktree one of its sessions or agents works in.
 const CLAUDE_LOCK = /^claude (?:agent|session) .{1,255} \(pid (\d{1,10})(?: start (.{1,255}))?\)$/;
 
@@ -22,7 +22,7 @@ export interface Run {
   err: string;
 }
 
-function gitEnv(): NodeJS.ProcessEnv {
+export function gitEnv(): NodeJS.ProcessEnv {
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")));
   return { ...env, LC_ALL: "C", GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0" };
 }

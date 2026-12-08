@@ -502,9 +502,9 @@ column, and unknown keys are only warned about. A running broker takes in change
 | `vscodeArchive` | `false` | Sessions VS Code's Claude Code extension archived count as archived in ccrc's list too (see [VS Code](#vs-code)). The phone switches it too |
 | `continueAfterVscode` | `true` | A turn VS Code closed in the middle of goes on in the broker when VS Code does not open the session again within 20 seconds (see [VS Code](#vs-code)). The phone switches it too |
 | `passkeyHours` | `18` | Once a phone has registered a passkey, a remote login is confirmed with one when it starts and again after this many hours. Logins on the machine itself are never asked |
-| `fileRoots` | `[]` | Folders (and below) whose files the phone's file viewer opens from every session, besides each session's own folders and Claude Code's `additionalDirectories`: an outputs folder, say. Absolute paths or `~/...`, never `/`, the home folder or a folder holding it (refused in the file). An entry that is, lies in or holds Claude Code's folder or ccrc's config, state or data folder, or is a secret folder (`.ssh`, say), as written or as its real folder, is left out (`ccrc status` says why). Set on the machine (`ccrc config set fileRoots '["~/work/outputs"]'`) or in the phone's settings (Account and security), which add and remove them under the rules in [Security model](#security-model) |
-| `stepUpMinutes` | `15` | A remote device adds a `fileRoots` folder, opens a terminal, starts its shell again or connects to the terminals only within this many minutes of confirming its login with a passkey; past that it confirms again first. The machine itself is never asked |
-| `terminal` | `false` | Windows may open terminals on this machine (see [Terminals](#terminals)). Set on the machine only: no phone API changes it. Turning it off hangs up every terminal |
+| `fileRoots` | `[]` | Folders (and below) whose files the phone's file viewer and explorer open from every session and from the session list, besides each session's own folders and Claude Code's `additionalDirectories`: an outputs folder, say. Absolute paths or `~/...`, never `/`, the home folder or a folder holding it (refused in the file). An entry that is, lies in or holds Claude Code's folder or ccrc's config, state or data folder, or is a secret folder (`.ssh`, say), as written or as its real folder, is left out (`ccrc status` says why). Set on the machine (`ccrc config set fileRoots '["~/work/outputs"]'`) or in the phone's settings (Account and security), which add and remove them under the rules in [Security model](#security-model) |
+| `stepUpMinutes` | `15` | A remote device adds a `fileRoots` folder, opens a terminal, starts its shell again, connects to the terminals or opens the whole home folder in the file explorer only within this many minutes of confirming its login with a passkey; past that it confirms again first. The machine itself is never asked |
+| `terminal` | `false` | Windows may open terminals on this machine (see [Terminals](#terminals)), and the file viewer and explorer of a device that may use them open the whole home folder (see "Files" in [Security model](#security-model)). Set on the machine only: no phone API changes it. Turning it off hangs up every terminal |
 | `terminalDevices` | (unset) | The devices of `allowedDevices` that may use terminals; unset, all of them. This machine always may |
 | `terminalIdleHours` | `24` | A terminal no window shows ends after this many hours without input or output |
 
@@ -619,12 +619,20 @@ elsewhere: it says so and leaves it.
   socket is 0600 in a 0700 folder of yours, and only the host holds the terminals' pseudo-terminals: the broker, the
   sessions it starts and the other terminals' shells get none of them. A Claude session can already run any command
   you allow it, `ccrc config set terminal on` among them, so the setting stops the phone, not a session.
-- **Files.** The file viewer reads within a session's folders (the one it started in and Claude Code's
-  `additionalDirectories`) and the folders in `fileRoots`, and answers "denied" for anything else, whether it exists
-  or not. While a session runs, its Claude Code reads the files in the session's folders under its own read rules;
-  the broker reads those only `fileRoots` or the folder of a file Claude sent holds, and checks again the file it
-  opened. A link to a folder opens its `index.html`, or else lists it (hidden
-  and secret entries left out, 1,000 at most). Secret files (`.env*`, key files, `.ssh`, `.gnupg`, cloud and
+- **Files.** The file viewer and the file explorer open files by one rule. Over a conversation: the session's own
+  folders (the one it started in and Claude Code's `additionalDirectories`), the folder it last worked in, the files
+  its Claude Code read or wrote without an error and their folders, and the folders in `fileRoots`. From the session
+  list: the `roots` new sessions start in and `fileRoots`. A folder a file root could not be (`/`, the home folder or
+  one holding it, Claude Code's or ccrc's folders) opens whole only as a session's own folder: a file read there
+  opens alone. On a device that may open a terminal now (`terminal` on, a device [terminals](#terminals) let in,
+  and a remote one within `stepUpMinutes` of its passkey) the whole home folder opens too; past `stepUpMinutes` the phone
+  confirms the passkey first. A temporary session opens its own folders and those it was given only. Anything else
+  answers "denied", whether it exists or not. While a session runs, its Claude Code reads the files in its own folders
+  under its own read rules; the broker reads the rest and checks again the file it opened. A link to a folder opens
+  its `index.html`, or else lists it (hidden and secret entries left out, 1,000 at most). The explorer lists dot files
+  but not `.git`, 2,000 at a time, marks what git sees changed, added or untracked, dims what `.gitignore` leaves out,
+  shows a link that leads outside the rule without opening it, and searches names and text under a folder (200 hits,
+  5 seconds). Secret files (`.env*`, key files, `.ssh`, `.gnupg`, cloud and
   package-manager credentials, Claude Code's settings and credentials, ccrc's own folders, `/proc`) are blocked for
   every session, also for files Claude sends to the phone, for `@` suggestions and for the lines of the changes
   sheet's git view, which also shows the lines of files inside the session's folders only.

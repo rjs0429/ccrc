@@ -25,6 +25,10 @@ your version and the new one, and the lines under "Breaking" separately.
 
 - `ccrc update` keeps the version a running terminal host runs from, and its backups leave out `term-host.json`.
   `ccrc uninstall` ends the terminal host before it removes the install, and does not run in one of its terminals.
+- The file viewer opens, besides a session's own folders and `fileRoots`, the folder the session last worked in and
+  the files its Claude Code read or wrote and their folders; on a device that may open a terminal now, the whole home
+  folder too (from a remote device after a recent passkey). Secret files stay blocked. See "Files" in the README's
+  security model.
 
 ## [0.9.1] - 2026-12-08
 

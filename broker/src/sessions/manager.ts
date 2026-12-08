@@ -1169,6 +1169,11 @@ export class SessionManager extends EventEmitter {
     return [...new Set((this.cfg.fileRoots ?? []).filter((r) => !fileRootUnused(r)).map((r) => fileRootPath(r)!))];
   }
 
+  // The folders new sessions may start in.
+  roots(): string[] {
+    return [...this.cfg.roots];
+  }
+
   fileRootEntries(): string[] {
     return this.cfg.fileRoots ?? [];
   }
