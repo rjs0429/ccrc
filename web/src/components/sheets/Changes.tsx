@@ -224,7 +224,7 @@ function SessionChanges({ sessionId, cwd, onClose }: { sessionId: string; cwd: s
   );
 }
 
-const STATUS_LABEL: Record<GitFileChange["status"], string> = { added: k("새 파일"), removed: k("지움"), renamed: k("이름 바뀜"), copied: k("복사"), modified: "" };
+export const STATUS_LABEL: Record<GitFileChange["status"], string> = { added: k("새 파일"), removed: k("지움"), renamed: k("이름 바뀜"), copied: k("복사"), modified: "" };
 
 function FileBones({ label, note }: { label: string; note?: boolean }) {
   return (
@@ -245,7 +245,7 @@ function FileBones({ label, note }: { label: string; note?: boolean }) {
   );
 }
 
-function Counts({ f }: { f: GitFileChange }) {
+export function Counts({ f }: { f: GitFileChange }) {
   if (!f.added && !f.removed) return null;
   return (
     <span className="shrink-0 font-mono text-[12px]">
@@ -256,10 +256,10 @@ function Counts({ f }: { f: GitFileChange }) {
   );
 }
 
-const NO_LINE_CHANGES = k("줄 변경 없음");
+export const NO_LINE_CHANGES = k("줄 변경 없음");
 
 // Why a changed file shows no lines.
-function noLines(f: GitFileChange): string | undefined {
+export function noLines(f: GitFileChange): string | undefined {
   if (f.hidden) return k("내용 숨김");
   if (f.binary) return k("바이너리");
   if (f.untracked) return k("git이 아직 모르는 새 파일");
@@ -267,7 +267,7 @@ function noLines(f: GitFileChange): string | undefined {
   return f.hunks?.length ? undefined : NO_LINE_CHANGES;
 }
 
-const HIDDEN_WHY = k("키·토큰이 든 파일이거나 세션 폴더 밖의 파일이라 내용은 보여 주지 않습니다.");
+export const HIDDEN_WHY = k("키·토큰이 든 파일이거나 세션 폴더 밖의 파일이라 내용은 보여 주지 않습니다.");
 
 // The folder's git changes, the way the official diff panel shows them.
 function GitChangesTab({ sessionId, cwd, onClose }: { sessionId: string; cwd: string; onClose: () => void }) {
@@ -387,9 +387,9 @@ function GitChangesTab({ sessionId, cwd, onClose }: { sessionId: string; cwd: st
 }
 
 // The session's changes in two views: as its tool calls and subagents reported them, and as git sees the whole folder.
-export function ChangesSheet({ sessionId, onClose }: SheetProps) {
+export function ChangesSheet({ sessionId, onClose, start = "session" }: SheetProps & { start?: Tab }) {
   const cwd = useApp((s) => (s.chat?.sessionId === sessionId ? s.chat.state?.cwd : undefined) ?? s.sessions?.find((x) => x.id === sessionId)?.cwd ?? "");
-  const [tab, setTab] = useState<Tab>("session");
+  const [tab, setTab] = useState<Tab>(start);
   return (
     <Sheet title={t("변경 사항")} onClose={onClose}>
       <div className="mb-3 flex gap-1" role="tablist">
