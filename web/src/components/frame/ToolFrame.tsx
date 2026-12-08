@@ -127,12 +127,12 @@ export function useTools(place: ToolPlace): Tools {
   const first = tabs[0]?.tab.id ?? null;
   const shown = wide ? (mem.open && first !== null ? (has(mem.tab) ? mem.tab! : first) : null) : layer !== null && first !== null ? (has(layer) ? layer : first) : null;
 
-  // A window grown wide shows the layer's tab beside the screen instead.
+  // A wide window shows the layer's tab beside the screen instead: once grown wide, or when a step forward opens it again.
   useEffect(() => {
     if (!wide || layer === null) return;
     setPanel({ open: true, tab: layer });
     setLayer(null);
-  }, [wide]);
+  }, [wide, layer]);
   // The layer's entry names the tab it shows, which a step forward to it opens again.
   useEffect(() => {
     if (!wide && layer !== null && shown !== null && shown !== layer) renameLayer(shown);
