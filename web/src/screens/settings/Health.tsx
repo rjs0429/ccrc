@@ -85,6 +85,13 @@ function brokerSessionsText(b: HealthInfo["brokerSessions"]): string {
   return b.mode === "apiKey" ? `${label} · ${b.ready ? t("설정됨") : t("키 없음")}` : label;
 }
 
+// The `terminal` setting, which only the laptop changes, and the terminals open now.
+function terminalText(x: NonNullable<HealthInfo["terminal"]>): string {
+  if (!x.on) return t("꺼짐");
+  if (!x.pty) return t("켜짐 · 이 기기용 PTY 없음");
+  return x.host ? t("켜짐 · {n}개 열림", { n: x.host.count ?? 0 }) : t("켜짐");
+}
+
 function Row({ label, value }: { label: string; value: ReactNode }) {
   return (
     <div className="flex items-center justify-between gap-3 py-2.5 text-[15px]">
@@ -182,6 +189,7 @@ export function HealthSection({ round = 0 }: { round?: number }) {
           {info.update ? <UpdateRows u={info.update} /> : <Row label="ccrc" value={info.brokerVersion ?? "-"} />}
           <Row label={t("VS Code 래퍼")} value={wrapperText(info.wrapper)} />
           <Row label={t("원격 세션 인증")} value={brokerSessionsText(info.brokerSessions)} />
+          {info.terminal && <Row label={t("터미널")} value={terminalText(info.terminal)} />}
         </div>
       )}
       {last && (
