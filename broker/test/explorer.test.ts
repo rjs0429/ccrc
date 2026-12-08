@@ -130,6 +130,8 @@ test("the home folder opens whole only for a device that may open a terminal now
   const due = await on.list(dir, "tablet");
   assert.equal(due.statusCode, 403);
   assert.deepEqual(due.json(), { error: "step_up_required", minutes: 7 });
+  assert.deepEqual((await on.list(home, "tablet")).json(), { error: "step_up_required", minutes: 7 }, "the home folder itself too");
+  assert.equal((await on.list(path.join(home, ".ssh"), "tablet")).json().error, "denied", "a secret folder asks for no passkey");
   assert.equal((await on.list(path.join(home, ".ssh"))).statusCode, 403, "a secret folder stays shut");
   assert.ok(!names((await on.list(home)).json()).includes(".env"));
   assert.ok(!names((await on.list(home)).json()).includes(".ssh"));

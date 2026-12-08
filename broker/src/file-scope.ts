@@ -5,7 +5,7 @@ import { folderRefusal, wideFolder } from "./file-roots.ts";
 import { paths } from "./paths.ts";
 import type { FilePlaces } from "./protocol.ts";
 import type { SessionCore } from "./sessions/core.ts";
-import { additionalDirectories } from "./sessions/file-read.ts";
+import { additionalDirectories, isSecretFolder } from "./sessions/file-read.ts";
 import { inside, isSecretPath } from "./sessions/secret-paths.ts";
 import type { Layer } from "./sessions/temp-layers.ts";
 import { touchedFiles } from "./sessions/touched.ts";
@@ -185,7 +185,7 @@ export async function placeFolders(d: ScopeDeps, place: Place, device: string): 
   const more: FilePlaces["more"] = [];
   const seen = new Set<string>();
   const add = <T extends { path: string }>(list: T[], f: T) => {
-    if (seen.has(f.path) || isSecretPath(path.join(f.path, "_"))) return;
+    if (seen.has(f.path) || isSecretFolder(f.path)) return;
     seen.add(f.path);
     list.push(f);
   };
@@ -205,14 +205,15 @@ export async function placeFolders(d: ScopeDeps, place: Place, device: string): 
   return { folders, more };
 }
 
-// Whether a path refused for lying outside the folders would open once the device confirms its passkey: it lies in the
-// home folder, which the device may open whole after that, and is not secret.
+// Whether a path refused for lying outside the folders would open once the device confirms its passkey: it is the home
+// folder or lies in it, which the device may open whole after that, and is not secret.
 export function stepUpOpens(a: Access, p: string): boolean {
-  if (a.home !== "due" || isSecretPath(p)) return false;
+  if (a.home !== "due" || isSecretFolder(p)) return false;
+  const inHome = (q: string, home: string) => q === home || inside(q, home);
   const home = path.resolve(paths.home);
-  if (inside(path.resolve(p), home)) return true;
+  if (inHome(path.resolve(p), home)) return true;
   try {
-    return inside(fs.realpathSync(p), fs.realpathSync(home));
+    return inHome(fs.realpathSync(p), fs.realpathSync(home));
   } catch {
     return false;
   }
