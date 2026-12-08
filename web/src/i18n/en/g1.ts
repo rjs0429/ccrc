@@ -12,6 +12,8 @@ export const g1: Record<string, string> = {
   "그 뒤 바뀜": "Changed since",
   "되돌리기도 기록에 남고 다시 되돌릴 수 있습니다. 노트북에서 바뀐 값은 화면을 열 때 지난번 값과 비교해 찾습니다.":
     "An undo is kept here too and can be undone in turn. What changed on the laptop is found by comparing with the values seen last time.",
+  "tools|도구": "Tools",
+  "도구 판 너비": "Tools panel width",
   "연결이 끊겼습니다. 다시 연결하는 중…": "Disconnected. Reconnecting…",
   "다른 창에서 사용 중입니다": "In use in another window",
   "이 창에서 계속하면 다른 창의 연결은 끊깁니다.": "Continuing here disconnects the other window.",

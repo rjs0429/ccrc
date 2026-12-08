@@ -38,6 +38,8 @@ import { UsageSheet } from "../components/sheets/Usage.tsx";
 import { WorktreeSheet } from "../components/sheets/Worktree.tsx";
 import { Choice, Icon, Sheet, Skeleton, SkeletonBubbles, Spinner, Tile, Tiles } from "../components/ui.tsx";
 import { FileLinks, FileRoots } from "../components/fileLinks.ts";
+import { ToolEntry, ToolFrame, paneRoom, useTools } from "../components/frame/ToolFrame.tsx";
+import type { ToolPlace } from "../components/frame/toolTabs.ts";
 import { dayLines, streamLine, type Day } from "../components/stamps.ts";
 import { selectedIn } from "../components/streamSelection.ts";
 import type { FileTarget } from "../components/viewer/FileViewer.tsx";
@@ -1146,6 +1148,8 @@ export function Chat({ sessionId }: { sessionId: string }) {
   const host = hostLabel(st?.host ?? summary?.host);
   const busy = Boolean(st?.busy);
   const cwd = st?.cwd ?? summary?.cwd ?? "";
+  const toolPlace = useMemo<ToolPlace>(() => ({ kind: "chat", sessionId, cwd }), [sessionId, cwd]);
+  const tools = useTools(toolPlace);
   const cannotStart = folderMissing ? t("작업 폴더가 없어 이 세션을 시작할 수 없습니다: {folder}", { folder: shortPath(cwd) }) : deferred ? brokerOff : undefined;
   // The list knows first of a name given anywhere: it reads the transcript.
   const named = summary?.title || st?.title || "";
@@ -1706,7 +1710,7 @@ export function Chat({ sessionId }: { sessionId: string }) {
 
   // With the keyboard up the screen fills the visible area, whatever iOS does with the page's scroll under it.
   return (
-    <div ref={rootRef} className="keyboard-screen flex h-dvh flex-col keyboard:fixed keyboard:inset-x-0 keyboard:top-(--vv-top) keyboard:h-(--vv-height)">
+    <div ref={rootRef} className="keyboard-screen flex h-dvh flex-col keyboard:fixed keyboard:inset-x-0 keyboard:top-(--vv-top) keyboard:h-(--vv-height)" style={paneRoom(tools)}>
       {/* Above the pinned bar, since the header's buttons can reach a little below it. */}
       <header className="screen-header pt-safe z-20 border-b border-line bg-bg">
         <div className="flex items-center gap-1 px-safe-2 py-2 short:py-0.5">
@@ -1741,6 +1745,7 @@ export function Chat({ sessionId }: { sessionId: string }) {
               </span>
             </button>
           )}
+          <ToolEntry tools={tools} button="-m-1 p-3" />
           <button onClick={openMenu} aria-label={t("메뉴")} className="relative -m-1 rounded-lg p-3 text-muted">
             <Icon.dots />
           </button>
@@ -2176,6 +2181,7 @@ export function Chat({ sessionId }: { sessionId: string }) {
           }}
         />
       )}
+      <ToolFrame tools={tools} />
     </div>
   );
 }

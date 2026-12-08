@@ -4,6 +4,8 @@ import type { Mark, SearchResponse, SearchResult, SearchSnippet } from "../../..
 import { ApiError, api } from "../api.ts";
 import { clearLines, useLines, type Line } from "../components/frame/changes.ts";
 import { ChangeLine, UndoPill, changedMark } from "../components/frame/Frame.tsx";
+import { ToolEntry, ToolFrame, paneRoom, useTools } from "../components/frame/ToolFrame.tsx";
+import type { ToolPlace } from "../components/frame/toolTabs.ts";
 import { ScrollArea } from "../components/ScrollArea.tsx";
 import { ArchivedBadge, FolderActions, SessionActions, markAllRead, setArchived, setFolderHidden, setHidden } from "../components/SessionActions.tsx";
 import { Icon, Skeleton, SkeletonBlock, SkeletonCircle, SkeletonRows, Spinner, screenRows } from "../components/ui.tsx";
@@ -40,6 +42,7 @@ const CHIPS = "flex gap-1.5 overflow-x-auto px-4 py-2.5 short:py-2";
 const SESSION_ROW = "flex w-full items-start gap-3 px-4 py-3";
 const FOLDER_ROW = "flex w-full items-center gap-3 px-4 py-3";
 const ROW_PX = 64;
+const HOME_TOOLS: ToolPlace = { kind: "home" };
 
 // The last search stays when the user opens a result and comes back.
 let lastSearch: { q: string; found?: SearchResponse } = { q: "" };
@@ -402,6 +405,7 @@ export function Home() {
   const [q, setQ] = useState(lastSearch.q);
   const [actions, setActions] = useLayerState<string>("home");
   const [folderMenu, setFolderMenu] = useLayerState<string>("homeFolder");
+  const tools = useTools(HOME_TOOLS);
   const searching = Boolean(q.trim());
   const { found, busy, failed, retry } = useSearch(q);
 
@@ -479,7 +483,7 @@ export function Home() {
   };
 
   return (
-    <div className="flex h-dvh flex-col">
+    <div className="flex h-dvh flex-col" style={paneRoom(tools)}>
       <header className="screen-header pt-safe border-b border-line bg-bg">
         <div className={HEAD}>
           <h1 className="order-1 flex-1 pl-1 text-xl font-semibold short:flex-none short:text-lg">
@@ -488,6 +492,7 @@ export function Home() {
               <span className={`ml-2 inline-block size-2 rounded-full align-middle ${conn === "ready" ? "bg-ok" : "bg-warn"}`} title={conn} />
             </button>
           </h1>
+          <ToolEntry tools={tools} className="order-2 short:order-4" button="p-2" />
           <button
             onClick={() => nav.open({ name: "new" })}
             title={brokerOff}
@@ -682,6 +687,7 @@ export function Home() {
       {inMenuFolder.length > 0 && (
         <FolderActions folder={folderMenu!} hidden={inMenuFolder.some((s) => s.folderHidden)} muted={inMenuFolder.some((s) => s.folderMuted)} onClose={() => setFolderMenu(null)} />
       )}
+      <ToolFrame tools={tools} />
     </div>
   );
 }
