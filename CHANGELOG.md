@@ -20,6 +20,15 @@ your version and the new one, and the lines under "Breaking" separately.
   shows ends after `terminalIdleHours` (24) without input or output, and the host a minute after its last terminal.
   The audit log records terminals opened (with the folder), attached to, closed and refused, never their content. See
   "Terminals" in the README.
+- The terminal screen. The Terminal button of the home screen, and of a conversation with the number of its terminals
+  running, opens terminals over the screen on a phone and in the side panel on a computer. On a phone you type in an
+  input line (Korean included) with a key bar above the keyboard (esc, tab, ctrl, alt, arrows and more); full-screen
+  programs such as vim and less get the keys directly. The history view lets you select and copy the output, and the
+  ⋯ menu sets the text size and an always-dark terminal. Web addresses open in a new tab and, in a conversation, file
+  paths in the file viewer; text a program sends for the clipboard waits until you tap Copy.
+- A session waiting for an answer in a ccrc terminal opens that terminal from its card.
+- The terminal list, the status screen and `ccrc update` say when the terminal program runs another version than ccrc,
+  and the list and the status screen restart it (open terminals close).
 - `ccrc config set` takes `on` and `off` for a key of true or false.
 
 ### Changed
