@@ -5,7 +5,7 @@ import { parseArgs } from "node:util";
 import { Doctor } from "../doctor.ts";
 import { brokerVersion, isInstalled, readInstallInfo } from "../install.ts";
 import { paths, tempPaths } from "../paths.ts";
-import { inBrokerService } from "../service-cgroup.ts";
+import { inBrokerService, termScope } from "../service-cgroup.ts";
 import { tempAvailability } from "../sessions/temp-session.ts";
 import { SetupUsageError, runSetup, type Ctx, type SetupOptions, type Where } from "./engine.ts";
 import { TerminalPrompt, realRunner, withDefaults } from "./io.ts";
@@ -204,6 +204,7 @@ export async function uninstall(args: string[]): Promise<void> {
     out: (line) => console.log(line),
     now: () => new Date(),
     inService: () => inBrokerService(),
+    inTerminal: () => termScope(paths.termUnit) !== undefined,
   });
   if (!ok) process.exitCode = 1;
 }

@@ -89,6 +89,23 @@ test("ready names what the broker does beyond older brokers, and the build it se
   hub.close();
 });
 
+test("the window in use names its page and device, each window that becomes it is told, and it hears the terminal count", () => {
+  const { hub, attach } = setup();
+  const changed: (string | undefined)[] = [];
+  hub.windowChanged = () => changed.push(hub.activeWindow()?.id);
+  assert.equal(hub.activeWindow(), undefined);
+  attach({ id: "page-aaaa", seq: 1 });
+  assert.deepEqual(hub.activeWindow(), { id: "page-aaaa", device: "phone" });
+  const b = attach({ id: "page-bbbb", seq: 1 }, "tablet");
+  assert.deepEqual(changed, ["page-aaaa"], "a waiting window is not the one in use");
+  b.say({ t: "take_window" });
+  assert.deepEqual(hub.activeWindow(), { id: "page-bbbb", device: "tablet" });
+  assert.deepEqual(changed, ["page-aaaa", "page-bbbb"]);
+  hub.terminalsChanged(2);
+  assert.deepEqual(b.sent.at(-1), { t: "terminals_changed", count: 2 });
+  hub.close();
+});
+
 test("a page that connects again takes the place of its earlier connection at once, whether that one answers or not", () => {
   const { hub, attach } = setup();
   const first = attach({ id: "page-aaaa", seq: 1 });

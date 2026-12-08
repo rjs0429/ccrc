@@ -28,7 +28,10 @@ import { registerPasskeys } from "./routes/passkeys.ts";
 import { registerPush } from "./routes/push.ts";
 import { registerSearch } from "./routes/search.ts";
 import { SettingsChanges, registerSettingsHistory } from "./routes/settings-history.ts";
+import { registerTerminals } from "./routes/terminals.ts";
 import { registerUploads } from "./routes/upload.ts";
+import { TERM_CLOSE } from "./term/protocol.ts";
+import type { TermService } from "./term/service.ts";
 import type { SessionManager } from "./sessions/manager.ts";
 import type { SessionSearch } from "./sessions/search.ts";
 import type { SettingsHistory } from "./settings-history.ts";
@@ -79,6 +82,8 @@ export interface ServerDeps {
   passkeys?: Passkeys;
   // Where settings changes are kept to be undone; without it none are.
   history?: SettingsHistory;
+  // The terminals; without them /api/terminals does not answer and /ws/term closes.
+  terminals?: TermService;
 }
 
 
@@ -184,7 +189,7 @@ export async function buildServer(d: ServerDeps) {
     // The app frames only the pages it views; nothing else of it answers a request for a frame, cookie or not.
     if (FRAMED.test(String(req.headers["sec-fetch-dest"] ?? "")) && !req.url.startsWith(VIEW_PREFIX)) return reply.code(403).send({ error: "framed" });
     const unsafe = req.method !== "GET" && req.method !== "HEAD";
-    if ((unsafe || req.routeOptions.url === "/ws") && !sameOrigin(req)) return reply.code(403).send({ error: "bad_origin" });
+    if ((unsafe || req.routeOptions.url === "/ws" || req.routeOptions.url === "/ws/term") && !sameOrigin(req)) return reply.code(403).send({ error: "bad_origin" });
   });
 
   app.addHook("onSend", async (_req, reply) => {
@@ -335,6 +340,7 @@ export async function buildServer(d: ServerDeps) {
   await registerFileRoots(app, routes);
   await registerAttachments(app, routes);
   await registerSearch(app, routes, d.search);
+  if (d.terminals) await registerTerminals(app, { ...routes, terminals: d.terminals });
 
   app.get<{ Querystring: { w?: string; n?: string; c?: string } }>("/ws", { websocket: true }, (socket, req) => {
     const t = token(req);
@@ -347,6 +353,11 @@ export async function buildServer(d: ServerDeps) {
       return;
     }
     d.hub.attach(socket, req.device, t, windowTag(req.query), pageCaps(req.query));
+  });
+
+  app.get<{ Querystring: { w?: string } }>("/ws/term", { websocket: true }, (socket, req) => {
+    if (!d.terminals) return socket.close(TERM_CLOSE.off, "terminal off");
+    d.terminals.open(socket, req.device, token(req), req.query.w);
   });
 
   if (fs.existsSync(path.join(d.webDir, "index.html"))) {

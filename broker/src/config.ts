@@ -48,9 +48,16 @@ export interface Config {
   // Folders whose files the phone's viewer opens for every session, besides each session's own folders; set on this
   // machine or added from a phone. Never / nor the home folder or one above it (see file-roots.ts). Unset means none.
   fileRoots?: string[];
-  // A remote device does what asks for a recent passkey (adding a file root) only within this many minutes of its last
-  // passkey confirmation. Unset only where a config is made in code, which means 15.
+  // A remote device does what asks for a recent passkey (adding a file root, opening a terminal or connecting to the
+  // terminals) only within this many minutes of its last passkey confirmation. Unset only where a config is made in
+  // code, which means 15.
   stepUpMinutes?: number;
+  // Windows may open terminals on this machine: a shell with all the user's rights. Set on this machine only (no phone
+  // API writes it); unset means false. The devices that may, of allowedDevices (this machine always may), unset meaning
+  // all; and the hours a terminal no window shows lasts without input or output (unset only in code: 24).
+  terminal?: boolean;
+  terminalDevices?: string[];
+  terminalIdleHours?: number;
 }
 
 export const FOLLOW_VSCODE = "vscode";
@@ -75,6 +82,7 @@ function defaults(): Config {
     passkeyHours: 18,
     fileRoots: [],
     stepUpMinutes: 15,
+    terminalIdleHours: 24,
   };
 }
 
@@ -139,9 +147,15 @@ const KEYS: Record<string, { ok: (v: unknown) => boolean; expected: string; rest
     expected: "a list of absolute folders (~/... for one in the home folder), none of them / or the home folder or a folder holding it",
   },
   stepUpMinutes: { ok: isPositive, expected: "a number of minutes above 0" },
+  terminal: { ok: (v) => typeof v === "boolean", expected: "true or false" },
+  terminalDevices: { ok: isTexts, expected: "a list of strings" },
+  terminalIdleHours: { ok: isPositive, expected: "a number of hours above 0" },
 };
 
 export const CONFIG_KEYS = Object.keys(KEYS);
+
+// Keys that hold true or false, which `ccrc config set` also takes as on and off.
+export const SWITCH_KEYS = Object.keys(KEYS).filter((k) => KEYS[k].expected === "true or false");
 
 // Keys a running broker only takes in when it starts again.
 export const RESTART_KEYS = Object.keys(KEYS).filter((k) => KEYS[k].restart);

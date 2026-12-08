@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
@@ -261,6 +261,22 @@ test("--check names the newest release of the channel and records it", async () 
   assert.match(output(w), /latest: v0\.8\.0-rc\.1 on rc/);
   assert.equal(current(w), path.join("versions", "v0.7.0"), "a check changes nothing");
   assert.equal(w.restarts, 0);
+});
+
+test("an update keeps the version a terminal host runs from while it runs, and leaves the host's state file out of the backup", async (t) => {
+  const repo = makeRepo();
+  const w = installed(repo);
+  fs.mkdirSync(path.join(w.dataDir, "versions", "v0.6.0"));
+  const host = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60_000)", "term-host"], { stdio: "ignore" });
+  t.after(() => host.kill());
+  const state = { pid: host.pid, proto: 1, caps: [], codeRoot: path.join(w.dataDir, "versions", "v0.6.0"), socket: "/run/user/0/ccrc/term.sock", startedAt: 0 };
+  fs.writeFileSync(path.join(w.stateDir, "term-host.json"), JSON.stringify(state));
+  assert.equal(await update({ yes: true }, w.deps), 0, output(w));
+  assert.deepEqual(versions(w), ["v0.6.0", "v0.7.0", "v0.7.1"]);
+  assert.match(output(w), /Kept v0\.6\.0: the terminal host runs from it until it ends/);
+  const [entry] = history(w);
+  assert.ok(fs.existsSync(path.join(entry.backupDir!, "state", "archived.json")));
+  assert.equal(fs.existsSync(path.join(entry.backupDir!, "state", "term-host.json")), false);
 });
 
 test("an update builds beside the running version, migrates, switches, restarts and keeps the one before", async () => {

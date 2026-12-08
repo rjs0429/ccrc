@@ -64,6 +64,33 @@ const EVENT_LABEL: Record<string, string | Placed> = {
   file_root_added: k("파일 열 폴더 넣음"),
   file_root_removed: k("파일 열 폴더 뺌"),
   file_root_refused: k("파일 열 폴더 거절"),
+  terminal_open: k("터미널 엶"),
+  terminal_attach: k("터미널 연결"),
+  terminal_close: k("터미널 닫힘"),
+  terminal_denied: k("터미널 요청 거부됨"),
+};
+
+// Why a terminal closed (terminal_close's `by`), why a terminal request was refused and what it was (terminal_denied).
+const TERM_BY: Record<string, string> = {
+  user: k("직접 닫음"),
+  exit: k("셸이 끝남"),
+  off: k("터미널 끔"),
+  signal: k("터미널 호스트 멈춤"),
+  uninstall: k("ccrc 제거"),
+};
+const TERM_REFUSAL: Record<string, string> = {
+  off: k("터미널 꺼짐"),
+  device: k("허용되지 않은 기기"),
+  window: k("쓰는 창이 아님"),
+  step_up: k("패스키 재확인 필요"),
+};
+const TERM_OP: Record<string, string> = {
+  connect: k("연결"),
+  create: k("새 터미널"),
+  close: k("닫기"),
+  rename: k("이름 바꾸기"),
+  restart: k("셸 다시 시작"),
+  quit: k("터미널 모두 끝내기"),
 };
 
 // Why a folder was not added (file_root_refused).
@@ -253,6 +280,12 @@ function detail(e: AuditEntry): string {
       return typeof e.path === "string" ? shortPath(e.path) : "";
     case "file_root_refused":
       return [typeof e.path === "string" ? shortPath(e.path) : "", named(e.reason, ROOT_REFUSAL)].filter(Boolean).join(" · ");
+    case "terminal_open":
+      return [typeof e.cwd === "string" ? baseName(e.cwd) : "", e.restart ? t("셸 다시 시작") : ""].filter(Boolean).join(" · ");
+    case "terminal_close":
+      return [named(e.by, TERM_BY, WORD), e.by === "exit" && typeof e.exit === "number" ? t("종료 코드 {code}", { code: e.exit }) : ""].filter(Boolean).join(" · ");
+    case "terminal_denied":
+      return [named(e.reason, TERM_REFUSAL), named(e.op, TERM_OP)].filter(Boolean).join(" · ");
     case "passkey_verified":
       return e.step === "step_up" ? t("하기 전에 다시 확인") : "";
     default:

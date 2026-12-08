@@ -8,6 +8,24 @@ your version and the new one, and the lines under "Breaking" separately.
 
 ## [Unreleased]
 
+### Added
+
+- Terminals on this machine for the broker's windows, off until turned on on the machine (`ccrc config set terminal on`,
+  or the new question in `ccrc setup`; no phone API turns them on). Each is your login shell in a pseudo-terminal,
+  held by a terminal host (`ccrc term-host`) the broker starts in a systemd scope of its own, so terminals live on when
+  the window closes, the login ends or `ccrc.service` restarts. The broker side is `/api/terminals` and `/ws/term`:
+  only the window in use, on a device of `allowedDevices` and `terminalDevices`, uses them, and a remote device
+  connects, opens one or starts its shell again only within `stepUpMinutes` of a passkey. At most 8 run at once; one no
+  window shows ends after `terminalIdleHours` (24) without input or output, and the host a minute after its last
+  terminal. The audit log records terminals opened, attached to, closed and refused, never their content. See
+  "Terminals" in the README.
+- `ccrc config set` takes `on` and `off` for a key of true or false.
+
+### Changed
+
+- `ccrc update` keeps the version a running terminal host runs from, and its backups leave out `term-host.json`.
+  `ccrc uninstall` ends the terminal host before it removes the install, and does not run in one of its terminals.
+
 ## [0.9.1] - 2026-12-08
 
 ### Changed

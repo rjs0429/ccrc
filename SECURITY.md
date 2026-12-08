@@ -35,6 +35,12 @@ lies in or holds Claude Code's folder or one of ccrc's) or opening a window, swi
 The recent passkey guards only the phone's settings API: with the same login, a Claude session told to run
 `ccrc config set` (or to edit `config.json`) changes `fileRoots` without one, as it can change any file you can.
 
+Terminals are in scope too: using one while `terminal` is off, from a device `allowedDevices` or `terminalDevices`
+leaves out, from a window other than the one in use, after the login ended, or from a remote device without a recent
+passkey; turning `terminal` on through the phone's API; a terminal's input or output reaching the audit log or another
+window; another local user reaching the terminal host's socket; and a terminal's pseudo-terminal reaching the broker,
+the sessions it starts or another terminal. As above, a Claude session you let run commands can turn `terminal` on.
+
 Temporary sessions are in scope too: a temporary session reading or writing outside its working folders, the folders
 given to it and the tool folders it reads, its commands reading the runtime folder, `/tmp` or another session's folders
 or reaching this machine's own services, reading a blocked file, your sign-in or your Claude Code folder (also through
