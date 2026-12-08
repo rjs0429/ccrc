@@ -160,6 +160,19 @@ test("a terminal that went away is not asked again; one detached while wanted at
   assert.deepEqual([backoff(0), backoff(1), backoff(4), backoff(10)], [1000, 2000, 16_000, 30_000]);
 });
 
+test("an attach asked while no connection carried it is asked once more on the next connection, reset as it is ready", () => {
+  const { link, sent } = fakeLink();
+  link.show("aaaaaaaaaaaa");
+  link.frame({ t: "replay", id: "aaaaaaaaaaaa", data: "", cols: 80, rows: 24 });
+  link.reset();
+  link.show("bbbbbbbbbbbb");
+  const lost = sent.length;
+  link.reset();
+  link.show("bbbbbbbbbbbb");
+  link.resume();
+  assert.deepEqual(sent.slice(lost), [{ t: "attach", id: "bbbbbbbbbbbb", cols: 80, rows: 24 }]);
+});
+
 test("a conversation counts the running terminals opened from it or in its folder", () => {
   assert.ok(inFolder("/home/user/app", "/home/user/app"));
   assert.ok(inFolder("/home/user/app/src", "/home/user/app/"));

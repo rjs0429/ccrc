@@ -283,7 +283,7 @@ function size(): { cols: number; rows: number } {
 
 const link = new TermLink({
   send: (m) => {
-    if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(m));
+    if (live && ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(m));
   },
   replay: (_id, data, cols, rows, done) => {
     const s = screen;
@@ -348,12 +348,16 @@ export function lastOutput(): string {
 }
 
 // The connection: open while the app shows once a terminal tab showed, so a connection made stays usable past the
-// passkey confirmation's age; ready again after the window is the one in use.
+// passkey confirmation's age; ready again after the window is the one in use. Nothing goes on it before its ready, and
+// the waits before connecting again grow until one has stayed up STEADY_MS.
 let ws: WebSocket | undefined;
+let live = false;
 let wanted = false;
 let tries = 0;
 let retryTimer: number | undefined;
 let pingTimer: number | undefined;
+let steadyTimer: number | undefined;
+const STEADY_MS = 60_000;
 
 export function connect(): void {
   wanted = true;
@@ -386,7 +390,9 @@ async function start(): Promise<void> {
   sock.onclose = (e) => {
     if (ws !== sock) return;
     ws = undefined;
+    live = false;
     clearInterval(pingTimer);
+    clearTimeout(steadyTimer);
     link.reset();
     closed(e.code);
   };
@@ -453,7 +459,10 @@ function ping(): void {
 function onFrame(m: TermServerMsg): void {
   switch (m.t) {
     case "ready":
-      tries = 0;
+      live = true;
+      clearTimeout(steadyTimer);
+      steadyTimer = window.setTimeout(() => (tries = 0), STEADY_MS);
+      link.reset();
       set({ phase: "ready", terminals: m.terminals, listed: true, hostGone: false });
       void refreshView();
       choose();
