@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { t, tc } from "../../i18n/index.ts";
 import { useLayer, useLayerState } from "../../nav.ts";
 import { reloadApp, useApp, type AppState } from "../../state.ts";
+import { glideTop, useToTop } from "../../topTap.ts";
 import { useFits } from "../../viewport.ts";
 import { Boundary } from "../Boundary.tsx";
 import { Button, Icon, Spinner } from "../ui.tsx";
@@ -351,22 +352,27 @@ function Bodies({ tools, ids, bar, actions }: { tools: Tools; ids: string; bar: 
   );
 }
 
-// On a phone: a layer over the screen, a screen of its own in the history, closed by the back and the edge swipe.
+// On a phone: a layer over the screen, a screen of its own in the history, closed by the back and the edge swipe. A tap
+// on the status bar takes the tab on show to its top.
 function ToolLayer({ tools }: { tools: Tools }) {
   const dismiss = useLayer(tools.closed);
   const ids = useId();
+  const ref = useRef<HTMLDivElement>(null);
   const [bar, setBar] = useState<HTMLElement | null>(null);
   const [actions, setActions] = useState<HTMLElement | null>(null);
   const none = !tools.tabs.length;
   useEffect(() => {
     if (none) dismiss();
   }, [none]);
+  useToTop(() => glideTop(ref.current?.querySelector<HTMLElement>("[data-tool-body]:not([hidden]) [data-tool-scroll]") ?? null));
   return (
     <div
+      ref={ref}
       className="keyboard-screen fixed inset-0 z-30 flex flex-col bg-bg keyboard:bottom-auto keyboard:top-(--vv-top) keyboard:h-(--vv-height)"
       role="dialog"
       aria-label={tc("tools", "도구")}
       data-tool-layer
+      data-to-top
     >
       <header className="screen-header pt-safe border-b border-line bg-bg">
         <div className="flex items-center gap-1 px-safe-2 py-2 short:py-0.5">

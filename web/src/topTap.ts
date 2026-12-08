@@ -85,7 +85,8 @@ function moment(): Moment {
     calmAt,
     typing: editable(document.activeElement),
     keyboard: keyboardUp(),
-    layer: Boolean(document.querySelector('[role="dialog"]')),
+    // A layer marked data-to-top takes the tap to its own list (useToTop) while no other layer is open.
+    layer: Boolean(document.querySelector('[role="dialog"]:not([data-to-top])')),
   };
 }
 
