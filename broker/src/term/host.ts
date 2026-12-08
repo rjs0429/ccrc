@@ -28,6 +28,7 @@ import {
   TERM_REPLAY_LINES,
   TERM_ROWS_MAX,
   TERM_SCROLLBACK,
+  TERM_SESSION,
   type HostEvent,
   type TermError,
   type TermExit,
@@ -38,6 +39,7 @@ import { readTermHostState, type TermHostState } from "./state.ts";
 
 const LINE_MAX = 1024 * 1024;
 const LIST_DELAY_MS = 50;
+const LOOK_MS = 300;
 const CLIENT = /^[A-Za-z0-9_-]{1,64}$/;
 const OSC_PATH_MAX = 4096;
 
@@ -140,11 +142,16 @@ class Term {
   readonly ser = new SerializeAddon();
   readonly createdAt = Date.now();
   readonly shell: string;
+  readonly startCwd: string;
+  readonly session?: string;
   // The folder last seen, where a restart starts.
   cwd: string;
   name?: string;
   title?: string;
   oscCwd?: string;
+  // The folder and program the last list sent named, and the look at them again a while after output.
+  listed?: string;
+  look?: NodeJS.Timeout;
   pty?: IPty;
   exit?: TermExit;
   att?: Attachment;
@@ -157,13 +164,17 @@ class Term {
   bytesOut = 0;
   ending?: { by: string; device?: string; timer?: NodeJS.Timeout };
 
-  constructor(cwd: string, shell: string, size: Size, changed: () => void) {
+  constructor(cwd: string, shell: string, size: Size, changed: () => void, session?: string) {
     this.cwd = cwd;
+    this.startCwd = cwd;
+    if (session) this.session = session;
     this.shell = shell;
     this.head = new xterm.Terminal({ cols: size.cols, rows: size.rows, scrollback: TERM_SCROLLBACK, allowProposedApi: true });
     this.head.loadAddon(this.ser);
     this.head.onTitleChange((title) => {
-      this.title = title.slice(0, 256) || undefined;
+      const next = title.slice(0, 256) || undefined;
+      if (next === this.title) return;
+      this.title = next;
       changed();
     });
     this.head.parser.registerOscHandler(7, (data) => {
@@ -330,9 +341,10 @@ export class TermHost {
         return reply({ terminals: this.list() });
       case "create": {
         if (!size || typeof m.cwd !== "string" || !device || (m.name !== undefined && !nameOk(m.name))) return reply({ error: "invalid" });
+        if (m.session !== undefined && (typeof m.session !== "string" || !TERM_SESSION.test(m.session))) return reply({ error: "invalid" });
         if (!isFolder(m.cwd)) return reply({ error: "bad_cwd" });
         if (!this.room(1)) return reply({ error: "too_many" });
-        const made = this.create(m.cwd, size, device, m.name);
+        const made = this.create(m.cwd, size, device, m.name, m.session);
         return reply(typeof made === "string" ? { error: made } : { terminal: this.info(made) });
       }
       case "attach":
@@ -416,8 +428,8 @@ export class TermHost {
     return true;
   }
 
-  private create(cwd: string, size: Size, device: string, name?: string): Term | TermError {
-    const term = new Term(cwd, this.shell.file, size, () => this.listChanged());
+  private create(cwd: string, size: Size, device: string, name?: string, session?: string): Term | TermError {
+    const term = new Term(cwd, this.shell.file, size, () => this.listChanged(), session);
     term.name = name || undefined;
     if (!this.start(term, size, cwd)) {
       term.head.dispose();
@@ -444,10 +456,16 @@ export class TermHost {
     return true;
   }
 
+  // A while after output, the shell's folder and the program in front are looked at again: a shell need not say when
+  // they change.
   private output(term: Term, p: IPty, d: string): void {
     if (term.pty !== p) return;
     term.bytesOut += Buffer.byteLength(d);
     term.activeAt = Date.now();
+    term.look ??= setTimeout(() => {
+      term.look = undefined;
+      if (term.pty && term.listed !== this.listedAs(this.where(term))) this.listChanged();
+    }, LOOK_MS);
     term.headPending += d.length;
     term.head.write(d, () => {
       term.headPending -= d.length;
@@ -539,6 +557,8 @@ export class TermHost {
     if (term.pty !== p) return;
     term.pty = undefined;
     term.paused = false;
+    clearTimeout(term.look);
+    term.look = undefined;
     const ending = term.ending;
     term.ending = undefined;
     clearTimeout(ending?.timer);
@@ -561,6 +581,7 @@ export class TermHost {
 
   private remove(term: Term): void {
     if (!this.terms.delete(term.id)) return;
+    clearTimeout(term.look);
     if (term.att) term.att.conn.send({ t: "detached", id: term.id, client: term.att.client });
     term.att = undefined;
     term.head.dispose();
@@ -568,20 +589,32 @@ export class TermHost {
     this.checkEmpty();
   }
 
-  private info(term: Term): TermInfo {
+  // The shell's folder and the program in front now.
+  private where(term: Term): { cwd: string; program?: string } {
     const seen = term.pty ? procCwd(term.pty.pid) : undefined;
     if (seen) term.cwd = seen;
     let program: string | undefined;
     try {
       program = term.pty?.process || undefined;
     } catch {}
+    return { cwd: seen ?? term.oscCwd ?? term.cwd, ...(program ? { program } : {}) };
+  }
+
+  private listedAs(w: { cwd: string; program?: string }): string {
+    return `${w.cwd}\0${w.program ?? ""}`;
+  }
+
+  private info(term: Term): TermInfo {
+    const w = this.where(term);
     return {
       id: term.id,
       ...(term.name ? { name: term.name } : {}),
       ...(term.title ? { title: term.title } : {}),
-      cwd: seen ?? term.oscCwd ?? term.cwd,
+      cwd: w.cwd,
+      startCwd: term.startCwd,
+      ...(term.session ? { session: term.session } : {}),
       shell: term.shell,
-      ...(program ? { program } : {}),
+      ...(w.program ? { program: w.program } : {}),
       cols: term.head.cols,
       rows: term.head.rows,
       createdAt: term.createdAt,
@@ -600,6 +633,10 @@ export class TermHost {
     this.listTimer = setTimeout(() => {
       this.listTimer = undefined;
       const terminals = this.list();
+      for (const info of terminals) {
+        const t = this.terms.get(info.id);
+        if (t) t.listed = this.listedAs(info);
+      }
       for (const c of this.conns) c.send({ t: "list", terminals });
     }, LIST_DELAY_MS);
   }

@@ -149,6 +149,31 @@ test("a window that attaches again gets the screen as it was: the alternate scre
   await t.stop();
 });
 
+test("the list follows a shell that sets no title into another folder and program, and a title set again sends none", async () => {
+  const t = await startHost();
+  const lists: TermInfo[][] = [];
+  t.c.on("event", (e: HostEvent) => e.t === "list" && lists.push(e.terminals));
+  const term = await open(t.c);
+  const w = attach(t.c, term.id, "w1");
+  await until(() => w.replay !== undefined, "the replay");
+  const listed = () => lists.at(-1)?.find((x) => x.id === term.id);
+  type(t.c, term.id, "cd /tmp");
+  await until(() => listed()?.cwd === "/tmp", "the folder listed", 1000);
+  assert.equal(listed()?.startCwd, "/");
+  type(t.c, term.id, "sleep 5");
+  await until(() => listed()?.program === "sleep", "the program listed", 1000);
+  t.c.send({ t: "input", id: term.id, data: "\x03" });
+  await until(() => listed()?.program === "/bin/bash", "the shell in front again", 1000);
+  type(t.c, term.id, "printf '\\e]0;SAME\\a'");
+  await until(() => listed()?.title === "SAME", "the title");
+  await sleep(500);
+  const before = lists.length;
+  type(t.c, term.id, "printf '\\e]0;SAME\\a'; printf '\\e]0;SAME\\a'; printf '\\e]0;SAME\\a'");
+  await sleep(800);
+  assert.ok(lists.length - before <= 1, `${lists.length - before} lists`);
+  await t.stop();
+});
+
 test("output stops while the window lags far behind and goes on once it catches up", async () => {
   const t = await startHost();
   const term = await open(t.c);

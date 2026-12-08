@@ -141,7 +141,7 @@ async function serve(): Promise<void> {
     audit,
     window: () => hub.activeWindow(),
     config: () => config,
-    counted: (n) => hub.terminalsChanged(n),
+    counted: (count, running) => hub.terminalsChanged(count, running),
   });
   hub.windowChanged = () => terminals.windowChanged();
   void terminals.start().catch(() => undefined);

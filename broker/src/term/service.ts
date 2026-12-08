@@ -20,6 +20,7 @@ import {
   TERM_SCROLLBACK,
   type HostEvent,
   type HostRequest,
+  type TermInfo,
   type TermServerMsg,
   type TermsView,
 } from "./protocol.ts";
@@ -41,8 +42,9 @@ export interface TermServiceDeps {
   // The window in use: the page's name for itself and its device (Hub.activeWindow).
   window: () => TermWindow | undefined;
   config: () => Pick<Config, "allowedDevices" | "terminal" | "terminalDevices" | "terminalIdleHours">;
-  // How many terminals there are, each time that changes.
-  counted?: (n: number) => void;
+  // How many terminals there are and how many of them run, each time that changes and when a window becomes the one in
+  // use.
+  counted?: (count: number, running: number) => void;
 }
 
 // Why a request may not use terminals: the setting is off, the device is not one terminalDevices lets in, the request
@@ -91,7 +93,7 @@ export class TermService {
   private d: TermServiceDeps;
   private sockets = new Map<WebSocket, Socket>();
   private denied = new Map<string, number>();
-  private counted = 0;
+  private counted = { count: 0, running: 0 };
   private pinger: NodeJS.Timeout;
 
   constructor(d: TermServiceDeps) {
@@ -99,7 +101,7 @@ export class TermService {
     d.client.on("event", (e: HostEvent) => this.hostEvent(e));
     d.client.on("up", () => {
       d.client.send({ t: "config", idleHours: this.idleHours() });
-      if (d.client.compatible) void d.client.request({ t: "list" }).then((a) => this.count(a.terminals?.length ?? 0), () => undefined);
+      if (d.client.compatible) void d.client.request({ t: "list" }).then((a) => this.count(a.terminals ?? []), () => undefined);
     });
     d.client.on("down", () => this.hostDown());
     d.leases.on("revoked", () => this.closeAll(TERM_CLOSE.login, "lease revoked"));
@@ -197,11 +199,12 @@ export class TermService {
     void this.ready(ws);
   }
 
-  // The window in use changed: connections of any other window close.
+  // The window in use changed: connections of any other window close, and it hears how many terminals there are.
   windowChanged(): void {
     const w = this.d.window();
     if (!w) return;
     for (const [ws, s] of this.sockets) if (s.window !== w.id || s.device !== w.device) ws.close(TERM_CLOSE.windowTaken, "window taken");
+    if (this.enabled()) this.d.counted?.(this.counted.count, this.counted.running);
   }
 
   // Turning terminals off closes every connection and ends the host with its terminals.
@@ -322,7 +325,7 @@ export class TermService {
     switch (e.t) {
       case "list":
         for (const ws of this.sockets.keys()) send(ws, { t: "list", terminals: e.terminals });
-        this.count(e.terminals.length);
+        this.count(e.terminals);
         return;
       case "replay":
       case "data":
@@ -351,13 +354,15 @@ export class TermService {
       s.attached.clear();
       send(ws, { t: "host_down" });
     }
-    this.count(0);
+    this.count([]);
   }
 
-  private count(n: number): void {
-    if (n === this.counted) return;
-    this.counted = n;
-    this.d.counted?.(n);
+  private count(terminals: TermInfo[]): void {
+    const count = terminals.length;
+    const running = terminals.filter((t) => !t.exit).length;
+    if (count === this.counted.count && running === this.counted.running) return;
+    this.counted = { count, running };
+    this.d.counted?.(count, running);
   }
 
   private closeAll(code: number, reason: string): void {

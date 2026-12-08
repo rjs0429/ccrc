@@ -16,7 +16,7 @@ import { buildServer } from "../src/server.ts";
 import type { SessionManager } from "../src/sessions/manager.ts";
 import { TermClient } from "../src/term/client.ts";
 import { TermHost } from "../src/term/host.ts";
-import { TERM_CLOSE, type TermServerMsg } from "../src/term/protocol.ts";
+import { TERM_CLOSE, type TermInfo, type TermServerMsg, type TermsView } from "../src/term/protocol.ts";
 import { TermService, type TermWindow } from "../src/term/service.ts";
 import { Uploads } from "../src/uploads.ts";
 import { tempDir, tempStore } from "./helpers.ts";
@@ -63,7 +63,8 @@ async function setup(o: Partial<Pick<Config, "terminal" | "terminalDevices" | "a
   const stepUp = { due: false };
   const passkeys = { stepUpDue: (_lease: unknown, device: string) => device !== "local" && stepUp.due, due: () => false, stepUpMinutes: 15 } as unknown as Passkeys;
   const client = new TermClient({ socket, stateFile, launch: "none" });
-  const terminals = new TermService({ client, leases, passkeys, audit, window: () => window.current, config: () => config });
+  const counts: [number, number][] = [];
+  const terminals = new TermService({ client, leases, passkeys, audit, window: () => window.current, config: () => config, counted: (count, running) => counts.push([count, running]) });
   const status = async () => ({
     Peer: {
       a: { DNSName: "phone.example.ts.net.", TailscaleIPs: ["100.64.0.2"] },
@@ -106,7 +107,7 @@ async function setup(o: Partial<Pick<Config, "terminal" | "terminalDevices" | "a
       .split("\n")
       .filter(Boolean)
       .map((l) => JSON.parse(l) as Record<string, unknown>);
-  return { app, host, client, terminals, config, leases, window, stepUp, login, post, audits, auditFile };
+  return { app, host, client, terminals, config, leases, window, stepUp, login, post, audits, auditFile, counts };
 }
 
 const SIZE = { cols: 80, rows: 24 };
@@ -275,6 +276,49 @@ test("/ws/term: only for the window in use with a recent passkey; losing the win
     ],
   );
   assert.ok(!fs.readFileSync(t.auditFile, "utf8").includes("HELLO"), "no terminal content in the audit log");
+});
+
+test("a terminal keeps the folder it was opened in and the conversation it was opened from, wherever its shell goes", async () => {
+  const t = await setup();
+  await t.app.listen({ host: "127.0.0.1", port: 0 });
+  const port = (t.app.server.address() as { port: number }).port;
+  const ph = await t.login(PHONE);
+  const session = "0f8fad5b-d9cb-469f-a165-70867728950e";
+  for (const bad of ["not-a-session", 42, `${session}x`]) assert.deepEqual(await t.post(ph, "/api/terminals", { w: W1, ...SIZE, session: bad }), { status: 400, body: { error: "invalid" } });
+  const dir = fs.realpathSync(tempDir("ccrc-cwd-"));
+  const made = await t.post(ph, "/api/terminals", { w: W1, ...SIZE, cwd: dir, session: session.toUpperCase() });
+  const term = made.body.terminal as TermInfo;
+  assert.deepEqual([term.startCwd, term.cwd, term.session], [dir, dir, session]);
+  const plain = (await t.post(ph, "/api/terminals", { w: W1, ...SIZE })).body.terminal as TermInfo;
+  assert.equal(plain.session, undefined);
+
+  const a = await connect(port, ph, W1);
+  await until(() => a.frames.some((f) => f.t === "ready"), "ready");
+  sendTo(a, { t: "attach", id: term.id, ...SIZE });
+  await until(() => a.frames.some((f) => f.t === "replay"), "the replay");
+  sendTo(a, { t: "input", id: term.id, data: "cd /\r" });
+  const listed = () => a.frames.filter((f) => f.t === "list").at(-1) as { terminals: TermInfo[] } | undefined;
+  await until(() => listed()?.terminals.find((x) => x.id === term.id)?.cwd === "/", "the list after cd", 2000);
+  const view = (await t.app.inject({ method: "GET", url: "/api/terminals", headers: ph })).json() as TermsView;
+  const now = view.terminals!.find((x) => x.id === term.id)!;
+  assert.deepEqual([now.startCwd, now.cwd, now.session], [dir, "/", session]);
+});
+
+test("the window in use hears how many terminals there are and how many run, also the moment it becomes the one", async () => {
+  const t = await setup();
+  const ph = await t.login(PHONE);
+  const first = (await t.post(ph, "/api/terminals", { w: W1, ...SIZE })).body.terminal as TermInfo;
+  await t.post(ph, "/api/terminals", { w: W1, ...SIZE });
+  await until(() => JSON.stringify(t.counts.at(-1)) === "[2,2]", "two running");
+  t.client.send({ t: "input", id: first.id, data: "exit\r" });
+  await until(() => JSON.stringify(t.counts.at(-1)) === "[2,1]", "one ended");
+  const heard = t.counts.length;
+  t.window.current = { id: W2, device: "phone" };
+  t.terminals.windowChanged();
+  assert.deepEqual(t.counts.slice(heard), [[2, 1]], "at once, unchanged as it is");
+  t.config.terminal = false;
+  t.terminals.windowChanged();
+  assert.equal(t.counts.length, heard + 1, "nothing while terminals are off");
 });
 
 test("a tailnet machine named local gets nothing, even with allowedDevices naming it and a phone's login", async () => {
