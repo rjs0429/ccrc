@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { GitChanges, GitFileChange, Hunk } from "../protocol.ts";
 import { inside, isSecretPath } from "./secret-paths.ts";
-import { git } from "./worktrees.ts";
+import { git, ownFilters } from "./worktrees.ts";
 
 // The bounds Claude Code's own diff keeps to: git commands, the whole read, files listed, a file's diff and lines, and all
 // diffs together. A folder with more changed files than LIST_MAX gets its counts only.
@@ -22,8 +22,9 @@ const PARALLEL = 4;
 const BUSY = ["MERGE_HEAD", "REBASE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply"];
 const STATUS: Record<string, GitFileChange["status"]> = { A: "added", D: "removed", R: "renamed", C: "copied" };
 const STATUSES = new Set<unknown>(["added", "modified", "removed", "renamed", "copied"]);
-// Paths go to git as they are: a name with glob characters names that file alone.
-export const DIFF = ["--literal-pathspecs", "-c", "diff.relative=false", "-c", "core.quotePath=false", "diff", "--no-ext-diff", "--no-textconv", "--no-color", "-M"];
+// Paths go to git as they are: a name with glob characters names that file alone. A submodule counts and shows by its
+// commit alone: git run inside it would take that repository's own config.
+export const DIFF = ["--literal-pathspecs", "-c", "diff.relative=false", "-c", "core.quotePath=false", "diff", "--no-ext-diff", "--no-textconv", "--submodule=short", "--ignore-submodules=dirty", "--no-color", "-M"];
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -145,8 +146,8 @@ export interface Row {
 }
 
 // git diff --raw -z and --numstat -z against `revs` (the working tree against one, or two commits), as rows in git's order.
-export async function tracked(root: string, ...revs: string[]): Promise<Row[] | undefined> {
-  const [raw, num] = await Promise.all([git(root, [...DIFF, "--raw", "-z", ...revs, "--"], GIT_MS), git(root, [...DIFF, "--numstat", "-z", ...revs, "--"], GIT_MS)]);
+export async function tracked(root: string, revs: string[], diff = DIFF): Promise<Row[] | undefined> {
+  const [raw, num] = await Promise.all([git(root, [...diff, "--raw", "-z", ...revs, "--"], GIT_MS), git(root, [...diff, "--numstat", "-z", ...revs, "--"], GIT_MS)]);
   if (raw.code !== 0 || num.code !== 0) return undefined;
   const counts = new Map<string, { added: number; removed: number; binary: boolean }>();
   const n = num.out.split("\0");
@@ -205,18 +206,20 @@ export async function brokerChanges(cwd: string, roots: string[], since?: number
   if (!repo) return { state: "none", files: [], via: "broker" };
   const { root, gitDir } = repo;
   if (busy(gitDir)) return { state: "busy", root, files: [], via: "broker" };
-  const base = await baseOf(root);
-  const counted = shortStat((await git(root, [...DIFF, "--shortstat", base.ref, "--"], GIT_MS)).out);
+  const [base, off] = await Promise.all([baseOf(root), ownFilters(root)]);
+  if (!off) throw Error("git config failed");
+  const diff = [...off, ...DIFF];
+  const counted = shortStat((await git(root, [...diff, "--shortstat", base.ref, "--"], GIT_MS)).out);
   if (counted && counted.files > LIST_MAX) {
     return { state: "ok", root, ...(base.base ? { base: base.base } : {}), stats: counted, files: [], more: counted.files, via: "broker" };
   }
-  const rows = await tracked(root, base.ref);
+  const rows = await tracked(root, [base.ref], diff);
   if (!rows) throw Error("git diff failed");
   // Uncommitted changes come first, then untracked files, then what the branch committed, as Claude Code lists them.
   let open = rows;
   let committed: Row[] = [];
   if (base.base) {
-    const now = await git(root, [...DIFF, "--name-only", "-z", "HEAD", "--"], GIT_MS);
+    const now = await git(root, [...diff, "--name-only", "-z", "HEAD", "--"], GIT_MS);
     const changed = new Set(now.out.split("\0").filter(Boolean));
     open = rows.filter((r) => r.paths.some((p) => changed.has(p)));
     committed = rows.filter((r) => !open.includes(r));
@@ -246,7 +249,7 @@ export async function brokerChanges(cwd: string, roots: string[], since?: number
         r.file.large = true;
         continue;
       }
-      const d = await git(root, [...DIFF, "-U3", base.ref, "--", ...r.paths], Math.min(GIT_MS, Math.max(1, until - Date.now())));
+      const d = await git(root, [...diff, "-U3", base.ref, "--", ...r.paths], Math.min(GIT_MS, Math.max(1, until - Date.now())));
       if (d.code !== 0 || d.out.length > FILE_TEXT_MAX || d.out.length > room) {
         r.file.large = true;
         continue;

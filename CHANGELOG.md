@@ -15,6 +15,13 @@ your version and the new one, and the lines under "Breaking" separately.
   its message, author, parents and changed files, and a file its diff; it reads only. Key and token files are left out,
   and only files in the session's folders show their lines. Commit diffs read are in the audit log.
 
+### Security
+
+- The changes sheet and the count of a folder's uncommitted files (the fork screen, removing a worktree) ran the filter
+  drivers (clean, smudge, process) the repository's own config names, and the changes sheet ran git inside a submodule,
+  under that submodule's own config. git now runs without them, as it already ran without the repository's hooks and
+  fsmonitor; a submodule shows in the changes sheet when its commit changes, not for edits inside it.
+
 ## [0.9.1] - 2026-12-08
 
 ### Changed

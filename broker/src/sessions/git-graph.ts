@@ -199,7 +199,7 @@ async function baseOf(top: string, parents: string[]): Promise<string> {
 async function filesOf(top: string, base: string, sha: string): Promise<{ rows: Row[]; secret: number } | { over: number }> {
   const counted = shortStat((await git(top, [...DIFF, "--shortstat", base, sha, "--"], GIT_MS)).out);
   if (counted && counted.files > LIST_MAX) return { over: counted.files };
-  const rows = await tracked(top, base, sha);
+  const rows = await tracked(top, [base, sha]);
   if (!rows) throw Error("git diff failed");
   const kept = rows.filter((r) => !r.paths.some((p) => isSecretPath(path.join(top, p))));
   return { rows: kept, secret: rows.length - kept.length };

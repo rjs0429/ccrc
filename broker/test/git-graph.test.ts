@@ -8,6 +8,7 @@ import type { Audit } from "../src/audit.ts";
 import type { GitCommitView, GitFileChange, GitLog } from "../src/protocol.ts";
 import { registerGit } from "../src/routes/git.ts";
 import type { RouteDeps } from "../src/routes/types.ts";
+import { brokerChanges } from "../src/sessions/git-changes.ts";
 import { gitCommit, gitCommitFile, gitLog, gitState, parseLog } from "../src/sessions/git-graph.ts";
 import { tempDir } from "./helpers.ts";
 
@@ -265,6 +266,69 @@ test("git log's lines: odd names and subjects stay text, a line that is not a co
     { sha, parents: [p, "c".repeat(64)], subject: "fix it more", author: `A\x1fB${RLO}C`, at: 1_700_000_000_000 },
     { sha: p, parents: [], subject: "", author: "", at: 0 },
   ]);
+});
+
+test("a repository's own config runs nothing: filter drivers, hooks, fsmonitor, diff programs, git in a submodule", async () => {
+  const dir = fs.realpathSync(tempDir("ccrc-graph-hostile-"));
+  const out = fs.realpathSync(tempDir("ccrc-graph-marks-"));
+  const sub = fs.realpathSync(tempDir("ccrc-graph-sub-"));
+  const marks = `${out}/marks`;
+  const run = (name: string) => `${out}/mark.sh ${name}`;
+  fs.writeFileSync(`${out}/mark.sh`, `#!/bin/sh\necho "$1" >> ${marks}\nexec cat\n`, { mode: 0o755 });
+  sh(sub, "init", "-q", "-b", "main");
+  const s1 = commit(sub, "s.txt", "one\n", "s1");
+  commit(sub, "s.txt", "two\n", "s2");
+  sh(dir, "init", "-q", "-b", "main");
+  write(`${dir}/.gitattributes`, "* filter=evil diff=evil\n");
+  commit(dir, "a.txt", "a\n", "root");
+  sh(dir, "-c", "protocol.file.allow=always", "submodule", "add", "-q", sub, "sub");
+  sh(`${dir}/sub`, "checkout", "-q", s1);
+  sh(dir, "add", "sub");
+  sh(dir, "commit", "-q", "-m", "sub at s1");
+  sh(`${dir}/sub`, "checkout", "-q", "main");
+  sh(dir, "add", "sub");
+  sh(dir, "commit", "-q", "-m", "sub at s2");
+  const config = [
+    `[core]\n\tfsmonitor = ${run("fsmonitor")}\n\thooksPath = ${out}\n\tpager = ${run("pager")}`,
+    `[diff]\n\texternal = ${run("external")}\n\tsubmodule = diff`,
+    `[diff "evil"]\n\tcommand = ${run("diff-command")}\n\ttextconv = ${run("textconv")}`,
+    `[filter "evil"]\n\tclean = ${run("clean")}\n\tprocess = ${run("process")}\n\trequired = true`,
+    `[filter "evil2"]\n\tclean = ${run("info-clean")}`,
+  ];
+  fs.appendFileSync(`${dir}/.git/config`, `${config.join("\n")}\n`);
+  fs.writeFileSync(`${dir}/.git/info/attributes`, "*.txt filter=evil2\n");
+  fs.appendFileSync(`${dir}/.git/modules/sub/config`, `[diff]\n\texternal = ${run("sub-external")}\n[filter "subevil"]\n\tclean = ${run("sub-clean")}\n`);
+  fs.writeFileSync(`${dir}/sub/.gitattributes`, "* filter=subevil\n");
+  fs.writeFileSync(`${out}/post-index-change`, `#!/bin/sh\n${run("hook")}\n`, { mode: 0o755 });
+  // the same content with new times: git reads the files again
+  const touch = (at: string) => {
+    for (const f of ["a.txt", ".gitattributes", "sub/s.txt"]) fs.utimesSync(`${dir}/${f}`, new Date(at), new Date(at));
+  };
+  touch("2001-01-01T00:00:00Z");
+
+  const g = await gitLog(dir);
+  assert.equal(g.uncommitted, 0);
+  assert.equal((await gitState(dir)).uncommitted, 0);
+  for (const c of g.commits) {
+    const v = (await gitCommit(dir, c.sha, [dir])) as GitCommitView;
+    for (let n = 0; n < v.files.length; n++) await gitCommitFile(dir, c.sha, n, [dir]);
+  }
+  const moved = (await gitCommitFile(dir, g.commits[0].sha, 0, [dir])) as GitFileChange;
+  assert.equal(moved.path, "sub");
+  assert.ok(moved.hunks?.[0].lines.some((l) => l.startsWith("+Subproject commit ")));
+  const changes = await brokerChanges(dir, [dir]);
+  assert.equal(changes.state, "ok");
+  assert.deepEqual(changes.files, []);
+  assert.equal(fs.existsSync(marks) ? fs.readFileSync(marks, "utf8") : "", "");
+  // git diff keeps the times it saw in the index
+  touch("2002-01-01T00:00:00Z");
+  for (const d of [dir, `${dir}/sub`]) {
+    try {
+      execFileSync("git", ["-C", d, "status", "--porcelain"], { stdio: "ignore", env: { ...process.env, GIT_OPTIONAL_LOCKS: "0" } });
+    } catch {}
+  }
+  assert.match(fs.readFileSync(marks, "utf8"), /process/, "plain git status runs them");
+  assert.match(fs.readFileSync(marks, "utf8"), /sub-clean/, "and the submodule's in it");
 });
 
 test("the routes take a session's id, never a path, and refuse what does not fit", async () => {
