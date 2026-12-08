@@ -16,8 +16,9 @@ your version and the new one, and the lines under "Breaking" separately.
   the window closes, the login ends or `ccrc.service` restarts. The broker side is `/api/terminals` and `/ws/term`:
   only the window in use, on a device of `allowedDevices` and `terminalDevices`, uses them, and a remote device
   connects, opens one or starts its shell again only within `stepUpMinutes` of a passkey. At most 8 are kept, ended ones
-  counted (a new one takes the place of the one that ended longest ago); one no window shows ends after
-  `terminalIdleHours` (24) without input or output, and the host a minute after its last terminal. The audit log records terminals opened, attached to, closed and refused, never their content. See
+  counted (a new one takes the place of the one that ended longest ago, those a window shows last); one no window
+  shows ends after `terminalIdleHours` (24) without input or output, and the host a minute after its last terminal.
+  The audit log records terminals opened (with the folder), attached to, closed and refused, never their content. See
   "Terminals" in the README.
 - `ccrc config set` takes `on` and `off` for a key of true or false.
 
@@ -25,6 +26,7 @@ your version and the new one, and the lines under "Breaking" separately.
 
 - `ccrc update` keeps the version a running terminal host runs from, and its backups leave out `term-host.json`.
   `ccrc uninstall` ends the terminal host before it removes the install, and does not run in one of its terminals.
+  `ccrc rollback` to a version without terminals ends the terminal host.
 
 ### Security
 

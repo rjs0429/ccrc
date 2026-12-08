@@ -354,9 +354,12 @@ phone API turns them on:
 ccrc config set terminal on    # or answer yes in ccrc setup; off hangs up every terminal
 ```
 
-`terminalDevices` narrows the devices that may use them (this machine always may). A remote device opens a terminal,
-starts its shell again or connects to the terminals only within `stepUpMinutes` of confirming its login with a passkey;
-closing or renaming one asks for nothing.
+`terminalDevices` narrows the devices that may use them (this machine always may). To stop narrowing, remove the key
+from `config.json` (`ccrc config path`): `ccrc config set` cannot unset it, and `[]` means this machine alone. A remote
+device opens a terminal, starts its shell again or connects to the terminals only within `stepUpMinutes` of confirming
+its login with a passkey; closing or renaming one asks for nothing. An allowed device with no passkey of its own
+confirms by registering one after the password (see Passkey under Security model), so there the password alone opens a
+terminal: name in `terminalDevices` the devices whose passkeys you registered.
 
 The broker starts the terminal host (`ccrc term-host`) when a window first opens a terminal, in a systemd scope of its
 own (`systemd-run --user --scope`). Terminals therefore live on when the window closes or another takes its place, when
@@ -365,13 +368,17 @@ the end. The scope has `OOMPolicy=continue`: a program one terminal runs that th
 the others running. A window that comes back gets the screen as it was and the 500 rows above it; 5,000 rows are kept
 to scroll back through. A terminal no window shows ends after `terminalIdleHours` without input or output; one whose
 shell ended stays listed with its output for an hour, and the host ends a minute after its last terminal goes. At most
-8 are kept, ended ones counted: opening another removes the one that ended longest ago, and 8 running refuse it. Where
-`systemd-run` fails, the host runs in the broker's own group and its terminals end with the broker (`term-host.log`
-says so).
+8 are kept, ended ones counted: opening another removes the one that ended longest ago, leaving those a window shows
+for last, and 8 running refuse it. Where `systemd-run` fails, the host runs in the broker's own group and its terminals
+end with the broker (`term-host.log` says so).
 
 A terminal's shell gets neither ccrc's, Claude Code's, Anthropic's or VS Code's variables (`CCRC_*`, `CLAUDE*`,
-`ANTHROPIC_*`, `VSCODE_*`) nor those systemd sets for the service. It gets `XDG_RUNTIME_DIR` and
-`DBUS_SESSION_BUS_ADDRESS`, so `systemctl --user` works in it, and `CCRC_TERMINAL`, the terminal's id.
+`ANTHROPIC_*`, `VSCODE_*`) nor those systemd sets for the service. Such a variable set in your shell profile still
+reaches it, as the login shell reads the profile; one from the service's environment (`environment.d`) does not. It
+gets `XDG_RUNTIME_DIR` and `DBUS_SESSION_BUS_ADDRESS`, so `systemctl --user` works in it, and `CCRC_TERMINAL`, the
+terminal's id. The rest of the service's environment stays, your desktop session's included where the service has it
+(`SSH_AUTH_SOCK`, `DISPLAY`, `WAYLAND_DISPLAY`): a terminal uses your SSH agent's keys and reaches your desktop session
+as one on the machine does.
 
 ## Update and roll back
 
@@ -616,13 +623,17 @@ elsewhere: it says so and leaves it.
   backup: those write back only the modes the screen offers. A terminal is the one way past Claude Code's permissions,
   and it is yours to open: with `terminal` on, a window that may use terminals runs any command as you (below).
 - **Terminals.** Off unless turned on on the machine (`terminal`, which no phone API writes). A window uses them only
-  while it is the window in use, its login holds, its device is in `allowedDevices` (and `terminalDevices` when set),
-  and, from a remote device, within `stepUpMinutes` of a passkey confirming its login when it connects, opens one or
-  starts its shell again. Losing the window, the login, the device or the setting closes the window's connection
-  only: a terminal lives on until it is closed, idle for `terminalIdleHours`, or the setting is turned off. The host's
-  socket is 0600 in a 0700 folder of yours, and only the host holds the terminals' pseudo-terminals: the broker, the
-  sessions it starts and the other terminals' shells get none of them. A Claude session can already run any command
-  you allow it, `ccrc config set terminal on` among them, so the setting stops the phone, not a session.
+  while it is the window in use (one whose own connection dropped keeps its terminal connections until another window
+  takes its place), its login holds, its device is in `allowedDevices` (and `terminalDevices` when set), and, from a
+  remote device, within `stepUpMinutes` of a passkey confirming its login when it connects, opens one or starts its
+  shell again. An open connection attaches to any terminal until it closes. Losing the window, the login, the device
+  or the setting closes the window's connection only: a terminal lives on until it is closed, idle for
+  `terminalIdleHours`, or the setting is turned off. The host's socket is 0600 in a 0700 folder of yours, and only the
+  host holds the terminals' pseudo-terminals: the broker, the sessions it starts and the other terminals' shells get
+  none of them. Any program running as you can still reach every terminal through that socket, read its screen and
+  type into it, as with tmux or VS Code's terminals: a Claude session you let run commands, or another terminal's
+  shell, among them. A Claude session can already run any command you allow it, `ccrc config set terminal on` among
+  them, so the setting keeps the phone's API from turning terminals on, not a session the phone asks to.
 - **Files.** The file viewer reads within a session's folders (the one it started in and Claude Code's
   `additionalDirectories`) and the folders in `fileRoots`, and answers "denied" for anything else, whether it exists
   or not. While a session runs, its Claude Code reads the files in the session's folders under its own read rules;
@@ -715,8 +726,8 @@ elsewhere: it says so and leaves it.
   git changes read, side questions, conversation exports, new sessions, forks, hand-overs to VS Code and turns the
   broker ran on after VS Code closed, the phone's changes to `vscodeArchive` and `continueAfterVscode`, MCP sign-ins (by server, never the address they end on), passkeys registered, confirmed,
   refused and removed, `fileRoots` folders the phone added, removed or was refused (with the reason), and terminals
-  opened, attached to, closed (by whom or why, how long they ran, bytes in and out) and refused are recorded in
-  `audit.jsonl`, without message contents or anything typed into or shown in a terminal.
+  opened (and the folder they opened in), attached to, closed (by whom or why, how long they ran, bytes in and out)
+  and refused are recorded in `audit.jsonl`, without message contents or anything typed into or shown in a terminal.
 - **Local socket.** The wrapper socket and the terminal host's socket are 0600 in a 0700 folder owned by you; both
   sides check this, and neither falls back to a shared folder such as `/tmp`.
 - **Secrets.** The API key is passed only to broker sessions' Claude Code as `ANTHROPIC_API_KEY`, and never written to

@@ -89,8 +89,8 @@ function brokerSessionsText(b: HealthInfo["brokerSessions"]): string {
 
 // The `terminal` setting, which only the laptop changes, and the terminals open now.
 function terminalText(x: NonNullable<HealthInfo["terminal"]>): string {
-  if (!x.on) return t("꺼짐");
-  if (!x.pty) return t("켜짐 · 이 기기용 PTY 없음");
+  if (!x.on) return t("꺼짐 · 노트북에서 켬");
+  if (!x.pty) return t("켜짐 · 노트북에 맞는 PTY 없음");
   return x.host ? t("켜짐 · {n}개 열림", { n: x.host.count ?? 0 }) : t("켜짐");
 }
 
