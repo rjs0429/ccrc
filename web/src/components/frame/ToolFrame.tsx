@@ -1,4 +1,4 @@
-import { Suspense, createContext, lazy, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type ReactNode } from "react";
+import { Suspense, createContext, lazy, memo, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { t, tc } from "../../i18n/index.ts";
 import { useLayer, useLayerState } from "../../nav.ts";
@@ -263,7 +263,8 @@ function partOf(tab: ToolTab): ComponentType<ToolBodyProps> {
 }
 
 // A tab's body: a spinner while its code comes, and if it does not come or cannot be drawn, why, with a way to try again.
-function TabBody({ tab, ...props }: ToolBodyProps & { tab: ToolTab }) {
+// It draws again for its own props and state only, not each time the screen it is on draws (a conversation streaming).
+const TabBody = memo(function TabBody({ tab, ...props }: ToolBodyProps & { tab: ToolTab }) {
   const [tries, setTries] = useState(0);
   const newBuild = useApp((s) => s.newBuild);
   const Part = partOf(tab);
@@ -298,7 +299,7 @@ function TabBody({ tab, ...props }: ToolBodyProps & { tab: ToolTab }) {
       </Suspense>
     </Boundary>
   );
-}
+});
 
 // The tabs, shaped as home's list tabs; moving between them makes no entry in the history.
 function TabStrip({ tools, ids, center }: { tools: Tools; ids: string; center?: boolean }) {
