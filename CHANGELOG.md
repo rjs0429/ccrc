@@ -29,6 +29,8 @@ your version and the new one, and the lines under "Breaking" separately.
   the files its Claude Code read or wrote and their folders; on a device that may open a terminal now, the whole home
   folder too (from a remote device after a recent passkey). Secret files stay blocked. See "Files" in the README's
   security model.
+- The file viewer highlights code with the highlighter the conversation already loaded, so opening a file the first
+  time downloads much less.
 
 ## [0.9.1] - 2026-12-08
 
