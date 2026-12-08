@@ -868,6 +868,59 @@ export interface FileView {
   more?: boolean;
 }
 
+// The file explorer (GET /api/sessions/:id/files/... over a conversation, /api/home/files/... from home). A page of a
+// folder holds at most LIST_PAGE entries, folders first in natural order; a folder holding more than LIST_SCAN names
+// lists the first of them. A search gives at most SEARCH_MAX hits within SEARCH_MS.
+export const LIST_PAGE = 2000;
+export const LIST_SCAN = 20_000;
+export const SEARCH_MAX = 200;
+export const SEARCH_MS = 5000;
+
+// git: changed (M), added (A) or not tracked yet (U); a folder takes what lies under it. ignored: .gitignore leaves it
+// out. link: a symbolic link; away: it leads outside what opens here, or nowhere, so it shows and does not open.
+export interface ListEntry {
+  name: string;
+  dir: boolean;
+  size: number;
+  mtime: number;
+  link?: true;
+  away?: true;
+  ignored?: true;
+  git?: "M" | "A" | "U";
+}
+
+// next: where the following page starts; capped: the folder holds more names than the explorer reads.
+export interface FolderListing {
+  path: string;
+  entries: ListEntry[];
+  total: number;
+  next?: number;
+  capped?: true;
+  repo?: true;
+}
+
+// The folders the explorer starts from: the session's own (start, where it last worked, Claude Code's additional
+// directories) or, from home, the roots new sessions start in; then the file roots, and the home folder when this device
+// may open it all (due: after a passkey check).
+export interface FilePlaces {
+  folders: { path: string; kind: "start" | "latest" | "added" | "root" }[];
+  more: { path: string; kind: "fileRoot" | "home"; due?: true }[];
+}
+
+// A search hit: a file by its name, or a line holding the text.
+export interface FileHit {
+  path: string;
+  line?: number;
+  text?: string;
+}
+
+// more: hits were left out past SEARCH_MAX; slow: the search stopped at SEARCH_MS.
+export interface FileSearch {
+  hits: FileHit[];
+  more?: true;
+  slow?: true;
+}
+
 // dialog: a confirmation Claude Code asks for outside a tool call (dialog says which and what it shows).
 // elicitation: input an MCP server asks the user for.
 export type PendingKind = "permission" | "question" | "plan" | "dialog" | "elicitation";

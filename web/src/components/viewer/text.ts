@@ -1,5 +1,7 @@
-import hljs from "highlight.js/lib/common";
+import { common, createLowlight } from "lowlight";
 
+// The highlighter the conversation's Markdown uses (rehype-highlight), so the app holds one copy of the grammars.
+const lowlight = createLowlight(common);
 const HIGHLIGHT_MAX_CHARS = 300_000;
 const ALIASES: Record<string, string> = {
   mjs: "javascript",
@@ -34,19 +36,31 @@ const ALIASES: Record<string, string> = {
 export function languageOf(name: string): string | undefined {
   const lower = name.toLowerCase();
   if (lower === "makefile" || lower === "gnumakefile") return "makefile";
-  if (lower === "dockerfile" || lower.startsWith("dockerfile.")) return hljs.getLanguage("dockerfile") ? "dockerfile" : undefined;
+  if (lower === "dockerfile" || lower.startsWith("dockerfile.")) return lowlight.registered("dockerfile") ? "dockerfile" : undefined;
   const dot = lower.lastIndexOf(".");
   if (dot <= 0) return undefined;
   const ext = lower.slice(dot + 1);
   const lang = ALIASES[ext] ?? ext;
-  return hljs.getLanguage(lang) ? lang : undefined;
+  return lowlight.registered(lang) ? lang : undefined;
 }
 
 const escape = (s: string): string => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
+type Node = ReturnType<typeof lowlight.highlight>["children"][number];
+
+const spans = (nodes: readonly Node[]): string =>
+  nodes
+    .map((n) => {
+      if (n.type === "text") return escape(n.value);
+      if (n.type !== "element") return "";
+      const names = n.properties.className;
+      return `<span class="${escape(Array.isArray(names) ? names.join(" ") : String(names ?? ""))}">${spans(n.children)}</span>`;
+    })
+    .join("");
+
 // Highlighted HTML cut into lines; spans that cross a line end are closed and reopened.
 export function htmlLines(text: string, lang?: string): string[] {
-  const html = lang && text.length <= HIGHLIGHT_MAX_CHARS ? hljs.highlight(text, { language: lang, ignoreIllegals: true }).value : escape(text);
+  const html = lang && text.length <= HIGHLIGHT_MAX_CHARS ? spans(lowlight.highlight(lang, text).children) : escape(text);
   const lines: string[] = [];
   const open: string[] = [];
   let line = "";

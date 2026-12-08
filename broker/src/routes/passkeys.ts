@@ -44,8 +44,12 @@ function view(p: StoredPasskey, rpId: string, device: string): PasskeyView {
 // in the server every remote device is refused.
 export function stepUpRequired(d: Pick<RouteDeps, "passkeys" | "leases">, req: FastifyRequest, reply: FastifyReply): boolean {
   const due = d.passkeys ? d.passkeys.stepUpDue(d.leases.current(), req.device) : req.device !== LOCAL_DEVICE;
-  if (due) reply.code(403).send({ error: "step_up_required", minutes: d.passkeys?.stepUpMinutes ?? DEFAULT_STEP_UP_MINUTES });
+  if (due) stepUpReply(d, reply);
   return due;
+}
+
+export function stepUpReply(d: Pick<RouteDeps, "passkeys">, reply: FastifyReply): FastifyReply {
+  return reply.code(403).send({ error: "step_up_required", minutes: d.passkeys?.stepUpMinutes ?? DEFAULT_STEP_UP_MINUTES });
 }
 
 // Registering and removing a passkey asks for the password again, so a phone left logged in cannot change them.
