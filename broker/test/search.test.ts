@@ -12,11 +12,12 @@ process.env.HOME = home;
 process.env.CLAUDE_CONFIG_DIR = path.join(home, ".claude");
 after(() => fs.rmSync(home, { recursive: true, force: true }));
 
-const { SessionSearch } = await import("../src/sessions/search.ts");
+const { SessionSearch, parseRows, rowMessages } = await import("../src/sessions/search.ts");
 const { loadHistory, projectDirName } = await import("../src/sessions/history.ts");
 const PROJECTS = path.join(home, ".claude", "projects");
 const { registerSearch } = await import("../src/routes/search.ts");
 type Summary = import("../src/protocol.ts").SessionSummary;
+type Parsed = import("../src/sessions/search.ts").Parsed;
 
 const cwd = path.join(home, "ws");
 let n = 0;
@@ -367,4 +368,179 @@ test("a message off the current conversation opens with the text of its own bran
   assert.equal((await post({ sessionId: id, itemId: "missing" })).statusCode, 404);
   assert.equal((await post({ sessionId: sid(), itemId: "u3-old" })).statusCode, 404);
   await app.close();
+});
+
+// The text parser the byte test stands in front of: every line naming a user, assistant or queued row or a compaction,
+// without a tool result, goes to JSON.parse.
+function parseText(text: string, out: Parsed[]): void {
+  for (const line of text.split("\n")) {
+    const boundary = line.includes('"subtype":"compact_boundary"');
+    if (!boundary && !line.includes('"type":"user"') && !line.includes('"type":"assistant"') && !line.includes('"type":"queued_command"')) continue;
+    if (line.includes('"toolUseResult":')) continue;
+    try {
+      const e = JSON.parse(line);
+      if (e.type === "system" && e.subtype === "compact_boundary") {
+        const kept = e.compactMetadata?.preservedMessages?.allUuids;
+        out.push({ kept: new Set(Array.isArray(kept) ? kept.filter((u: unknown): u is string => typeof u === "string") : []) });
+      } else out.push(...rowMessages(e, 16_000));
+    } catch {}
+  }
+}
+
+function bothParsed(buf: Buffer): { bytes: Parsed[]; text: Parsed[] } {
+  const bytes: Parsed[] = [];
+  const text: Parsed[] = [];
+  parseRows(buf, 16_000, bytes);
+  parseText(buf.toString("utf8"), text);
+  return { bytes, text };
+}
+
+function queuedRow(sessionId: string, prompt: unknown, extra: Record<string, unknown> = {}): string {
+  const uuid = `queued-${++n}`;
+  return JSON.stringify({ type: "attachment", uuid, timestamp: "2026-10-14T01:00:00Z", sessionId, attachment: { type: "queued_command", prompt, source_uuid: `src-${uuid}`, ...extra } });
+}
+
+test("the byte test passes every line the text parser indexes", () => {
+  const id = sid();
+  const u = (content: unknown, extra = {}) => row(id, "user", content, extra);
+  const a = (content: unknown, extra = {}) => row(id, "assistant", content, extra);
+  const lines = [
+    u("plain question"),
+    u([{ type: "text", text: "block question" }, { type: "image", source: { type: "base64", data: "" } }]),
+    u([{ type: "tool_result", tool_use_id: "t1", content: "out" }], { toolUseResult: { stdout: "out" } }),
+    u([{ type: "tool_result", tool_use_id: "t2", content: "a result without its field" }]),
+    u('a message quoting "toolUseResult": and "type":"assistant"'),
+    u("summary", { isCompactSummary: true }),
+    u("meta", { isMeta: true }),
+    u("side", { isSidechain: true }),
+    a([{ type: "text", text: "answer" }]),
+    a([{ type: "thinking", thinking: "thinks of text, unquoted" }]),
+    a([{ type: "tool_use", id: "t3", name: "Bash", input: { command: 'echo "text"' } }]),
+    a([{ type: "tool_use", id: "t4", name: "Type", input: { text: "typed" } }]),
+    a([{ type: "text", text: "failed" }], { isApiErrorMessage: true }),
+    a([{ type: "text", text: "   " }, { type: "tool_use", id: "t5", name: "Read", input: {} }, { type: "text", text: "second block" }]),
+    a([{ type: "text", text: "spaced block" }]).replace('{"type":"text","text":"spaced block"}', '{"type": "text", "text" : "spaced block"}'),
+    queuedRow(id, "queued words"),
+    queuedRow(id, [{ type: "text", text: "queued block" }]),
+    queuedRow(id, "queued meta", { isMeta: true }),
+    queuedRow(id, "forwarded", { forwardedIntent: "x" }),
+    JSON.stringify({ type: "system", subtype: "compact_boundary", uuid: "cb", compactMetadata: { preservedMessages: { allUuids: ["k1", 2, "k2"] } } }),
+    JSON.stringify({ type: "system", subtype: "local_command", content: '"type":"user"', uuid: "s1" }),
+    JSON.stringify({ type: "progress", uuid: "p1", data: { message: { type: "assistant", message: { content: [{ type: "text", text: "progress text" }] } } } }),
+    '{"type":"user","uuid":"broken","message":{"content":"text"',
+    "",
+    u("한국어 질문과 😀 그림 글자"),
+    u("windows line end") + "\r",
+  ];
+  const plain = bothParsed(Buffer.from(lines.join("\n") + "\n"));
+  assert.deepEqual(plain.bytes, plain.text);
+  assert.equal(plain.bytes.length, 11);
+  // Bytes that are not UTF-8, inside a message and just before a line's end.
+  const [head, tail] = u("bad bytes here").split("bytes");
+  const bad = Buffer.concat([Buffer.from(head), Buffer.from([0xff, 0xe2, 0x82]), Buffer.from(tail + "\n" + u("next")), Buffer.from([0xe2, 0x82, 0x0a]), Buffer.from(u("after"))]);
+  const mixed = bothParsed(bad);
+  assert.deepEqual(mixed.bytes, mixed.text);
+  assert.equal(mixed.bytes.length, 2);
+});
+
+test("the byte test and the text parser agree on generated transcripts", () => {
+  let seed = 20261208;
+  const rand = () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const pick = <T>(xs: T[]): T => xs[Math.floor(rand() * xs.length)];
+  const words = ["text", '"text"', '"type":"text"', '"toolUseResult":', '"type":"user"', '"type":"assistant"', '"subtype":"compact_boundary"', "한글", "😀", "\\", '"', "\n", "\u0000", "\u001b[31m", "\ud800", "plain", " "];
+  const say = () => Array.from({ length: 1 + Math.floor(rand() * 6) }, () => pick(words)).join(pick(["", " "]));
+  const block = () =>
+    pick([
+      () => ({ type: "text", text: say() }),
+      () => ({ type: "thinking", thinking: say() }),
+      () => ({ type: "tool_use", id: "t", name: "Tool", input: rand() < 0.5 ? { text: say() } : { command: say() } }),
+      () => ({ type: "tool_result", tool_use_id: "t", content: say() }),
+      () => ({ type: "image", source: {} }),
+    ])();
+  const content = () => (rand() < 0.4 ? say() : Array.from({ length: Math.floor(rand() * 4) }, block));
+  const flags = () => Object.fromEntries((["isMeta", "isSidechain", "isCompactSummary", "isApiErrorMessage"] as const).filter(() => rand() < 0.1).map((k) => [k, true]));
+  const id = sid();
+  const one = (): string => {
+    const extra = { ...flags(), ...(rand() < 0.15 ? { toolUseResult: { stdout: say() } } : {}), ...(rand() < 0.2 ? { uuid: undefined } : {}) };
+    const json = pick([
+      () => row(id, pick(["user", "assistant"]), content(), extra),
+      () => queuedRow(id, content(), rand() < 0.2 ? { isMeta: true } : {}),
+      () => JSON.stringify({ type: "system", subtype: pick(["compact_boundary", "local_command"]), uuid: `s${++n}`, content: say(), compactMetadata: { preservedMessages: { allUuids: [say()] } } }),
+      () => JSON.stringify({ type: pick(["progress", "summary", "custom-title", "file-history-snapshot"]), uuid: `o${++n}`, summary: say(), data: { message: { type: "assistant", content: [block()] } } }),
+    ])();
+    const spaced = rand() < 0.1 ? json.replace(/":/g, '": ') : json;
+    return rand() < 0.05 ? spaced.slice(0, Math.floor(rand() * spaced.length)) : spaced;
+  };
+  let indexed = 0;
+  for (let round = 0; round < 40; round++) {
+    const parts: Buffer[] = [];
+    for (let i = 0; i < 100; i++) {
+      const line = Buffer.from(one() + "\n");
+      if (rand() < 0.05) line[Math.floor(rand() * (line.length - 1))] = pick([0xff, 0xc3, 0xe2, 0x80]);
+      parts.push(line);
+    }
+    const { bytes, text } = bothParsed(Buffer.concat(parts));
+    assert.deepEqual(bytes, text, `round ${round}`);
+    indexed += bytes.length;
+  }
+  assert.ok(indexed > 500, `indexed ${indexed}`);
+});
+
+type EntryShape = { text: string; ids: string[]; offset: number };
+const entryOf = (s: InstanceType<typeof SessionSearch>, file: string) => (s as unknown as { entries: Map<string, EntryShape> }).entries.get(file);
+
+test("a transcript read in chunks, and read again as it grows, indexes what one read of all of it does", async () => {
+  const CHUNK = 1 << 20;
+  const make = () => {
+    const id = sid();
+    const lines: string[] = [];
+    const size = () => Buffer.byteLength(lines.map((l) => l + "\n").join(""));
+    // A tool result sized so the next line's first character starts `before` bytes ahead of the chunk's end.
+    const fill = (edge: number, next: string, char: string, before: number) => {
+      const bare = row(id, "user", [{ type: "tool_result", tool_use_id: "t", content: "" }], { toolUseResult: { stdout: "" } });
+      const at = Buffer.from(next).indexOf(Buffer.from(char));
+      lines.push(bare.replace('"content":""', `"content":"${"x".repeat(edge - before - at - size() - Buffer.byteLength(bare) - 1)}"`));
+      lines.push(next);
+    };
+    lines.push(row(id, "user", "첫 질문"));
+    fill(CHUNK, row(id, "user", "경계를 넘는 말"), "경", 1);
+    fill(2 * CHUNK, row(id, "assistant", [{ type: "text", text: "😀 그림 글자가 걸친 대답" }]), "😀", 2);
+    lines.push(row(id, "user", `긴 말 ${"가".repeat(400_000)}`));
+    lines.push(row(id, "assistant", [{ type: "text", text: "끝 대답" }]));
+    return { id, lines };
+  };
+  const one = make();
+  const two = make();
+  const last = row(one.id, "user", "마지막에 쓰는 줄");
+  const files = [write(one.id, one.lines), write(two.id, two.lines)];
+  fs.appendFileSync(files[0], last.slice(0, 30));
+  const expected = (file: string) => {
+    const text = fs.readFileSync(file, "utf8");
+    const messages: Parsed[] = [];
+    parseText(text.slice(0, text.lastIndexOf("\n")), messages);
+    const kept = messages.filter((m): m is Exclude<Parsed, { kept: Set<string> }> => !("kept" in m));
+    return { text: kept.map((m) => m.text).join("\u0000"), ids: kept.map((m) => m.id), offset: Buffer.byteLength(text.slice(0, text.lastIndexOf("\n") + 1)) };
+  };
+  // Two files read at once, each in several chunks.
+  const s = new SessionSearch();
+  const other = new SessionSearch();
+  await Promise.all([s.search("경계를", [summary(one.id, "", 2)]), other.search("경계를", [summary(two.id, "", 1)])]);
+  for (const [search, file] of [[s, files[0]], [other, files[1]]] as const) {
+    const got = entryOf(search, file)!;
+    assert.deepEqual({ text: got.text, ids: got.ids, offset: got.offset }, expected(file));
+    assert.equal(got.ids.length, 5);
+  }
+  assert.ok((await s.search("😀 걸친", [summary(one.id, "", 2)])).total === 1);
+  // Appended: the rest of the last line and a line across the next chunk edge.
+  fs.appendFileSync(files[0], last.slice(30) + "\n" + row(one.id, "assistant", [{ type: "text", text: `덧붙인 ${"나".repeat(400_000)}` }]) + "\n");
+  assert.equal((await s.search("마지막에", [summary(one.id, "", 2)])).total, 1);
+  const fresh = new SessionSearch();
+  await fresh.search("마지막에", [summary(one.id, "", 2)]);
+  assert.deepEqual(entryOf(s, files[0]), entryOf(fresh, files[0]));
+  assert.deepEqual(entryOf(fresh, files[0])!.ids, expected(files[0]).ids);
 });

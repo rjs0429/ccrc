@@ -83,13 +83,14 @@ function unchanged(a: fs.Stats, b: fs.Stats): boolean {
   return a.ino === b.ino && a.size === b.size && a.mtimeMs === b.mtimeMs;
 }
 
-// Rewrites one transcript after a backup; leaves it alone when a process holds it or it changes meanwhile.
+// Rewrites one transcript after a backup; leaves it alone when a process holds it or it changes meanwhile. Only a
+// transcript with rows to retag is decoded and checked for a process.
 function retagFile(file: string, sessionId: string, backupDir: string, running: () => boolean): Retagged | undefined {
-  if (running()) return undefined;
   const before = fs.statSync(file);
   const raw = fs.readFileSync(file);
+  if (!raw.includes(SDK_FIELD)) return undefined;
   const text = raw.toString("utf8");
-  if (!text.includes(SDK_FIELD) || !Buffer.from(text, "utf8").equals(raw)) return undefined;
+  if (!Buffer.from(text, "utf8").equals(raw)) return undefined;
   let changed = false;
   const out = text
     .split("\n")
@@ -99,7 +100,7 @@ function retagFile(file: string, sessionId: string, backupDir: string, running: 
       return next ?? line;
     })
     .join("\n");
-  if (!changed) return undefined;
+  if (!changed || running()) return undefined;
   fs.mkdirSync(backupDir, { recursive: true, mode: 0o700 });
   const backup = path.join(backupDir, `${sessionId}.${Date.now()}.jsonl`);
   fs.writeFileSync(backup, raw, { mode: 0o600, flag: "wx" });

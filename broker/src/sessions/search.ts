@@ -29,6 +29,17 @@ const HITS_MAX = 500;
 const HEAD_BYTES = 256;
 const CHUNK_BYTES = 1 << 20;
 const SEP = "\u0000";
+// Read buffers kept between files; a search and warming can read two files at once.
+const SPARE_MAX = 2;
+const spare: Buffer[] = [];
+
+const TYPE = Buffer.from('"type":"');
+const USER = Buffer.from('user"');
+const QUEUED = Buffer.from('queued_command"');
+const ASSISTANT = Buffer.from('assistant"');
+const TEXT = Buffer.from('"text"');
+const BOUNDARY = Buffer.from('"subtype":"compact_boundary"');
+const RESULT = Buffer.from('"toolUseResult":');
 
 type Role = SearchSnippet["role"];
 
@@ -44,7 +55,7 @@ interface Message {
 interface Boundary {
   kept: Set<string>;
 }
-type Parsed = Message | Boundary;
+export type Parsed = Message | Boundary;
 
 // The searchable text of one transcript: its messages joined by SEP, with where each starts.
 interface Entry {
@@ -120,13 +131,30 @@ export function rowMessages(e: Row, messageChars: number): Message[] {
   return out;
 }
 
-function parseLines(text: string, messageChars: number, out: Parsed[]): void {
-  for (const line of text.split("\n")) {
-    const boundary = line.includes('"subtype":"compact_boundary"');
-    if (!boundary && !line.includes('"type":"user"') && !line.includes('"type":"assistant"') && !line.includes('"type":"queued_command"')) continue;
-    if (line.includes('"toolUseResult":')) continue;
+const wordAt = (line: Buffer, at: number, word: Buffer) => line.length - at >= word.length && line.compare(word, 0, word.length, at, at + word.length) === 0;
+
+// Whether a line can hold a compaction or indexed text, judged on its bytes: no tool result, and a "type" of user or
+// queued_command anywhere, a compaction, or a "type" of assistant with "text" named, as every text block does.
+function indexed(line: Buffer): boolean {
+  let assistant = false;
+  for (let i = line.indexOf(TYPE); i >= 0; i = line.indexOf(TYPE, i + 1)) {
+    const at = i + TYPE.length;
+    if (wordAt(line, at, USER) || wordAt(line, at, QUEUED)) return !line.includes(RESULT);
+    assistant ||= wordAt(line, at, ASSISTANT);
+  }
+  return ((assistant && line.includes(TEXT)) || line.includes(BOUNDARY)) && !line.includes(RESULT);
+}
+
+// The compactions and messages of these complete lines; only the lines that can hold them are decoded.
+export function parseRows(buf: Buffer, messageChars: number, out: Parsed[]): void {
+  for (let at = 0; at < buf.length; ) {
+    let nl = buf.indexOf(0x0a, at);
+    if (nl < 0) nl = buf.length;
+    const line = buf.subarray(at, nl);
+    at = nl + 1;
+    if (!indexed(line)) continue;
     try {
-      const e = JSON.parse(line) as Row;
+      const e = JSON.parse(line.toString("utf8")) as Row;
       if (e.type === "system" && e.subtype === "compact_boundary") out.push(boundaryOf(e));
       else out.push(...rowMessages(e, messageChars));
     } catch {}
@@ -371,6 +399,7 @@ export class SessionSearch {
 
   private async refresh(file: string): Promise<Entry | undefined> {
     const fh = await fs.promises.open(file, "r");
+    const buf = spare.pop() ?? Buffer.allocUnsafe(CHUNK_BYTES);
     try {
       const st = await fh.stat();
       const headBuf = Buffer.alloc(Math.min(HEAD_BYTES, st.size));
@@ -382,7 +411,6 @@ export class SessionSearch {
       const messages: Parsed[] = [];
       let consumed = start;
       let carry: Buffer[] = [];
-      const buf = Buffer.alloc(CHUNK_BYTES);
       for (let pos = start; pos < st.size; ) {
         const { bytesRead } = await fh.read(buf, 0, Math.min(CHUNK_BYTES, st.size - pos), pos);
         if (!bytesRead) break;
@@ -393,10 +421,10 @@ export class SessionSearch {
           carry.push(Buffer.from(chunk));
           continue;
         }
-        const lines = Buffer.concat([...carry, chunk.subarray(0, nl)]);
+        const lines = carry.length ? Buffer.concat([...carry, chunk.subarray(0, nl)]) : chunk.subarray(0, nl);
         consumed += lines.length + 1;
-        carry = [Buffer.from(chunk.subarray(nl + 1))];
-        parseLines(lines.toString("utf8"), this.limits.messageChars, messages);
+        carry = nl + 1 < bytesRead ? [Buffer.from(chunk.subarray(nl + 1))] : [];
+        parseRows(lines, this.limits.messageChars, messages);
       }
       const entry = append ? this.extend(prev, messages) : this.build(messages);
       Object.assign(entry, { size: st.size, mtimeMs: st.mtimeMs, offset: consumed, head });
@@ -404,6 +432,7 @@ export class SessionSearch {
       this.trim(file);
       return entry;
     } finally {
+      if (spare.length < SPARE_MAX) spare.push(buf);
       await fh.close();
     }
   }

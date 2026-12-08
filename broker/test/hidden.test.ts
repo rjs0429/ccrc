@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
 import Fastify from "fastify";
+import { tempDir } from "./helpers.ts";
 
 // The manager reads ~/.claude and keeps its marks in the state folder of a home of the test's own.
 const home = fs.mkdtempSync(path.join(os.tmpdir(), "ccrc-home-"));
@@ -40,7 +41,7 @@ const saved = (name: string) => {
   return fs.existsSync(file) ? (JSON.parse(fs.readFileSync(file, "utf8")) as Record<string, number>) : {};
 };
 
-after(() => fs.rmSync(home, { recursive: true, force: true }));
+after(() => fs.rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }));
 
 class FakeSocket extends EventEmitter {
   readonly OPEN = 1;
@@ -91,6 +92,7 @@ function setup(t: { after: (fn: () => unknown) => void }) {
   const logged: [string, Record<string, unknown>][] = [];
   const audit = { log: (event: string, detail: Record<string, unknown>) => logged.push([event, detail]) } as unknown as Audit;
   const manager = new SessionManager(config, audit);
+  manager.windowProbe = async () => undefined;
   const leases = Object.assign(new EventEmitter(), { validate: () => true }) as unknown as Leases;
   const hub = new Hub(manager, leases, audit, new Uploads(fs.mkdtempSync(path.join(home, "up-"))));
   const ws = new FakeSocket();
@@ -259,7 +261,7 @@ test("a wrapper whose session's folder is muted hears that Claude's notification
   const sid = nextId();
   transcript(sid, tree);
   await manager.list();
-  const server = new LinkServer(path.join(fs.mkdtempSync(path.join(os.tmpdir(), "ccrc-link-")), "link.sock"));
+  const server = new LinkServer(path.join(tempDir("ccrc-link-"), "link.sock"));
   t.after(() => server.close());
   server.on("link", (link) => manager.attachLink(link));
   await server.listen();
@@ -289,11 +291,12 @@ test("a wrapper that says hello before the broker has listed any session still h
   await first.ask({ cwd: app }, "mute", { muted: true });
   // A broker just started, as wrappers come back to it: nothing has listed sessions yet.
   const manager = new SessionManager(config);
+  manager.windowProbe = async () => undefined;
   t.after(async () => {
     await manager.setFolderMuted(app, false);
     await manager.closeAll();
   });
-  const server = new LinkServer(path.join(fs.mkdtempSync(path.join(os.tmpdir(), "ccrc-link-")), "link.sock"));
+  const server = new LinkServer(path.join(tempDir("ccrc-link-"), "link.sock"));
   t.after(() => server.close());
   server.on("link", (link) => manager.attachLink(link));
   await server.listen();

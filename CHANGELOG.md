@@ -8,6 +8,14 @@ your version and the new one, and the lines under "Breaking" separately.
 
 ## [Unreleased]
 
+### Changed
+
+- The broker takes connections about a second sooner after the laptop starts or ccrc updates.
+- Getting search ready after the broker starts takes less CPU.
+- Keeping the home screen open on the phone no longer makes the laptop re-read unchanged conversation files; the list
+  still updates as quickly as before.
+- An idle broker uses less of the laptop.
+
 ## [0.9.1] - 2026-12-08
 
 ### Changed
