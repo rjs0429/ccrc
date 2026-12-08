@@ -116,6 +116,25 @@ test("a branch ahead of its base shows what it committed and what is not committ
   assert.deepEqual(byPath(g).get("src/c.ts")?.hunks?.[0].lines, ["-export const c = 1;", "+export const c = 10;"]);
 });
 
+test("the changes leave the index as it is and a file whose stat alone changed out", async () => {
+  const dir = repo();
+  sh(dir, "checkout", "-q", "-b", "feature");
+  write(`${dir}/src/c.ts`, "export const c = 10;\n");
+  sh(dir, "commit", "-q", "-am", "feature work");
+  write(`${dir}/twin.txt`, "two\n");
+  const later = new Date(Date.now() + 5_000);
+  fs.utimesSync(`${dir}/a.txt`, later, later);
+  fs.utimesSync(`${dir}/src/c.ts`, later, later);
+  const index = fs.readFileSync(`${dir}/.git/index`);
+  const g = await brokerChanges(dir, [dir]);
+  assert.deepEqual(
+    g.files.map((x) => x.path),
+    ["twin.txt", "src/c.ts"],
+    "only touched, a committed file stays with what the branch committed",
+  );
+  assert.ok(fs.readFileSync(`${dir}/.git/index`).equals(index), "the index is not written");
+});
+
 test("a folder with many changed files lists the first ones, and one with very many gives its counts only", async () => {
   const dir = repo();
   for (let i = 0; i < 60; i++) write(`${dir}/many/f${String(i).padStart(2, "0")}.txt`, `${i}\n`);

@@ -23,8 +23,9 @@ const BUSY = ["MERGE_HEAD", "REBASE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "r
 const STATUS: Record<string, GitFileChange["status"]> = { A: "added", D: "removed", R: "renamed", C: "copied" };
 const STATUSES = new Set<unknown>(["added", "modified", "removed", "renamed", "copied"]);
 // Paths go to git as they are: a name with glob characters names that file alone. A submodule counts and shows by its
-// commit alone: git run inside it would take that repository's own config.
-export const DIFF = ["--literal-pathspecs", "-c", "diff.relative=false", "-c", "core.quotePath=false", "diff", "--no-ext-diff", "--no-textconv", "--submodule=short", "--ignore-submodules=dirty", "--no-color", "-M"];
+// commit alone: git run inside it would take that repository's own config. A diff never rewrites the index, which the
+// user's or Claude's own git may hold at that moment.
+export const DIFF = ["--literal-pathspecs", "-c", "diff.relative=false", "-c", "core.quotePath=false", "-c", "diff.autoRefreshIndex=false", "diff", "--no-ext-diff", "--no-textconv", "--submodule=short", "--ignore-submodules=dirty", "--no-color", "-M"];
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -160,24 +161,27 @@ export async function tracked(root: string, revs: string[], diff = DIFF): Promis
   const rows: Row[] = [];
   const r = raw.out.split("\0");
   for (let i = 0; i < r.length; i++) {
-    const m = /^:\d+ \d+ [0-9a-f]+ [0-9a-f]+ ([A-Z])\d*$/.exec(r[i]);
+    const m = /^:\d+ \d+ [0-9a-f]+ ([0-9a-f]+) ([A-Z])\d*$/.exec(r[i]);
     if (!m) continue;
-    const two = m[1] === "R" || m[1] === "C";
+    const two = m[2] === "R" || m[2] === "C";
     const from = r[++i];
     const to = two ? r[++i] : from;
     if (!from || !to) continue;
+    // With the index not refreshed, a file whose stat alone changed is listed as modified in the work tree but has no
+    // numstat line, as its content is the same.
+    if (m[2] === "M" && /^0+$/.test(m[1]) && !counts.has(to)) continue;
     const c = counts.get(to) ?? { added: 0, removed: 0, binary: false };
     rows.push({
       file: {
         path: two ? `${from} => ${to}` : to,
-        status: STATUS[m[1]] ?? "modified",
+        status: STATUS[m[2]] ?? "modified",
         added: c.added,
         removed: c.removed,
         ...(c.binary ? { binary: true } : {}),
         ...(two ? { previousPath: from, newPath: to } : {}),
       },
       paths: two ? [from, to] : [to],
-      parts: m[1] === "T" ? 2 : 1,
+      parts: m[2] === "T" ? 2 : 1,
     });
   }
   return rows;
@@ -219,8 +223,8 @@ export async function brokerChanges(cwd: string, roots: string[], since?: number
   let open = rows;
   let committed: Row[] = [];
   if (base.base) {
-    const now = await git(root, [...diff, "--name-only", "-z", "HEAD", "--"], GIT_MS);
-    const changed = new Set(now.out.split("\0").filter(Boolean));
+    const now = await tracked(root, ["HEAD"], diff);
+    const changed = new Set((now ?? []).flatMap((r) => r.paths));
     open = rows.filter((r) => r.paths.some((p) => changed.has(p)));
     committed = rows.filter((r) => !open.includes(r));
   }

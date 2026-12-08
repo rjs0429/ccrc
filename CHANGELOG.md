@@ -51,6 +51,11 @@ your version and the new one, and the lines under "Breaking" separately.
   wide screen; a link to a folder lists it there. Links in a sheet, and in a temporary session, open in the full-screen
   viewer as before.
 
+### Fixed
+
+- The changes sheet no longer writes the repository's index, where a `git add` or `git commit` run at the same moment
+  could fail on `index.lock`.
+
 ### Security
 
 - A tailnet machine named `local` is no longer let in, also when `allowedDevices` names it: `local` is ccrc's name for
