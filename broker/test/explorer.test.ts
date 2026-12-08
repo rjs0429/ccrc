@@ -302,6 +302,26 @@ test("a pipe is listed but never waited on: the viewer, its raw bytes, a page's 
   }
 });
 
+test("a search leaves out a hit whose real file is secret or outside, also behind a folder link git still lists", async () => {
+  const outside = tree({ config: "needle outside\n" });
+  const repo = tree({ "x/config": "needle\n", "y/config": "needle\n", "z/config": "needle\n" });
+  const g = (...args: string[]) => execFileSync("git", ["-c", "user.email=a@example.com", "-c", "user.name=a", "-c", "commit.gpgSign=false", "-C", repo, ...args], { stdio: "ignore" });
+  g("init", "-q");
+  g("add", ".");
+  g("commit", "-qm", "init");
+  tree({ ".ssh/config": "Host needle\n" }, repo);
+  for (const [name, to] of [["x", outside], ["y", path.join(repo, ".ssh")]]) {
+    fs.rmSync(path.join(repo, name), { recursive: true });
+    fs.symlinkSync(to, path.join(repo, name));
+  }
+  fs.symlinkSync(path.join(repo, ".ssh"), path.join(repo, "keys"));
+  const s = await server({ start: repo });
+  const rel = (f: FileSearch) => f.hits.map((h) => path.relative(repo, h.path)).sort();
+  assert.deepEqual(rel((await s.search(repo, "config", "name")).json() as FileSearch), ["z/config"]);
+  assert.deepEqual(rel((await s.search(repo, "keys", "name")).json() as FileSearch), []);
+  assert.deepEqual(rel((await s.search(repo, "needle", "text")).json() as FileSearch), ["z/config"]);
+});
+
 test("a name search ranks the folder's files, compares names in one Unicode form and leaves out secrets", async () => {
   const nfd = "한글메모.md".normalize("NFD");
   const start = tree({ [nfd]: "", "src/app.ts": "", "src/app.test.ts": "", ".env": "K=1", "notes/.env.local": "K=2" });

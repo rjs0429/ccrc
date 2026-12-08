@@ -181,8 +181,8 @@ interface Raw {
 }
 
 // Files under a folder by name or by a line's text, case aside (FileSearch): within git, the files it lists that
-// .gitignore does not leave out; elsewhere a bounded walk (indexedFiles) that follows no links. Secret files never
-// show, nor a link that leads outside what opens here.
+// .gitignore does not leave out; elsewhere a bounded walk (indexedFiles) that follows no links. A hit shows only when
+// neither its path nor the real file it leads to is secret and that file lies in what opens here.
 export async function searchFolder(abs: string, a: Access, q: string, mode: "name" | "text"): Promise<FileSearch> {
   const real = await openFolder(abs, a);
   if (!(await fs.promises.stat(real)).isDirectory()) throw new ReadError("invalid");
@@ -195,12 +195,8 @@ export async function searchFolder(abs: string, a: Access, q: string, mode: "nam
     const h = found.hits[i];
     const p = path.join(real, h.rel);
     if (secret(p, false) || secret(path.join(abs, h.rel), false) || h.rel.split("/").includes(".git")) continue;
-    const st = await fs.promises.lstat(p).catch(() => undefined);
-    if (!st) continue;
-    if (st.isSymbolicLink()) {
-      const target = await fs.promises.realpath(p).catch(() => undefined);
-      if (!target || secret(target, false) || !opens(scope, target, false)) continue;
-    }
+    const target = await fs.promises.realpath(p).catch(() => undefined);
+    if (!target || secret(target, true) || !opens(scope, target, false)) continue;
     hits.push({ path: path.join(abs, h.rel), ...(h.line !== undefined ? { line: h.line } : {}), ...(h.text !== undefined ? { text: h.text } : {}) });
   }
   return { hits, ...(found.more || i < found.hits.length ? { more: true as const } : {}), ...(found.slow ? { slow: true as const } : {}) };
