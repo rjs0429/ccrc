@@ -16,6 +16,7 @@ your version and the new one, and the lines under "Breaking" separately.
   text are skipped before they are decoded.
 - Refreshing the session list on the phone costs the laptop less: only conversation files that changed are read again,
   and all of them only every ten minutes or when a session is added or removed.
+- An idle broker no longer reads, every few seconds, the files Claude Code left behind for processes that have ended.
 
 ## [0.9.1] - 2026-12-08
 
