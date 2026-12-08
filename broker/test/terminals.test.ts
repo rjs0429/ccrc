@@ -46,7 +46,7 @@ afterEach(async () => {
 
 // A broker of terminals as `ccrc serve` makes it, its host in this process, a phone and a tablet in its tailnet. The
 // window in use and whether a passkey confirmation is due are set by the test.
-async function setup(o: Partial<Pick<Config, "terminal" | "terminalDevices">> = {}) {
+async function setup(o: Partial<Pick<Config, "terminal" | "terminalDevices" | "allowedDevices">> = {}) {
   const dir = tempDir("ccrc-t-");
   const home = path.join(dir, "h");
   fs.mkdirSync(home);
@@ -65,12 +65,16 @@ async function setup(o: Partial<Pick<Config, "terminal" | "terminalDevices">> = 
   const client = new TermClient({ socket, stateFile, launch: "none" });
   const terminals = new TermService({ client, leases, passkeys, audit, window: () => window.current, config: () => config });
   const status = async () => ({
-    Peer: { a: { DNSName: "phone.example.ts.net.", TailscaleIPs: ["100.64.0.2"] }, b: { DNSName: "tablet.example.ts.net.", TailscaleIPs: ["100.64.0.3"] } },
+    Peer: {
+      a: { DNSName: "phone.example.ts.net.", TailscaleIPs: ["100.64.0.2"] },
+      b: { DNSName: "tablet.example.ts.net.", TailscaleIPs: ["100.64.0.3"] },
+      c: { DNSName: "local.example.ts.net.", TailscaleIPs: ["100.64.0.9"] },
+    },
   });
   const app = await buildServer({
     store,
     leases,
-    gate: new DeviceGate(["phone", "tablet"], true, status),
+    gate: new DeviceGate(config.allowedDevices, true, status),
     audit,
     manager: { list: async () => [] } as unknown as SessionManager,
     hub: { attach() {} } as unknown as Hub,
@@ -271,6 +275,33 @@ test("/ws/term: only for the window in use with a recent passkey; losing the win
     ],
   );
   assert.ok(!fs.readFileSync(t.auditFile, "utf8").includes("HELLO"), "no terminal content in the audit log");
+});
+
+test("a tailnet machine named local gets nothing, even with allowedDevices naming it and a phone's login", async () => {
+  const t = await setup({ allowedDevices: ["phone", "tablet", "local"], terminalDevices: ["phone"] });
+  await t.app.listen({ host: "127.0.0.1", port: 0 });
+  const port = (t.app.server.address() as { port: number }).port;
+  const named = { origin: ORIGIN, "x-forwarded-host": HOST, "x-forwarded-for": "100.64.0.9" };
+  const login = await t.app.inject({ method: "POST", url: "/api/login", headers: named, payload: { id: "owner", password: PASSWORD, takeover: true } });
+  assert.equal(login.statusCode, 403);
+  const ph = await t.login(PHONE);
+  const borrowed = { ...named, cookie: ph.cookie };
+  for (const [method, url] of [
+    ["GET", "/api/me"],
+    ["GET", "/api/terminals"],
+    ["POST", "/api/terminals/ready"],
+    ["POST", "/api/terminals"],
+  ] as const) {
+    const res = await t.app.inject({ method, url, headers: borrowed, ...(method === "POST" ? { payload: { w: W1, ...SIZE } } : {}) });
+    assert.equal(res.statusCode, 403, url);
+  }
+  assert.equal(await refusedWith(port, borrowed, W1), 403);
+  assert.deepEqual(
+    t.audits()
+      .filter((a) => String(a.event).startsWith("terminal_") || a.event === "device_denied")
+      .map((a) => [a.event, a.ip]),
+    Array.from({ length: 6 }, () => ["device_denied", "100.64.0.9"]),
+  );
 });
 
 test("turning terminals off closes every connection and hangs up every terminal", async () => {

@@ -213,8 +213,9 @@ export interface UpdateInfo {
 // Claude sends files to the phone from broker sessions only with this Claude Code or newer.
 export const SEND_FILES_CLI = "2.1.300";
 
-// The remote_ssh check's detail, which the phone shows in its own words.
+// The remote_ssh and devices checks' details, which the phone shows in its own words.
 export const REMOTE_SSH_DETAIL = 'Remote-SSH windows may get this wrapper path too: set "claudeCode.claudeProcessWrapper": "" in each remote\'s settings';
+export const LOCAL_NAMED_DETAIL = 'allowedDevices or terminalDevices names "local", which is this machine: no tailnet machine is let in by that name';
 // The temp_sessions check's details, a reason following the two that warn.
 export const TEMP_READY = "sandbox and folder try-out ready";
 export const TEMP_NO_SANDBOX = "temporary sessions cannot start";

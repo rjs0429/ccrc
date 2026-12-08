@@ -97,6 +97,9 @@ export const g2: Record<string, string> = {
   "원격 세션 CLI": "Remote session CLI",
   "Remote-SSH 창": "Remote-SSH windows",
   "임시 세션": "Temporary sessions",
+  "허용 기기": "Allowed devices",
+  "allowedDevices 나 terminalDevices 에 local 이 있습니다. ccrc 에서 local 은 노트북 자신이라, 그 이름의 tailnet 기기는 받지 않습니다":
+    "allowedDevices or terminalDevices names local. To ccrc, local is the laptop itself, so no tailnet device by that name is let in",
   터미널: "Terminals",
   "켜짐 · 이 기기용 PTY 없음": "On · no PTY binary for this machine",
   "켜짐 · {n}개 열림": "On · {n} open",

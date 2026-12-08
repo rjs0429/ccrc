@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import type { CliChoice } from "../src/claude-cli.ts";
-import { REMOTE_SSH_DETAIL } from "../src/admin-protocol.ts";
+import { LOCAL_NAMED_DETAIL, REMOTE_SSH_DETAIL } from "../src/admin-protocol.ts";
 import { Doctor, type DoctorOptions } from "../src/doctor.ts";
 import { tempDir } from "./helpers.ts";
 
@@ -176,6 +176,15 @@ test("warns without failing when the wrapper is on and Remote-SSH is installed, 
   fs.rmSync(path.join(extensionsDir, ".obsolete"));
   fs.writeFileSync(file, JSON.stringify({}));
   assert.equal(await remote(), undefined, "the wrapper is off");
+});
+
+test("warns without failing while allowedDevices or terminalDevices names local", async () => {
+  const named = { local: false };
+  const doctor = new Doctor({ stateDir: tempDir(), extensionsDir: tempDir(), wrapper: "/nonexistent", localNamed: () => named.local });
+  const devices = async () => (await doctor.run()).checks.find((c) => c.name === "devices");
+  assert.equal(await devices(), undefined);
+  named.local = true;
+  assert.deepEqual(await devices(), { name: "devices", ok: true, warn: true, detail: LOCAL_NAMED_DETAIL });
 });
 
 test("start checks after its delay and close stops it", async () => {

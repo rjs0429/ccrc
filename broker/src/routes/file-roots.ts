@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { ConfigError, changeConfigKey } from "../config.ts";
+import { LOCAL_DEVICE } from "../devices.ts";
 import { entryStanding, fileRootEntry, fileRootPath, newRootCheck, writtenRefusal, type FolderRefusal } from "../file-roots.ts";
 import { LOGGED_PATH_MAX } from "../sessions/file-read.ts";
 import { groupFolder } from "../worktree-names.ts";
@@ -67,7 +68,7 @@ export async function registerFileRoots(app: FastifyInstance, d: RouteDeps): Pro
       roots: view(entries),
       suggested: await suggested(folderOf(entries)),
       stepUpMinutes: d.passkeys?.stepUpMinutes,
-      local: req.device === "local",
+      local: req.device === LOCAL_DEVICE,
     };
   };
   const logged = (p: string) => p.slice(0, LOGGED_PATH_MAX);

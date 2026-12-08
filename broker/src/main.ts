@@ -20,7 +20,8 @@ import {
   writeConfig,
   type Config,
 } from "./config.ts";
-import { DeviceGate } from "./devices.ts";
+import { LOCAL_NAMED_DETAIL } from "./admin-protocol.ts";
+import { DeviceGate, namesLocal } from "./devices.ts";
 import { fileRootUnused } from "./file-roots.ts";
 import { Doctor } from "./doctor.ts";
 import { Hub } from "./hub.ts";
@@ -113,7 +114,11 @@ async function serve(): Promise<void> {
   manager.remoteReachable = () => hub.connected || push.reaches(leases.current()?.device);
   manager.remoteWatching = () => hub.connected;
   manager.holdLang = () => push.lang(leases.current()?.device) ?? envLang(process.env);
-  const doctor = new Doctor({ brokerCli: () => manager.cli.peek(), temp: () => manager.tempAvailable(true) });
+  const doctor = new Doctor({
+    brokerCli: () => manager.cli.peek(),
+    temp: () => manager.tempAvailable(true),
+    localNamed: () => namesLocal(config.allowedDevices) || namesLocal(config.terminalDevices),
+  });
   doctor.start();
   const updates = new UpdateCheck({
     config,
@@ -255,6 +260,7 @@ function status(): void {
   console.log(`listen:      http://${config.host}:${config.port}`);
   console.log(`wrappers:    ${linkSocketPath()}${fs.existsSync(linkSocketPath()) ? "" : " (not listening)"}`);
   console.log(`devices:     ${config.allowedDevices.join(", ") || "(none; local access only)"}`);
+  if (namesLocal(config.allowedDevices) || namesLocal(config.terminalDevices)) console.log(`warning:     ${LOCAL_NAMED_DETAIL}`);
   console.log(`update:      ${config.updateCheck !== false ? updateStatus(brokerVersion()) : "not looked for (updateCheck is false)"}`);
   console.log(`broker sessions: ${brokerSessionsText(brokerSessionsOf(config))}`);
   console.log(`login:       ${user ? `${user.id} (set ${user.changedAt})` : "not set; run: ccrc passwd"}`);
@@ -378,6 +384,9 @@ async function config(): Promise<void> {
       const next = { ...raw, [key]: onOff ? rest[0] === "on" : configValue(rest[0]) };
       // Checked as the broker will read it, so a value of the wrong type is never written.
       checkConfig(applyMigrations(next, file).config, file);
+      if ((key === "allowedDevices" || key === "terminalDevices") && Array.isArray(next[key]) && namesLocal(next[key] as string[])) {
+        throw new ConfigError(`${key} cannot name "local": ccrc calls this machine local and lets no tailnet machine in by that name`);
+      }
       writeConfig(next, file);
       console.log(`${key} = ${JSON.stringify(next[key])}`);
       if (key === "brokerSessions" && next[key] === "apiKey" && !readApiKey()) console.log("No API key is stored yet: run ccrc config set-api-key");

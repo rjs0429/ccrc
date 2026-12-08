@@ -754,6 +754,24 @@ test("devices leaves an allowedDevices list already set as it is, whoever's mach
   }
 });
 
+test("devices never offers or keeps a phone named local, the broker's name for this machine", async () => {
+  const m = machine(readyWorld());
+  m.world.peers = [mine("local"), mine("phone")];
+  fs.mkdirSync(m.at.configDir, { recursive: true });
+  fs.writeFileSync(m.at.configFile, JSON.stringify({ schemaVersion: 1, allowedDevices: ["local"] }));
+  const ctx = ctxOf(m, { only: ["devices"] });
+  assert.deepEqual(outcomes(await runSetup([...STEPS], ctx)), { devices: "done" }, ctx.lines.join("\n"));
+  assert.deepEqual(ctx.ask.offered, [["phone"]]);
+  assert.match(ctx.lines.join("\n"), /A phone named local is not offered: ccrc calls this machine local/);
+  assert.deepEqual(readJson(m.at.configFile).allowedDevices, ["phone"]);
+
+  const only = machine(readyWorld());
+  only.world.peers = [mine("local")];
+  const { ctx: yes, lines } = yesCtx(only, { only: ["devices"] }, false, [], { wait: noWait });
+  assert.deepEqual(outcomes(await runSetup([...STEPS], yes)), { devices: "left" }, lines.join("\n"));
+  assert.ok(!fs.existsSync(only.at.configFile));
+});
+
 test("--dry-run says which phone --yes would add, or that it would add none", async () => {
   const m = machine(readyWorld());
   m.world.peers = [mine("phone"), theirs("phone-b")];

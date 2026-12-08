@@ -581,9 +581,10 @@ elsewhere: it says so and leaves it.
 - **Device allowlist.** A request through `tailscale serve` is let in only when its tailnet address belongs to a
   device of your tailnet whose MagicDNS name is in `allowedDevices` (looked up with `tailscale status`; machines shared
   in from other tailnets never match). `ccrc setup` offers only the phones of the Tailscale user the machine belongs
-  to for it, and `--yes` adds one only when there is exactly one. Requests from the machine itself need `allowLocal`.
-  A program on the machine can pass its request off as coming through `tailscale serve`, so `allowLocal: false` does
-  not keep out other users of the machine; the login does.
+  to for it, and `--yes` adds one only when there is exactly one. Requests from the machine itself need `allowLocal`;
+  ccrc calls them `local`, and a tailnet machine named `local` is never let in. A program on the machine can pass its
+  request off as coming through `tailscale serve`, so `allowLocal: false` does not keep out other users of the
+  machine; the login does.
 - **Login.** An ID and password, stored as an Argon2id hash. After five failed logins, logins lock for 5 minutes,
   doubling up to an hour, also across restarts. The session cookie is HttpOnly, Secure and SameSite=Strict;
   POST requests and WebSockets have their Origin checked, and pages carry a Content Security Policy.

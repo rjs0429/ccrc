@@ -26,6 +26,12 @@ your version and the new one, and the lines under "Breaking" separately.
 - `ccrc update` keeps the version a running terminal host runs from, and its backups leave out `term-host.json`.
   `ccrc uninstall` ends the terminal host before it removes the install, and does not run in one of its terminals.
 
+### Security
+
+- A tailnet machine named `local` is no longer let in, also when `allowedDevices` names it: `local` is ccrc's name for
+  requests of this machine itself, which are never asked for a passkey. `ccrc config set` and `ccrc setup` no longer
+  write that name, and `ccrc status` and the status screen warn about a list that has it.
+
 ## [0.9.1] - 2026-12-08
 
 ### Changed

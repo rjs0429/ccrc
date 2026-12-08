@@ -4,6 +4,7 @@ import type { WebSocket } from "ws";
 import type { HealthInfo } from "../admin-protocol.ts";
 import type { Audit } from "../audit.ts";
 import type { Config } from "../config.ts";
+import { LOCAL_DEVICE } from "../devices.ts";
 import type { Leases } from "../lease.ts";
 import { DEFAULT_STEP_UP_MINUTES, type Passkeys } from "../passkeys.ts";
 import { HostUnavailable, type HostAnswer, type TermClient } from "./client.ts";
@@ -118,7 +119,7 @@ export class TermService {
   allowed(device: string): boolean {
     const c = this.d.config();
     const named = (list: string[]) => list.some((n) => n.toLowerCase() === device);
-    return device === "local" || (named(c.allowedDevices) && (!c.terminalDevices || named(c.terminalDevices)));
+    return device === LOCAL_DEVICE || (named(c.allowedDevices) && (!c.terminalDevices || named(c.terminalDevices)));
   }
 
   idleHours(): number {
@@ -126,7 +127,7 @@ export class TermService {
   }
 
   stepUpDue(device: string): boolean {
-    return this.d.passkeys ? this.d.passkeys.stepUpDue(this.d.leases.current(), device) : device !== "local";
+    return this.d.passkeys ? this.d.passkeys.stepUpDue(this.d.leases.current(), device) : device !== LOCAL_DEVICE;
   }
 
   // The first reason a request of `device` from page `window` may not use terminals, recorded when there is one.

@@ -15,6 +15,10 @@ ccrc 의 주요 변경을 여기에 적는다. 형식은 [Keep a Changelog](http
 
 - `ccrc update` 는 돌고 있는 터미널 호스트가 쓰는 버전을 남기고, 백업에는 `term-host.json` 을 넣지 않는다. `ccrc uninstall` 은 설치본을 지우기 전에 터미널 호스트를 끝내고, 그 터미널 안에서는 돌지 않는다.
 
+### 보안
+
+- 이름이 `local` 인 tailnet 기기는 `allowedDevices` 에 있어도 더는 받지 않는다. `local` 은 ccrc 가 이 컴퓨터 자신의 요청을 부르는 이름이고, 그 요청에는 패스키를 묻지 않는다. `ccrc config set` 과 `ccrc setup` 은 이 이름을 쓰지 않고, `ccrc status` 와 상태 화면은 이 이름이 든 목록을 경고한다.
+
 ## [0.9.1] - 2026-12-08
 
 ### 변경
