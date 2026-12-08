@@ -10,13 +10,11 @@ your version and the new one, and the lines under "Breaking" separately.
 
 ### Changed
 
-- The broker takes connections about a second sooner after the laptop starts or ccrc updates: the start-up check of
-  sessions it created reads each conversation file without decoding it unless the file needs a change.
-- Getting search ready after the broker starts takes less CPU: lines of a conversation file that cannot hold searchable
-  text are skipped before they are decoded.
-- Refreshing the session list on the phone costs the laptop less: only conversation files that changed are read again,
-  and all of them only every ten minutes or when a session is added or removed.
-- An idle broker no longer reads, every few seconds, the files Claude Code left behind for processes that have ended.
+- The broker takes connections about a second sooner after the laptop starts or ccrc updates.
+- Getting search ready after the broker starts takes less CPU.
+- Keeping the home screen open on the phone no longer makes the laptop re-read unchanged conversation files; the list
+  still updates as quickly as before.
+- An idle broker uses less of the laptop.
 
 ## [0.9.1] - 2026-12-08
 
