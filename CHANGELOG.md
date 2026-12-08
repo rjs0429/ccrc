@@ -8,6 +8,11 @@ your version and the new one, and the lines under "Breaking" separately.
 
 ## [Unreleased]
 
+### Changed
+
+- Getting search ready after the broker starts takes less CPU: lines of a conversation file that cannot hold searchable
+  text are skipped before they are decoded.
+
 ## [0.9.1] - 2026-12-08
 
 ### Changed
