@@ -27,6 +27,12 @@ import {
 
 const PING_MS = 30_000;
 const DENIED_LOG_MS = 60_000;
+const ATTACH_LOG_MS = 600_000;
+const SEEN_MAX = 256;
+// Output a connection may leave unsent before it is closed with TERM_CLOSE.behind. Replays queued for compression count
+// at their full size, so it sits above the replays of TERM_MAX terminals of the largest size with a colour pair in
+// every cell.
+const BUFFER_MAX = 128 * 1024 * 1024;
 export const TERM_ID = /^[0-9a-f]{12}$/;
 
 export interface TermWindow {
@@ -45,6 +51,7 @@ export interface TermServiceDeps {
   // How many terminals there are and how many of them run, each time that changes and when a window becomes the one in
   // use.
   counted?: (count: number, running: number) => void;
+  bufferMax?: number;
 }
 
 // Why a request may not use terminals: the setting is off, the device is not one terminalDevices lets in, the request
@@ -86,6 +93,15 @@ function send(ws: WebSocket, msg: TermServerMsg): void {
   if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(msg));
 }
 
+// Whether `key` was not noted within `ms`, noting it now if so.
+function once(seen: Map<string, number>, key: string, ms: number): boolean {
+  const now = Date.now();
+  if (now - (seen.get(key) ?? -Infinity) < ms) return false;
+  if (seen.size >= SEEN_MAX) for (const [k, at] of seen) if (now - at >= ms) seen.delete(k);
+  seen.set(key, now);
+  return true;
+}
+
 // The broker's terminals: who may use them and the windows' /ws/term connections, whose frames go to the host and whose
 // output comes back by the client name each connection gets. A window losing its place, its login or the setting only
 // loses the connection; the terminals stay with the host.
@@ -93,6 +109,7 @@ export class TermService {
   private d: TermServiceDeps;
   private sockets = new Map<WebSocket, Socket>();
   private denied = new Map<string, number>();
+  private attachLogged = new Map<string, number>();
   private counted = { count: 0, running: 0 };
   private pinger: NodeJS.Timeout;
 
@@ -142,11 +159,7 @@ export class TermService {
   }
 
   denied_(device: string, reason: TermRefusal, op: string): void {
-    const key = `${device} ${reason} ${op}`;
-    const now = Date.now();
-    if (now - (this.denied.get(key) ?? -Infinity) < DENIED_LOG_MS) return;
-    this.denied.set(key, now);
-    this.d.audit.log("terminal_denied", { device, reason, op });
+    if (once(this.denied, `${device} ${reason} ${op}`, DENIED_LOG_MS)) this.d.audit.log("terminal_denied", { device, reason, op });
   }
 
   async view(device: string): Promise<TermsView> {
@@ -280,7 +293,7 @@ export class TermService {
         if (a.error) return send(ws, { t: "error", id, error: a.error });
         if (!this.sockets.has(ws)) return c.send({ t: "detach", id, client: s.client });
         s.attached.add(id);
-        this.d.audit.log("terminal_attach", { device: s.device, id });
+        if (once(this.attachLogged, `${s.device} ${id}`, ATTACH_LOG_MS)) this.d.audit.log("terminal_attach", { device: s.device, id });
         return;
       }
       case "detach":
@@ -341,7 +354,12 @@ export class TermService {
           return send(ws, { t: "detached", id: e.id });
         }
         if (e.t === "replay") return send(ws, { t: "replay", id: e.id, data: e.data, cols: e.cols, rows: e.rows });
-        return send(ws, { t: "data", id: e.id, data: e.data });
+        send(ws, { t: "data", id: e.id, data: e.data });
+        if (ws.bufferedAmount > (this.d.bufferMax ?? BUFFER_MAX)) {
+          ws.close(TERM_CLOSE.behind, "behind");
+          this.closed(ws, s);
+        }
+        return;
       }
       case "exit":
         for (const ws of this.sockets.keys()) send(ws, { t: "exit", id: e.id, code: e.code, ...(e.signal ? { signal: e.signal } : {}) });

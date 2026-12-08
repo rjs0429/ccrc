@@ -149,7 +149,8 @@ export type TermServerMsg =
   | { t: "host_down" }
   | { t: "pong" };
 
-// Codes /ws/term closes with. 4000, 4001 and 4003 mean what they mean on /ws.
+// Codes /ws/term closes with. 4000, 4001 and 4003 mean what they mean on /ws; behind: the window let far too much
+// output pile up unread, and connects again.
 export const TERM_CLOSE = {
   windowTaken: 4000,
   login: 4001,
@@ -158,4 +159,5 @@ export const TERM_CLOSE = {
   stepUp: 4011,
   notWindow: 4012,
   device: 4013,
+  behind: 1013,
 } as const;
