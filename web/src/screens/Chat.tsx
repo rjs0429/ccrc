@@ -1414,11 +1414,11 @@ export function Chat({ sessionId }: { sessionId: string }) {
     if (!href.startsWith("#")) setFile({ href });
   }, []);
   const openFile = useCallback(
-    (href: string, base?: string) => {
+    (href: string, base?: string, from?: string) => {
       if (href.startsWith("#")) return;
       const target = base ? { href, base } : { href };
       const key = placeKey(toolPlace);
-      ask(key, { kind: "file", target });
+      ask(key, { kind: "file", target }, from);
       if (openTool("files")) return;
       ask(key, undefined);
       setFile(target);

@@ -132,7 +132,7 @@ interface Screen {
 }
 let screen: Screen | undefined;
 let replaying = false;
-let opener: ((href: string, base?: string) => void) | null = null;
+let opener: ((href: string, base?: string, from?: string) => void) | null = null;
 
 function openWeb(uri: string): void {
   if (isWebUrl(uri)) window.open(uri, "_blank", "noopener,noreferrer");
@@ -163,9 +163,11 @@ function makeScreen(): Screen {
         range: { start: { x: cols[l.start] + 1, y }, end: { x: cols[l.end - 1] + 1, y } },
         text: text.slice(l.start, l.end),
         activate: () => {
-          // The viewer that opens takes the keyboard (Escape closes it), not the terminal.
-          term.blur();
-          opener?.(fileHref(l.path, l.line), cwd);
+          // The keyboard leaves the terminal: beside the screen for its tab, where Escape stays the panel's.
+          const tab = term.element?.closest("[data-tool-panel]")?.querySelector<HTMLElement>('[data-tool-tab="terminal"]');
+          if (tab) tab.focus();
+          else term.blur();
+          opener?.(fileHref(l.path, l.line), cwd, "terminal");
         },
       }));
       done(links.length ? links : undefined);

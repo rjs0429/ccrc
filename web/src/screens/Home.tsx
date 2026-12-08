@@ -4,8 +4,10 @@ import type { Mark, SearchResponse, SearchResult, SearchSnippet } from "../../..
 import { ApiError, api } from "../api.ts";
 import { clearLines, useLines, type Line } from "../components/frame/changes.ts";
 import { ChangeLine, UndoPill, changedMark } from "../components/frame/Frame.tsx";
+import { FileLinks } from "../components/fileLinks.ts";
+import { ask, placeKey } from "../components/files/store.ts";
 import { ToolEntry, ToolFrame, paneRoom, useTools } from "../components/frame/ToolFrame.tsx";
-import type { ToolPlace } from "../components/frame/toolTabs.ts";
+import { openTool, type ToolPlace } from "../components/frame/toolTabs.ts";
 import { ScrollArea } from "../components/ScrollArea.tsx";
 import { ArchivedBadge, FolderActions, SessionActions, markAllRead, setArchived, setFolderHidden, setHidden } from "../components/SessionActions.tsx";
 import { Icon, Skeleton, SkeletonBlock, SkeletonCircle, SkeletonRows, Spinner, screenRows } from "../components/ui.tsx";
@@ -43,6 +45,13 @@ const SESSION_ROW = "flex w-full items-start gap-3 px-4 py-3";
 const FOLDER_ROW = "flex w-full items-center gap-3 px-4 py-3";
 const ROW_PX = 64;
 const HOME_TOOLS: ToolPlace = { kind: "home" };
+
+// A file a path in home's tools names (a terminal's) opens in home's files tab.
+function openHomeFile(href: string, base?: string, from?: string): void {
+  const key = placeKey(HOME_TOOLS);
+  ask(key, { kind: "file", target: base ? { href, base } : { href } }, from);
+  if (!openTool("files")) ask(key, undefined);
+}
 
 // The last search stays when the user opens a result and comes back.
 let lastSearch: { q: string; found?: SearchResponse } = { q: "" };
@@ -687,7 +696,9 @@ export function Home() {
       {inMenuFolder.length > 0 && (
         <FolderActions folder={folderMenu!} hidden={inMenuFolder.some((s) => s.folderHidden)} muted={inMenuFolder.some((s) => s.folderMuted)} onClose={() => setFolderMenu(null)} />
       )}
-      <ToolFrame tools={tools} />
+      <FileLinks.Provider value={openHomeFile}>
+        <ToolFrame tools={tools} />
+      </FileLinks.Provider>
     </div>
   );
 }

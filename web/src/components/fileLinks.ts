@@ -2,8 +2,9 @@ import { createContext } from "react";
 import { defaultUrlTransform } from "react-markdown";
 
 // Opens a link to a file of the session in the viewer, a relative one from `base` first when given (a terminal's
-// folder); where it is absent, links just navigate.
-export const FileLinks = createContext<((href: string, base?: string) => void) | null>(null);
+// folder); `from` names the tool tab the link is in, which a step back from the file shows again. Where it is absent,
+// links just navigate.
+export const FileLinks = createContext<((href: string, base?: string, from?: string) => void) | null>(null);
 
 // The session's folders, under which a path in a tool's input is taken for a file even without an extension.
 export const FileRoots = createContext<readonly string[]>([]);

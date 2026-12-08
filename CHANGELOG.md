@@ -24,8 +24,8 @@ your version and the new one, and the lines under "Breaking" separately.
   running, opens terminals over the screen on a phone and in the side panel on a computer. On a phone you type in an
   input line (Korean included) with a key bar above the keyboard (esc, tab, ctrl, alt, arrows and more); full-screen
   programs such as vim and less get the keys directly. The history view lets you select and copy the output, and the
-  ⋯ menu sets the text size and an always-dark terminal. Web addresses open in a new tab and, in a conversation, file
-  paths in the file viewer; text a program sends for the clipboard waits until you tap Copy.
+  ⋯ menu sets the text size and an always-dark terminal. Web addresses open in a new tab and file paths in the files
+  tab at their line; text a program sends for the clipboard waits until you tap Copy.
 - A session waiting for an answer in a ccrc terminal opens that terminal from its card.
 - The terminal list, the status screen and `ccrc update` say when the terminal program runs another version than ccrc,
   and the list and the status screen restart it (open terminals close).

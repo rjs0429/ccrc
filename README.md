@@ -393,9 +393,9 @@ computer. A new terminal starts in the home folder from home and in the conversa
 - On a computer the screen takes the keyboard itself, and the terminals are tabs.
 - The history view shows the output the laptop keeps as text to select and copy, and copies the last command's output.
   The ⋯ menu sets the text size and an always-dark terminal for that device.
-- Web addresses in the output open in a new tab. In a conversation, a file path opens in the file viewer, from the
-  terminal's folder. Text a program sends for the clipboard (OSC 52) waits in a band until you tap Copy; a program
-  asking to read the clipboard gets nothing.
+- Web addresses in the output open in a new tab. A file path opens in the files tab at its line, from the terminal's
+  folder; on a phone, back returns to the terminal. Text a program sends for the clipboard (OSC 52) waits in a band
+  until you tap Copy; a program asking to read the clipboard gets nothing.
 - A session waiting for an answer in a ccrc terminal has a button on its card that opens that terminal.
 
 The broker starts the terminal host (`ccrc term-host`) when a window first opens a terminal, in a systemd scope of its
