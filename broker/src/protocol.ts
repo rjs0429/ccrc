@@ -1094,6 +1094,8 @@ export type ServerMsg =
   // What /api/me tells of the login changed while the broker runs (`ccrc passwd`, leaseIdleMinutes, passkeyHours, the
   // first passkey or the last one gone): the window asks it again.
   | { t: "login_changed" }
+  // How many terminals the host holds, each time that changes.
+  | { t: "terminals_changed"; count: number }
   | { t: "error"; message: string; sessionId?: string; draftId?: string; sendId?: string }
   // The send with this id reached its session.
   | { t: "sent"; id: string }
@@ -1266,3 +1268,5 @@ export interface CallMap {
 CALL_OPS.push("temp_info", "temp_end", "temp_files", "temp_copy", "temp_changes", "temp_diff", "temp_apply", "temp_patch");
 // temp_sessions: new_session takes temp, and the calls above answer.
 PHONE_CAPS.push("temp_sessions");
+// terminal: /api/terminals and /ws/term answer (term/protocol.ts), and terminals_changed is sent.
+PHONE_CAPS.push("terminal");

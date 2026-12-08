@@ -411,6 +411,29 @@ const config: Step = {
   },
 };
 
+// A terminal is a shell with all the user's rights, so terminals are on only once chosen here or with `ccrc config set
+// terminal on`; no phone API turns them on.
+const terminal: Step = {
+  id: "terminal",
+  title: "Terminals: a shell on this machine from the phone",
+  human: true,
+  needs: ["config"],
+  async check(ctx) {
+    const on = configRaw(ctx)?.terminal;
+    if (on === undefined) return { ok: false, detail: "not chosen yet" };
+    return { ok: true, detail: on === true ? "on" : "off (turn on: ccrc config set terminal on)" };
+  },
+  plan() {
+    return ["ask whether windows may open terminals on this machine (default no)", "write terminal to config.json"];
+  },
+  async apply(ctx) {
+    const on = await ctx.ask.confirm("Let the phone open terminals on this machine? Each is a shell with all your rights; a remote device opens one only after a passkey confirms it", false);
+    changeConfig(ctx, (c) => {
+      c.terminal = on;
+    });
+  },
+};
+
 // fileRoots starts empty; setup only says how to fill it.
 export const FILE_ROOTS_HINT =
   "The phone's file viewer opens files in each session's own folders. To open another folder's files from every session (an outputs folder, say), list it in fileRoots: ccrc config set fileRoots '[\"~/work/outputs\"]', or add it in the phone's settings (Account and security), which asks a remote device for a recent passkey";
@@ -639,6 +662,6 @@ const doctor: Step = {
   },
 };
 
-export const STEPS: readonly Step[] = [sshKeygen, claude, tailscaleInstall, tailscaleLogin, tailscaleOperator, https, devices, account, config, service, serve, vscode, phone, sandbox, doctor];
+export const STEPS: readonly Step[] = [sshKeygen, claude, tailscaleInstall, tailscaleLogin, tailscaleOperator, https, devices, account, config, terminal, service, serve, vscode, phone, sandbox, doctor];
 export const STEP_IDS = STEPS.map((s) => s.id);
 export { phoneUrl, brokerPort };

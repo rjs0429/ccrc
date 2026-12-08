@@ -2,6 +2,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { inServiceRefusal } from "../service-cgroup.ts";
 import { removeTree } from "../sessions/temp-layers.ts";
+import { TermClient } from "../term/client.ts";
+import { hostAlive, liveTermHost } from "../term/state.ts";
 import type { Ctx } from "./engine.ts";
 import { SERVICE, dropInFile, unitFile, unitProgram } from "./service.ts";
 import { brokerPort } from "./steps.ts";
@@ -15,7 +17,8 @@ export interface UninstallOptions {
   noSystem: boolean;
 }
 
-export type UninstallCtx = Pick<Ctx, "at" | "run" | "ask" | "out" | "now" | "inService"> & { o: UninstallOptions };
+// inTerminal: this runs in a terminal of the terminal host, which uninstall ends.
+export type UninstallCtx = Pick<Ctx, "at" | "run" | "ask" | "out" | "now" | "inService"> & { o: UninstallOptions; inTerminal?: () => boolean };
 
 interface Action {
   title: string;
@@ -86,6 +89,10 @@ const OWN: Record<Kind, { names: string[]; patterns: RegExp[] }> = {
       "wrapper.log",
       "wrapper.log.1",
       "link.sock",
+      "term.sock",
+      "term-host.json",
+      "term-host.log",
+      "term-host.log.1",
     ],
     patterns: [/^[a-z-]+\.jsonl?\.\d+\.tmp$/],
   },
@@ -119,6 +126,10 @@ export async function runUninstall(ctx: UninstallCtx): Promise<boolean> {
   const { at, o } = ctx;
   if (!o.dryRun && ctx.inService()) {
     ctx.out(inServiceRefusal("uninstall"));
+    return false;
+  }
+  if (!o.dryRun && ctx.inTerminal?.()) {
+    ctx.out("ccrc uninstall ends the terminal host, and this runs in one of its terminals, so it would be stopped halfway. Run it in a terminal on the machine, or in VS Code's terminal.");
     return false;
   }
   const actions: Action[] = [];
@@ -194,6 +205,17 @@ export async function runUninstall(ctx: UninstallCtx): Promise<boolean> {
       });
     }
   }
+
+  const host = liveTermHost(path.join(at.stateDir, "term-host.json"));
+  if (host && inside(at.dataDir, host.codeRoot))
+    actions.push({
+      title: `end the terminal host (process ${host.pid}) and the terminals it holds`,
+      act: async () => {
+        await new TermClient({ socket: host.socket, launch: "none" }).quit("uninstall");
+        if (hostAlive(host.pid) && host.unit) await ctx.run.run("systemctl", ["--user", "stop", host.unit]);
+        if (hostAlive(host.pid)) throw Error(`process ${host.pid} still runs`);
+      },
+    });
 
   const bin = path.join(at.home, ".local", "bin", "ccrc");
   const target = linkTarget(bin);

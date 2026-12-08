@@ -1,6 +1,7 @@
 // Shapes of the Claude Code settings, audit log and health endpoints, shared by the broker and the web client.
 
 import type { BrokerSessionsInfo } from "./protocol.ts";
+import type { TermHostInfo } from "./term/protocol.ts";
 
 export type SettingField =
   | { key: string; kind: "choice"; values: string[] }
@@ -186,6 +187,9 @@ export interface HealthInfo {
   running: boolean;
   brokerSessions?: BrokerSessionsInfo;
   update?: UpdateInfo;
+  // The terminals: on is the `terminal` setting, pty whether this platform's node-pty binary is installed; the host
+  // while one runs, with how many terminals it holds.
+  terminal?: { on: boolean; pty: boolean; host?: TermHostInfo & { count?: number } };
 }
 
 // ccrc's own version and the newest release the broker found. kind: an install made by install.sh or `ccrc update`,

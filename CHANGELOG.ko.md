@@ -6,6 +6,15 @@ ccrc 의 주요 변경을 여기에 적는다. 형식은 [Keep a Changelog](http
 
 ## [Unreleased]
 
+### 추가
+
+- 브로커의 창에서 쓰는 이 컴퓨터의 터미널. 이 컴퓨터에서 켜기 전까지 꺼져 있다(`ccrc config set terminal on`, 또는 `ccrc setup` 의 새 질문. 휴대폰 API 로는 켜지지 않는다). 터미널마다 내 로그인 셸이 의사 터미널에서 돌고, 브로커가 자기 systemd scope 에서 띄우는 터미널 호스트(`ccrc term-host`)가 쥔다. 그래서 창이 닫히거나 로그인이 끝나거나 `ccrc.service` 가 다시 시작해도 터미널은 산다. 브로커 쪽은 `/api/terminals` 와 `/ws/term` 이다. `allowedDevices` 와 `terminalDevices` 의 기기에서 쓰고 있는 창만 쓰고, 원격 기기는 패스키로 확인한 지 `stepUpMinutes` 안에만 연결하거나 열거나 셸을 다시 시작한다. 한 번에 8개까지 돌고, 보는 창이 없는 터미널은 입력도 출력도 없이 `terminalIdleHours`(24) 가 지나면 끝나며, 호스트는 마지막 터미널 뒤 1분에 끝난다. 감사 로그에는 연 것, 붙은 것, 닫은 것, 거절한 것만 남고 내용은 남지 않는다. README 의 "터미널" 참고.
+- `ccrc config set` 은 참·거짓을 받는 키에 `on`·`off` 를 받는다.
+
+### 변경
+
+- `ccrc update` 는 돌고 있는 터미널 호스트가 쓰는 버전을 남기고, 백업에는 `term-host.json` 을 넣지 않는다. `ccrc uninstall` 은 설치본을 지우기 전에 터미널 호스트를 끝내고, 그 터미널 안에서는 돌지 않는다.
+
 ## [0.9.1] - 2026-12-08
 
 ### 변경

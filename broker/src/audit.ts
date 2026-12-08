@@ -53,7 +53,11 @@ export type AuditEvent =
   | "passkey_reset"
   | "file_root_added"
   | "file_root_removed"
-  | "file_root_refused";
+  | "file_root_refused"
+  | "terminal_open"
+  | "terminal_attach"
+  | "terminal_close"
+  | "terminal_denied";
 
 const ROTATE_BYTES = 5 * 1024 * 1024;
 

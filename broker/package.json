@@ -13,7 +13,10 @@
     "@fastify/cookie": "11.1.2",
     "@fastify/static": "10.1.5",
     "@fastify/websocket": "11.3.1",
+    "@lydell/node-pty": "1.2.0-beta.18",
     "@node-rs/argon2": "2.2.1",
+    "@xterm/addon-serialize": "0.14.0",
+    "@xterm/headless": "6.0.0",
     "fastify": "5.12.5",
     "jsonc-parser": "3.3.1"
   },

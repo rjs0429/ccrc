@@ -82,9 +82,34 @@ export const paths = {
   get settingsSeenFile(): string {
     return path.join(this.stateDir, "settings-seen.json");
   },
+  // The terminal host's pid, code folder and protocol while it runs, and its log (term/host.ts).
+  get termHostFile(): string {
+    return path.join(this.stateDir, "term-host.json");
+  },
+  get termHostLog(): string {
+    return path.join(this.stateDir, "term-host.log");
+  },
+  // What the names of the terminal host's systemd scopes (<name>-<suffix>.scope) start with; in a scope of its own the
+  // host and its terminals outlive a restart of ccrc.service.
+  get termUnit(): string {
+    return env().CCRC_TERM_UNIT || "ccrc-term";
+  },
   codeRoot,
   webDir: path.join(codeRoot, "web", "dist") + "/",
 };
+
+// A socket of ccrc's in the user's runtime folder when there is one, else in the state folder; never in a shared
+// folder such as /tmp.
+export function runtimeSocket(name: string): string {
+  const userRun = `/run/user/${process.getuid?.() ?? 0}`;
+  const runtime = paths.runtimeDir || (fs.existsSync(userRun) ? userRun : undefined);
+  return runtime ? path.join(runtime, "ccrc", name) : path.join(paths.stateDir, name);
+}
+
+// Where the broker reaches the terminal host.
+export function termSocketPath(): string {
+  return env().CCRC_TERM_SOCKET || runtimeSocket("term.sock");
+}
 
 // Where Claude Code keeps its sign-in, as a session given its own CLAUDE_CONFIG_DIR has to be told: value is what
 // CLAUDE_SECURESTORAGE_CONFIG_DIR is set to (empty: the default ~/.claude, which also keeps the macOS keychain item's

@@ -344,6 +344,32 @@ later give each such session an inbox socket for messages from your other sessio
 - While such a session waits for an answer there (a permission prompt, a question or another request), the list shows it
   as needing input, and its conversation ends with a card that says what it waits for and where to answer it.
 
+## Terminals
+
+With `terminal` on, a window can open terminals on this machine: each is your login shell (`$SHELL -l`), with all your
+rights, in a pseudo-terminal of the window's size. Terminals are off until you turn them on on the machine, and no
+phone API turns them on:
+
+```bash
+ccrc config set terminal on    # or answer yes in ccrc setup; off hangs up every terminal
+```
+
+`terminalDevices` narrows the devices that may use them (this machine always may). A remote device opens a terminal,
+starts its shell again or connects to the terminals only within `stepUpMinutes` of confirming its login with a passkey;
+closing or renaming one asks for nothing.
+
+The broker starts the terminal host (`ccrc term-host`) when a window first opens a terminal, in a systemd scope of its
+own (`systemd-run --user --scope`). Terminals therefore live on when the window closes or another takes its place, when
+the login ends, and when `ccrc.service` restarts, as it does in `ccrc update`: an update run in a terminal goes on to
+the end. A window that comes back gets the screen as it was and the 500 rows above it; 5,000 rows are kept to scroll
+back through. At most 8 run at once, a terminal no window shows ends after `terminalIdleHours` without input or output,
+and the host ends a minute after its last terminal closes. Where `systemd-run` fails, the host runs in the broker's own
+group and its terminals end with the broker (`term-host.log` says so).
+
+A terminal's shell gets neither ccrc's, Claude Code's, Anthropic's or VS Code's variables (`CCRC_*`, `CLAUDE*`,
+`ANTHROPIC_*`, `VSCODE_*`) nor those systemd sets for the service. It gets `XDG_RUNTIME_DIR` and
+`DBUS_SESSION_BUS_ADDRESS`, so `systemctl --user` works in it, and `CCRC_TERMINAL`, the terminal's id.
+
 ## Update and roll back
 
 The broker looks for new releases a minute after it starts and then daily (`git ls-remote`, no GitHub API), and shows
@@ -375,7 +401,8 @@ ccrc rollback              # back to the version before the last update
 6. Records the switch in `~/.local/share/ccrc/history.json`, moves the `current` link, restarts `ccrc.service`, and
    waits up to 30 seconds for `/api/ping` to report the new version.
 7. If it does not, it moves the link back, restores the backup, restarts the old version, and exits with code 3.
-8. Keeps the previous version (open VS Code tabs may still run its wrapper) and removes older ones.
+8. Keeps the previous version (open VS Code tabs may still run its wrapper) and the one a running terminal host runs
+   from, and removes older ones. Terminals stay on the version their host started with until the host ends.
 9. Tells you what else to do: reload VS Code windows when the wrapper's protocol changed or the new wrapper has new
    features (it names them), and fully close and reopen the phone's home screen app. The version you update from gives
    this advice: from 0.7 it tells of a protocol change only, so see "Upgrading from 0.7" in the
@@ -383,7 +410,9 @@ ccrc rollback              # back to the version before the last update
 
 `ccrc update`, `ccrc rollback`, setup's `service` step and `ccrc uninstall` refuse to run inside a broker session
 (asking Claude to run them from the phone, for example): those sessions run inside `ccrc.service`, so restarting it
-would stop the command halfway, before it could confirm the new version or go back.
+would stop the command halfway, before it could confirm the new version or go back. In one of ccrc's
+[terminals](#terminals) they run to the end, as the terminal host runs outside the service; only `ccrc uninstall`,
+which ends the host, refuses to run there.
 
 Exit codes: 0 done or nothing to do, 1 stopped before anything was switched, 3 the update failed and the old
 version is back, 4 the old version could not be confirmed after going back (check `systemctl --user status
@@ -410,7 +439,8 @@ ccrc uninstall [--purge] [--yes] [--dry-run]
 ```
 
 In this order: removes `claudeCode.claudeProcessWrapper` from VS Code's settings (after a backup; VS Code could not
-start Claude Code if the wrapper went first), stops and removes `ccrc.service`, turns off its `tailscale serve`, removes
+start Claude Code if the wrapper went first), stops and removes `ccrc.service`, turns off its `tailscale serve`, ends
+the terminal host with the terminals it holds, removes
 the folders of temporary sessions (`$XDG_RUNTIME_DIR/ccrc/temp`, `/tmp/ccrc-<uid>/temp`), and removes
 `~/.local/share/ccrc` with the installed versions and the `~/.local/bin/ccrc` link. `--purge` also removes
 settings (`~/.config/ccrc`) and state (`~/.local/state/ccrc`, with the backups); the copy of VS Code's settings is then
@@ -430,17 +460,18 @@ kept next to `settings.json` instead. Tailscale, Node.js on the system and Claud
 | `ccrc serve` | Run the broker (what the service runs) |
 | `ccrc setup [options]` | Check each part of the setup and do what is missing (`ccrc setup --help`) |
 | `ccrc passwd` | Set the login ID and password |
-| `ccrc status` | Version, config file, listen address, wrapper socket, allowed devices, newest release, broker sessions, login, current remote use and passkeys |
+| `ccrc status` | Version, config file, listen address, wrapper socket, allowed devices, newest release, broker sessions, login, current remote use, passkeys, file roots and terminals |
 | `ccrc logout` | End the current remote login |
 | `ccrc passkey [list \| remove <id> \| reset [--yes]]` | List the phones' passkeys, remove one by the start of its id, or remove them all (when a phone's passkey is lost): remote logins are then confirmed by the password alone until a phone registers one again |
 | `ccrc version`, `ccrc --version` | The version: the installed release, `git describe` in a checkout, else package.json's |
 | `ccrc config path` | Where config.json is |
 | `ccrc config get [key]` | The config, or one key of it |
-| `ccrc config set <key> <value>` | Change a key; a value that is not JSON is taken as a string. Unknown keys are refused |
+| `ccrc config set <key> <value>` | Change a key; a value that is not JSON is taken as a string, and `on` and `off` as `true` and `false` for a key that takes them. Unknown keys are refused |
 | `ccrc config set-api-key` | Store the Anthropic API key for `brokerSessions: "apiKey"` (typed hidden, or from stdin) |
 | `ccrc migrate` | Bring config.json to this version's format (`serve` does this too) |
 | `ccrc update [...]`, `ccrc rollback [--yes]` | See [Update and roll back](#update-and-roll-back) |
 | `ccrc uninstall [...]` | See [Uninstall](#uninstall) |
+| `ccrc term-host` | The terminal host, which the broker starts when a window opens a terminal (see [Terminals](#terminals)); not run by hand |
 | `ccrc-wrapper` | The value of VS Code's `claudeCode.claudeProcessWrapper`; not run by hand |
 
 `GET /api/ping` answers `{ "ok": true, "version": "..." }` without a login, to this machine and to allowed devices.
@@ -472,7 +503,10 @@ column, and unknown keys are only warned about. A running broker takes in change
 | `continueAfterVscode` | `true` | A turn VS Code closed in the middle of goes on in the broker when VS Code does not open the session again within 20 seconds (see [VS Code](#vs-code)). The phone switches it too |
 | `passkeyHours` | `18` | Once a phone has registered a passkey, a remote login is confirmed with one when it starts and again after this many hours. Logins on the machine itself are never asked |
 | `fileRoots` | `[]` | Folders (and below) whose files the phone's file viewer opens from every session, besides each session's own folders and Claude Code's `additionalDirectories`: an outputs folder, say. Absolute paths or `~/...`, never `/`, the home folder or a folder holding it (refused in the file). An entry that is, lies in or holds Claude Code's folder or ccrc's config, state or data folder, or is a secret folder (`.ssh`, say), as written or as its real folder, is left out (`ccrc status` says why). Set on the machine (`ccrc config set fileRoots '["~/work/outputs"]'`) or in the phone's settings (Account and security), which add and remove them under the rules in [Security model](#security-model) |
-| `stepUpMinutes` | `15` | A remote device adds a `fileRoots` folder only within this many minutes of confirming its login with a passkey; past that it confirms again first. The machine itself is never asked |
+| `stepUpMinutes` | `15` | A remote device adds a `fileRoots` folder, opens a terminal, starts its shell again or connects to the terminals only within this many minutes of confirming its login with a passkey; past that it confirms again first. The machine itself is never asked |
+| `terminal` | `false` | Windows may open terminals on this machine (see [Terminals](#terminals)). Set on the machine only: no phone API changes it. Turning it off hangs up every terminal |
+| `terminalDevices` | (unset) | The devices of `allowedDevices` that may use terminals; unset, all of them. This machine always may |
+| `terminalIdleHours` | `24` | A terminal no window shows ends after this many hours without input or output |
 
 Other settings (notifications, Enter to send, Thinking shown expanded, the app's language, the phone's copy of
 conversations and how many it keeps, Claude Code's own settings) are changed in the phone's settings screen.
@@ -491,6 +525,9 @@ conversations and how many it keeps, Claude Code's own settings) are changed in 
 | `CCRC_SEND_FILES=0` | Do not turn on Claude Code's file sending (`CLAUDE_CODE_ATTACHMENTS_BY_PATH`) in ccrc's sessions |
 | `CCRC_LINK_SOCKET` | Socket where the wrapper and the broker meet (default `$XDG_RUNTIME_DIR/ccrc/link.sock`) |
 | `CCRC_WRAPPER_LOG` | Wrapper log file (default `<stateDir>/wrapper.log`) |
+| `CCRC_TERM_SOCKET` | Socket where the broker reaches the terminal host (default `$XDG_RUNTIME_DIR/ccrc/term.sock`) |
+| `CCRC_TERM_UNIT` | What the names of the terminal host's systemd scopes start with (default `ccrc-term`, as in `ccrc-term-<suffix>.scope`) |
+| `CCRC_TERMINAL` | Set by ccrc in a terminal's shell: the terminal's id |
 | `CCRC_LOG_LEVEL` | Broker request log level (default `info`; the service unit sets `warn`) |
 | `CCRC_REPO_URL`, `CCRC_NODE_DIST` | `install.sh` only: repository and Node.js download source |
 
@@ -520,7 +557,10 @@ while setup runs, setup writes it into the service unit too.
 | `~/.local/state/ccrc/uploads/` | Phone attachments, kept 24 hours; those sent to a temporary session are removed once sent |
 | `~/.local/state/ccrc/settings-history.jsonl`, `settings-seen.json` | Settings history: each change of the Claude Code settings the phone shows, of the ccrc settings it sets (file folders, the VS Code switches) and of passkeys, from which device or found made on the laptop, with the values before and after. No `env` values or other keys; passkeys by device name only. The newest 300 within 180 days are kept. `settings-seen.json` holds the values last seen, to tell the laptop's changes |
 | `~/.local/state/ccrc/*.json`, `turns/`, `cli/`, `doctor/` | Working state: archived, unread, muted and hidden sessions, hidden and muted folders, sessions brought back from VS Code's archive, recent remote activity, start settings, model and context window lists, the last compatibility check, cut-off turns |
+| `~/.local/state/ccrc/term-host.json` | The running terminal host: its process, the version folder it runs from, its protocol, socket and systemd scope; removed when it ends |
+| `~/.local/state/ccrc/term-host.log`, `term-host.log.1` | The terminal host's log (no terminal content); past 1 MB it moves to `term-host.log.1` when the next host starts |
 | `$XDG_RUNTIME_DIR/ccrc/link.sock` | Wrapper and broker socket |
+| `$XDG_RUNTIME_DIR/ccrc/term.sock` | Broker and terminal host socket |
 | `$XDG_RUNTIME_DIR/ccrc/temp/<id>/`, `/tmp/ccrc-<uid>/temp/<id>/` | A temporary session, in memory or on disk: `work/` it starts in, `claude/` its own Claude Code folder (its rules as instructions, transcript, file checkpoints, copies of instructions and memory), `tmp/` its `TMPDIR` (Claude Code's own temporary files and background task output too), `layers/` the changes of tried-out folders, `applied.json` the files it applied, `policy.json` its rules, the boot it belongs to and the model, mode and effort it goes on with (0700). Removed when the session is ended and erased, and by `ccrc uninstall`; what an earlier boot left is removed when the broker starts, which looks only in a base folder of yours alone (0700) and takes back only folders laid out as it lays them out |
 
 The config and state folders (`~/.config/ccrc`, `~/.local/state/ccrc`) are private to you (0700) and the files in them
@@ -569,7 +609,16 @@ elsewhere: it says so and leaves it.
 - **No remote bypass.** The phone cannot switch any session to `bypassPermissions`: the broker refuses it, and the
   wrapper refuses any request or answer that would. The wrapper accepts only an allowlist of control requests from
   the broker. Nor can the settings screen make it the default permission mode, by a change, an undo or the first
-  backup: those write back only the modes the screen offers.
+  backup: those write back only the modes the screen offers. A terminal is the one way past Claude Code's permissions,
+  and it is yours to open: with `terminal` on, a window that may use terminals runs any command as you (below).
+- **Terminals.** Off unless turned on on the machine (`terminal`, which no phone API writes). A window uses them only
+  while it is the window in use, its login holds, its device is in `allowedDevices` (and `terminalDevices` when set),
+  and, from a remote device, within `stepUpMinutes` of a passkey confirming its login when it connects, opens one or
+  starts its shell again. Losing the window, the login, the device or the setting closes the window's connection
+  only: a terminal lives on until it is closed, idle for `terminalIdleHours`, or the setting is turned off. The host's
+  socket is 0600 in a 0700 folder of yours, and only the host holds the terminals' pseudo-terminals: the broker, the
+  sessions it starts and the other terminals' shells get none of them. A Claude session can already run any command
+  you allow it, `ccrc config set terminal on` among them, so the setting stops the phone, not a session.
 - **Files.** The file viewer reads within a session's folders (the one it started in and Claude Code's
   `additionalDirectories`) and the folders in `fileRoots`, and answers "denied" for anything else, whether it exists
   or not. While a session runs, its Claude Code reads the files in the session's folders under its own read rules;
@@ -661,10 +710,11 @@ elsewhere: it says so and leaves it.
 - **Audit log.** Logins, failed logins, denied devices, messages sent, answers, mode and model changes, file reads,
   git changes read, side questions, conversation exports, new sessions, forks, hand-overs to VS Code and turns the
   broker ran on after VS Code closed, the phone's changes to `vscodeArchive` and `continueAfterVscode`, MCP sign-ins (by server, never the address they end on), passkeys registered, confirmed,
-  refused and removed, and `fileRoots` folders the phone added, removed or was refused (with the reason) are recorded
-  in `audit.jsonl`, without message contents.
-- **Local socket.** The wrapper socket is 0600 in a 0700 folder owned by you; both sides check this, and it never
-  falls back to a shared folder such as `/tmp`.
+  refused and removed, `fileRoots` folders the phone added, removed or was refused (with the reason), and terminals
+  opened, attached to, closed (by whom or why, how long they ran, bytes in and out) and refused are recorded in
+  `audit.jsonl`, without message contents or anything typed into or shown in a terminal.
+- **Local socket.** The wrapper socket and the terminal host's socket are 0600 in a 0700 folder owned by you; both
+  sides check this, and neither falls back to a shared folder such as `/tmp`.
 - **Secrets.** The API key is passed only to broker sessions' Claude Code as `ANTHROPIC_API_KEY`, and never written to
   logs, the audit log, the screen or API answers. Notifications carry the session title and the kind of request only,
   besides the ids of the sessions the app icon counts, unless "Show tool names" is on for the device: then also the tool
