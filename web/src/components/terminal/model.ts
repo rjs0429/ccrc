@@ -89,7 +89,8 @@ export class Acks {
 
 export interface LinkIO {
   send(msg: TermClientMsg): void;
-  // The screen starts over as cols×rows with a replay of the terminal; done once it is written.
+  // The screen starts over as cols×rows with a replay of the terminal, after what it was given before; done once it is
+  // written.
   replay(id: string, data: string, cols: number, rows: number, done: () => void): void;
   // Output of the terminal shown; done once it is written.
   write(id: string, data: string, done: () => void): void;

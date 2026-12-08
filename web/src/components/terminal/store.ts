@@ -290,11 +290,15 @@ const link = new TermLink({
   replay: (_id, data, cols, rows, done) => {
     const s = screen;
     if (!s) return done();
-    s.enter?.dispose();
-    s.enter = undefined;
     replaying = true;
-    s.term.reset();
-    s.term.resize(cols, rows);
+    // The screen starts over after the output still queued for it, a sequence that output left open cut by CAN:
+    // xterm's reset keeps both.
+    s.term.write("\x18", () => {
+      s.enter?.dispose();
+      s.enter = undefined;
+      s.term.reset();
+      s.term.resize(cols, rows);
+    });
     s.term.write(data, () => {
       replaying = false;
       fitNow();
