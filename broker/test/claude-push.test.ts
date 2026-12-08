@@ -4,6 +4,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
+import { tempDir } from "./helpers.ts";
 
 // The manager reads ~/.claude and starts the fake CLI through the Agent SDK, as it starts Claude Code.
 const home = fs.mkdtempSync(path.join(os.tmpdir(), "ccrc-home-"));
@@ -151,7 +152,7 @@ class FakeWrapper {
 
 test("wrappers that can are told whether Claude's notifications reach a device and whether the user watches their session, at hello and on each change; a message from VS Code reads its session", async () => {
   const { m } = manager();
-  const server = new LinkServer(path.join(fs.mkdtempSync(path.join(os.tmpdir(), "ccrc-link-")), "link.sock"));
+  const server = new LinkServer(path.join(tempDir("ccrc-link-"), "link.sock"));
   servers.push(server);
   server.on("link", (link) => m.attachLink(link));
   await server.listen();
