@@ -25,6 +25,9 @@ export interface ToolTab {
   available: (place: ToolPlace, app: AppState) => boolean;
   // A number by its name and on its header button, such as the terminals running; 0 shows none.
   count?: (place: ToolPlace, app: AppState) => number;
+  // Opened among the tabs only, with no header button (where the function says so). Where no tab available has a
+  // header button, the first one shows its button all the same.
+  tabOnly?: boolean | ((place: ToolPlace) => boolean);
   // The body, whose code loads the first time the tab shows.
   load: () => Promise<{ default: ComponentType<ToolBodyProps> }>;
 }

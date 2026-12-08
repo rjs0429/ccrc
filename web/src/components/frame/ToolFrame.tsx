@@ -71,12 +71,15 @@ function useWide(): boolean {
 const paneWidth = (w: number) => `min(${w}px, calc(100vw - ${SCREEN_MIN}px))`;
 const widthFor = (w: number) => Math.round(Math.max(PANEL_MIN, Math.min(w, window.innerWidth - SCREEN_MIN)));
 
-// The tabs available at place with their counts, as one string the app's store compares from one state to the next.
+// The tabs available at place with their counts and whether they have a header button, as one string the app's store
+// compares from one state to the next.
 function availableKey(tabs: readonly ToolTab[], place: ToolPlace, app: AppState): string {
-  const shown: [string, number][] = [];
+  const shown: [string, number, boolean][] = [];
   for (const tab of tabs) {
     try {
-      if (tab.available(place, app)) shown.push([tab.id, Math.max(0, Math.floor(tab.count?.(place, app) ?? 0)) || 0]);
+      if (!tab.available(place, app)) continue;
+      const only = typeof tab.tabOnly === "function" ? tab.tabOnly(place) : tab.tabOnly === true;
+      shown.push([tab.id, Math.max(0, Math.floor(tab.count?.(place, app) ?? 0)) || 0, !only]);
     } catch {}
   }
   return JSON.stringify(shown);
@@ -84,7 +87,8 @@ function availableKey(tabs: readonly ToolTab[], place: ToolPlace, app: AppState)
 
 export interface Tools {
   place: ToolPlace;
-  tabs: { tab: ToolTab; count: number }[];
+  // button: the tab's button shows in the screen's header.
+  tabs: { tab: ToolTab; count: number; button: boolean }[];
   // Beside the screen, in a wide window; else over it.
   wide: boolean;
   // The tab on show, null while the tools are closed.
@@ -107,14 +111,14 @@ export interface Tools {
 export function useTools(place: ToolPlace): Tools {
   const registered = useToolTabs();
   const key = useApp((s) => availableKey(registered, place, s));
-  const tabs = useMemo(
-    () =>
-      (JSON.parse(key) as [string, number][]).flatMap(([id, count]) => {
-        const tab = registered.find((x) => x.id === id);
-        return tab ? [{ tab, count }] : [];
-      }),
-    [registered, key],
-  );
+  const tabs = useMemo(() => {
+    const list = (JSON.parse(key) as [string, number, boolean][]).flatMap(([id, count, button]) => {
+      const tab = registered.find((x) => x.id === id);
+      return tab ? [{ tab, count, button }] : [];
+    });
+    if (list[0] && !list.some((x) => x.button)) list[0] = { ...list[0], button: true };
+    return list;
+  }, [registered, key]);
   const wide = useWide();
   const mem = usePanel();
   const [layer, setLayer, renameLayer] = useLayerState<string>("tools");
@@ -171,10 +175,11 @@ export const paneRoom = (tools: Tools) => (tools.wide && tools.shown !== null ? 
 
 // The header's buttons of the tools available on the screen, nothing when none is. button: each button's own classes.
 export function ToolEntry({ tools, className = "", button }: { tools: Tools; className?: string; button: string }) {
-  if (!tools.tabs.length) return null;
+  const entries = tools.tabs.filter((x) => x.button);
+  if (!entries.length) return null;
   return (
     <span className={`flex shrink-0 items-center gap-1 ${className}`} data-tool-entries>
-      {tools.tabs.map(({ tab, count }) => {
+      {entries.map(({ tab, count }) => {
         const on = tools.wide && tools.shown === tab.id;
         return (
           <button
