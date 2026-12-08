@@ -6,8 +6,10 @@ import { allowAlwaysLabel, creditsText, dialogLabel, modelLabel, outsideWaitText
 import { useApp } from "../state.ts";
 import { innerHost, shownName } from "../temp.ts";
 import { Switch } from "../screens/settings/common.tsx";
+import { openTool, useToolTabs } from "./frame/toolTabs.ts";
 import { LineMarks, Markdown } from "./Markdown.tsx";
 import { lineSpan, planComments, planFeedback, planQuote, type PlanComment } from "./planComments.ts";
+import { pickTerminal } from "./terminal/pick.ts";
 import { ToolInput } from "./ToolInput.tsx";
 import { Button, Icon } from "./ui.tsx";
 
@@ -631,11 +633,26 @@ function ElicitationCard({ info, reply }: { info: ElicitInfo; reply: Reply }) {
 }
 
 // A session open in another program waits for an answer there; the phone only says so.
-export function OutsideWaitCard({ wait, host }: { wait: OutsideWait; host?: string }) {
+// terminal: the ccrc terminal the session runs in, which a button opens where this device has the terminal tab.
+export function OutsideWaitCard({ wait, host, terminal }: { wait: OutsideWait; host?: string; terminal?: string }) {
   const text = outsideWaitText(wait, host);
+  const terminals = useApp((s) => Boolean(s.terminals?.on && s.terminals.allowed));
+  const tab = useToolTabs().some((x) => x.id === "terminal");
   return (
     <Card title={text.title} sub={text.where} data-outside-wait={wait}>
       <div className="rounded-xl bg-surface-2 px-3 py-2.5 text-sm text-muted">{text.answer}</div>
+      {terminal && terminals && tab && (
+        <Button
+          kind="primary"
+          className="mt-2 w-full"
+          onClick={() => {
+            pickTerminal(terminal);
+            openTool("terminal");
+          }}
+        >
+          {t("그 터미널 열기")}
+        </Button>
+      )}
     </Card>
   );
 }

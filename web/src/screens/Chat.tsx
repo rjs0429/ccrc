@@ -1407,8 +1407,8 @@ export function Chat({ sessionId }: { sessionId: string }) {
     setFlash(requestId);
   };
 
-  const openFile = useCallback((href: string) => {
-    if (!href.startsWith("#")) setFile({ href });
+  const openFile = useCallback((href: string, base?: string) => {
+    if (!href.startsWith("#")) setFile(base ? { href, base } : { href });
   }, []);
   const openMessage = useCallback((m: UserMessage) => setMessage(m), []);
   const openReply = useCallback((m: Reply) => setReply(m), []);
@@ -1852,7 +1852,7 @@ export function Chat({ sessionId }: { sessionId: string }) {
                     />
                   </div>
                 ))}
-                {chat?.loaded && outside && <OutsideWaitCard wait={outside} host={st?.host ?? summary?.host} />}
+                {chat?.loaded && outside && <OutsideWaitCard wait={outside} host={st?.host ?? summary?.host} terminal={st ? st.terminal : summary?.terminal} />}
                 {chat?.loaded && archived && (
                   <div className="flex items-center gap-3 rounded-xl bg-surface-2 px-3 py-2.5 text-sm text-muted" data-archived-note>
                     <p className="min-w-0 flex-1 break-keep text-balance">
@@ -2181,7 +2181,9 @@ export function Chat({ sessionId }: { sessionId: string }) {
           }}
         />
       )}
-      <ToolFrame tools={tools} />
+      <FileLinks.Provider value={openFile}>
+        <ToolFrame tools={tools} />
+      </FileLinks.Provider>
     </div>
   );
 }

@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { LOCAL_NAMED_DETAIL, REMOTE_SSH_DETAIL, SEND_FILES_CLI, TEMP_NO_SANDBOX, TEMP_NO_TRYOUT, TEMP_READY, type DoctorCheck, type HealthInfo, type UpdateInfo } from "../../../../broker/src/admin-protocol.ts";
 import { request } from "../../api.ts";
 import { Failed } from "../../components/sheets/parts.tsx";
+import { StaleBand } from "../../components/terminal/Stale.tsx";
 import { Button, Icon, Skeleton, SkeletonBlock, SkeletonRows, Spinner } from "../../components/ui.tsx";
 import { k, t } from "../../i18n/index.ts";
 import { brokerSessionsLabel } from "../../labels.ts";
@@ -194,6 +195,7 @@ export function HealthSection({ round = 0 }: { round?: number }) {
           {info.terminal && <Row label={t("터미널")} value={terminalText(info.terminal)} />}
         </div>
       )}
+      {info?.terminal?.host?.stale && <StaleBand version={info.terminal.host.version} onDone={() => setTries((n) => n + 1)} className="bg-surface" />}
       {last && (
         <div className="rounded-xl bg-surface p-3.5">
           <div className="flex items-center gap-2 text-[15px]">

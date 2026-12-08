@@ -10,7 +10,8 @@
     "erasableSyntaxOnly": true,
     "verbatimModuleSyntax": true,
     "skipLibCheck": true,
-    "types": ["node"]
+    "types": ["node"],
+    "paths": { "@xterm/xterm": ["./src/term/xterm-as-headless.d.ts"] }
   },
   "include": ["src", "test"]
 }

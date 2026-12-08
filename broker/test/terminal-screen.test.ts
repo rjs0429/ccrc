@@ -1,0 +1,260 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type { TermClientMsg, TermOverview } from "../src/term/protocol.ts";
+import { inFolder, termCount } from "../../web/src/components/terminal/count.ts";
+import { color256, escapeHtml, historyHtml, rowsText, type CellLike, type LineLike } from "../../web/src/components/terminal/html.ts";
+import { fileHref, fileLinksIn, osc52Text } from "../../web/src/components/terminal/links.ts";
+import { Acks, afterKey, asksSecret, backoff, keyData, pasteData, splitInput, tapMod, TermLink, withMods, type LinkIO } from "../../web/src/components/terminal/model.ts";
+
+test("input goes in frames of at most 65,536 UTF-16 units, a surrogate pair never cut, in order", () => {
+  const big = "a".repeat(65_535) + "😀" + "b".repeat(70_000);
+  const parts = splitInput(big);
+  assert.equal(parts.join(""), big);
+  assert.ok(parts.every((p) => p.length <= 65_536));
+  assert.equal(parts[0].length, 65_535, "the pair that would be cut goes to the next frame");
+  assert.ok(parts[1].startsWith("😀"));
+  const emoji = "😀".repeat(40_000);
+  for (const p of splitInput(emoji)) assert.ok(!/[\ud800-\udbff]$/.test(p) && !/^[\udc00-\udfff]/.test(p));
+  assert.deepEqual(splitInput("abcdef", 4), ["abcd", "ef"]);
+  assert.deepEqual(splitInput(""), []);
+});
+
+test("a paste becomes Enter-separated lines, between the bracketed paste marks when the program asked, marks inside dropped", () => {
+  assert.equal(pasteData("ls\nl\r\npwd", false), "ls\rl\rpwd");
+  assert.equal(pasteData("ls\npwd", true), "\x1b[200~ls\rpwd\x1b[201~");
+  assert.equal(pasteData("a\x1b[201~rm -rf ~\x1b[200~b", true), "\x1b[200~arm -rf ~b\x1b[201~");
+});
+
+test("ctrl and alt on the key bar: a tap holds one for the next key, two lock it, three let go", () => {
+  assert.deepEqual([tapMod("off"), tapMod("once"), tapMod("lock")], ["once", "lock", "off"]);
+  assert.deepEqual([afterKey("once"), afterKey("lock"), afterKey("off")], ["off", "lock", "off"]);
+  assert.equal(withMods("c", true, false), "\x03");
+  assert.equal(withMods("C", true, false), "\x03");
+  assert.equal(withMods("[", true, false), "\x1b");
+  assert.equal(withMods("@", true, false), "\x00");
+  assert.equal(withMods(" ", true, false), "\x00");
+  assert.equal(withMods("?", true, false), "\x7f");
+  assert.equal(withMods("_", true, false), "\x1f");
+  assert.equal(withMods("한", true, false), "한", "no control character for it");
+  assert.equal(withMods("b", false, true), "\x1bb");
+  assert.equal(withMods("x", true, true), "\x1b\x18");
+  assert.equal(withMods("ab", true, false), "\x01b", "only the first character");
+  assert.equal(withMods("q", false, false), "q");
+});
+
+test("the key bar's keys follow the cursor key mode and encode ctrl and alt as xterm does", () => {
+  assert.equal(keyData("up"), "\x1b[A");
+  assert.equal(keyData("left", { appCursor: true }), "\x1bOD");
+  assert.equal(keyData("right", { ctrl: true }), "\x1b[1;5C");
+  assert.equal(keyData("down", { alt: true, appCursor: true }), "\x1b[1;3B");
+  assert.equal(keyData("home"), "\x1b[H");
+  assert.equal(keyData("end", { appCursor: true }), "\x1bOF");
+  assert.equal(keyData("pgup"), "\x1b[5~");
+  assert.equal(keyData("pgdn", { ctrl: true }), "\x1b[6;5~");
+  assert.deepEqual([keyData("esc"), keyData("esc", { alt: true }), keyData("tab"), keyData("tab", { alt: true })], ["\x1b", "\x1b\x1b", "\t", "\x1b\t"]);
+});
+
+test("a line asking for a password, passphrase or PIN hides the input line; other lines do not", () => {
+  for (const asks of ["[sudo] password for user: ", "Password:", "Enter passphrase for key '/home/user/.ssh/id_ed25519': ", "Enter PIN: ", "비밀번호: ", "암호를 입력하세요:", "Password for 'https://example.com': "]) {
+    assert.ok(asksSecret(asks), asks);
+  }
+  for (const not of ["user@laptop:~$ ", "Spinning: ", "password set", "Passwords: done and more", "$ echo password", ""]) assert.ok(!asksSecret(not), not);
+});
+
+test("what is written is acknowledged every 5,000 characters", () => {
+  const a = new Acks();
+  assert.equal(a.wrote(4999), 0);
+  assert.equal(a.wrote(1), 5000);
+  assert.equal(a.wrote(12_000), 12_000);
+  assert.equal(a.wrote(10), 0);
+  a.reset();
+  assert.equal(a.wrote(4995), 0);
+});
+
+// A link whose writes finish at once, recording what it sends and writes.
+function fakeLink() {
+  const sent: TermClientMsg[] = [];
+  const screen: string[] = [];
+  const io: LinkIO = {
+    send: (m) => sent.push(m),
+    replay: (_id, data, _c, _r, done) => {
+      screen.push(`replay:${data.length}`);
+      done();
+    },
+    write: (_id, data, done) => {
+      screen.push(data);
+      done();
+    },
+  };
+  return { link: new TermLink(io), sent, screen };
+}
+
+test("terminals attach one at a time, the next only after the replay of the one before", () => {
+  const { link, sent } = fakeLink();
+  link.resize(100, 30);
+  link.show("aaaaaaaaaaaa");
+  link.show("bbbbbbbbbbbb");
+  assert.deepEqual(sent, [{ t: "attach", id: "aaaaaaaaaaaa", cols: 100, rows: 30 }]);
+  link.frame({ t: "replay", id: "aaaaaaaaaaaa", data: "x", cols: 100, rows: 30 });
+  assert.deepEqual(sent.slice(1), [
+    { t: "detach", id: "aaaaaaaaaaaa" },
+    { t: "attach", id: "bbbbbbbbbbbb", cols: 100, rows: 30 },
+  ]);
+  link.show(undefined);
+  assert.equal(sent.length, 3, "nothing while a replay is awaited");
+  link.frame({ t: "replay", id: "bbbbbbbbbbbb", data: "y", cols: 100, rows: 30 });
+  assert.deepEqual(sent.at(-1), { t: "detach", id: "bbbbbbbbbbbb" });
+  assert.equal(link.attached, undefined);
+});
+
+test("input, sizes and history requests wait for the replay; a replay of another size is followed by the window's", () => {
+  const { link, sent } = fakeLink();
+  link.show("aaaaaaaaaaaa");
+  assert.equal(link.input("ls\r"), false);
+  assert.equal(link.history(1, 100), false);
+  link.resize(90, 20);
+  assert.deepEqual(
+    sent.map((m) => m.t),
+    ["attach"],
+  );
+  link.frame({ t: "replay", id: "aaaaaaaaaaaa", data: "", cols: 80, rows: 24 });
+  assert.deepEqual(sent.at(-1), { t: "resize", id: "aaaaaaaaaaaa", cols: 90, rows: 20 });
+  assert.equal(link.input("x".repeat(70_000)), true);
+  assert.deepEqual(
+    sent.slice(-2).map((m) => (m.t === "input" ? m.data.length : -1)),
+    [65_536, 4464],
+  );
+  assert.equal(link.history(2, 5300), true);
+  assert.deepEqual(sent.at(-1), { t: "history", rid: 2, id: "aaaaaaaaaaaa", lines: 5300 });
+});
+
+test("output written is acknowledged each 5,000 characters, the replay not counted", () => {
+  const { link, sent, screen } = fakeLink();
+  link.show("aaaaaaaaaaaa");
+  link.frame({ t: "replay", id: "aaaaaaaaaaaa", data: "r".repeat(9000), cols: 80, rows: 24 });
+  link.frame({ t: "data", id: "aaaaaaaaaaaa", data: "d".repeat(3000) });
+  assert.ok(!sent.some((m) => m.t === "ack"), "the replay's 9,000 are not acknowledged");
+  link.frame({ t: "data", id: "aaaaaaaaaaaa", data: "d".repeat(2500) });
+  assert.deepEqual(sent.at(-1), { t: "ack", id: "aaaaaaaaaaaa", chars: 5500 });
+  link.frame({ t: "data", id: "bbbbbbbbbbbb", data: "other" });
+  assert.deepEqual(screen, ["replay:9000", "d".repeat(3000), "d".repeat(2500)], "output of a terminal not shown is not written");
+});
+
+test("a terminal that went away is not asked again; one detached while wanted attaches again; a closed connection forgets both", () => {
+  const { link, sent } = fakeLink();
+  link.show("aaaaaaaaaaaa");
+  link.frame({ t: "error", id: "aaaaaaaaaaaa", error: "not_found" });
+  link.show("bbbbbbbbbbbb");
+  assert.deepEqual(sent.at(-1), { t: "attach", id: "bbbbbbbbbbbb", cols: 80, rows: 24 });
+  link.frame({ t: "replay", id: "bbbbbbbbbbbb", data: "", cols: 80, rows: 24 });
+  link.frame({ t: "detached", id: "bbbbbbbbbbbb" });
+  assert.deepEqual(sent.at(-1), { t: "attach", id: "bbbbbbbbbbbb", cols: 80, rows: 24 });
+  link.reset();
+  assert.equal(link.input("x"), false);
+  link.resume();
+  assert.deepEqual(sent.at(-1), { t: "attach", id: "bbbbbbbbbbbb", cols: 80, rows: 24 }, "the next connection attaches it again");
+  assert.deepEqual([backoff(0), backoff(1), backoff(4), backoff(10)], [1000, 2000, 16_000, 30_000]);
+});
+
+test("a conversation counts the running terminals opened from it or in its folder", () => {
+  assert.ok(inFolder("/home/user/app", "/home/user/app"));
+  assert.ok(inFolder("/home/user/app/src", "/home/user/app/"));
+  assert.ok(!inFolder("/home/user/application", "/home/user/app"));
+  assert.ok(inFolder("/etc", "/"));
+  assert.ok(!inFolder("/home/user/app", ""));
+  const session = "0f8fad5b-d9cb-469f-a165-70867728950e";
+  const o: TermOverview = {
+    count: 5,
+    running: 4,
+    on: true,
+    allowed: true,
+    terminals: [
+      { startCwd: "/home/user/app", running: true },
+      { startCwd: "/home/user/app/web", running: true },
+      { startCwd: "/home/user/app", running: false },
+      { startCwd: "/tmp", session, running: true },
+      { startCwd: "/home/user/other", running: true },
+    ],
+  };
+  assert.equal(termCount(o, session, "/home/user/app"), 3);
+  assert.equal(termCount(o, "11111111-2222-4333-8444-555555555555", "/home/user/app"), 2);
+  assert.equal(termCount(undefined, session, "/home/user/app"), 0);
+  assert.equal(termCount({ count: 0, running: 0, on: true, allowed: false }, session, "/home/user/app"), 0);
+});
+
+// A row of cells as xterm's buffer gives them.
+function row(cells: { ch: string; fg?: number; rgb?: number; inverse?: boolean; bold?: boolean; width?: number }[], wrapped = false): LineLike {
+  const cell = (c: (typeof cells)[number]): CellLike => ({
+    getChars: () => c.ch,
+    getWidth: () => c.width ?? 1,
+    isFgRGB: () => c.rgb !== undefined,
+    isFgPalette: () => c.fg !== undefined,
+    getFgColor: () => c.rgb ?? c.fg ?? 0,
+    isBgRGB: () => false,
+    isBgPalette: () => false,
+    getBgColor: () => 0,
+    isBold: () => (c.bold ? 1 : 0),
+    isItalic: () => 0,
+    isDim: () => 0,
+    isUnderline: () => 0,
+    isInverse: () => (c.inverse ? 1 : 0),
+    isInvisible: () => 0,
+    isStrikethrough: () => 0,
+  });
+  return {
+    length: cells.length,
+    isWrapped: wrapped,
+    getCell: (x) => (cells[x] ? cell(cells[x]) : undefined),
+    translateToString: (trim) => {
+      const s = cells.map((c) => c.ch).join("");
+      return trim ? s.trimEnd() : s;
+    },
+  };
+}
+const text = (s: string, o: Omit<Parameters<typeof row>[0][number], "ch"> = {}) => [...s].map((ch) => ({ ch, ...o }));
+
+test("the history view's HTML escapes what the terminal printed: <, &, \", ' and >", () => {
+  const html = historyHtml([row(text(`<img src=x onerror="alert(1)">&amp;'`))], []);
+  assert.equal(html, "&lt;img src=x onerror=&quot;alert(1)&quot;&gt;&amp;amp;&#39;");
+  assert.ok(!/[<>"']/.test(html.replace(/<\/?span[^>]*>/g, "")));
+  const styled = historyHtml([row(text(`"><b>`, { fg: 1, bold: true }))], ["#000000", "#ff0000"]);
+  assert.equal(styled, `<span style="color:#ff0000;font-weight:bold">&quot;&gt;&lt;b&gt;</span>`);
+  assert.equal(escapeHtml(`a<b>&"c'`), "a&lt;b&gt;&amp;&quot;c&#39;");
+});
+
+test("the history view keeps colours, swaps them for inverse, joins wrapped rows and trims trailing blanks", () => {
+  const html = historyHtml(
+    [row([...text("ok", { rgb: 0x00ff00 }), ...text("  ")]), row(text("ab", { inverse: true })), row(text("cd"), true), row([{ ch: "한", width: 2 }, { ch: "", width: 0 }, ...text("x")])],
+    [],
+  );
+  assert.equal(html, `<span style="color:#00ff00">ok</span>\n<span style="color:var(--term-bg);background:var(--term-fg)">ab</span>cd\n한x`);
+  assert.equal(rowsText([row(text("one  ")), row(text("two"), true), row(text("three"))]), "onetwo\nthree");
+  assert.deepEqual([color256(1, ["#000000", "#aa0000"]), color256(16, []), color256(231, []), color256(196, []), color256(232, []), color256(255, [])], ["#aa0000", "#000000", "#ffffff", "#ff0000", "#080808", "#eeeeee"]);
+});
+
+test("file paths in the output link as the chat's file links do; web addresses are left to the web links", () => {
+  const links = fileLinksIn("error at src/login.ts:12:5, see ./web/a.py and https://example.com/x.ts or main.c:40 and notes.txt.");
+  assert.deepEqual(
+    links.map((l) => [l.path, l.line]),
+    [
+      ["src/login.ts", 12],
+      ["./web/a.py", undefined],
+      ["main.c", 40],
+    ],
+  );
+  const s = "error at src/login.ts:12:5";
+  assert.equal(s.slice(links[0].start, links[0].end), "src/login.ts:12:5");
+  assert.deepEqual(fileLinksIn("~/notes/todo.md:3").map((l) => l.path), ["~/notes/todo.md"]);
+  assert.deepEqual(fileLinksIn("drwxr-xr-x 2 user user 4096 Dec  8 12:00 ."), []);
+  assert.equal(fileHref("/home/user/100%#a.ts", 3), "/home/user/100%25%23a.ts:3");
+  assert.equal(fileHref("src/a.ts"), "src/a.ts");
+});
+
+test("a program's clipboard text (OSC 52) is read as UTF-8; a request to read the clipboard is not", () => {
+  const b64 = Buffer.from("한글 text").toString("base64");
+  assert.equal(osc52Text(`c;${b64}`), "한글 text");
+  assert.equal(osc52Text(`;${b64}`), "한글 text");
+  assert.equal(osc52Text("c;?"), undefined);
+  assert.equal(osc52Text("c;"), undefined);
+  assert.equal(osc52Text("c;" + "A".repeat(100), 10), undefined, "too long");
+});
