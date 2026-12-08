@@ -10,6 +10,7 @@ import { run, type Runner } from "./run.ts";
 import { inBrokerService, inServiceRefusal } from "./service-cgroup.ts";
 import { whichOn } from "./setup/io.ts";
 import { NEEDED_SSH_KEYGEN, gitSshKeygenProblem, sshKeygenFix } from "./ssh-keygen.ts";
+import { TermClient } from "./term/client.ts";
 import { liveTermHost } from "./term/state.ts";
 import { readUpdateCheck, updateCheckFile, writeUpdateCheck } from "./update-check.ts";
 
@@ -838,7 +839,8 @@ export async function update(o: UpdateOptions, deps: Partial<UpdateDeps> = {}): 
 }
 
 // Goes back to the version before the last update, with the config and state files that update's migrate step
-// changed as they were before it.
+// changed as they were before it. A version without terminals cannot reach the terminal host, so going back to one
+// ends it.
 export async function rollback(o: { yes?: boolean }, deps: Partial<UpdateDeps> = {}): Promise<number> {
   const d = { ...defaultDeps(), ...deps };
   const u = new Updater(d);
@@ -885,6 +887,11 @@ export async function rollback(o: { yes?: boolean }, deps: Partial<UpdateDeps> =
       }
       d.log(`current -> versions/${fromName}`);
       u.tryRecord(() => u.record({ from: last.to, to: from, backupDir: ownBackup, at: d.now().toISOString(), rollback: true }));
+      const host = liveTermHost(path.join(d.stateDir, TERM_HOST_FILE));
+      if (host && !fs.existsSync(path.join(u.dirOf(fromName), "broker", "src", "term", "main.ts"))) {
+        await new TermClient({ socket: host.socket, launch: "none" }).quit("rollback");
+        d.log(`Ended the terminal host: ${last.from} has no terminals`);
+      }
       if (svc.state === "current") {
         d.log(`Restarting ${SERVICE}...`);
         let r: { ok: boolean; seen?: string };

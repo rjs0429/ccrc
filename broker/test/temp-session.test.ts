@@ -42,6 +42,9 @@ fs.mkdirSync(other, { recursive: true });
 const asIs = (p: string) => p;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const onPath = (name: string) => (process.env.PATH ?? "").split(":").map((d) => path.join(d, name)).find((p) => path.isAbsolute(p) && fs.existsSync(p));
+// Awaited before the first test: node:test runs the after() below once the tests declared so far end, even while the
+// module still waits on a later top-level await.
+const layersOk = process.platform === "linux" && (await probeLayers(path.join(home, "run", "temp"))).ok;
 
 after(() => {
   for (const d of fs.readdirSync(path.join(home, "run", "temp"), { withFileTypes: true }).filter((e) => e.isDirectory())) fs.chmodSync(path.join(home, "run", "temp", d.name), 0o700);
@@ -617,7 +620,7 @@ test("copying out takes regular files of the session's folder, never links, and 
   assert.equal(safeRelative("a/b"), "a/b");
 });
 
-test("the launcher lays the layers on in a namespace of their own and starts in the folder", { skip: process.platform !== "linux" || !(await probeLayers(path.join(home, "run", "temp"))).ok }, async () => {
+test("the launcher lays the layers on in a namespace of their own and starts in the folder", { skip: !layersOk }, async () => {
   const l = layerOf("ns");
   fs.mkdirSync(l.work);
   fs.writeFileSync(path.join(l.folder, "a.txt"), "orig\n");

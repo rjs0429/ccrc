@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import { brokerVersion, readInstallInfo, writeInstallInfo } from "../src/install.ts";
 import type { WorkingSession } from "../src/link/protocol.ts";
 import { changelogSections, compareVersions, isNewer, latestTag, parseLsRemote, parseVersion, releaseUrl, updateSource } from "../src/releases.ts";
@@ -386,6 +386,66 @@ test("rollback goes back to the version before the last update and undoes what i
   assert.equal(await update({ yes: true, to: "0.7.1" }, w.deps), 0, output(w));
   assert.equal(current(w), path.join("versions", "v0.7.1"));
   assert.ok(!w.calls.some((c) => c.startsWith("git -c advice.detachedHead=false clone") || c.startsWith("npm")));
+});
+
+// A stand-in terminal host: it greets whoever connects and, asked to quit, prints by whom and ends.
+const FAKE_HOST = `const net = require("node:net");
+const server = net.createServer((c) => {
+  c.write(JSON.stringify({ t: "hello", proto: 1, caps: [], pid: process.pid, codeRoot: "/", startedAt: 0 }) + "\\n");
+  let buf = "";
+  c.on("data", (d) => {
+    buf += d;
+    for (let i = buf.indexOf("\\n"); i >= 0; buf = buf.slice(i + 1), i = buf.indexOf("\\n")) {
+      const m = JSON.parse(buf.slice(0, i));
+      if (m.t !== "quit") continue;
+      process.stdout.write("quit " + m.by + "\\n");
+      c.end(JSON.stringify({ t: "re", rid: m.rid }) + "\\n");
+      setTimeout(() => process.exit(0), 100);
+    }
+  });
+});
+server.listen(process.argv[1], () => process.stdout.write("up\\n"));`;
+
+async function fakeTermHost(t: TestContext) {
+  const socket = path.join(tempDir("ccrc-update-host-"), "term.sock");
+  const child = spawn(process.execPath, ["-e", FAKE_HOST, socket, "term-host"], { stdio: ["ignore", "pipe", "inherit"] });
+  t.after(() => child.kill());
+  const exited = new Promise<void>((resolve) => child.once("exit", () => resolve()));
+  let said = "";
+  await new Promise<void>((resolve) =>
+    child.stdout.on("data", (d) => {
+      said += d;
+      if (said.startsWith("up\n")) resolve();
+    }),
+  );
+  return { pid: child.pid!, socket, asked: () => said.slice(3).trim(), exited, running: () => child.exitCode === null && child.signalCode === null };
+}
+
+test("rollback to a version without terminals ends the terminal host left running; to one with them it leaves it", async (t) => {
+  const repo = makeRepo();
+  for (const terminals of [false, true]) {
+    const w = installed(repo);
+    assert.equal(await update({ yes: true }, w.deps), 0, output(w));
+    if (terminals) {
+      fs.mkdirSync(path.join(w.root, "broker", "src", "term"), { recursive: true });
+      fs.writeFileSync(path.join(w.root, "broker", "src", "term", "main.ts"), "");
+    }
+    const host = await fakeTermHost(t);
+    const state = { pid: host.pid, proto: 1, caps: [], codeRoot: path.join(w.dataDir, "versions", "v0.7.1"), socket: host.socket, startedAt: 0 };
+    fs.writeFileSync(path.join(w.stateDir, "term-host.json"), JSON.stringify(state));
+    w.lines.length = 0;
+    assert.equal(await rollback({ yes: true }, w.deps), 0, output(w));
+    assert.equal(current(w), path.join("versions", "v0.7.0"));
+    if (terminals) {
+      assert.doesNotMatch(output(w), /terminal host/);
+      assert.equal(host.asked(), "");
+      assert.ok(host.running());
+    } else {
+      assert.match(output(w), /Ended the terminal host: v0\.7\.0 has no terminals/);
+      assert.equal(host.asked(), "quit rollback");
+      await host.exited;
+    }
+  }
 });
 
 test("open Claude tabs are told to reload when the wrapper protocol changes or the new wrapper has new features", () => {

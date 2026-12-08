@@ -10,7 +10,7 @@ import type { Audit } from "./audit.ts";
 import { checkCredentials, setCredentials } from "./auth.ts";
 import { setConfigKey } from "./config.ts";
 import { ClaudeSettings } from "./claude-settings.ts";
-import { DeviceGate } from "./devices.ts";
+import { DeviceGate, LOCAL_DEVICE } from "./devices.ts";
 import type { Doctor } from "./doctor.ts";
 import type { UpdateCheck } from "./update-check.ts";
 import type { Hub, WindowTag } from "./hub.ts";
@@ -177,7 +177,7 @@ export async function buildServer(d: ServerDeps) {
   app.addHook("onRequest", async (req, reply) => {
     // The installer and `ccrc update` ask for the version on this machine whether or not allowLocal lets it in.
     if (req.method === "GET" && req.url.split("?")[0] === "/api/ping" && DeviceGate.direct(req.socket.remoteAddress, req.headers["x-forwarded-for"])) {
-      req.device = "local";
+      req.device = LOCAL_DEVICE;
       return;
     }
     const check = await d.gate.check(req.socket.remoteAddress, req.headers["x-forwarded-for"]);
@@ -235,7 +235,7 @@ export async function buildServer(d: ServerDeps) {
     const user = d.store.state.user;
     const loggedInNow = loggedIn(req);
     const due = loggedInNow && passkeyDue(req);
-    const confirmAt = loggedInNow && !due && req.device !== "local" ? d.passkeys?.dueAt(d.leases.current()) : undefined;
+    const confirmAt = loggedInNow && !due && req.device !== LOCAL_DEVICE ? d.passkeys?.dueAt(d.leases.current()) : undefined;
     return {
       configured: Boolean(user),
       loggedIn: loggedInNow,

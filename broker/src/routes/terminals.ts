@@ -2,7 +2,7 @@ import os from "node:os";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { DEFAULT_STEP_UP_MINUTES } from "../passkeys.ts";
 import { HostUnavailable, type HostAnswer } from "../term/client.ts";
-import type { TermError } from "../term/protocol.ts";
+import { TERM_SESSION, type TermError } from "../term/protocol.ts";
 import { TERM_ID, termNameOk, termSize, type TermRefusal, type TermService } from "../term/service.ts";
 import type { RouteDeps } from "./types.ts";
 
@@ -11,7 +11,7 @@ const CWD_MAX = 4096;
 const STATUS: Record<TermError, number> = { not_found: 404, too_many: 409, invalid: 400, bad_cwd: 400, ended: 409, running: 409, spawn_failed: 500, not_attached: 409 };
 const REFUSED: Record<Exclude<TermRefusal, "step_up">, [number, string]> = { off: [403, "terminal_off"], device: [403, "terminal_device"], window: [409, "not_window"] };
 
-type Route = { Body: { w?: unknown; cwd?: unknown; cols?: unknown; rows?: unknown; name?: unknown } | undefined; Params: { id: string } };
+type Route = { Body: { w?: unknown; cwd?: unknown; cols?: unknown; rows?: unknown; name?: unknown; session?: unknown } | undefined; Params: { id: string } };
 type Req = FastifyRequest<Route>;
 
 // The terminals. Every change names the page in `w` and is taken only from the window in use on a device terminals are
@@ -52,8 +52,10 @@ export async function registerTerminals(app: FastifyInstance, d: RouteDeps & { t
     const cwd = b.cwd ?? os.homedir();
     if (!size || typeof cwd !== "string" || !cwd.startsWith("/") || cwd.length > CWD_MAX || cwd.includes("\0")) return reply.code(400).send({ error: "invalid" });
     if (b.name !== undefined && !termNameOk(b.name)) return reply.code(400).send({ error: "invalid" });
+    if (b.session !== undefined && (typeof b.session !== "string" || !TERM_SESSION.test(b.session))) return reply.code(400).send({ error: "invalid" });
     const name = typeof b.name === "string" && b.name ? { name: b.name } : {};
-    return answer(reply, () => t.ask({ t: "create", cwd, ...size, ...name, device: req.device }, true));
+    const session = typeof b.session === "string" ? { session: b.session.toLowerCase() } : {};
+    return answer(reply, () => t.ask({ t: "create", cwd, ...size, ...name, ...session, device: req.device }, true));
   });
 
   app.post<Route>("/api/terminals/:id/close", auth, async (req, reply) => {

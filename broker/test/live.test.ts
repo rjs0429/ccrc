@@ -81,6 +81,42 @@ test("what a half-written file said before holds only while its process runs", a
   assert.equal(liveProcesses({ dir }).length, 0);
 });
 
+test("a file of a process that ended is read again only once it changes; a running one's is read each time", (t) => {
+  const dir = tempDir("ccrc-live-");
+  const file = path.join(dir, "a.json");
+  const self = `/proc/${process.pid}/stat`;
+  fs.writeFileSync(file, entry(A, process.pid, { procStart: "1" }));
+  const running = entry(A, process.pid, { status: "busy" });
+  const reads = t.mock.method(fs, "readFileSync");
+  const readsOf = (f: string) => reads.mock.calls.filter((c) => c.arguments[0] === f).length;
+  for (let i = 0; i < 3; i++) assert.equal(liveProcesses({ dir }).length, 0);
+  assert.deepEqual([readsOf(file), readsOf(self)], [1, 1], "the ended file once");
+  // A new process with the same pid writes the file again.
+  fs.writeFileSync(file, running);
+  for (let i = 0; i < 3; i++) assert.deepEqual(ids(dir), [[A, "busy", undefined]]);
+  assert.deepEqual([readsOf(file), readsOf(self)], [4, 4], "the running file each time");
+  fs.writeFileSync(file, entry(B, 2 ** 22 + 1));
+  for (let i = 0; i < 2; i++) assert.equal(liveProcesses({ dir }).length, 0);
+  assert.equal(readsOf(file), 5, "a pid no process has");
+});
+
+test("a file whose process could not be looked up is read again the next time", (t) => {
+  const dir = tempDir("ccrc-live-");
+  fs.writeFileSync(path.join(dir, "a.json"), entry(A));
+  const self = `/proc/${process.pid}/stat`;
+  const real = fs.readFileSync;
+  let fail = true;
+  t.mock.method(fs, "readFileSync", (...args: Parameters<typeof fs.readFileSync>) => {
+    if (fail && args[0] === self) {
+      fail = false;
+      throw Object.assign(new Error("too many open files"), { code: "EMFILE" });
+    }
+    return real(...args);
+  });
+  assert.equal(liveProcesses({ dir }).length, 0);
+  assert.deepEqual(ids(dir), [[A, "waiting", "permission"]]);
+});
+
 test("a registry file that cannot be read for a while reads as before", { skip: process.getuid?.() === 0 }, (t) => {
   const dir = tempDir("ccrc-live-");
   const file = path.join(dir, "a.json");

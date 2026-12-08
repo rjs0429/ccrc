@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { checkCredentials } from "../auth.ts";
+import { LOCAL_DEVICE } from "../devices.ts";
 import { DEFAULT_STEP_UP_MINUTES, PasskeyError, type Passkeys, type StoredPasskey } from "../passkeys.ts";
 import type { StoredLease } from "../store.ts";
 import { WebAuthnError, passkeyOrigin } from "../webauthn.ts";
@@ -42,7 +43,7 @@ function view(p: StoredPasskey, rpId: string, device: string): PasskeyView {
 // 403 "step_up_required"; the page then confirms through /api/passkeys/step-up and asks again. Without passkeys set up
 // in the server every remote device is refused.
 export function stepUpRequired(d: Pick<RouteDeps, "passkeys" | "leases">, req: FastifyRequest, reply: FastifyReply): boolean {
-  const due = d.passkeys ? d.passkeys.stepUpDue(d.leases.current(), req.device) : req.device !== "local";
+  const due = d.passkeys ? d.passkeys.stepUpDue(d.leases.current(), req.device) : req.device !== LOCAL_DEVICE;
   if (due) stepUpReply(d, reply);
   return due;
 }
@@ -88,7 +89,7 @@ export async function registerPasskeys(app: FastifyInstance, d: PasskeyDeps): Pr
   };
 
   const where = (req: FastifyRequest, reply: FastifyReply) => {
-    if (req.device === "local") {
+    if (req.device === LOCAL_DEVICE) {
       reply.code(400).send({ error: "local" });
       return undefined;
     }
@@ -103,7 +104,7 @@ export async function registerPasskeys(app: FastifyInstance, d: PasskeyDeps): Pr
     return {
       passkeys: d.passkeys.list().map((p) => view(p, here, req.device)),
       hours: d.passkeys.hours,
-      local: req.device === "local",
+      local: req.device === LOCAL_DEVICE,
       ...(l?.verifiedAt ? { verifiedAt: l.verifiedAt } : {}),
     };
   });

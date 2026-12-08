@@ -15,9 +15,10 @@ your version and the new one, and the lines under "Breaking" separately.
   held by a terminal host (`ccrc term-host`) the broker starts in a systemd scope of its own, so terminals live on when
   the window closes, the login ends or `ccrc.service` restarts. The broker side is `/api/terminals` and `/ws/term`:
   only the window in use, on a device of `allowedDevices` and `terminalDevices`, uses them, and a remote device
-  connects, opens one or starts its shell again only within `stepUpMinutes` of a passkey. At most 8 run at once; one no
-  window shows ends after `terminalIdleHours` (24) without input or output, and the host a minute after its last
-  terminal. The audit log records terminals opened, attached to, closed and refused, never their content. See
+  connects, opens one or starts its shell again only within `stepUpMinutes` of a passkey. At most 8 are kept, ended ones
+  counted (a new one takes the place of the one that ended longest ago, those a window shows last); one no window
+  shows ends after `terminalIdleHours` (24) without input or output, and the host a minute after its last terminal.
+  The audit log records terminals opened (with the folder), attached to, closed and refused, never their content. See
   "Terminals" in the README.
 - `ccrc config set` takes `on` and `off` for a key of true or false.
 - A files tab among a conversation's tools, and the session list's: an explorer of the folders the file viewer opens,
@@ -28,8 +29,14 @@ your version and the new one, and the lines under "Breaking" separately.
 
 ### Changed
 
+- The broker takes connections about a second sooner after the laptop starts or ccrc updates.
+- Getting search ready after the broker starts takes less CPU.
+- Keeping the home screen open on the phone no longer makes the laptop re-read unchanged conversation files; the list
+  still updates as quickly as before.
+- An idle broker uses less of the laptop.
 - `ccrc update` keeps the version a running terminal host runs from, and its backups leave out `term-host.json`.
   `ccrc uninstall` ends the terminal host before it removes the install, and does not run in one of its terminals.
+  `ccrc rollback` to a version without terminals ends the terminal host.
 - The file viewer opens, besides a session's own folders and `fileRoots`, the folder the session last worked in and
   the files its Claude Code read or wrote and their folders; on a device that may open a terminal now, the whole home
   folder too (from a remote device after a recent passkey). Secret files stay blocked. See "Files" in the README's
@@ -39,6 +46,12 @@ your version and the new one, and the lines under "Breaking" separately.
 - A file or folder link in a conversation opens in the files tab, over the conversation on a phone and beside it on a
   wide screen; a link to a folder lists it there. Links in a sheet, and in a temporary session, open in the full-screen
   viewer as before.
+
+### Security
+
+- A tailnet machine named `local` is no longer let in, also when `allowedDevices` names it: `local` is ccrc's name for
+  requests of this machine itself, which are never asked for a passkey. `ccrc config set` and `ccrc setup` no longer
+  write that name, and `ccrc status` and the status screen warn about a list that has it.
 
 ## [0.9.1] - 2026-12-08
 

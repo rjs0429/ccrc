@@ -13,8 +13,11 @@ import { TERM_PROTO, type HostEvent, type HostRequest, type TermHostInfo } from 
 import { HOST_ARG, readTermHostState } from "./state.ts";
 
 const HELLO_WAIT_MS = 3000;
-const START_WAIT_MS = 10_000;
+const START_WAIT_MS = 30_000;
+const QUIT_WAIT_MS = 10_000;
 const REQUEST_MS = 10_000;
+// One terminal's program the kernel ends for want of memory leaves the scope, and the other terminals, running.
+const SCOPE_PROPS = ["-p", "OOMPolicy=continue"];
 const LOG_MAX = 1024 * 1024;
 
 export type Hello = Extract<HostEvent, { t: "hello" }>;
@@ -36,6 +39,8 @@ export interface TermClientOptions {
   entry?: string;
   env?: NodeJS.ProcessEnv;
   log?: (line: string) => void;
+  // How long a host being started has to answer.
+  startWaitMs?: number;
 }
 
 // The broker's side of the terminal host: one connection, made when first needed. The host is started when a terminal
@@ -61,6 +66,7 @@ export class TermClient extends EventEmitter {
       node: process.execPath,
       entry: path.join(paths.codeRoot, "broker", "src", "term", "main.ts"),
       env: process.env,
+      startWaitMs: START_WAIT_MS,
       ...o,
     };
   }
@@ -114,7 +120,9 @@ export class TermClient extends EventEmitter {
     if (!(await this.ensure(false))) return;
     const gone = new Promise<void>((resolve) => this.once("down", resolve));
     await this.request({ t: "quit", by }).catch(() => undefined);
-    await Promise.race([gone, new Promise((r) => setTimeout(r, START_WAIT_MS))]);
+    let timer: NodeJS.Timeout | undefined;
+    await Promise.race([gone, new Promise((r) => (timer = setTimeout(r, QUIT_WAIT_MS)))]);
+    clearTimeout(timer);
   }
 
   close(): void {
@@ -173,44 +181,51 @@ export class TermClient extends EventEmitter {
   }
 
   // The host runs as `<node> <entry> term-host`, in a systemd scope named <unit>-<suffix> so that restarting the
-  // broker's service leaves it; its output goes to term-host.log.
+  // broker's service leaves it; its output goes to term-host.log. Only a start that failed is tried another way (the
+  // scope without its property, which an older systemd may not know, then a plain child); one that is slow is waited
+  // for, never joined by a second host.
   private async launch(): Promise<void> {
     const log = this.openLog();
     const env = { ...hostEnv(this.o.env), CCRC_TERM_SOCKET: this.o.socket, CCRC_TERM_UNIT: this.o.unit };
     const argv = [this.o.entry, HOST_ARG];
-    const start = (cmd: string, args: string[]): { child: ChildProcess; failed: Promise<boolean> } => {
-      const child = spawn(cmd, args, { detached: true, stdio: ["ignore", log, log], env, cwd: os.homedir() });
+    const start = (cmd: string, args: string[]): Promise<boolean> => {
+      const child: ChildProcess = spawn(cmd, args, { detached: true, stdio: ["ignore", log, log], env, cwd: os.homedir() });
       const failed = new Promise<boolean>((resolve) => {
         child.once("error", () => resolve(true));
         child.once("exit", (code) => resolve(code !== 0));
       });
       child.unref();
-      return { child, failed };
+      return failed;
+    };
+    const scope = (props: string[]) => {
+      const unit = `${this.o.unit}-${randomBytes(3).toString("hex")}`;
+      return start("systemd-run", ["--user", "--scope", "--collect", "--quiet", ...props, `--unit=${unit}`, "--", this.o.node, ...argv]);
     };
     try {
       if (this.o.launch === "systemd") {
-        const unit = `${this.o.unit}-${randomBytes(3).toString("hex")}`;
-        const run = start("systemd-run", ["--user", "--scope", "--collect", "--quiet", `--unit=${unit}`, "--", this.o.node, ...argv]);
-        if (await this.waitUp(run.failed)) return;
+        for (const props of [SCOPE_PROPS, []]) {
+          const got = await this.waitUp(scope(props));
+          if (got !== "failed") return;
+        }
         this.o.log?.(`ccrc: systemd-run did not start the terminal host (${this.o.logFile}); it runs in the broker's own group now and stops with it`);
       }
-      await this.waitUp(start(this.o.node, argv).failed);
+      await this.waitUp(start(this.o.node, argv));
     } finally {
       fs.closeSync(log);
     }
   }
 
-  // Whether a host answers within START_WAIT_MS, looking until the process that should become it fails.
-  private async waitUp(failed: Promise<boolean>): Promise<boolean> {
+  // Whether a host answers within startWaitMs, the process that should become it failed, or neither.
+  private async waitUp(failed: Promise<boolean>): Promise<"up" | "failed" | "timeout"> {
     let gaveUp = false;
     void failed.then((f) => (gaveUp ||= f));
-    const until = Date.now() + START_WAIT_MS;
+    const until = Date.now() + this.o.startWaitMs;
     while (Date.now() < until) {
-      if (await this.connect()) return true;
-      if (gaveUp) return false;
+      if (await this.connect()) return "up";
+      if (gaveUp) return "failed";
       await new Promise((r) => setTimeout(r, 100));
     }
-    return false;
+    return "timeout";
   }
 
   private openLog(): number {

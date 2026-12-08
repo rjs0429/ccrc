@@ -1147,8 +1147,9 @@ export type ServerMsg =
   // What /api/me tells of the login changed while the broker runs (`ccrc passwd`, leaseIdleMinutes, passkeyHours, the
   // first passkey or the last one gone): the window asks it again.
   | { t: "login_changed" }
-  // How many terminals the host holds, each time that changes.
-  | { t: "terminals_changed"; count: number }
+  // How many terminals the host holds and how many of them run (their shell has not ended), each time that changes and
+  // to each window as it becomes the one in use.
+  | { t: "terminals_changed"; count: number; running: number }
   | { t: "error"; message: string; sessionId?: string; draftId?: string; sendId?: string }
   // The send with this id reached its session.
   | { t: "sent"; id: string }

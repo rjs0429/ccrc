@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import { paths, writeFileAtomic } from "./config.ts";
+import { LOCAL_DEVICE } from "./devices.ts";
 import type { StoredLease } from "./store.ts";
 import { ALGORITHMS, WebAuthnError, b64url, verifyAssertion, verifyRegistration } from "./webauthn.ts";
 
@@ -127,7 +128,7 @@ export class Passkeys {
 
   // Whether the login has to be confirmed with a passkey before the API answers it.
   due(lease: StoredLease | undefined, device: string, now = Date.now()): boolean {
-    if (!lease || device === "local" || !this.any()) return false;
+    if (!lease || device === LOCAL_DEVICE || !this.any()) return false;
     const at = lease.verifiedAt;
     return at === undefined || now - at >= this.windowMs || at > now + SKEW_MS;
   }
@@ -136,7 +137,7 @@ export class Passkeys {
   // device confirmed this login with a passkey within stepUpMinutes. Without any passkey it always waits, and the
   // device registers one, which confirms the login.
   stepUpDue(lease: StoredLease | undefined, device: string, now = Date.now()): boolean {
-    if (device === "local") return false;
+    if (device === LOCAL_DEVICE) return false;
     const at = lease?.verifiedAt;
     return at === undefined || lease!.verifiedBy !== device || now - at >= this.stepUpMs || at > now + SKEW_MS;
   }

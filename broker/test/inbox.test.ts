@@ -5,6 +5,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
+import { tempDir } from "./helpers.ts";
 
 // The manager reads ~/.claude; registry files there name this test process as a session open in another program.
 const home = fs.mkdtempSync(path.join(os.tmpdir(), "ccrc-inbox-"));
@@ -38,7 +39,7 @@ const TOKEN = "0123456789abcdef0123456789abcdef";
 
 // A private folder for sockets, as Claude Code keeps them.
 function sockDir(): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ccrc-socks-"));
+  const dir = tempDir("ccrc-socks-");
   fs.chmodSync(dir, 0o700);
   return dir;
 }

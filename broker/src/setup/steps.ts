@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { readApiKey, writeApiKey } from "../api-key.ts";
+import { LOCAL_DEVICE } from "../devices.ts";
 import { bundledClaude, extensionFolders } from "../claude-cli.ts";
 import {
   BROKER_SESSIONS,
@@ -238,7 +239,10 @@ const yourUser = (p: Phones) => `your Tailscale user${p.user ? ` (${p.user})` : 
 
 function notOffered(ctx: Ctx, p: Phones): void {
   if (p.others.length) ctx.out(`Phones of other Tailscale users are not offered: ${names(p.others)}. To allow one anyway, list every device to allow: ${setDevices(["<name>", "..."])}`);
+  if (p.local) ctx.out(`A phone named local is not offered: ccrc calls this machine local and lets no tailnet machine in by that name. Rename it in Tailscale to allow it.`);
 }
+
+const notLocal = (n: unknown): n is string => typeof n === "string" && n.toLowerCase() !== LOCAL_DEVICE;
 
 // Only phones of the Tailscale user this machine belongs to are offered, and --yes takes one only when it is the only
 // one. Machines allowed already stay allowed.
@@ -249,7 +253,7 @@ const devices: Step = {
   needs: ["tailscale-login"],
   async check(ctx) {
     const list = configRaw(ctx)?.allowedDevices;
-    return Array.isArray(list) && list.length ? { ok: true, detail: list.join(", ") } : { ok: false, detail: "no device allowed yet" };
+    return Array.isArray(list) && list.some(notLocal) ? { ok: true, detail: list.join(", ") } : { ok: false, detail: "no device allowed yet" };
   },
   async plan(ctx) {
     const st = await tailscaleStatus(ctx.run);
@@ -299,7 +303,7 @@ const devices: Step = {
     }
     if (!picked.length) return;
     changeConfig(ctx, (raw) => {
-      const kept = Array.isArray(raw.allowedDevices) ? (raw.allowedDevices as string[]) : [];
+      const kept = Array.isArray(raw.allowedDevices) ? raw.allowedDevices.filter(notLocal) : [];
       raw.allowedDevices = [...new Set([...kept, ...picked])];
     });
   },

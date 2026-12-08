@@ -149,6 +149,31 @@ test("a window that attaches again gets the screen as it was: the alternate scre
   await t.stop();
 });
 
+test("the list follows a shell that sets no title into another folder and program, and a title set again sends none", async () => {
+  const t = await startHost();
+  const lists: TermInfo[][] = [];
+  t.c.on("event", (e: HostEvent) => e.t === "list" && lists.push(e.terminals));
+  const term = await open(t.c);
+  const w = attach(t.c, term.id, "w1");
+  await until(() => w.replay !== undefined, "the replay");
+  const listed = () => lists.at(-1)?.find((x) => x.id === term.id);
+  type(t.c, term.id, "cd /tmp");
+  await until(() => listed()?.cwd === "/tmp", "the folder listed", 1000);
+  assert.equal(listed()?.startCwd, "/");
+  type(t.c, term.id, "sleep 5");
+  await until(() => listed()?.program === "sleep", "the program listed", 1000);
+  t.c.send({ t: "input", id: term.id, data: "\x03" });
+  await until(() => listed()?.program === "/bin/bash", "the shell in front again", 1000);
+  type(t.c, term.id, "printf '\\e]0;SAME\\a'");
+  await until(() => listed()?.title === "SAME", "the title");
+  await sleep(500);
+  const before = lists.length;
+  type(t.c, term.id, "printf '\\e]0;SAME\\a'; printf '\\e]0;SAME\\a'; printf '\\e]0;SAME\\a'");
+  await sleep(800);
+  assert.ok(lists.length - before <= 1, `${lists.length - before} lists`);
+  await t.stop();
+});
+
 test("output stops while the window lags far behind and goes on once it catches up", async () => {
   const t = await startHost();
   const term = await open(t.c);
@@ -210,6 +235,104 @@ test("no more than TERM_MAX shells run at once", async () => {
   for (let i = 0; i < TERM_MAX; i++) await open(t.c);
   assert.equal((await t.c.request({ t: "create", cwd: "/", cols: 80, rows: 24, device: "local" })).error, "too_many");
   await t.stop();
+});
+
+test("ended terminals count toward TERM_MAX: one more removes the one that ended longest ago, those a window shows last", async () => {
+  const t = await startHost();
+  const exits: string[] = [];
+  t.c.on("event", (e: HostEvent) => e.t === "exit" && exits.push(e.id));
+  const first: TermInfo[] = [];
+  for (let i = 0; i < TERM_MAX; i++) first.push(await open(t.c));
+  const w = attach(t.c, first[0].id, "w1");
+  await until(() => w.replay !== undefined, "the replay");
+  for (const x of first) {
+    type(t.c, x.id, "exit");
+    await until(() => exits.includes(x.id), "the exit");
+  }
+  const ids = async () => (await t.c.request({ t: "list" })).terminals!.map((x) => x.id);
+  const later: TermInfo[] = [];
+  for (let i = 1; i < TERM_MAX; i++) {
+    later.push(await open(t.c));
+    assert.deepEqual(await ids(), [first[0].id, ...first.slice(i + 1).map((x) => x.id), ...later.map((x) => x.id)]);
+  }
+  assert.equal(w.detached, false);
+  later.push(await open(t.c));
+  assert.deepEqual(await ids(), later.map((x) => x.id), "the one a window shows goes once no other ended one is left");
+  await until(() => w.detached, "the window told");
+  assert.equal((await t.c.request({ t: "create", cwd: "/", cols: 80, rows: 24, device: "local" })).error, "too_many");
+  await t.stop();
+});
+
+test("two hosts started at once on one socket: the one left without it ends and the other stays reachable", async () => {
+  const p = place();
+  const files = ["a", "b"].map((n) => path.join(p.dir, `term-host-${n}.json`));
+  const both = files.map(
+    (stateFile) =>
+      new TermHost({ socket: p.socket, stateFile, audit: new Audit(p.auditFile), env: { PATH: process.env.PATH, HOME: p.home }, shell: { file: "/bin/bash", args: ["--noprofile", "--norc"] }, emptyQuitMs: 1500 }),
+  );
+  hosts.push(async () => void (await Promise.all(both.map((h) => h.quit("test")))));
+  await Promise.all(both.map((h) => h.listen()));
+  const c = new TermClient({ socket: p.socket, stateFile: p.stateFile, launch: "none" });
+  assert.equal(await c.ensure(false), true);
+  await open(c);
+  await Promise.race(both.map((h) => h.closed));
+  c.close();
+  assert.ok(fs.existsSync(p.socket), "the socket of the host that stays");
+  const again = new TermClient({ socket: p.socket, stateFile: p.stateFile, launch: "none" });
+  assert.equal(await again.ensure(false), true);
+  assert.equal((await again.request({ t: "list" })).terminals?.length, 1);
+  again.close();
+});
+
+test("a scope systemd-run cannot make is tried again without its property, then as a plain child; a slow one gets no second host", async () => {
+  const p = place();
+  const bin = path.join(p.dir, "bin");
+  fs.mkdirSync(bin);
+  const calls = path.join(p.dir, "calls");
+  const fake = (body: string) => fs.writeFileSync(path.join(bin, "systemd-run"), `#!/bin/sh\necho "$$ $*" >> '${calls}'\n${body}\n`, { mode: 0o755 });
+  const run = `while [ "$1" != "--" ]; do shift; done\nshift\nexec "$@"`;
+  const said: string[] = [];
+  const env = { PATH: `${bin}:${process.env.PATH}`, HOME: p.home, CCRC_STATE_DIR: p.dir, CCRC_CONFIG_DIR: p.dir, CCRC_DATA_DIR: p.dir };
+  const start = async (startWaitMs?: number) => {
+    fs.rmSync(calls, { force: true });
+    const c = new TermClient({ socket: p.socket, stateFile: p.stateFile, logFile: path.join(p.dir, "host.log"), unit: "t-term", env, log: (l) => said.push(l), ...(startWaitMs ? { startWaitMs } : {}) });
+    const up = await c.ensure(true);
+    const lines = fs.existsSync(calls) ? fs.readFileSync(calls, "utf8").trim().split("\n") : [];
+    if (up) await c.quit("test");
+    c.close();
+    return { up, lines };
+  };
+
+  fake(`case " $* " in *" -p "*) exit 1;; esac\n${run}`);
+  const older = await start();
+  assert.equal(older.up, true);
+  assert.equal(older.lines.length, 2);
+  assert.match(older.lines[0], / --user --scope --collect --quiet -p OOMPolicy=continue --unit=t-term-[0-9a-f]{6} -- /);
+  assert.doesNotMatch(older.lines[1], / -p /);
+  assert.deepEqual(said, []);
+
+  fake("exit 1");
+  const none = await start();
+  assert.deepEqual([none.up, none.lines.length], [true, 2]);
+  assert.match(said.join("\n"), /systemd-run did not start the terminal host/);
+
+  said.length = 0;
+  fake("exec sleep 5");
+  const slow = await start(800);
+  assert.deepEqual([slow.up, slow.lines.length, said], [false, 1, []]);
+  process.kill(Number(slow.lines[0].split(" ")[0]));
+  assert.equal(fs.existsSync(p.socket), false, "no host was started beside it");
+});
+
+test("a host that quits holding an ended terminal leaves no timer behind", async () => {
+  const t = await startHost({ emptyQuitMs: 600_000 });
+  const term = await open(t.c);
+  const w = attach(t.c, term.id, "w1");
+  await until(() => w.replay !== undefined, "the replay");
+  type(t.c, term.id, "exit 4");
+  await until(() => w.exit === 4, "the exit");
+  await t.stop();
+  assert.equal((t.host as unknown as { emptyTimer?: NodeJS.Timeout }).emptyTimer, undefined);
 });
 
 test("a terminal no window shows ends after idleHours without input or output, and the host once it holds none", async () => {

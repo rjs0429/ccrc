@@ -28,6 +28,7 @@ import {
   TERM_REPLAY_LINES,
   TERM_ROWS_MAX,
   TERM_SCROLLBACK,
+  TERM_SESSION,
   type HostEvent,
   type TermError,
   type TermExit,
@@ -38,6 +39,7 @@ import { readTermHostState, type TermHostState } from "./state.ts";
 
 const LINE_MAX = 1024 * 1024;
 const LIST_DELAY_MS = 50;
+const LOOK_MS = 300;
 const CLIENT = /^[A-Za-z0-9_-]{1,64}$/;
 const OSC_PATH_MAX = 4096;
 
@@ -140,11 +142,16 @@ class Term {
   readonly ser = new SerializeAddon();
   readonly createdAt = Date.now();
   readonly shell: string;
+  readonly startCwd: string;
+  readonly session?: string;
   // The folder last seen, where a restart starts.
   cwd: string;
   name?: string;
   title?: string;
   oscCwd?: string;
+  // The folder and program the last list sent named, and the look at them again a while after output.
+  listed?: string;
+  look?: NodeJS.Timeout;
   pty?: IPty;
   exit?: TermExit;
   att?: Attachment;
@@ -157,13 +164,17 @@ class Term {
   bytesOut = 0;
   ending?: { by: string; device?: string; timer?: NodeJS.Timeout };
 
-  constructor(cwd: string, shell: string, size: Size, changed: () => void) {
+  constructor(cwd: string, shell: string, size: Size, changed: () => void, session?: string) {
     this.cwd = cwd;
+    this.startCwd = cwd;
+    if (session) this.session = session;
     this.shell = shell;
     this.head = new xterm.Terminal({ cols: size.cols, rows: size.rows, scrollback: TERM_SCROLLBACK, allowProposedApi: true });
     this.head.loadAddon(this.ser);
     this.head.onTitleChange((title) => {
-      this.title = title.slice(0, 256) || undefined;
+      const next = title.slice(0, 256) || undefined;
+      if (next === this.title) return;
+      this.title = next;
       changed();
     });
     this.head.parser.registerOscHandler(7, (data) => {
@@ -212,10 +223,12 @@ export class TermHost {
   private emptyTimer?: NodeJS.Timeout;
   private sweeper?: NodeJS.Timeout;
   private listTimer?: NodeJS.Timeout;
+  private stopping = false;
   private quitting?: Promise<void>;
   private done!: () => void;
   private readonly startedAt = Date.now();
   private scope?: string;
+  private own?: { dev: number; ino: number };
 
   constructor(o: TermHostOptions) {
     this.o = { emptyQuitMs: 60_000, endedKeepMs: 3600_000, sweepMs: 60_000, killWaitMs: 3000, codeRoot: paths.codeRoot, unit: paths.termUnit, ...o };
@@ -226,7 +239,8 @@ export class TermHost {
   }
 
   // Listens on the socket (0600, in a 0700 folder of this user's), unless another host answers on it, and writes the
-  // state file.
+  // state file. The socket is bound under a name of its own and renamed into place, as closing a server unlinks the
+  // name it bound; the path and the state file are touched again only while the path leads to this socket.
   async listen(): Promise<void> {
     const dir = path.dirname(this.o.socket);
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -235,21 +249,33 @@ export class TermHost {
     } catch {}
     if (!isPrivateDir(dir)) throw Error(`${dir} must be a folder owned by this user with mode 0700`);
     if (await answers(this.o.socket)) throw new HostRunning(`a terminal host already answers on ${this.o.socket}`);
-    fs.rmSync(this.o.socket, { force: true });
+    const bound = `${this.o.socket}.${randomBytes(4).toString("hex")}`;
     const server = net.createServer((sock) => this.connected(sock));
     await new Promise<void>((resolve, reject) => {
       server.once("error", reject);
-      server.listen(this.o.socket, () => {
+      server.listen(bound, () => {
         server.off("error", reject);
         resolve();
       });
     });
-    fs.chmodSync(this.o.socket, 0o600);
+    fs.chmodSync(bound, 0o600);
+    const st = fs.statSync(bound);
+    this.own = { dev: st.dev, ino: st.ino };
+    fs.renameSync(bound, this.o.socket);
     this.server = server;
     this.scope = termScope(this.o.unit);
-    writeFileAtomic(this.o.stateFile, JSON.stringify(this.state(), null, 2) + "\n");
+    if (this.holdsPath()) writeFileAtomic(this.o.stateFile, JSON.stringify(this.state(), null, 2) + "\n");
     this.sweeper = setInterval(() => this.sweep(), this.o.sweepMs);
     this.checkEmpty();
+  }
+
+  private holdsPath(): boolean {
+    try {
+      const st = fs.statSync(this.o.socket);
+      return st.dev === this.own?.dev && st.ino === this.own.ino;
+    } catch {
+      return false;
+    }
   }
 
   state(): TermHostState {
@@ -267,6 +293,7 @@ export class TermHost {
 
   // Hangs up every terminal, waits for their shells a while, and ends.
   quit(by: string): Promise<void> {
+    this.stopping = true;
     this.quitting ??= (async () => {
       clearInterval(this.sweeper);
       clearTimeout(this.emptyTimer);
@@ -276,6 +303,7 @@ export class TermHost {
       clearTimeout(this.listTimer);
       for (const c of this.conns) c.close();
       await new Promise<void>((resolve) => (this.server ? this.server.close(() => resolve()) : resolve()));
+      if (this.holdsPath()) fs.rmSync(this.o.socket, { force: true });
       if (readTermHostState(this.o.stateFile)?.pid === process.pid) fs.rmSync(this.o.stateFile, { force: true });
       this.done();
     })();
@@ -313,9 +341,10 @@ export class TermHost {
         return reply({ terminals: this.list() });
       case "create": {
         if (!size || typeof m.cwd !== "string" || !device || (m.name !== undefined && !nameOk(m.name))) return reply({ error: "invalid" });
-        if (this.running() >= TERM_MAX) return reply({ error: "too_many" });
+        if (m.session !== undefined && (typeof m.session !== "string" || !TERM_SESSION.test(m.session))) return reply({ error: "invalid" });
         if (!isFolder(m.cwd)) return reply({ error: "bad_cwd" });
-        const made = this.create(m.cwd, size, device, m.name);
+        if (!this.room(1)) return reply({ error: "too_many" });
+        const made = this.create(m.cwd, size, device, m.name, m.session);
         return reply(typeof made === "string" ? { error: made } : { terminal: this.info(made) });
       }
       case "attach":
@@ -356,7 +385,7 @@ export class TermHost {
         if (!term) return reply({ error: "not_found" });
         if (!size || !device) return reply({ error: "invalid" });
         if (term.pty) return reply({ error: "running" });
-        if (this.running() >= TERM_MAX) return reply({ error: "too_many" });
+        if (!this.room(0, term)) return reply({ error: "too_many" });
         const cwd = isFolder(term.cwd) ? term.cwd : os.homedir();
         term.head.resize(size.cols, size.rows);
         if (!this.start(term, size, cwd)) return reply({ error: "spawn_failed" });
@@ -387,12 +416,20 @@ export class TermHost {
     }
   }
 
-  private running(): number {
-    return [...this.terms.values()].filter((t) => t.pty).length;
+  // Whether `more` terminals fit within TERM_MAX, ended ones counted, after removing as many ended ones as that takes:
+  // first those no window shows, each time the one that ended longest ago.
+  private room(more: number, keep?: Term): boolean {
+    const ended = [...this.terms.values()].filter((t) => !t.pty && t !== keep).sort((a, b) => Number(Boolean(a.att)) - Number(Boolean(b.att)) || (a.exit?.at ?? 0) - (b.exit?.at ?? 0));
+    while (this.terms.size + more > TERM_MAX) {
+      const t = ended.shift();
+      if (!t) return false;
+      this.remove(t);
+    }
+    return true;
   }
 
-  private create(cwd: string, size: Size, device: string, name?: string): Term | TermError {
-    const term = new Term(cwd, this.shell.file, size, () => this.listChanged());
+  private create(cwd: string, size: Size, device: string, name?: string, session?: string): Term | TermError {
+    const term = new Term(cwd, this.shell.file, size, () => this.listChanged(), session);
     term.name = name || undefined;
     if (!this.start(term, size, cwd)) {
       term.head.dispose();
@@ -419,10 +456,16 @@ export class TermHost {
     return true;
   }
 
+  // A while after output, the shell's folder and the program in front are looked at again: a shell need not say when
+  // they change.
   private output(term: Term, p: IPty, d: string): void {
     if (term.pty !== p) return;
     term.bytesOut += Buffer.byteLength(d);
     term.activeAt = Date.now();
+    term.look ??= setTimeout(() => {
+      term.look = undefined;
+      if (term.pty && term.listed !== this.listedAs(this.where(term))) this.listChanged();
+    }, LOOK_MS);
     term.headPending += d.length;
     term.head.write(d, () => {
       term.headPending -= d.length;
@@ -514,6 +557,8 @@ export class TermHost {
     if (term.pty !== p) return;
     term.pty = undefined;
     term.paused = false;
+    clearTimeout(term.look);
+    term.look = undefined;
     const ending = term.ending;
     term.ending = undefined;
     clearTimeout(ending?.timer);
@@ -536,6 +581,7 @@ export class TermHost {
 
   private remove(term: Term): void {
     if (!this.terms.delete(term.id)) return;
+    clearTimeout(term.look);
     if (term.att) term.att.conn.send({ t: "detached", id: term.id, client: term.att.client });
     term.att = undefined;
     term.head.dispose();
@@ -543,20 +589,32 @@ export class TermHost {
     this.checkEmpty();
   }
 
-  private info(term: Term): TermInfo {
+  // The shell's folder and the program in front now.
+  private where(term: Term): { cwd: string; program?: string } {
     const seen = term.pty ? procCwd(term.pty.pid) : undefined;
     if (seen) term.cwd = seen;
     let program: string | undefined;
     try {
       program = term.pty?.process || undefined;
     } catch {}
+    return { cwd: seen ?? term.oscCwd ?? term.cwd, ...(program ? { program } : {}) };
+  }
+
+  private listedAs(w: { cwd: string; program?: string }): string {
+    return `${w.cwd}\0${w.program ?? ""}`;
+  }
+
+  private info(term: Term): TermInfo {
+    const w = this.where(term);
     return {
       id: term.id,
       ...(term.name ? { name: term.name } : {}),
       ...(term.title ? { title: term.title } : {}),
-      cwd: seen ?? term.oscCwd ?? term.cwd,
+      cwd: w.cwd,
+      startCwd: term.startCwd,
+      ...(term.session ? { session: term.session } : {}),
       shell: term.shell,
-      ...(program ? { program } : {}),
+      ...(w.program ? { program: w.program } : {}),
       cols: term.head.cols,
       rows: term.head.rows,
       createdAt: term.createdAt,
@@ -571,10 +629,14 @@ export class TermHost {
   }
 
   private listChanged(): void {
-    if (this.listTimer || this.quitting) return;
+    if (this.listTimer || this.stopping) return;
     this.listTimer = setTimeout(() => {
       this.listTimer = undefined;
       const terminals = this.list();
+      for (const info of terminals) {
+        const t = this.terms.get(info.id);
+        if (t) t.listed = this.listedAs(info);
+      }
       for (const c of this.conns) c.send({ t: "list", terminals });
     }, LIST_DELAY_MS);
   }
@@ -589,7 +651,7 @@ export class TermHost {
   }
 
   private checkEmpty(): void {
-    if (this.quitting) return;
+    if (this.stopping) return;
     if (this.terms.size) {
       clearTimeout(this.emptyTimer);
       this.emptyTimer = undefined;

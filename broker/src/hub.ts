@@ -246,8 +246,8 @@ export class Hub {
     return { ...(id ? { id } : {}), device: this.device };
   }
 
-  terminalsChanged(count: number): void {
-    if (this.active) send(this.active, { t: "terminals_changed", count });
+  terminalsChanged(count: number, running: number): void {
+    if (this.active) send(this.active, { t: "terminals_changed", count, running });
   }
 
   // Whether the remote user has this session in front of them right now.

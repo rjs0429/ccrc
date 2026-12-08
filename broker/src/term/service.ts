@@ -4,6 +4,7 @@ import type { WebSocket } from "ws";
 import type { HealthInfo } from "../admin-protocol.ts";
 import type { Audit } from "../audit.ts";
 import type { Config } from "../config.ts";
+import { LOCAL_DEVICE } from "../devices.ts";
 import type { Leases } from "../lease.ts";
 import { DEFAULT_STEP_UP_MINUTES, type Passkeys } from "../passkeys.ts";
 import { HostUnavailable, type HostAnswer, type TermClient } from "./client.ts";
@@ -19,12 +20,19 @@ import {
   TERM_SCROLLBACK,
   type HostEvent,
   type HostRequest,
+  type TermInfo,
   type TermServerMsg,
   type TermsView,
 } from "./protocol.ts";
 
 const PING_MS = 30_000;
 const DENIED_LOG_MS = 60_000;
+const ATTACH_LOG_MS = 600_000;
+const SEEN_MAX = 256;
+// Output a connection may leave unsent before it is closed with TERM_CLOSE.behind. Replays queued for compression count
+// at their full size, so it sits above the replays of TERM_MAX terminals of the largest size with a colour pair in
+// every cell.
+const BUFFER_MAX = 128 * 1024 * 1024;
 export const TERM_ID = /^[0-9a-f]{12}$/;
 
 export interface TermWindow {
@@ -40,8 +48,10 @@ export interface TermServiceDeps {
   // The window in use: the page's name for itself and its device (Hub.activeWindow).
   window: () => TermWindow | undefined;
   config: () => Pick<Config, "allowedDevices" | "terminal" | "terminalDevices" | "terminalIdleHours">;
-  // How many terminals there are, each time that changes.
-  counted?: (n: number) => void;
+  // How many terminals there are and how many of them run, each time that changes and when a window becomes the one in
+  // use.
+  counted?: (count: number, running: number) => void;
+  bufferMax?: number;
 }
 
 // Why a request may not use terminals: the setting is off, the device is not one terminalDevices lets in, the request
@@ -83,6 +93,15 @@ function send(ws: WebSocket, msg: TermServerMsg): void {
   if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(msg));
 }
 
+// Whether `key` was not noted within `ms`, noting it now if so.
+function once(seen: Map<string, number>, key: string, ms: number): boolean {
+  const now = Date.now();
+  if (now - (seen.get(key) ?? -Infinity) < ms) return false;
+  if (seen.size >= SEEN_MAX) for (const [k, at] of seen) if (now - at >= ms) seen.delete(k);
+  seen.set(key, now);
+  return true;
+}
+
 // The broker's terminals: who may use them and the windows' /ws/term connections, whose frames go to the host and whose
 // output comes back by the client name each connection gets. A window losing its place, its login or the setting only
 // loses the connection; the terminals stay with the host.
@@ -90,7 +109,8 @@ export class TermService {
   private d: TermServiceDeps;
   private sockets = new Map<WebSocket, Socket>();
   private denied = new Map<string, number>();
-  private counted = 0;
+  private attachLogged = new Map<string, number>();
+  private counted = { count: 0, running: 0 };
   private pinger: NodeJS.Timeout;
 
   constructor(d: TermServiceDeps) {
@@ -98,7 +118,7 @@ export class TermService {
     d.client.on("event", (e: HostEvent) => this.hostEvent(e));
     d.client.on("up", () => {
       d.client.send({ t: "config", idleHours: this.idleHours() });
-      if (d.client.compatible) void d.client.request({ t: "list" }).then((a) => this.count(a.terminals?.length ?? 0), () => undefined);
+      if (d.client.compatible) void d.client.request({ t: "list" }).then((a) => this.count(a.terminals ?? []), () => undefined);
     });
     d.client.on("down", () => this.hostDown());
     d.leases.on("revoked", () => this.closeAll(TERM_CLOSE.login, "lease revoked"));
@@ -118,7 +138,7 @@ export class TermService {
   allowed(device: string): boolean {
     const c = this.d.config();
     const named = (list: string[]) => list.some((n) => n.toLowerCase() === device);
-    return device === "local" || (named(c.allowedDevices) && (!c.terminalDevices || named(c.terminalDevices)));
+    return device === LOCAL_DEVICE || (named(c.allowedDevices) && (!c.terminalDevices || named(c.terminalDevices)));
   }
 
   idleHours(): number {
@@ -126,7 +146,7 @@ export class TermService {
   }
 
   stepUpDue(device: string): boolean {
-    return this.d.passkeys ? this.d.passkeys.stepUpDue(this.d.leases.current(), device) : device !== "local";
+    return this.d.passkeys ? this.d.passkeys.stepUpDue(this.d.leases.current(), device) : device !== LOCAL_DEVICE;
   }
 
   // The first reason a request of `device` from page `window` may not use terminals, recorded when there is one.
@@ -139,11 +159,7 @@ export class TermService {
   }
 
   denied_(device: string, reason: TermRefusal, op: string): void {
-    const key = `${device} ${reason} ${op}`;
-    const now = Date.now();
-    if (now - (this.denied.get(key) ?? -Infinity) < DENIED_LOG_MS) return;
-    this.denied.set(key, now);
-    this.d.audit.log("terminal_denied", { device, reason, op });
+    if (once(this.denied, `${device} ${reason} ${op}`, DENIED_LOG_MS)) this.d.audit.log("terminal_denied", { device, reason, op });
   }
 
   async view(device: string): Promise<TermsView> {
@@ -196,11 +212,12 @@ export class TermService {
     void this.ready(ws);
   }
 
-  // The window in use changed: connections of any other window close.
+  // The window in use changed: connections of any other window close, and it hears how many terminals there are.
   windowChanged(): void {
     const w = this.d.window();
     if (!w) return;
     for (const [ws, s] of this.sockets) if (s.window !== w.id || s.device !== w.device) ws.close(TERM_CLOSE.windowTaken, "window taken");
+    if (this.enabled()) this.d.counted?.(this.counted.count, this.counted.running);
   }
 
   // Turning terminals off closes every connection and ends the host with its terminals.
@@ -276,7 +293,7 @@ export class TermService {
         if (a.error) return send(ws, { t: "error", id, error: a.error });
         if (!this.sockets.has(ws)) return c.send({ t: "detach", id, client: s.client });
         s.attached.add(id);
-        this.d.audit.log("terminal_attach", { device: s.device, id });
+        if (once(this.attachLogged, `${s.device} ${id}`, ATTACH_LOG_MS)) this.d.audit.log("terminal_attach", { device: s.device, id });
         return;
       }
       case "detach":
@@ -321,7 +338,7 @@ export class TermService {
     switch (e.t) {
       case "list":
         for (const ws of this.sockets.keys()) send(ws, { t: "list", terminals: e.terminals });
-        this.count(e.terminals.length);
+        this.count(e.terminals);
         return;
       case "replay":
       case "data":
@@ -337,7 +354,12 @@ export class TermService {
           return send(ws, { t: "detached", id: e.id });
         }
         if (e.t === "replay") return send(ws, { t: "replay", id: e.id, data: e.data, cols: e.cols, rows: e.rows });
-        return send(ws, { t: "data", id: e.id, data: e.data });
+        send(ws, { t: "data", id: e.id, data: e.data });
+        if (ws.bufferedAmount > (this.d.bufferMax ?? BUFFER_MAX)) {
+          ws.close(TERM_CLOSE.behind, "behind");
+          this.closed(ws, s);
+        }
+        return;
       }
       case "exit":
         for (const ws of this.sockets.keys()) send(ws, { t: "exit", id: e.id, code: e.code, ...(e.signal ? { signal: e.signal } : {}) });
@@ -350,13 +372,15 @@ export class TermService {
       s.attached.clear();
       send(ws, { t: "host_down" });
     }
-    this.count(0);
+    this.count([]);
   }
 
-  private count(n: number): void {
-    if (n === this.counted) return;
-    this.counted = n;
-    this.d.counted?.(n);
+  private count(terminals: TermInfo[]): void {
+    const count = terminals.length;
+    const running = terminals.filter((t) => !t.exit).length;
+    if (count === this.counted.count && running === this.counted.running) return;
+    this.counted = { count, running };
+    this.d.counted?.(count, running);
   }
 
   private closeAll(code: number, reason: string): void {

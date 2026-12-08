@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { EventEmitter } from "node:events";
 import { randomUUID } from "node:crypto";
-import { listSessions, type ModelInfo, type SDKSessionInfo } from "@anthropic-ai/claude-agent-sdk";
+import type { ModelInfo, SDKSessionInfo } from "@anthropic-ai/claude-agent-sdk";
 import { readApiKey } from "../api-key.ts";
 import type { Audit } from "../audit.ts";
 import { ClaudeCli, type CliChoice } from "../claude-cli.ts";
@@ -53,6 +53,7 @@ import { CONTINUE_ENV, TurnStore } from "../wrapper/turns.ts";
 import { vscodeChat, type VscodeChat } from "../wrapper/vscode.ts";
 import { ArchiveStore, transcriptIds } from "./archive-store.ts";
 import { BrokerSession, probeModels, probeUsage, probeUsageCauses, probeWindow, type StartOptions } from "./broker-session.ts";
+import { SessionCatalog } from "./catalog.ts";
 import { lastCommands, rememberCommands } from "./commands.ts";
 import { ContextWindows, exactModel, gauge, lastModelId, lastUsage, widened, type ContextWindow } from "./context-gauge.ts";
 import { copyTitle } from "./copies.ts";
@@ -259,6 +260,7 @@ export class SessionManager extends EventEmitter {
   // How many times a cut-off turn has run again, counted with the wrappers.
   turns = new TurnStore({ dir: path.join(paths.stateDir, "turns") });
   private catalog?: { at: number; list: SDKSessionInfo[] };
+  private listing = new SessionCatalog();
   private viewed: string | null = null;
   private sweeper: NodeJS.Timeout;
   private timing: ManagerTiming;
@@ -422,7 +424,7 @@ export class SessionManager extends EventEmitter {
 
   private async infos(): Promise<SDKSessionInfo[]> {
     if (this.catalog && Date.now() - this.catalog.at < CATALOG_MS) return this.catalog.list;
-    const list = await this.cwds.fill(await listSessions());
+    const list = await this.cwds.fill(await this.listing.read());
     this.catalog = { at: Date.now(), list };
     return list;
   }

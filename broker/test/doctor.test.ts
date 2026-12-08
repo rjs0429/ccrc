@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import type { CliChoice } from "../src/claude-cli.ts";
-import { REMOTE_SSH_DETAIL } from "../src/admin-protocol.ts";
+import { LOCAL_NAMED_DETAIL, REMOTE_SSH_DETAIL } from "../src/admin-protocol.ts";
 import { Doctor, type DoctorOptions } from "../src/doctor.ts";
 import { tempDir } from "./helpers.ts";
 
@@ -20,10 +20,11 @@ function addExtensions(dir: string, versions: string[], platform = "linux-x64"):
   return dir;
 }
 
+// The fake says init as each turn starts, as Claude Code does, so the wrapper does not hold VS Code's input for a turn.
 function setup(o: Partial<DoctorOptions> = {}) {
   const stateDir = tempDir();
   const extensionsDir = addExtensions(tempDir(), ["2.1.9", "2.1.296", "2.1.30"]);
-  const doctor = new Doctor({ stateDir, extensionsDir, vscodeDir: tempDir(), platform: "linux-x64", stepTimeoutMs: 10_000, ...o });
+  const doctor = new Doctor({ stateDir, extensionsDir, vscodeDir: tempDir(), platform: "linux-x64", stepTimeoutMs: 10_000, ...o, env: { FAKE_INIT_AT_TURN: "1", ...o.env } });
   return { doctor, stateDir, extensionsDir };
 }
 
@@ -103,9 +104,9 @@ test("checks again only when the extension or the broker changed, or the last ch
 
   const stale = JSON.parse(fs.readFileSync(path.join(stateDir, "doctor.json"), "utf8"));
   fs.writeFileSync(path.join(stateDir, "doctor.json"), JSON.stringify({ ...stale, brokerVersion: "0000000" }));
-  assert.ok(await new Doctor({ stateDir, extensionsDir, stepTimeoutMs: 10_000 }).checkIfDue(), "after a broker update");
+  assert.ok(await new Doctor({ stateDir, extensionsDir, stepTimeoutMs: 10_000, env: { FAKE_INIT_AT_TURN: "1" } }).checkIfDue(), "after a broker update");
   fs.writeFileSync(path.join(stateDir, "doctor.json"), JSON.stringify({ ...stale, extensionVersion: "2.1.300", ok: false }));
-  assert.ok(await new Doctor({ stateDir, extensionsDir, stepTimeoutMs: 10_000 }).checkIfDue(), "after a failed check");
+  assert.ok(await new Doctor({ stateDir, extensionsDir, stepTimeoutMs: 10_000, env: { FAKE_INIT_AT_TURN: "1" } }).checkIfDue(), "after a failed check");
 });
 
 test("names the Claude Code broker sessions run, and warns without failing when it is too old to send files", async () => {
@@ -176,6 +177,15 @@ test("warns without failing when the wrapper is on and Remote-SSH is installed, 
   fs.rmSync(path.join(extensionsDir, ".obsolete"));
   fs.writeFileSync(file, JSON.stringify({}));
   assert.equal(await remote(), undefined, "the wrapper is off");
+});
+
+test("warns without failing while allowedDevices or terminalDevices names local", async () => {
+  const named = { local: false };
+  const doctor = new Doctor({ stateDir: tempDir(), extensionsDir: tempDir(), wrapper: "/nonexistent", localNamed: () => named.local });
+  const devices = async () => (await doctor.run()).checks.find((c) => c.name === "devices");
+  assert.equal(await devices(), undefined);
+  named.local = true;
+  assert.deepEqual(await devices(), { name: "devices", ok: true, warn: true, detail: LOCAL_NAMED_DETAIL });
 });
 
 test("start checks after its delay and close stops it", async () => {

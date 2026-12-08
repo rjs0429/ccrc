@@ -47,16 +47,30 @@ let cache: { at: number; list: LiveProcess[] } | undefined;
 // What each registry file said when last read, by folder and file name. Claude Code rewrites a file in place, so a read
 // can catch it half written: it reads as before while it is there and its process is the same one.
 const lastRead = new Map<string, Map<string, LiveProcess>>();
+// The stat of each registry file that named no running process when last read, by folder and file name.
+const ended = new Map<string, Map<string, string>>();
+const ENDED = Symbol("ended");
 
-// Field 22 of /proc/<pid>/stat; Claude Code records the same value as `procStart`.
-export function startTime(pid: number): string | undefined {
+// Field 22 of /proc/<pid>/stat; Claude Code records the same value as `procStart`. null when no process has the pid.
+function procStart(pid: number): string | null | undefined {
   try {
     const stat = fs.readFileSync(`/proc/${pid}/stat`, "utf8");
     return stat.slice(stat.lastIndexOf(")") + 2).split(" ")[19];
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === "ENOENT" ? null : undefined;
+  }
+}
+
+export const startTime = (pid: number): string | undefined => procStart(pid) ?? undefined;
+
+const stampOf = (file: string) => {
+  try {
+    const st = fs.statSync(file);
+    return `${st.size}:${st.mtimeMs}:${st.ino}:${st.ctimeMs}`;
   } catch {
     return undefined;
   }
-}
+};
 
 // What a registry file says of the process's status. The status and waitingFor fields are not documented: a status of
 // another shape, or "waiting" without what for, counts as none.
@@ -70,11 +84,13 @@ function statusOf(r: Record<string, unknown>): Pick<LiveProcess, "status" | "wai
   return typeof r.status === "string" ? { status: r.status, ...at } : {};
 }
 
-// The process a registry file names while it runs, else undefined; throws when the file cannot be read or parsed.
-function processOf(file: string): LiveProcess | undefined {
+// The process a registry file names while it runs; ENDED when it names none, or its pid is gone or now another
+// process's; undefined when /proc cannot be read. Throws when the file cannot be read or parsed.
+function processOf(file: string): LiveProcess | typeof ENDED | undefined {
   const r = JSON.parse(fs.readFileSync(file, "utf8"));
-  if (typeof r?.pid !== "number" || typeof r.sessionId !== "string") return undefined;
-  if (startTime(r.pid) !== String(r.procStart)) return undefined;
+  if (typeof r?.pid !== "number" || typeof r.sessionId !== "string") return ENDED;
+  const start = procStart(r.pid);
+  if (start !== String(r.procStart)) return start === undefined ? undefined : ENDED;
   return {
     pid: r.pid,
     sessionId: r.sessionId,
@@ -87,7 +103,8 @@ function processOf(file: string): LiveProcess | undefined {
 }
 
 // Claude Code processes that are running right now, from their registry files.
-// A file whose pid is gone or now belongs to another process is ignored.
+// A file whose pid is gone or now belongs to another process is ignored, and read again only once its stat changes,
+// as when a new process with the same pid writes it.
 export function liveProcesses(opts: { dir?: string; fresh?: boolean } = {}): LiveProcess[] {
   if (!opts.fresh && !opts.dir && cache && Date.now() - cache.at < CACHE_MS) return cache.list;
   const dir = opts.dir ?? paths.claudeSessionsDir;
@@ -97,21 +114,32 @@ export function liveProcesses(opts: { dir?: string; fresh?: boolean } = {}): Liv
     names = fs.readdirSync(dir).filter((n) => n.endsWith(".json"));
   } catch {}
   const before = lastRead.get(dir);
+  const endedBefore = ended.get(dir);
   const read = new Map<string, LiveProcess>();
+  const endedNow = new Map<string, string>();
   for (const name of names) {
-    let found: LiveProcess | undefined;
+    const file = path.join(dir, name);
+    const stamp = stampOf(file);
+    if (stamp && endedBefore?.get(name) === stamp) {
+      endedNow.set(name, stamp);
+      continue;
+    }
+    let found: LiveProcess | typeof ENDED | undefined;
     try {
-      found = processOf(path.join(dir, name));
+      found = processOf(file);
     } catch (e) {
       const was = before?.get(name);
       if (was && (e as NodeJS.ErrnoException).code !== "ENOENT" && startTime(was.pid) === was.procStart) found = was;
     }
-    if (!found) continue;
+    if (found === ENDED && stamp) endedNow.set(name, stamp);
+    if (!found || found === ENDED) continue;
     read.set(name, found);
     list.push(found);
   }
   if (read.size) lastRead.set(dir, read);
   else lastRead.delete(dir);
+  if (endedNow.size) ended.set(dir, endedNow);
+  else ended.delete(dir);
   if (!opts.dir) cache = { at: Date.now(), list };
   return list;
 }
