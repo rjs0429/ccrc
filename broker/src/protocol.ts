@@ -575,6 +575,64 @@ export interface GitChanges {
   via: "claude" | "broker";
 }
 
+// A name on a commit of the Git graph: a local branch (current: checked out in the session's worktree), a remote branch,
+// a tag, the session's detached HEAD, or another worktree's HEAD by its folder's name.
+export interface GitRef {
+  kind: "branch" | "remote" | "tag" | "head" | "worktree";
+  name: string;
+  current?: boolean;
+}
+
+// at: the author's time in ms.
+export interface GitCommit {
+  sha: string;
+  parents: string[];
+  subject: string;
+  author: string;
+  at: number;
+  refs?: GitRef[];
+}
+
+// GET /api/sessions/:id/git/log: the session's repository from its local branches, worktree HEADs and upstreams (every
+// remote branch with ?remote=1), in topological order a page at a time. key: the refs and HEADs, the same while none
+// moves; worktree: the session's linked worktree's folder; uncommitted: git status's files there (first page only).
+export interface GitLog {
+  state: "ok" | "none";
+  key?: string;
+  head?: string;
+  branch?: string;
+  worktree?: string;
+  commits: GitCommit[];
+  more?: boolean;
+  remotes?: number;
+  uncommitted?: number;
+}
+
+export interface GitState {
+  state: "ok" | "none";
+  key?: string;
+  uncommitted?: number;
+}
+
+// GET /api/sessions/:id/git/commits/:sha: a commit against its first parent (a root against the empty tree); .../files/:n
+// gives the nth file with its hunks. Key or token files are left out (secret: how many), one outside the session's
+// folders is hidden. more: files not listed, all of them when none is. cut: the message was clipped.
+export interface GitCommitView {
+  sha: string;
+  parents: string[];
+  author: string;
+  at: number;
+  committer?: string;
+  committedAt?: number;
+  message: string;
+  cut?: boolean;
+  refs?: GitRef[];
+  files: GitFileChange[];
+  more?: number;
+  secret?: number;
+  stats?: { files: number; added: number; removed: number };
+}
+
 // A file change a subagent made, from its transcript: the call that made it (id), the subagent, what the subagent is
 // for (agent), the tool and when.
 export interface AgentFileChange {

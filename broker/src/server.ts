@@ -23,6 +23,7 @@ import { registerAudit } from "./routes/audit.ts";
 import { registerClaudeSettings } from "./routes/claude-settings.ts";
 import { registerFileRoots } from "./routes/file-roots.ts";
 import { registerFiles } from "./routes/files.ts";
+import { registerGit } from "./routes/git.ts";
 import { registerHealth } from "./routes/health.ts";
 import { registerPasskeys } from "./routes/passkeys.ts";
 import { registerPush } from "./routes/push.ts";
@@ -335,6 +336,7 @@ export async function buildServer(d: ServerDeps) {
   await registerFileRoots(app, routes);
   await registerAttachments(app, routes);
   await registerSearch(app, routes, d.search);
+  await registerGit(app, routes);
 
   app.get<{ Querystring: { w?: string; n?: string; c?: string } }>("/ws", { websocket: true }, (socket, req) => {
     const t = token(req);

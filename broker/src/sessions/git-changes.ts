@@ -6,24 +6,24 @@ import { git } from "./worktrees.ts";
 
 // The bounds Claude Code's own diff keeps to: git commands, the whole read, files listed, a file's diff and lines, and all
 // diffs together. A folder with more changed files than LIST_MAX gets its counts only.
-const GIT_MS = 5000;
+export const GIT_MS = 5000;
 const TOTAL_MS = 8000;
 const FILES_MAX = 50;
-const LIST_MAX = 500;
+export const LIST_MAX = 500;
 const UNTRACKED_MAX = 500;
-const FILE_TEXT_MAX = 1_000_000;
+export const FILE_TEXT_MAX = 1_000_000;
 const FILE_LINES_MAX = 400;
 const TOTAL_TEXT_MAX = 2_000_000;
 const LINE_MAX = 500;
 const NAME_MAX = 4096;
 // A file with more changed lines than this is not diffed at all.
-const DIFF_LINES_MAX = 20_000;
+export const DIFF_LINES_MAX = 20_000;
 const PARALLEL = 4;
 const BUSY = ["MERGE_HEAD", "REBASE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply"];
 const STATUS: Record<string, GitFileChange["status"]> = { A: "added", D: "removed", R: "renamed", C: "copied" };
 const STATUSES = new Set<unknown>(["added", "modified", "removed", "renamed", "copied"]);
 // Paths go to git as they are: a name with glob characters names that file alone.
-const DIFF = ["--literal-pathspecs", "-c", "diff.relative=false", "-c", "core.quotePath=false", "diff", "--no-ext-diff", "--no-textconv", "--no-color", "-M"];
+export const DIFF = ["--literal-pathspecs", "-c", "diff.relative=false", "-c", "core.quotePath=false", "diff", "--no-ext-diff", "--no-textconv", "--no-color", "-M"];
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -132,21 +132,21 @@ async function baseOf(root: string): Promise<{ ref: string; head?: string; base?
 }
 
 // git diff --shortstat's line: "3 files changed, 5 insertions(+), 2 deletions(-)".
-function shortStat(out: string): GitChanges["stats"] | undefined {
+export function shortStat(out: string): GitChanges["stats"] | undefined {
   const m = /(\d+) files? changed(?:, (\d+) insertions?\(\+\))?(?:, (\d+) deletions?\(-\))?/.exec(out);
   return m ? { files: Number(m[1]), added: Number(m[2] ?? 0), removed: Number(m[3] ?? 0) } : undefined;
 }
 
 // parts: the files git shows the change as, two where a path changed its type.
-interface Row {
+export interface Row {
   file: GitFileChange;
   paths: string[];
   parts: number;
 }
 
-// git diff --raw -z and --numstat -z against `ref`, as rows in git's order.
-async function tracked(root: string, ref: string): Promise<Row[] | undefined> {
-  const [raw, num] = await Promise.all([git(root, [...DIFF, "--raw", "-z", ref, "--"], GIT_MS), git(root, [...DIFF, "--numstat", "-z", ref, "--"], GIT_MS)]);
+// git diff --raw -z and --numstat -z against `revs` (the working tree against one, or two commits), as rows in git's order.
+export async function tracked(root: string, ...revs: string[]): Promise<Row[] | undefined> {
+  const [raw, num] = await Promise.all([git(root, [...DIFF, "--raw", "-z", ...revs, "--"], GIT_MS), git(root, [...DIFF, "--numstat", "-z", ...revs, "--"], GIT_MS)]);
   if (raw.code !== 0 || num.code !== 0) return undefined;
   const counts = new Map<string, { added: number; removed: number; binary: boolean }>();
   const n = num.out.split("\0");
