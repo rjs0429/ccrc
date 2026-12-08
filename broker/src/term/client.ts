@@ -71,6 +71,11 @@ export class TermClient extends EventEmitter {
     };
   }
 
+  // Whether this broker's state folder records a host on its socket, as one this ccrc started does.
+  get recorded(): boolean {
+    return readTermHostState(this.o.stateFile)?.socket === this.o.socket;
+  }
+
   get up(): boolean {
     return Boolean(this.sock && this.hello);
   }

@@ -231,10 +231,11 @@ export class TermService {
     if (changed.includes("terminalIdleHours")) this.d.client.send({ t: "config", idleHours: this.idleHours() });
   }
 
-  // At start: a host left running while terminals were turned off ends; one left running otherwise is taken up again.
+  // At start: a host left running while terminals were turned off ends; one left running otherwise is taken up again. A
+  // host this broker's state folder does not record was started by another ccrc on the same socket and is left alone.
   async start(): Promise<void> {
-    if (!this.enabled()) await this.d.client.quit("off");
-    else await this.d.client.ensure(false);
+    if (this.enabled()) await this.d.client.ensure(false);
+    else if (this.d.client.recorded) await this.d.client.quit("off");
   }
 
   close(): void {

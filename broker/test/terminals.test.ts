@@ -110,7 +110,7 @@ async function setup(o: Partial<Pick<Config, "terminal" | "terminalDevices" | "a
       .split("\n")
       .filter(Boolean)
       .map((l) => JSON.parse(l) as Record<string, unknown>);
-  return { app, host, client, terminals, config, leases, window, stepUp, login, post, audits, auditFile, counts };
+  return { app, host, client, terminals, config, leases, window, stepUp, login, post, audits, auditFile, counts, stateFile };
 }
 
 const SIZE = { cols: 80, rows: 24 };
@@ -125,6 +125,17 @@ test("terminals are off until this machine turns them on, and no phone API turns
   assert.equal(t.config.terminal, undefined);
   assert.equal(await t.client.ensure(false), true);
   assert.equal((await t.client.request({ t: "list" })).terminals?.length, 0, "nothing was opened");
+});
+
+test("with terminals off, a broker that starts ends the host its state folder records and leaves another ccrc's", async () => {
+  const t = await setup({ terminal: false });
+  const record = fs.readFileSync(t.stateFile);
+  fs.rmSync(t.stateFile);
+  await t.terminals.start();
+  assert.equal(await t.client.ensure(false), true, "a host on the socket that this broker did not start runs on");
+  fs.writeFileSync(t.stateFile, record);
+  await t.terminals.start();
+  assert.equal(await t.client.ensure(false), false, "the host this broker started ended");
 });
 
 test("a remote device opens a terminal or starts its shell again only within stepUpMinutes of a passkey; this machine never needs one", async () => {
