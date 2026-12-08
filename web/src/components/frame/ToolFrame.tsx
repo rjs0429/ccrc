@@ -1,7 +1,7 @@
 import { Suspense, createContext, lazy, memo, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { t, tc } from "../../i18n/index.ts";
-import { dismissTop, useLayer, useLayerState } from "../../nav.ts";
+import { dismissTop, layered, useLayer, useLayerState } from "../../nav.ts";
 import { reloadApp, useApp, type AppState } from "../../state.ts";
 import { glideTop, useToTop } from "../../topTap.ts";
 import { useFits } from "../../viewport.ts";
@@ -436,7 +436,8 @@ function Resizer({ width }: { width: number }) {
   );
 }
 
-// In a wide window: a panel beside the screen, opened and closed by the header's buttons, out of the history.
+// In a wide window: a panel beside the screen, opened and closed by the header's buttons, out of the history. Escape
+// pressed in it while no layer is open is the panel's, never the screen's back (nav.ts).
 function ToolPanel({ tools }: { tools: Tools }) {
   const ids = useId();
   const [bar, setBar] = useState<HTMLElement | null>(null);
@@ -455,6 +456,9 @@ function ToolPanel({ tools }: { tools: Tools }) {
       className="keyboard-screen fixed inset-y-0 right-0 z-30 flex w-(--tool-pane) flex-col border-l border-line bg-bg keyboard:bottom-auto keyboard:top-(--vv-top) keyboard:h-(--vv-height)"
       aria-label={tc("tools", "도구")}
       data-tool-panel
+      onKeyDown={(e) => {
+        if (e.key === "Escape" && !layered()) e.stopPropagation();
+      }}
     >
       <Resizer width={tools.width} />
       <header className="pt-safe border-b border-line bg-bg">
