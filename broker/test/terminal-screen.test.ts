@@ -4,7 +4,7 @@ import type { TermClientMsg, TermOverview } from "../src/term/protocol.ts";
 import { inFolder, termCount } from "../../web/src/components/terminal/count.ts";
 import { color256, escapeHtml, historyHtml, rowsText, type CellLike, type LineLike } from "../../web/src/components/terminal/html.ts";
 import { fileHref, fileLinksIn, osc52Text } from "../../web/src/components/terminal/links.ts";
-import { Acks, afterKey, asksSecret, backoff, keyData, pasteData, splitInput, tapMod, TermLink, withMods, type LinkIO } from "../../web/src/components/terminal/model.ts";
+import { Acks, afterKey, asksSecret, backoff, keyData, lineText, pasteData, splitInput, tapMod, TermLink, withMods, type LinkIO } from "../../web/src/components/terminal/model.ts";
 
 test("input goes in frames of at most 65,536 UTF-16 units, a surrogate pair never cut, in order", () => {
   const big = "a".repeat(65_535) + "😀" + "b".repeat(70_000);
@@ -19,10 +19,14 @@ test("input goes in frames of at most 65,536 UTF-16 units, a surrogate pair neve
   assert.deepEqual(splitInput(""), []);
 });
 
-test("a paste becomes Enter-separated lines, between the bracketed paste marks when the program asked, marks inside dropped", () => {
+test("a paste becomes Enter-separated lines with no other control character, between the bracketed paste marks when the program asked", () => {
   assert.equal(pasteData("ls\nl\r\npwd", false), "ls\rl\rpwd");
   assert.equal(pasteData("ls\npwd", true), "\x1b[200~ls\rpwd\x1b[201~");
-  assert.equal(pasteData("a\x1b[201~rm -rf ~\x1b[200~b", true), "\x1b[200~arm -rf ~b\x1b[201~");
+  assert.equal(pasteData("a\x1b[201~rm -rf ~\x1b[200~b", true), "\x1b[200~a[201~rm -rf ~[200~b\x1b[201~");
+  assert.equal(pasteData("a\x1b[20\x1b[201~1~touch x\n", true), "\x1b[200~a[20[201~1~touch x\r\x1b[201~", "a mark nested in a mark ends nothing");
+  assert.equal(pasteData("a\x9b201~b\x9d52;c;x\x07", true), "\x1b[200~a201~b52;c;x\x1b[201~", "C1 and BEL are dropped");
+  assert.equal(pasteData("x\x15y\x03\x7f\tz", false), "xy\tz", "ctrl-U, ctrl-C and DEL are dropped, tab kept");
+  assert.equal(lineText("echo a # \x15touch b\tc\r\n\x1b[A\x9b"), "echo a # touch b c[A");
 });
 
 test("ctrl and alt on the key bar: a tap holds one for the next key, two lock it, three let go", () => {

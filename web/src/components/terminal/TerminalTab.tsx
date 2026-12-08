@@ -15,7 +15,7 @@ import type { ToolBodyProps, ToolPlace } from "../frame/toolTabs.ts";
 import { useStepUp } from "../StepUp.tsx";
 import { Button, Choice, Icon, Sheet, Spinner } from "../ui.tsx";
 import { ofSession } from "./count.ts";
-import { keyData, tapMod, withMods, type BarKey } from "./model.ts";
+import { keyData, lineText, tapMod, withMods, type BarKey } from "./model.ts";
 import {
   FONT_MAX,
   FONT_MIN,
@@ -362,7 +362,8 @@ function InputLine({ id, inputRef }: { id: string; inputRef: RefObject<HTMLInput
   const [text, setText] = useState(() => drafts.get(id) ?? "");
   const secret = useTerm((s) => s.secret);
   const at = useRef(sentLines.length);
-  const change = (v: string) => {
+  const change = (raw: string) => {
+    const v = lineText(raw);
     setText(v);
     drafts.set(id, v);
   };

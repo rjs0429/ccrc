@@ -15,14 +15,18 @@ export function splitInput(data: string, max = TERM_INPUT_MAX): string[] {
   return out;
 }
 
-const PASTE_MARKS = /\x1b\[20[01]~/g;
+// C0 but tab, line feed and Enter, DEL and C1.
+const CONTROLS = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g;
 
-// Pasted text as a terminal takes it: line breaks as Enter, and between the bracketed paste marks when the program
-// turned them on, with any such mark inside the text dropped.
+// Pasted text as a terminal takes it: line breaks as Enter, no other control character, so nothing in it ends the
+// paste or acts as a key, and between the bracketed paste marks when the program turned them on.
 export function pasteData(text: string, bracketed: boolean): string {
-  const body = text.replace(/\r?\n/g, "\r");
-  return bracketed ? `\x1b[200~${body.replace(PASTE_MARKS, "")}\x1b[201~` : body;
+  const body = text.replace(/\r?\n/g, "\r").replace(CONTROLS, "");
+  return bracketed ? `\x1b[200~${body}\x1b[201~` : body;
 }
+
+// Text for the input line, sent as it shows: one line, tabs as spaces, no control character.
+export const lineText = (s: string): string => s.replace(/\t/g, " ").replace(/[\x00-\x1f\x7f-\x9f]/g, "");
 
 // The key bar's ctrl and alt: a tap holds one for the next key, a second tap locks it, a third lets it go.
 export type Mod = "off" | "once" | "lock";

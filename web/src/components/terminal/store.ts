@@ -192,6 +192,17 @@ function makeScreen(): Screen {
   term.onWriteParsed(checkSecret);
   const box = document.createElement("div");
   box.className = "h-full w-full";
+  // A paste into the screen goes through paste() as the key bar's does, never the xterm's own.
+  box.addEventListener(
+    "paste",
+    (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const text = e.clipboardData?.getData("text/plain");
+      if (text) paste(text);
+    },
+    true,
+  );
   return { term, fit, box, opened: false };
 }
 
@@ -314,7 +325,7 @@ export function send(data: string): boolean {
 }
 
 export function paste(text: string): void {
-  send(pasteData(text, screen?.term.modes.bracketedPasteMode ?? false));
+  if (send(pasteData(text, screen?.term.modes.bracketedPasteMode ?? false))) screen?.term.scrollToBottom();
 }
 
 export const setMods = (patch: Partial<Pick<TermState, "ctrl" | "altKey">>): void => set(patch);
