@@ -255,6 +255,15 @@ viewer to download, and lists each tried-out folder's changes with their diffs t
 patch; a file changed in the original meanwhile is applied only when you overwrite it. Once it is erased, nothing of it
 stays on the phone.
 
+A conversation whose folder is in a git repository has a Git tab among its tools: that repository's commit graph,
+read only (changes are made in a terminal). It shows the local branches, every worktree's HEAD and each local
+branch's upstream, with the tags on the commits shown, 200 commits at a time; "Remote branches" adds the branches only
+a remote has. A
+commit opens its whole message, author, parents and names, and the files it changed against its first parent (a
+merge) or against nothing (the first commit); a file opens its diff. Key and token files are left out, and only
+files in the session's folders show their lines. Uncommitted changes, at the top, open the changes sheet's git view.
+The graph is read again when the tab shows and when a turn ends while it shows, if a branch, tag or HEAD moved.
+
 Android with Chrome should work the same way, but has not been tested.
 
 ### VS Code
@@ -641,8 +650,9 @@ elsewhere: it says so and leaves it.
   opened. A link to a folder opens its `index.html`, or else lists it (hidden
   and secret entries left out, 1,000 at most). Secret files (`.env*`, key files, `.ssh`, `.gnupg`, cloud and
   package-manager credentials, Claude Code's settings and credentials, ccrc's own folders, `/proc`) are blocked for
-  every session, also for files Claude sends to the phone, for `@` suggestions and for the lines of the changes
-  sheet's git view, which also shows the lines of files inside the session's folders only.
+  every session, also for files Claude sends to the phone, for `@` suggestions, for the lines of the changes sheet's
+  git view and for the Git tab's commits; both also show the lines of files inside the session's folders only. The
+  Git tab reads the repository the session's folder belongs to, never one the request names, with no write command.
 - **File roots from the phone.** The phone adds a `fileRoots` folder only after a recent passkey (above) and only
   when, as written and as the folder it really is (links followed, `..` resolved), it is a folder that exists and is
   not `/`, the home folder or one holding it, Claude Code's folder or ccrc's config, state or data folder, in one or
@@ -723,7 +733,7 @@ elsewhere: it says so and leaves it.
   - Commands share System V shared memory and message queues with your other programs, unless the session tries out a
     folder, and can use the kernel keys the broker's session keyring holds or links (your user keyring under systemd).
 - **Audit log.** Logins, failed logins, denied devices, messages sent, answers, mode and model changes, file reads,
-  git changes read, side questions, conversation exports, new sessions, forks, hand-overs to VS Code and turns the
+  git changes and commit diffs read, side questions, conversation exports, new sessions, forks, hand-overs to VS Code and turns the
   broker ran on after VS Code closed, the phone's changes to `vscodeArchive` and `continueAfterVscode`, MCP sign-ins (by server, never the address they end on), passkeys registered, confirmed,
   refused and removed, `fileRoots` folders the phone added, removed or was refused (with the reason), and terminals
   opened (and the folder they opened in), attached to, closed (by whom or why, how long they ran, bytes in and out)

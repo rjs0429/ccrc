@@ -21,6 +21,10 @@ your version and the new one, and the lines under "Breaking" separately.
   The audit log records terminals opened (with the folder), attached to, closed and refused, never their content. See
   "Terminals" in the README.
 - `ccrc config set` takes `on` and `off` for a key of true or false.
+- A Git tab among a conversation's tools, where its folder is in a git repository: the repository's commit graph with
+  its branches, worktrees, upstreams and tags, 200 commits at a time, remote-only branches on request. A commit opens
+  its message, author, parents and changed files, and a file its diff; it reads only. Key and token files are left out,
+  and only files in the session's folders show their lines. Commit diffs read are in the audit log.
 
 ### Changed
 
@@ -38,6 +42,10 @@ your version and the new one, and the lines under "Breaking" separately.
 - A tailnet machine named `local` is no longer let in, also when `allowedDevices` names it: `local` is ccrc's name for
   requests of this machine itself, which are never asked for a passkey. `ccrc config set` and `ccrc setup` no longer
   write that name, and `ccrc status` and the status screen warn about a list that has it.
+- The changes sheet and the count of a folder's uncommitted files (the fork screen, removing a worktree) ran the filter
+  drivers (clean, smudge, process) the repository's own config names, and the changes sheet ran git inside a submodule,
+  under that submodule's own config. git now runs without them, as it already ran without the repository's hooks and
+  fsmonitor; a submodule shows in the changes sheet when its commit changes, not for edits inside it.
 
 ## [0.9.1] - 2026-12-08
 

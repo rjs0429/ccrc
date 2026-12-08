@@ -10,6 +10,7 @@ ccrc 의 주요 변경을 여기에 적는다. 형식은 [Keep a Changelog](http
 
 - 브로커의 창에서 쓰는 이 컴퓨터의 터미널. 이 컴퓨터에서 켜기 전까지 꺼져 있다(`ccrc config set terminal on`, 또는 `ccrc setup` 의 새 질문. 휴대폰 API 로는 켜지지 않는다). 터미널마다 내 로그인 셸이 의사 터미널에서 돌고, 브로커가 자기 systemd scope 에서 띄우는 터미널 호스트(`ccrc term-host`)가 쥔다. 그래서 창이 닫히거나 로그인이 끝나거나 `ccrc.service` 가 다시 시작해도 터미널은 산다. 브로커 쪽은 `/api/terminals` 와 `/ws/term` 이다. `allowedDevices` 와 `terminalDevices` 의 기기에서 쓰고 있는 창만 쓰고, 원격 기기는 패스키로 확인한 지 `stepUpMinutes` 안에만 연결하거나 열거나 셸을 다시 시작한다. 끝난 것까지 세어 8개까지 두고(새로 열면 가장 오래전에 끝난 것이 빠지고, 창이 보고 있는 것은 맨 나중에 빠진다), 보는 창이 없는 터미널은 입력도 출력도 없이 `terminalIdleHours`(24) 가 지나면 끝나며, 호스트는 마지막 터미널 뒤 1분에 끝난다. 감사 로그에는 연 것(연 폴더와 함께), 붙은 것, 닫은 것, 거절한 것만 남고 내용은 남지 않는다. README 의 "터미널" 참고.
 - `ccrc config set` 은 참·거짓을 받는 키에 `on`·`off` 를 받는다.
+- 폴더가 git 저장소 안에 있는 대화의 도구에 Git 탭이 생겼다. 저장소의 커밋 그래프를 브랜치·worktree·upstream·태그와 함께 200개씩 보이고, 원하면 원격에만 있는 브랜치도 보인다. 커밋을 누르면 메시지, 작성자, 부모, 바뀐 파일이, 파일을 누르면 diff 가 열린다. 읽기만 한다. 키·토큰 파일은 빼고, 세션 폴더 안 파일만 줄을 보여 준다. 읽은 커밋 diff 는 감사 로그에 남는다.
 
 ### 변경
 
@@ -22,6 +23,7 @@ ccrc 의 주요 변경을 여기에 적는다. 형식은 [Keep a Changelog](http
 ### 보안
 
 - 이름이 `local` 인 tailnet 기기는 `allowedDevices` 에 있어도 더는 받지 않는다. `local` 은 ccrc 가 이 컴퓨터 자신의 요청을 부르는 이름이고, 그 요청에는 패스키를 묻지 않는다. `ccrc config set` 과 `ccrc setup` 은 이 이름을 쓰지 않고, `ccrc status` 와 상태 화면은 이 이름이 든 목록을 경고한다.
+- 변경 사항 시트와 폴더의 커밋하지 않은 파일 수(갈래 화면, worktree 지우기)가 저장소 자신의 설정이 정한 필터 드라이버(clean·smudge·process)를 돌렸고, 변경 사항 시트는 submodule 안에서 그 submodule 의 설정으로 git 을 돌렸다. 이제 git 은 저장소의 훅·fsmonitor 와 마찬가지로 이것들 없이 돈다. 변경 사항 시트의 submodule 은 커밋이 바뀌면 보이고, 안의 파일만 고친 것으로는 보이지 않는다.
 
 ## [0.9.1] - 2026-12-08
 

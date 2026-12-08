@@ -51,6 +51,7 @@ const EVENT_LABEL: Record<string, string | Placed> = {
   fork: k("갈래"),
   rewind_conversation: k("대화 되돌리기"),
   git_changes: k("git 변경 열람"),
+  git_diff: k("git 커밋 diff 열람"),
   agent_changes: k("에이전트 변경 열람"),
   side_question: k("곁질문"),
   export: kc("audit", "대화 내보내기"),
@@ -134,6 +135,8 @@ const READ_OUTCOME: Record<string, string> = {
   ticket_invalid: k("잘못된 임시 링크"),
   ticket_expired: k("만료된 임시 링크"),
 };
+
+const DIFF_OUTCOME: Record<string, string> = { ok: "", hidden: k("내용 숨김"), large: k("너무 큼"), binary: k("바이너리") };
 
 const WORD: Record<string, string | Placed> = {
   allow: k("허용"),
@@ -274,6 +277,8 @@ function detail(e: AuditEntry): string {
       return [e.choice === "both" ? t("대화와 코드") : t("대화만"), e.mode === "in_place" ? t("제자리") : t("새 세션")].join(" · ");
     case "git_changes":
       return [e.via === "claude" ? t("Claude Code가 읽음") : t("ccrc가 읽음"), typeof e.files === "number" ? t("파일 {n}개", { n: e.files }) : ""].filter(Boolean).join(" · ");
+    case "git_diff":
+      return [typeof e.commit === "string" ? e.commit.slice(0, 7) : "", typeof e.path === "string" ? baseName(e.path) : "", named(e.outcome, DIFF_OUTCOME)].filter(Boolean).join(" · ");
     case "side_question":
       return typeof e.thread === "number" ? t("이어서 묻기 · 앞선 질문 {n}개", { n: e.thread }) : "";
     case "file_root_added":
