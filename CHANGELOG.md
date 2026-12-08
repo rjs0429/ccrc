@@ -20,6 +20,11 @@ your version and the new one, and the lines under "Breaking" separately.
   terminal. The audit log records terminals opened, attached to, closed and refused, never their content. See
   "Terminals" in the README.
 - `ccrc config set` takes `on` and `off` for a key of true or false.
+- A files tab among a conversation's tools, and the session list's: an explorer of the folders the file viewer opens,
+  with git's marks, ignored files dimmed and secret ones hidden, 2,000 entries at a time; a search of a folder by file
+  name or by text (`git grep` in a repository), up to 200 hits in 5 seconds; and the files opened, on top of the
+  explorer on a phone and as tabs on a wide screen. The broker side is `/api/sessions/:id/files/places`, `list` and
+  `search`, and the same under `/api/home`. See "On the phone" in the README.
 
 ### Changed
 
@@ -31,6 +36,9 @@ your version and the new one, and the lines under "Breaking" separately.
   security model.
 - The file viewer highlights code with the highlighter the conversation already loaded, so opening a file the first
   time downloads much less.
+- A file or folder link in a conversation opens in the files tab, over the conversation on a phone and beside it on a
+  wide screen; a link to a folder lists it there. Links in a sheet, and in a temporary session, open in the full-screen
+  viewer as before.
 
 ## [0.9.1] - 2026-12-08
 

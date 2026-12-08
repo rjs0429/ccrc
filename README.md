@@ -255,6 +255,15 @@ viewer to download, and lists each tried-out folder's changes with their diffs t
 patch; a file changed in the original meanwhile is applied only when you overwrite it. Once it is erased, nothing of it
 stays on the phone.
 
+A conversation's files button (the folder in its header) opens its files tab: the session's folders, the folders
+`fileRoots` adds and, on a device that may open a terminal now, the home folder (see "Files" in
+[Security model](#security-model)), with the files opened there on top. A folder lists its folders first, with git's
+marks (M changed, A added, U unknown to git) and what `.gitignore` leaves out dimmed; its search button finds files
+under it by name or by a line of their text, and a hit opens at its line. A file or folder link in the conversation
+opens in the tab, and the back button and the swipe go back a page at a time to the conversation. On a wide screen the
+tab stays beside the conversation, with a tab of its own for each file opened. The session list has the same tab over
+the folders new sessions start in.
+
 Android with Chrome should work the same way, but has not been tested.
 
 ### VS Code
