@@ -6,6 +6,7 @@ import WebSocket from "ws";
 import { Audit } from "../src/audit.ts";
 import { setCredentials } from "../src/auth.ts";
 import type { Config } from "../src/config.ts";
+import { applyConfig } from "../src/config-watch.ts";
 import { DeviceGate } from "../src/devices.ts";
 import { Doctor } from "../src/doctor.ts";
 import type { Hub } from "../src/hub.ts";
@@ -383,7 +384,7 @@ test("a tailnet machine named local gets nothing, even with allowedDevices namin
   );
 });
 
-test("turning terminals off closes every connection and hangs up every terminal", async () => {
+test("turning terminals off while the broker runs closes every connection and hangs up every terminal", async () => {
   const t = await setup();
   await t.app.listen({ host: "127.0.0.1", port: 0 });
   const port = (t.app.server.address() as { port: number }).port;
@@ -391,8 +392,10 @@ test("turning terminals off closes every connection and hangs up every terminal"
   await t.post(ph, "/api/terminals", { w: W1, ...SIZE });
   const a = await connect(port, ph, W1);
   await until(() => a.frames.some((f) => f.t === "ready"), "ready");
-  t.config.terminal = false;
-  await t.terminals.configChanged(["terminal"]);
+  const live = t.config as Config;
+  const { applied, restart } = applyConfig(live, { ...live, terminal: false, terminalDevices: [], terminalIdleHours: 2 });
+  assert.deepEqual([applied, restart], [["terminal", "terminalDevices", "terminalIdleHours"], []]);
+  await t.terminals.configChanged(applied);
   await until(() => a.closed !== undefined, "the connection closed");
   assert.equal(a.closed, TERM_CLOSE.off);
   await t.host.closed;
