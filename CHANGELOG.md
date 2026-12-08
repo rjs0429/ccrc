@@ -52,6 +52,9 @@ your version and the new one, and the lines under "Breaking" separately.
 - A tailnet machine named `local` is no longer let in, also when `allowedDevices` names it: `local` is ccrc's name for
   requests of this machine itself, which are never asked for a passkey. `ccrc config set` and `ccrc setup` no longer
   write that name, and `ccrc status` and the status screen warn about a list that has it.
+- An HTML page in the file viewer that asked for a named pipe (FIFO) in its folder left one of the broker's file reads
+  waiting for good, and a few such requests held up every file the broker reads. The broker now refuses a pipe at once,
+  as it already did for files Claude sends.
 
 ## [0.9.1] - 2026-12-08
 

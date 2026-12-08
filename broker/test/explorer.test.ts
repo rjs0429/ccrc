@@ -272,6 +272,36 @@ test("listing and searching a repository runs nothing its own config names, nor 
   assert.match(fs.readFileSync(marks, "utf8"), /sub-clean/, "and the submodule's in it");
 });
 
+test("a pipe is listed but never waited on: the viewer, its raw bytes, a page's view key and a search pass it by", async () => {
+  const dir = tree({ "page.html": "<p>hi</p>", "a.md": "needle\n" });
+  const pipe = path.join(dir, "pipe.md");
+  execFileSync("mkfifo", [pipe]);
+  const s = await server({ start: dir });
+  const settle = <T>(p: Promise<T>) => Promise.race([p, new Promise<"stuck">((r) => setTimeout(() => r("stuck"), 3000))]);
+  try {
+    assert.ok(names((await s.list(dir)).json() as FolderListing).includes("pipe.md"));
+    const view = await s.app.inject({ method: "POST", url: "/api/sessions/s1/file/view", payload: { path: path.join(dir, "page.html") } });
+    const url = (view.json() as { url: string }).url.replace(/page\.html$/, "pipe.md");
+    for (const r of await Promise.all([
+      settle(s.get(`/api/sessions/s1/file?href=${encodeURIComponent(pipe)}`)),
+      settle(s.get(`/api/sessions/s1/file/raw?path=${encodeURIComponent(pipe)}`)),
+      settle(s.app.inject({ method: "GET", url, headers: { "x-device": "local", host: "127.0.0.1:8737" } })),
+    ])) {
+      assert.notEqual(r, "stuck");
+      assert.equal(r !== "stuck" && r.statusCode, 404);
+    }
+    const found = await settle(s.search(dir, "needle", "text"));
+    assert.ok(found !== "stuck" && (found.json() as FileSearch).hits.length === 1);
+  } finally {
+    // a reader left waiting on the pipe would keep the test from ending
+    for (let i = 0; i < 4; i++) {
+      try {
+        fs.closeSync(fs.openSync(pipe, fs.constants.O_WRONLY | fs.constants.O_NONBLOCK));
+      } catch {}
+    }
+  }
+});
+
 test("a name search ranks the folder's files, compares names in one Unicode form and leaves out secrets", async () => {
   const nfd = "한글메모.md".normalize("NFD");
   const start = tree({ [nfd]: "", "src/app.ts": "", "src/app.test.ts": "", ".env": "K=1", "notes/.env.local": "K=2" });

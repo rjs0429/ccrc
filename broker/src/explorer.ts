@@ -262,7 +262,8 @@ function grep(real: string, q: string, deadline: number): Promise<Hits> {
   });
 }
 
-// A bounded read of the files under a folder outside git, skipping those that look binary.
+// A bounded read of the regular files under a folder outside git, opened without waiting on a pipe, skipping those that
+// look binary.
 async function scan(real: string, q: string, deadline: number): Promise<Hits> {
   const hits: Raw[] = [];
   const needle = q.normalize("NFC").toLowerCase();
@@ -273,7 +274,7 @@ async function scan(real: string, q: string, deadline: number): Promise<Hits> {
     if (isSecretPath(p)) continue;
     let data: Buffer;
     try {
-      const fh = await fs.promises.open(p, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+      const fh = await fs.promises.open(p, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
       try {
         const st = await fh.stat();
         if (!st.isFile() || st.size > SCAN_FILE_BYTES) continue;

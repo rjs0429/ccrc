@@ -227,8 +227,8 @@ export async function listFolder(abs: string, roots: string[], scan = FOLDER_SCA
 }
 
 // Reads a file the broker checked itself: at most `max` bytes of a regular file inside the roots or one of `files`,
-// and that `allow` takes by its real path when given. The file it opened is checked again by the path the kernel gives
-// for it, as a folder on the way may have been swapped.
+// and that `allow` takes by its real path when given, opened without waiting on a pipe. The file it opened is checked
+// again by the path the kernel gives for it, as a folder on the way may have been swapped.
 export async function readDirect(
   abs: string,
   roots: string[],
@@ -239,7 +239,7 @@ export async function readDirect(
   if (isSecretPath(abs)) throw new ReadError("denied", `read denied: ${abs}`);
   const real = await scopedPath(abs, roots, files);
   if (isSecretPath(real) || (allow && !allow(real))) throw new ReadError("denied", `read denied: ${abs}`);
-  const fh = await fs.promises.open(real, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW).catch(() => {
+  const fh = await fs.promises.open(real, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK).catch(() => {
     throw new ReadError("not_found");
   });
   try {
