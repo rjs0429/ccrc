@@ -5,7 +5,7 @@ import type { Access } from "./file-scope.ts";
 import { LIST_PAGE, LIST_SCAN, SEARCH_MAX, SEARCH_MS, type FileHit, type FileSearch, type FolderListing, type ListEntry } from "./protocol.ts";
 import { ReadError, inside, isSecretFolder, isSecretPath, scopedPath } from "./sessions/file-read.ts";
 import { indexedFiles, rankFiles } from "./sessions/files.ts";
-import { SAFE, git, gitEnv } from "./sessions/worktrees.ts";
+import { SAFE, git, gitEnv, ownFilters } from "./sessions/worktrees.ts";
 
 const GIT_MS = 3000;
 const IGNORE_BATCH = 500;
@@ -102,16 +102,18 @@ export async function listPage(abs: string, a: Access, from = 0): Promise<Folder
 
 const RANK: Record<Mark, number> = { M: 3, A: 2, U: 1 };
 
-// What git says of a page's entries: changed, added or not tracked (a folder by what lies under it; all: the folder
-// listed lies in one not tracked) and ignored. Nothing when git is slow or the folder lies in no work tree.
+// What git says of a page's entries: changed, added or not tracked (a folder by what lies under it, a submodule by its
+// commit; all: the folder listed lies in one not tracked) and ignored. Nothing when git is slow or the folder lies in
+// no work tree.
 async function gitMarks(real: string, page: Found[]): Promise<{ repo: boolean; marks: Map<string, Mark>; all?: Mark; ignored: Set<string> }> {
   const marks = new Map<string, Mark>();
   const top = await git(real, ["rev-parse", "--show-toplevel"], GIT_MS);
   const root = top.code === 0 ? top.out.trim() : "";
   if (!root) return { repo: false, marks, ignored: new Set() };
-  const [status, ignored] = await Promise.all([git(real, ["status", "--porcelain=v1", "-z", "--untracked-files=normal", "--", "."], GIT_MS), ignoredNames(real, page.map((f) => f.name))]);
+  const status = ownFilters(real).then((off) => (off ? git(real, [...off, "status", "--porcelain=v1", "-z", "--untracked-files=normal", "--ignore-submodules=dirty", "--", "."], GIT_MS) : undefined));
+  const [st, ignored] = await Promise.all([status, ignoredNames(real, page.map((f) => f.name))]);
   let all: Mark | undefined;
-  const records = status.code === 0 ? status.out.split("\0") : [];
+  const records = st?.code === 0 ? st.out.split("\0") : [];
   for (let i = 0; i < records.length; i++) {
     const r = records[i];
     if (r.length < 4) continue;

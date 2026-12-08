@@ -109,6 +109,24 @@ export async function gitFolderInfo(dir: string, now = new Date()): Promise<GitF
 // whole while nothing in it is committed.
 const CLAUDE_OWN = /^"?\.claude\/(?:worktrees\/.*|settings\.local\.json)?"?$/;
 
+// The settings that blank the filter drivers the repository's own config names, for a command that reads the work tree
+// (git status runs a clean filter on a file it reads again); the user's and the system's, as git-lfs's, stay. Undefined
+// when git cannot list them.
+export async function ownFilters(dir: string): Promise<string[] | undefined> {
+  const r = await git(dir, ["config", "--includes", "-z", "--show-scope", "--name-only", "--get-regexp", "^filter\\."]);
+  if (r.code === 1) return [];
+  if (r.code !== 0) return undefined;
+  const f = r.out.split("\0");
+  const names = new Set<string>();
+  for (let i = 0; i + 1 < f.length; i += 2) {
+    const name = /^filter\.(.+)\.[^.]+$/.exec(f[i + 1]!)?.[1];
+    if (name === undefined || ["system", "global", "command"].includes(f[i]!)) continue;
+    if (name.includes("=")) return undefined;
+    names.add(name);
+  }
+  return [...names].flatMap((n) => ["clean=", "smudge=", "process=", "required=false"].flatMap((k) => ["-c", `filter.${n}.${k}`]));
+}
+
 // How many files git status lists in the folder's checkout, a new folder counted once; what Claude Code keeps untracked
 // in .claude is left out, a committed file there that changed is not. Undefined when git cannot say soon.
 export async function uncommitted(dir: string): Promise<number | undefined> {

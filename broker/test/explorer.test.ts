@@ -222,6 +222,56 @@ test("git marks changed, added and untracked entries, a folder by what lies unde
   assert.deepEqual(fresh.entries.map((e) => e.git), ["U", "U"], "a folder git does not track yet marks all it holds");
 });
 
+test("listing and searching a repository runs nothing its own config names, nor git inside its submodule", async () => {
+  const repo = fs.realpathSync(tempDir());
+  const sub = fs.realpathSync(tempDir());
+  const out = fs.realpathSync(tempDir());
+  const marks = path.join(out, "marks");
+  const run = (name: string) => `${out}/mark.sh ${name}`;
+  fs.writeFileSync(`${out}/mark.sh`, `#!/bin/sh\necho "$1" >> ${marks}\nexec cat\n`, { mode: 0o755 });
+  const g = (dir: string, ...args: string[]) =>
+    execFileSync("git", ["-c", "user.email=a@example.com", "-c", "user.name=a", "-c", "commit.gpgSign=false", "-c", "protocol.file.allow=always", "-C", dir, ...args], { stdio: "ignore" });
+  tree({ "s.txt": "needle\n" }, sub);
+  g(sub, "init", "-q");
+  g(sub, "add", ".");
+  g(sub, "commit", "-qm", "s");
+  tree({ "a.txt": "needle\n", "b.txt": "b\n", ".gitattributes": "* filter=evil diff=evil\n" }, repo);
+  g(repo, "init", "-q");
+  g(repo, "add", ".");
+  g(repo, "submodule", "add", "-q", sub, "mod");
+  g(repo, "commit", "-qm", "init");
+  const config = [
+    `[core]\n\tfsmonitor = ${run("fsmonitor")}\n\thooksPath = ${out}\n\tpager = ${run("pager")}`,
+    `[pager]\n\tgrep = ${run("pager-grep")}\n[diff]\n\texternal = ${run("external")}`,
+    `[diff "evil"]\n\ttextconv = ${run("textconv")}`,
+    `[filter "evil"]\n\tclean = ${run("clean")}\n\tprocess = ${run("process")}\n\trequired = true`,
+    `[filter "evil2"]\n\tclean = ${run("info-clean")}`,
+  ];
+  fs.appendFileSync(`${repo}/.git/config`, `${config.join("\n")}\n`);
+  fs.writeFileSync(`${repo}/.git/info/attributes`, "*.txt filter=evil2\n");
+  fs.writeFileSync(`${out}/post-index-change`, `#!/bin/sh\n${run("hook")}\n`, { mode: 0o755 });
+  fs.appendFileSync(`${repo}/.git/modules/mod/config`, `[filter "subevil"]\n\tclean = ${run("sub-clean")}\n`);
+  fs.writeFileSync(`${repo}/mod/.gitattributes`, "* filter=subevil\n");
+  fs.writeFileSync(`${repo}/b.txt`, "changed\n");
+  // the same content with new times: git reads the files again
+  for (const f of ["a.txt", ".gitattributes", "mod/s.txt"]) fs.utimesSync(`${repo}/${f}`, new Date("2001-01-01T00:00:00Z"), new Date("2001-01-01T00:00:00Z"));
+  const s = await server({ start: repo });
+  const l = (await s.list(repo)).json() as FolderListing;
+  assert.deepEqual(Object.fromEntries(l.entries.map((e) => [e.name, e.git ?? ""])), { mod: "", ".gitattributes": "", ".gitmodules": "", "a.txt": "", "b.txt": "M" });
+  assert.equal((await s.list(path.join(repo, "mod"))).statusCode, 200);
+  assert.deepEqual(((await s.search(repo, "needle", "text")).json() as FileSearch).hits, [{ path: path.join(repo, "a.txt"), line: 1, text: "needle" }]);
+  assert.equal(((await s.search(repo, "-Ocat", "text")).json() as FileSearch).hits.length, 0);
+  assert.equal(((await s.search(repo, "a.txt", "name")).json() as FileSearch).hits.length, 1);
+  assert.equal(fs.existsSync(marks) ? fs.readFileSync(marks, "utf8") : "", "");
+  for (const d of [repo, `${repo}/mod`]) {
+    try {
+      execFileSync("git", ["-C", d, "status", "--porcelain"], { stdio: "ignore", env: { ...process.env, GIT_OPTIONAL_LOCKS: "0" } });
+    } catch {}
+  }
+  assert.match(fs.readFileSync(marks, "utf8"), /clean|process/, "plain git status runs them");
+  assert.match(fs.readFileSync(marks, "utf8"), /sub-clean/, "and the submodule's in it");
+});
+
 test("a name search ranks the folder's files, compares names in one Unicode form and leaves out secrets", async () => {
   const nfd = "한글메모.md".normalize("NFD");
   const start = tree({ [nfd]: "", "src/app.ts": "", "src/app.test.ts": "", ".env": "K=1", "notes/.env.local": "K=2" });
