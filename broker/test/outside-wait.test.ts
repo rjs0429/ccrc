@@ -152,6 +152,24 @@ test("a terminal session waiting shows in the list, the badge's sessions and its
   }
 });
 
+test("a terminal session started in a ccrc terminal names it in the list and its conversation while the host holds it", async (t) => {
+  transcript(C, "Tidy the logs");
+  const { manager } = await managerSetup(t);
+  const child = spawn("sleep", ["30"], { stdio: "ignore", env: { PATH: process.env.PATH, CCRC_TERMINAL: "0123456789ab" } });
+  t.after(() => child.kill("SIGKILL"));
+  await until(() => startTime(child.pid!) !== undefined, "the child started");
+  const stop = register(C, { pid: child.pid, procStart: startTime(child.pid!), ...waiting("permission prompt") });
+  try {
+    await until(() => liveProcesses({ fresh: true }).some((l) => l.sessionId === C), "registered");
+    const named = async () => [(await manager.list()).find((s) => s.id === C)?.terminal, (await manager.snapshot(C)).state.terminal];
+    assert.deepEqual(await named(), [undefined, undefined], "not while the host holds no terminal of that id");
+    manager.knownTerminal = (id) => id === "0123456789ab";
+    assert.deepEqual(await named(), ["0123456789ab", "0123456789ab"]);
+  } finally {
+    stop();
+  }
+});
+
 test("following the registry folder tells when a session starts, waits anew and stops waiting, and leaves the others out", async (t) => {
   transcript(C, "Tidy the build");
   const { manager, events, changed } = await managerSetup(t);

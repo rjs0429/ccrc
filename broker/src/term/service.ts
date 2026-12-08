@@ -12,6 +12,7 @@ import {
   TERM_CAPS,
   TERM_CLOSE,
   TERM_COLS_MAX,
+  TERM_ID,
   TERM_IDLE_HOURS,
   TERM_INPUT_MAX,
   TERM_MAX,
@@ -20,7 +21,9 @@ import {
   TERM_SCROLLBACK,
   type HostEvent,
   type HostRequest,
+  type TermHostInfo,
   type TermInfo,
+  type TermOverview,
   type TermServerMsg,
   type TermsView,
 } from "./protocol.ts";
@@ -33,7 +36,6 @@ const SEEN_MAX = 256;
 // at their full size, so it sits above the replays of TERM_MAX terminals of the largest size with a colour pair in
 // every cell.
 const BUFFER_MAX = 128 * 1024 * 1024;
-export const TERM_ID = /^[0-9a-f]{12}$/;
 
 export interface TermWindow {
   id?: string;
@@ -48,9 +50,10 @@ export interface TermServiceDeps {
   // The window in use: the page's name for itself and its device (Hub.activeWindow).
   window: () => TermWindow | undefined;
   config: () => Pick<Config, "allowedDevices" | "terminal" | "terminalDevices" | "terminalIdleHours">;
-  // How many terminals there are and how many of them run, each time that changes and when a window becomes the one in
-  // use.
-  counted?: (count: number, running: number) => void;
+  // What the window in use is to hear of the terminals, each time that changes and when a window becomes the one in use.
+  counted?: (o: TermOverview) => void;
+  // The ccrc the broker runs, which a host of another version is told apart from.
+  version?: () => string | undefined;
   bufferMax?: number;
 }
 
@@ -110,7 +113,9 @@ export class TermService {
   private sockets = new Map<WebSocket, Socket>();
   private denied = new Map<string, number>();
   private attachLogged = new Map<string, number>();
-  private counted = { count: 0, running: 0 };
+  // The terminals as the host last listed them, and what the window in use last heard of them.
+  private listed: TermInfo[] = [];
+  private told?: string;
   private pinger: NodeJS.Timeout;
 
   constructor(d: TermServiceDeps) {
@@ -118,7 +123,7 @@ export class TermService {
     d.client.on("event", (e: HostEvent) => this.hostEvent(e));
     d.client.on("up", () => {
       d.client.send({ t: "config", idleHours: this.idleHours() });
-      if (d.client.compatible) void d.client.request({ t: "list" }).then((a) => this.count(a.terminals ?? []), () => undefined);
+      if (d.client.compatible) void d.client.request({ t: "list" }).then((a) => this.setListed(a.terminals ?? []), () => undefined);
     });
     d.client.on("down", () => this.hostDown());
     d.leases.on("revoked", () => this.closeAll(TERM_CLOSE.login, "lease revoked"));
@@ -162,13 +167,24 @@ export class TermService {
     if (once(this.denied, `${device} ${reason} ${op}`, DENIED_LOG_MS)) this.d.audit.log("terminal_denied", { device, reason, op });
   }
 
+  // Whether the host lists a terminal of this id.
+  has(id: string): boolean {
+    return this.listed.some((t) => t.id === id);
+  }
+
+  private host(): TermHostInfo | undefined {
+    const h = this.d.client.info();
+    const version = this.d.version?.();
+    return h?.version && version && h.version !== version ? { ...h, stale: true } : h;
+  }
+
   async view(device: string): Promise<TermsView> {
     if (!this.enabled()) return { enabled: false };
     if (!this.allowed(device)) return { enabled: true, allowed: false };
     const c = this.d.client;
     const up = await c.ensure(false);
     const terminals = up && c.compatible ? ((await c.request({ t: "list" }).catch(() => undefined))?.terminals ?? []) : [];
-    const host = c.info();
+    const host = this.host();
     return {
       enabled: true,
       allowed: true,
@@ -185,7 +201,7 @@ export class TermService {
     if (!this.enabled()) return { on: false, pty };
     const c = this.d.client;
     const up = await c.ensure(false);
-    const host = c.info();
+    const host = this.host();
     const count = up && c.compatible ? (await c.request({ t: "list" }).catch(() => undefined))?.terminals?.length : undefined;
     return { on: true, pty, ...(host ? { host: { ...host, ...(count !== undefined ? { count } : {}) } } : {}) };
   }
@@ -212,16 +228,17 @@ export class TermService {
     void this.ready(ws);
   }
 
-  // The window in use changed: connections of any other window close, and it hears how many terminals there are.
+  // The window in use changed: connections of any other window close, and it hears of the terminals.
   windowChanged(): void {
     const w = this.d.window();
     if (!w) return;
     for (const [ws, s] of this.sockets) if (s.window !== w.id || s.device !== w.device) ws.close(TERM_CLOSE.windowTaken, "window taken");
-    if (this.enabled()) this.d.counted?.(this.counted.count, this.counted.running);
+    this.tell(true);
   }
 
   // Turning terminals off closes every connection and ends the host with its terminals.
   async configChanged(changed: string[]): Promise<void> {
+    this.tell();
     if (!this.enabled()) {
       this.closeAll(TERM_CLOSE.off, "terminal off");
       if (changed.includes("terminal")) await this.d.client.quit("off");
@@ -338,7 +355,7 @@ export class TermService {
     switch (e.t) {
       case "list":
         for (const ws of this.sockets.keys()) send(ws, { t: "list", terminals: e.terminals });
-        this.count(e.terminals);
+        this.setListed(e.terminals);
         return;
       case "replay":
       case "data":
@@ -372,15 +389,32 @@ export class TermService {
       s.attached.clear();
       send(ws, { t: "host_down" });
     }
-    this.count([]);
+    this.setListed([]);
   }
 
-  private count(terminals: TermInfo[]): void {
-    const count = terminals.length;
-    const running = terminals.filter((t) => !t.exit).length;
-    if (count === this.counted.count && running === this.counted.running) return;
-    this.counted = { count, running };
-    this.d.counted?.(count, running);
+  private setListed(terminals: TermInfo[]): void {
+    this.listed = terminals;
+    this.tell();
+  }
+
+  // What the window in use is told: where each terminal was opened only while terminals are on for its device.
+  private overview(device: string): TermOverview {
+    const on = this.enabled();
+    const allowed = on && this.allowed(device);
+    if (!allowed) return { count: 0, running: 0, on, allowed };
+    const terminals = this.listed.map((t) => ({ startCwd: t.startCwd, ...(t.session ? { session: t.session } : {}), running: !t.exit }));
+    return { count: terminals.length, running: terminals.filter((t) => t.running).length, on, allowed, terminals };
+  }
+
+  // Tells the window in use of the terminals when that differs from what it heard last, or `again` as it becomes the one.
+  private tell(again = false): void {
+    const w = this.d.window();
+    if (!w) return;
+    const o = this.overview(w.device);
+    const key = JSON.stringify(o);
+    if (!again && key === this.told) return;
+    this.told = key;
+    this.d.counted?.(o);
   }
 
   private closeAll(code: number, reason: string): void {

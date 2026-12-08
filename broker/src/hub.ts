@@ -30,6 +30,7 @@ import { Follows } from "./sessions/follow.ts";
 import type { SessionManager } from "./sessions/manager.ts";
 import { HISTORY_CHANGED } from "./sessions/pages.ts";
 import { StreamAdds } from "./stream-adds.ts";
+import type { TermOverview } from "./term/protocol.ts";
 import { cleanTitle } from "./titles.ts";
 import type { Uploads } from "./uploads.ts";
 import { WORKTREE_NAME_MAX } from "./worktree-names.ts";
@@ -246,8 +247,8 @@ export class Hub {
     return { ...(id ? { id } : {}), device: this.device };
   }
 
-  terminalsChanged(count: number, running: number): void {
-    if (this.active) send(this.active, { t: "terminals_changed", count, running });
+  terminalsChanged(o: TermOverview): void {
+    if (this.active) send(this.active, { t: "terminals_changed", ...o });
   }
 
   // Whether the remote user has this session in front of them right now.

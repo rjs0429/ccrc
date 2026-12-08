@@ -141,9 +141,11 @@ async function serve(): Promise<void> {
     audit,
     window: () => hub.activeWindow(),
     config: () => config,
-    counted: (count, running) => hub.terminalsChanged(count, running),
+    counted: (o) => hub.terminalsChanged(o),
+    version: () => doctor.brokerVersion(),
   });
   hub.windowChanged = () => terminals.windowChanged();
+  manager.knownTerminal = (id) => terminals.has(id);
   void terminals.start().catch(() => undefined);
   watchConfig(paths.configFile, config, {
     apply: (c, changed) => {

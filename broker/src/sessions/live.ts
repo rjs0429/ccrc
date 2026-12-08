@@ -2,11 +2,12 @@ import fs from "node:fs";
 import path from "node:path";
 import { paths } from "../paths.ts";
 import type { OutsideWait } from "../protocol.ts";
+import { TERM_ID } from "../term/protocol.ts";
 import { INBOX_PROTOCOL } from "./inbox.ts";
 
 // inbox: the session's inbox socket, when it speaks the line format ccrc knows. status: "busy", "idle" or "waiting",
 // the last only with what the process waits for (waitingFor). statusAt: when the status last changed, on Claude Code's
-// clock.
+// clock. terminal: the ccrc terminal a terminal session runs in.
 export interface LiveProcess {
   pid: number;
   sessionId: string;
@@ -17,6 +18,7 @@ export interface LiveProcess {
   statusAt?: number;
   procStart: string;
   inbox?: string;
+  terminal?: string;
 }
 
 const CACHE_MS = 2000;
@@ -63,6 +65,29 @@ function procStart(pid: number): string | null | undefined {
 
 export const startTime = (pid: number): string | undefined => procStart(pid) ?? undefined;
 
+const TERMINAL_VAR = Buffer.from("CCRC_TERMINAL=");
+
+// The ccrc terminal a process was started in: CCRC_TERMINAL of the environment it started with, the first entry of that
+// name. Only that entry is decoded; the rest of the environment is neither kept nor logged.
+export function terminalOf(pid: number, file = `/proc/${pid}/environ`): string | undefined {
+  let env: Buffer;
+  try {
+    env = fs.readFileSync(file);
+  } catch {
+    return undefined;
+  }
+  for (let at = 0; at < env.length; ) {
+    let end = env.indexOf(0, at);
+    if (end < 0) end = env.length;
+    if (env.subarray(at, at + TERMINAL_VAR.length).equals(TERMINAL_VAR)) {
+      const id = env.toString("latin1", at + TERMINAL_VAR.length, end);
+      return TERM_ID.test(id) ? id : undefined;
+    }
+    at = end + 1;
+  }
+  return undefined;
+}
+
 const stampOf = (file: string) => {
   try {
     const st = fs.statSync(file);
@@ -91,14 +116,17 @@ function processOf(file: string): LiveProcess | typeof ENDED | undefined {
   if (typeof r?.pid !== "number" || typeof r.sessionId !== "string") return ENDED;
   const start = procStart(r.pid);
   if (start !== String(r.procStart)) return start === undefined ? undefined : ENDED;
+  const host = r.kind === "bg" ? BACKGROUND : (HOSTS[r.entrypoint] ?? r.entrypoint ?? "Claude Code");
+  const terminal = host === HOSTS.cli ? terminalOf(r.pid) : undefined;
   return {
     pid: r.pid,
     sessionId: r.sessionId,
     cwd: r.cwd,
-    host: r.kind === "bg" ? BACKGROUND : (HOSTS[r.entrypoint] ?? r.entrypoint ?? "Claude Code"),
+    host,
     ...statusOf(r),
     procStart: String(r.procStart),
     ...(r.peerProtocol === INBOX_PROTOCOL && typeof r.messagingSocketPath === "string" ? { inbox: r.messagingSocketPath } : {}),
+    ...(terminal ? { terminal } : {}),
   };
 }
 

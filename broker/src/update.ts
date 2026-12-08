@@ -526,9 +526,14 @@ class Updater {
 
   // fromName and to are folder names under versions/.
   afterwards(fromName: string | undefined, to: string): void {
-    this.d.log(`ccrc is now ${readInstallInfo(this.dirOf(to))?.version ?? to}.`);
+    const version = readInstallInfo(this.dirOf(to))?.version ?? to;
+    this.d.log(`ccrc is now ${version}.`);
     const wrapper = fromName && wrapperChange(this.dirOf(fromName), this.dirOf(to));
     if (wrapper) this.d.log(`- ${wrapper}: reload VS Code windows (Developer: Reload Window) so Claude tabs use the new wrapper.`);
+    const host = liveTermHost(path.join(this.d.stateDir, TERM_HOST_FILE));
+    if (host?.version && host.version !== version) {
+      this.d.log(`- The terminal program still runs ${host.version}: restart it from the phone's status screen or terminal list (open terminals close).`);
+    }
     this.d.log("- On the phone, close the home screen app fully and open it again.");
   }
 }
