@@ -578,6 +578,64 @@ export interface GitChanges {
   via: "claude" | "broker";
 }
 
+// A name on a commit of the Git graph: a local branch (current: checked out in the session's worktree), a remote branch,
+// a tag, the session's detached HEAD, or another worktree's HEAD by its folder's name.
+export interface GitRef {
+  kind: "branch" | "remote" | "tag" | "head" | "worktree";
+  name: string;
+  current?: boolean;
+}
+
+// at: the author's time in ms.
+export interface GitCommit {
+  sha: string;
+  parents: string[];
+  subject: string;
+  author: string;
+  at: number;
+  refs?: GitRef[];
+}
+
+// GET /api/sessions/:id/git/log: the session's repository from its local branches, worktree HEADs and upstreams (every
+// remote branch with ?remote=1), in topological order a page at a time. key: the refs and HEADs, the same while none
+// moves; worktree: the session's linked worktree's folder; uncommitted: git status's files there (first page only).
+export interface GitLog {
+  state: "ok" | "none";
+  key?: string;
+  head?: string;
+  branch?: string;
+  worktree?: string;
+  commits: GitCommit[];
+  more?: boolean;
+  remotes?: number;
+  uncommitted?: number;
+}
+
+export interface GitState {
+  state: "ok" | "none";
+  key?: string;
+  uncommitted?: number;
+}
+
+// GET /api/sessions/:id/git/commits/:sha: a commit against its first parent (a root against the empty tree); .../files/:n
+// gives the nth file with its hunks. Key or token files are left out (secret: how many), one outside the session's
+// folders is hidden. more: files not listed, all of them when none is. cut: the message was clipped.
+export interface GitCommitView {
+  sha: string;
+  parents: string[];
+  author: string;
+  at: number;
+  committer?: string;
+  committedAt?: number;
+  message: string;
+  cut?: boolean;
+  refs?: GitRef[];
+  files: GitFileChange[];
+  more?: number;
+  secret?: number;
+  stats?: { files: number; added: number; removed: number };
+}
+
 // A file change a subagent made, from its transcript: the call that made it (id), the subagent, what the subagent is
 // for (agent), the tool and when.
 export interface AgentFileChange {
@@ -811,6 +869,59 @@ export interface FileView {
   sent?: { changed: boolean };
   entries?: FolderEntry[];
   more?: boolean;
+}
+
+// The file explorer (GET /api/sessions/:id/files/... over a conversation, /api/home/files/... from home). A page of a
+// folder holds at most LIST_PAGE entries, folders first in natural order; a folder holding more than LIST_SCAN names
+// lists the first of them. A search gives at most SEARCH_MAX hits within SEARCH_MS.
+export const LIST_PAGE = 2000;
+export const LIST_SCAN = 20_000;
+export const SEARCH_MAX = 200;
+export const SEARCH_MS = 5000;
+
+// git: changed (M), added (A) or not tracked yet (U); a folder takes what lies under it. ignored: .gitignore leaves it
+// out. link: a symbolic link; away: it leads outside what opens here, or nowhere, so it shows and does not open.
+export interface ListEntry {
+  name: string;
+  dir: boolean;
+  size: number;
+  mtime: number;
+  link?: true;
+  away?: true;
+  ignored?: true;
+  git?: "M" | "A" | "U";
+}
+
+// next: where the following page starts; capped: the folder holds more names than the explorer reads.
+export interface FolderListing {
+  path: string;
+  entries: ListEntry[];
+  total: number;
+  next?: number;
+  capped?: true;
+  repo?: true;
+}
+
+// The folders the explorer starts from: the session's own (start, where it last worked, Claude Code's additional
+// directories) or, from home, the roots new sessions start in; then the file roots, and the home folder when this device
+// may open it all (due: after a passkey check).
+export interface FilePlaces {
+  folders: { path: string; kind: "start" | "latest" | "added" | "root" }[];
+  more: { path: string; kind: "fileRoot" | "home"; due?: true }[];
+}
+
+// A search hit: a file by its name, or a line holding the text.
+export interface FileHit {
+  path: string;
+  line?: number;
+  text?: string;
+}
+
+// more: hits were left out past SEARCH_MAX; slow: the search stopped at SEARCH_MS.
+export interface FileSearch {
+  hits: FileHit[];
+  more?: true;
+  slow?: true;
 }
 
 // dialog: a confirmation Claude Code asks for outside a tool call (dialog says which and what it shows).

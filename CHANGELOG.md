@@ -30,6 +30,15 @@ your version and the new one, and the lines under "Breaking" separately.
 - The terminal list, the status screen and `ccrc update` say when the terminal program runs another version than ccrc,
   and the list and the status screen restart it (open terminals close).
 - `ccrc config set` takes `on` and `off` for a key of true or false.
+- A files tab among a conversation's tools, and the session list's: an explorer of the folders the file viewer opens,
+  with git's marks, ignored files dimmed and secret ones hidden, 2,000 entries at a time; a search of a folder by file
+  name or by text (`git grep` in a repository), up to 200 hits in 5 seconds; and the files opened, on top of the
+  explorer on a phone and as tabs on a wide screen. The broker side is `/api/sessions/:id/files/places`, `list` and
+  `search`, and the same under `/api/home`. See "On the phone" in the README.
+- A Git tab among a conversation's tools, where its folder is in a git repository: the repository's commit graph with
+  its branches, worktrees, upstreams and tags, 200 commits at a time, remote-only branches on request. A commit opens
+  its message, author, parents and changed files, and a file its diff; it reads only. Key and token files are left out,
+  and only files in the session's folders show their lines. Commit diffs read are in the audit log.
 
 ### Changed
 
@@ -41,12 +50,28 @@ your version and the new one, and the lines under "Breaking" separately.
 - `ccrc update` keeps the version a running terminal host runs from, and its backups leave out `term-host.json`.
   `ccrc uninstall` ends the terminal host before it removes the install, and does not run in one of its terminals.
   `ccrc rollback` to a version without terminals ends the terminal host.
+- The file viewer opens, besides a session's own folders and `fileRoots`, the folder the session last worked in and
+  the files its Claude Code read or wrote and their folders; on a device that may open a terminal now, the whole home
+  folder too (from a remote device after a recent passkey). Secret files stay blocked. See "Files" in the README's
+  security model.
+- The file viewer highlights code with the highlighter the conversation already loaded, so opening a file the first
+  time downloads much less.
+- A file or folder link in a conversation opens in the files tab, over the conversation on a phone and beside it on a
+  wide screen; a link to a folder lists it there. Links in a sheet, and in a temporary session, open in the full-screen
+  viewer as before.
 
 ### Security
 
 - A tailnet machine named `local` is no longer let in, also when `allowedDevices` names it: `local` is ccrc's name for
   requests of this machine itself, which are never asked for a passkey. `ccrc config set` and `ccrc setup` no longer
   write that name, and `ccrc status` and the status screen warn about a list that has it.
+- The changes sheet and the count of a folder's uncommitted files (the fork screen, removing a worktree) ran the filter
+  drivers (clean, smudge, process) the repository's own config names, and the changes sheet ran git inside a submodule,
+  under that submodule's own config. git now runs without them, as it already ran without the repository's hooks and
+  fsmonitor; a submodule shows in the changes sheet when its commit changes, not for edits inside it.
+- An HTML page in the file viewer that asked for a named pipe (FIFO) in its folder left one of the broker's file reads
+  waiting for good, and a few such requests held up every file the broker reads. The broker now refuses a pipe at once,
+  as it already did for files Claude sends.
 
 ## [0.9.1] - 2026-12-08
 

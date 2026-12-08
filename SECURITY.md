@@ -26,12 +26,16 @@ as a patch version with a GitHub security advisory.
 
 In scope: the broker, the phone web app, the VS Code wrapper, `install.sh`, `ccrc setup`, `ccrc update` and
 `ccrc uninstall`. For example: getting past the device allowlist, the login or its passkey confirmation, adding a
-`fileRoots` folder from a remote device without a recent passkey, or adding one the rules refuse, reading files
-outside a session's folders and `fileRoots` or secret files, an HTML page in the file viewer reaching the app's cookie,
-storage or API, reading outside its own folder (or beyond itself when that folder is or holds the home folder, or is,
+`fileRoots` folder from a remote device without a recent passkey, or adding one the rules refuse, reading or listing
+files the file rule does not open ("Files" in the README's security model) or secret files, opening the whole home
+folder from a device that may not open a terminal now or, remotely, without a recent passkey, an HTML page in the
+file viewer reaching the app's cookie, storage or API, reading outside its own folder (or beyond itself when that
+folder is or holds the home folder, or is,
 lies in or holds Claude Code's folder or one of ccrc's) or opening a window, switching a session to
 `bypassPermissions` remotely, or another local user reaching the wrapper socket. A page sending out what it can read in its own folder
 (through WebRTC, or a web link it fills in that you tap) is a known limit, described under "HTML pages" in the README.
+So is a hard link in a folder the file rule opens: it reads as a file of that folder, wherever its other names are.
+Making one takes write access to that folder and the same file system.
 The recent passkey guards only the phone's settings API: with the same login, a Claude session told to run
 `ccrc config set` (or to edit `config.json`) changes `fileRoots` without one, as it can change any file you can.
 

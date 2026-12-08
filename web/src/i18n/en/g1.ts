@@ -579,6 +579,7 @@ export const g1: Record<string, string> = {
   갈래: "Fork",
   "대화 되돌리기": "Conversation rewound",
   "git 변경 열람": "Git changes viewed",
+  "git 커밋 diff 열람": "Commit diff viewed",
   "에이전트 변경 열람": "Agent changes viewed",
   곁질문: "Side question",
   "ccrc 설정 바꿈": "ccrc settings changed",

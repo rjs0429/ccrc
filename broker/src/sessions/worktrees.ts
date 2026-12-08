@@ -12,7 +12,7 @@ const STATUS_MS = 10_000;
 const REMOVE_MS = 60_000;
 const NAMES_MAX = 200;
 // Repositories here are not vouched for: git runs without their hooks or fsmonitor command, and never prompts.
-const SAFE = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor="];
+export const SAFE = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor="];
 // The lock Claude Code puts on a worktree one of its sessions or agents works in.
 const CLAUDE_LOCK = /^claude (?:agent|session) .{1,255} \(pid (\d{1,10})(?: start (.{1,255}))?\)$/;
 
@@ -22,7 +22,7 @@ export interface Run {
   err: string;
 }
 
-function gitEnv(): NodeJS.ProcessEnv {
+export function gitEnv(): NodeJS.ProcessEnv {
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")));
   return { ...env, LC_ALL: "C", GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0" };
 }
@@ -109,10 +109,30 @@ export async function gitFolderInfo(dir: string, now = new Date()): Promise<GitF
 // whole while nothing in it is committed.
 const CLAUDE_OWN = /^"?\.claude\/(?:worktrees\/.*|settings\.local\.json)?"?$/;
 
+// The settings that blank the filter drivers the repository's own config names, for a command that reads the work tree
+// (git status runs a clean filter on a file it reads again); the user's and the system's, as git-lfs's, stay. Undefined
+// when git cannot list them.
+export async function ownFilters(dir: string): Promise<string[] | undefined> {
+  const r = await git(dir, ["config", "--includes", "-z", "--show-scope", "--name-only", "--get-regexp", "^filter\\."]);
+  if (r.code === 1) return [];
+  if (r.code !== 0) return undefined;
+  const f = r.out.split("\0");
+  const names = new Set<string>();
+  for (let i = 0; i + 1 < f.length; i += 2) {
+    const name = /^filter\.(.+)\.[^.]+$/.exec(f[i + 1]!)?.[1];
+    if (name === undefined || ["system", "global", "command"].includes(f[i]!)) continue;
+    if (name.includes("=")) return undefined;
+    names.add(name);
+  }
+  return [...names].flatMap((n) => ["clean=", "smudge=", "process=", "required=false"].flatMap((k) => ["-c", `filter.${n}.${k}`]));
+}
+
 // How many files git status lists in the folder's checkout, a new folder counted once; what Claude Code keeps untracked
 // in .claude is left out, a committed file there that changed is not. Undefined when git cannot say soon.
 export async function uncommitted(dir: string): Promise<number | undefined> {
-  const r = await git(dir, ["status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=dirty"]);
+  const off = await ownFilters(dir);
+  if (!off) return undefined;
+  const r = await git(dir, [...off, "status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=dirty"]);
   return r.code === 0 ? r.out.split("\n").filter((l) => l && !(l.startsWith("?? ") && CLAUDE_OWN.test(l.slice(3)))).length : undefined;
 }
 
@@ -221,7 +241,9 @@ async function inspect(t: WorktreeTarget): Promise<{ st: WorktreeStatus; keep?: 
   const own = await branchExists(t.root, t.branch);
   let changed = 0;
   if (exists && reg) {
-    const r = await git(t.path, ["status", "--porcelain", "--untracked-files=all", "--ignore-submodules=dirty"], STATUS_MS);
+    const off = await ownFilters(t.path);
+    if (!off) throw Error("git config failed");
+    const r = await git(t.path, [...off, "status", "--porcelain", "--untracked-files=all", "--ignore-submodules=dirty"], STATUS_MS);
     if (r.code !== 0) throw gitError(r, "git status failed");
     changed = r.out.split("\n").filter(Boolean).length;
   }

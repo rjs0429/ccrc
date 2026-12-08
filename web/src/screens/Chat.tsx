@@ -39,7 +39,8 @@ import { WorktreeSheet } from "../components/sheets/Worktree.tsx";
 import { Choice, Icon, Sheet, Skeleton, SkeletonBubbles, Spinner, Tile, Tiles } from "../components/ui.tsx";
 import { FileLinks, FileRoots } from "../components/fileLinks.ts";
 import { ToolEntry, ToolFrame, paneRoom, useTools } from "../components/frame/ToolFrame.tsx";
-import type { ToolPlace } from "../components/frame/toolTabs.ts";
+import { openTool, type ToolPlace } from "../components/frame/toolTabs.ts";
+import { ask, placeKey } from "../components/files/store.ts";
 import { dayLines, streamLine, type Day } from "../components/stamps.ts";
 import { selectedIn } from "../components/streamSelection.ts";
 import type { FileTarget } from "../components/viewer/FileViewer.tsx";
@@ -1407,9 +1408,23 @@ export function Chat({ sessionId }: { sessionId: string }) {
     setFlash(requestId);
   };
 
-  const openFile = useCallback((href: string, base?: string) => {
-    if (!href.startsWith("#")) setFile(base ? { href, base } : { href });
+  // A file a sheet links to opens over it; one the conversation links to opens in the files tab where the session has
+  // one.
+  const openFileHere = useCallback((href: string) => {
+    if (!href.startsWith("#")) setFile({ href });
   }, []);
+  const openFile = useCallback(
+    (href: string, base?: string) => {
+      if (href.startsWith("#")) return;
+      const target = base ? { href, base } : { href };
+      const key = placeKey(toolPlace);
+      ask(key, { kind: "file", target });
+      if (openTool("files")) return;
+      ask(key, undefined);
+      setFile(target);
+    },
+    [toolPlace],
+  );
   const openMessage = useCallback((m: UserMessage) => setMessage(m), []);
   const openReply = useCallback((m: Reply) => setReply(m), []);
   // "/copy" copies Claude's latest reply as VS Code's does, within the tap that sent it.
@@ -2084,7 +2099,7 @@ export function Chat({ sessionId }: { sessionId: string }) {
       {sheet === "changes" && <ChangesSheet sessionId={sessionId} onClose={() => setSheet(null)} />}
       {sheet === "tempRules" && <TempRulesSheet sessionId={sessionId} onClose={() => setSheet(null)} onEnd={() => setSheet("tempEnd")} onTakeOut={() => setSheet("tempOut")} />}
       {sheet === "tempEnd" && <TempEndSheet sessionId={sessionId} onClose={() => setSheet(null)} onTakeOut={() => setSheet("tempOut")} />}
-      {sheet === "tempOut" && <TempTakeOutSheet sessionId={sessionId} onClose={() => setSheet(null)} onFile={openFile} onEnd={() => setSheet("tempEnd")} />}
+      {sheet === "tempOut" && <TempTakeOutSheet sessionId={sessionId} onClose={() => setSheet(null)} onFile={openFileHere} onEnd={() => setSheet("tempEnd")} />}
       {side && (
         <SideQuestionSheet
           sessionId={sessionId}
@@ -2098,7 +2113,7 @@ export function Chat({ sessionId }: { sessionId: string }) {
         />
       )}
       {sheet === "agents" && (
-        <AgentMapSheet sessionId={sessionId} title={title} controllable={controllable} onClose={() => setSheet(null)} onJump={jumpTo} onPending={jumpToRequest} onFile={openFile} />
+        <AgentMapSheet sessionId={sessionId} title={title} controllable={controllable} onClose={() => setSheet(null)} onJump={jumpTo} onPending={jumpToRequest} onFile={openFileHere} />
       )}
       {sheet === "context" && (
         <ContextSheet sessionId={sessionId} state={st} kind={kind} starting={starting} cannotStart={cannotStart} onClose={() => setSheet(null)} onStart={startNow} />

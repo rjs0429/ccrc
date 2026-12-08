@@ -41,6 +41,7 @@ export type AuditEvent =
   | "fork"
   | "rewind_conversation"
   | "git_changes"
+  | "git_diff"
   | "agent_changes"
   | "side_question"
   | "export"

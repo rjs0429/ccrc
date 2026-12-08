@@ -22,7 +22,8 @@ const RETRY_MS = 15_000;
 // The page's view URL, which needs no cookie. Kept alive while the viewer shows it, renewed when the app comes back and
 // given up when the viewer leaves it; one that ran out is replaced, which loads the page again, and one the laptop could
 // not be reached for is asked for again. error: the broker's code, or "offline". again: a new URL for the same page.
-export function useViewUrl(sessionId: string, doc: ViewDoc | undefined): { url?: string; error?: string; again: () => void } {
+// api: where the place's file routes are (/api/sessions/<id>, or /api/home).
+export function useViewUrl(api: string, doc: ViewDoc | undefined): { url?: string; error?: string; again: () => void } {
   const [state, setState] = useState<{ url?: string; error?: string }>({});
   const again = useRef<() => void>(() => {});
   const body = doc ? JSON.stringify(doc) : "";
@@ -34,7 +35,7 @@ export function useViewUrl(sessionId: string, doc: ViewDoc | undefined): { url?:
     let key: string | undefined;
     let timer: number | undefined;
     let offline = false;
-    const route = `/api/sessions/${encodeURIComponent(sessionId)}/file/view`;
+    const route = `${api}/file/view`;
     const later = (fn: () => void, ms: number) => {
       window.clearTimeout(timer);
       timer = window.setTimeout(fn, ms);
@@ -91,7 +92,7 @@ export function useViewUrl(sessionId: string, doc: ViewDoc | undefined): { url?:
       document.removeEventListener("visibilitychange", onVisible);
       if (key) revoke(key);
     };
-  }, [sessionId, body]);
+  }, [api, body]);
   return { ...state, again: () => again.current() };
 }
 
