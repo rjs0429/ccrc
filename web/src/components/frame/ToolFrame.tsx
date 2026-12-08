@@ -1,7 +1,7 @@
 import { Suspense, createContext, lazy, memo, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { t, tc } from "../../i18n/index.ts";
-import { useLayer, useLayerState } from "../../nav.ts";
+import { dismissTop, useLayer, useLayerState } from "../../nav.ts";
 import { reloadApp, useApp, type AppState } from "../../state.ts";
 import { glideTop, useToTop } from "../../topTap.ts";
 import { useFits } from "../../viewport.ts";
@@ -353,8 +353,9 @@ function Bodies({ tools, ids, bar, actions }: { tools: Tools; ids: string; bar: 
   );
 }
 
-// On a phone: a layer over the screen, a screen of its own in the history, closed by the back and the edge swipe. A tap
-// on the status bar takes the tab on show to its top.
+// On a phone: a layer over the screen, a screen of its own in the history, closed by the back and the edge swipe. Its
+// back button steps back as the swipe does, so a layer a tab opened over it (a folder) closes first. A tap on the
+// status bar takes the tab on show to its top.
 function ToolLayer({ tools }: { tools: Tools }) {
   const dismiss = useLayer(tools.closed);
   const ids = useId();
@@ -377,7 +378,7 @@ function ToolLayer({ tools }: { tools: Tools }) {
     >
       <header className="screen-header pt-safe border-b border-line bg-bg">
         <div className="flex items-center gap-1 px-safe-2 py-2 short:py-0.5">
-          <button type="button" onClick={dismiss} aria-label={t("뒤로")} className="-m-1 shrink-0 rounded-lg p-3" data-tool-back>
+          <button type="button" onClick={dismissTop} aria-label={t("뒤로")} className="-m-1 shrink-0 rounded-lg p-3" data-tool-back>
             <Icon.back />
           </button>
           <TabStrip tools={tools} ids={ids} center />
