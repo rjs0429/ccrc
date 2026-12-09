@@ -244,16 +244,18 @@ if (process.env.FAKE_BURST) {
   process.stdout.write(JSON.stringify({ type: "result", subtype: "error_during_execution", is_error: true, session_id: sid }) + "\n", () => process.exit(1));
 }
 
-let buf = "";
+let parts = [];
 process.stdin.setEncoding("utf8");
 process.stdin.on("data", (chunk) => {
-  buf += chunk;
-  let i;
-  while ((i = buf.indexOf("\n")) !== -1) {
-    const line = buf.slice(0, i);
-    buf = buf.slice(i + 1);
+  let start = 0;
+  for (let i = chunk.indexOf("\n"); i !== -1; i = chunk.indexOf("\n", start)) {
+    parts.push(chunk.slice(start, i));
+    const line = parts.join("");
+    parts = [];
+    start = i + 1;
     if (line) handle(JSON.parse(line));
   }
+  if (start < chunk.length) parts.push(chunk.slice(start));
 });
 let inputOpen = true;
 process.stdin.on("end", () => {
