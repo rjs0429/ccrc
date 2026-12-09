@@ -6,6 +6,8 @@ ccrc 의 주요 변경을 여기에 적는다. 형식은 [Keep a Changelog](http
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-09
+
 ### 추가
 
 - 브로커의 창에서 쓰는 이 컴퓨터의 터미널. 이 컴퓨터에서 켜기 전까지 꺼져 있다(`ccrc config set terminal on`, 또는 `ccrc setup` 의 새 질문. 휴대폰 API 로는 켜지지 않는다). 터미널마다 내 로그인 셸이 의사 터미널에서 돌고, 브로커가 자기 systemd scope 에서 띄우는 터미널 호스트(`ccrc term-host`)가 쥔다. 그래서 창이 닫히거나 로그인이 끝나거나 `ccrc.service` 가 다시 시작해도 터미널은 산다. 브로커 쪽은 `/api/terminals` 와 `/ws/term` 이다. `allowedDevices` 와 `terminalDevices` 의 기기에서 쓰고 있는 창만 쓰고, 원격 기기는 패스키로 확인한 지 `stepUpMinutes` 안에만 연결하거나 열거나 셸을 다시 시작한다. 끝난 것까지 세어 8개까지 두고(새로 열면 가장 오래전에 끝난 것이 빠지고, 창이 보고 있는 것은 맨 나중에 빠진다), 보는 창이 없는 터미널은 입력도 출력도 없이 `terminalIdleHours`(24) 가 지나면 끝나며, 호스트는 마지막 터미널 뒤 1분에 끝난다. 감사 로그에는 연 것(연 폴더와 함께), 붙은 것, 닫은 것, 거절한 것만 남고 내용은 남지 않는다. README 의 "터미널" 참고.
@@ -510,7 +512,8 @@ ccrc 의 주요 변경을 여기에 적는다. 형식은 [Keep a Changelog](http
 - 쉬는 브로커 세션 프로세스는 15분 뒤 닫는다. 메시지 내용 없는 감사 로그. 라이트·다크 테마.
 - `ccrc serve | passwd | status | logout` 과 `deploy/install-service.sh`.
 
-[Unreleased]: https://github.com/rjs0429/ccrc/compare/v0.9.1...HEAD
+[Unreleased]: https://github.com/rjs0429/ccrc/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/rjs0429/ccrc/compare/v0.9.1...v0.10.0
 [0.9.1]: https://github.com/rjs0429/ccrc/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/rjs0429/ccrc/compare/v0.8.6...v0.9.0
 [0.8.6]: https://github.com/rjs0429/ccrc/compare/v0.8.5...v0.8.6
