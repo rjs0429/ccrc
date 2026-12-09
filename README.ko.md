@@ -353,7 +353,7 @@ setup 이 돌 때 `CCRC_CONFIG_DIR`, `CCRC_STATE_DIR`, `CCRC_DATA_DIR`, `CLAUDE_
 | `~/.local/state/ccrc/backup/` | 백업: 설정 migrate, 업데이트, 되돌리기, VS Code 설정, 서비스 유닛, 고쳐 쓴 대화 기록. 업데이트와 되돌리기 백업은 설정 폴더를 통째로 복사하므로 API 키, 비밀번호 해시, Web Push 키가 들어 있다. 가장 새 백업 셋과 마지막 업데이트 세 번의 백업만 남긴다 |
 | `~/.local/state/ccrc/update-check.json` | 마지막 새 릴리스 확인 |
 | `~/.local/state/ccrc/install.log`, `wrapper.log` | `install.sh` 와 래퍼의 로그(대화 내용은 없다). `wrapper.log` 는 1MB 를 넘으면 `wrapper.log.1` 로 옮긴다 |
-| `~/.local/state/ccrc/uploads/` | 휴대폰 첨부. 24시간 둔다. 임시 세션에 보낸 첨부는 보내자마자 지운다 |
+| `~/.local/state/ccrc/uploads/` | 휴대폰 첨부. 24시간 둔다. 보내기 전에 뺀 첨부와 사진을 작게 다시 만들며 밀려난 사본은 바로 지우고, 임시 세션에 보낸 첨부는 보내자마자 지운다 |
 | `~/.local/state/ccrc/settings-history.jsonl`, `settings-seen.json` | 설정 변경 기록: 휴대폰이 보이는 Claude Code 설정, 휴대폰이 바꾸는 ccrc 설정(파일 열 폴더, VS Code 스위치), 패스키가 바뀔 때마다 어느 기기에서 바꿨는지(노트북에서 바뀐 것은 그렇다고), 전 값과 후 값. `env` 값과 다른 키는 남기지 않고, 패스키는 기기 이름만 남긴다. 180일 안의 가장 새 300개를 둔다. `settings-seen.json` 은 노트북에서 바뀐 것을 가리려고 마지막으로 본 값을 둔다 |
 | `~/.local/state/ccrc/*.json`, `turns/`, `cli/`, `doctor/` | 작업 상태: 보관한 세션, 읽지 않은 세션, 알림을 끈 세션, 숨긴 세션과 폴더, 알림을 끈 폴더, VS Code 보관에서 꺼낸 세션, 최근 원격 활동, 시작 설정, 모델과 context window 목록, 마지막 호환성 점검, 끊긴 턴 |
 | `~/.local/state/ccrc/term-host.json` | 돌고 있는 터미널 호스트: 프로세스, 코드가 있는 버전 폴더, 프로토콜, 소켓, systemd scope. 호스트가 끝나면 지운다 |
@@ -384,7 +384,7 @@ setup 이 돌 때 `CCRC_CONFIG_DIR`, `CCRC_STATE_DIR`, `CCRC_DATA_DIR`, `CLAUDE_
   - 브로커 로그에는 세션 ID 와 시작·끝, 파일을 꺼내거나 적용했다는 것만 남는다. 내용·제목·경로는 남기지 않는다. 브로커 콘솔(서비스 journal)에는 세션 ID 와 띄운 Claude Code 를 적은 줄이, `remote-activity.json` 에는 세션 ID 가 남는다.
   - 메모리(tmpfs)는 RAM 이 모자라면 스왑으로 갈 수 있다. 세션이 쓰는 공간은 15초마다 재므로, 두 번 재는 사이에 세션이 메모리 자리(데스크톱과 함께 씀)를 채울 수 있다. 그러면 그 턴은 멈춘다.
   - 인터넷을 허용하면 명령이 밖으로 보낼 수 있고, 명령이 청하는 호스트마다 나에게 묻는다. 내 네트워크의 다른 기기도 묻는 대상이다. 이 컴퓨터에만 닿지 않고, 이 컴퓨터를 주소로 청하면 묻지 않고 거절한다.
-  - 사용자가 붙여 넣거나 첨부한 것은 대화에 들어간다. 첨부는 보내자마자 ccrc 첨부 폴더에서 지운다.
+  - 사용자가 붙여 넣거나 첨부한 것은 대화에 들어간다. 첨부는 보내자마자, 보내기 전에 빼면 바로 ccrc 첨부 폴더에서 지운다. 첨부한 채 페이지를 닫으면 24시간까지 남는다.
   - 막기는 이름으로 한다. 막은 파일의 다른 사본(백업, 다른 이름의 파일, 지금은 git 이 담지 않는 파일의 git 기록)은 막지 않는다.
   - 명령은 Claude Code 샌드박스가 git 을 위해 보여 주는 `~/.gitconfig`(이름과 메일)와 위의 도구 폴더를 읽기만으로 본다.
   - MCP 를 켜면 내 MCP 서버는 샌드박스 밖에서 돌고, 그 도구가 하는 일은 세션 규칙을 따르지 않는다.

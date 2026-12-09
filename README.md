@@ -603,7 +603,7 @@ while setup runs, setup writes it into the service unit too.
 | `~/.local/state/ccrc/backup/` | Backups: config migrations, updates, rollbacks, VS Code settings, the service unit, rewritten transcripts. Update and rollback backups copy the whole config folder, with the API key, the password hash and the Web Push keys; the newest three and those of the last three updates are kept |
 | `~/.local/state/ccrc/update-check.json` | The last new-release check |
 | `~/.local/state/ccrc/install.log`, `wrapper.log` | Logs of `install.sh` and the wrapper (no conversation content); past 1 MB `wrapper.log` moves to `wrapper.log.1` |
-| `~/.local/state/ccrc/uploads/` | Phone attachments, kept 24 hours; those sent to a temporary session are removed once sent |
+| `~/.local/state/ccrc/uploads/` | Phone attachments, kept 24 hours. Those taken out before sending, and the copies a photo leaves when it is made smaller, are removed at once; those sent to a temporary session, once sent |
 | `~/.local/state/ccrc/settings-history.jsonl`, `settings-seen.json` | Settings history: each change of the Claude Code settings the phone shows, of the ccrc settings it sets (file folders, the VS Code switches) and of passkeys, from which device or found made on the laptop, with the values before and after. No `env` values or other keys; passkeys by device name only. The newest 300 within 180 days are kept. `settings-seen.json` holds the values last seen, to tell the laptop's changes |
 | `~/.local/state/ccrc/*.json`, `turns/`, `cli/`, `doctor/` | Working state: archived, unread, muted and hidden sessions, hidden and muted folders, sessions brought back from VS Code's archive, recent remote activity, start settings, model and context window lists, the last compatibility check, cut-off turns |
 | `~/.local/state/ccrc/term-host.json` | The running terminal host: its process, the version folder it runs from, its protocol, socket and systemd scope; removed when it ends |
@@ -762,7 +762,8 @@ elsewhere: it says so and leaves it.
     session can fill the memory place (shared with the desktop) between two measures; its turn then stops.
   - With the internet allowed, commands can send things out, and each host asked for is put to you, other machines of
     your network included; only this machine is never reached, and an ask for it by address is refused without you.
-  - What you paste or attach goes into the conversation. Attachments leave ccrc's uploads folder once sent.
+  - What you paste or attach goes into the conversation. Attachments leave ccrc's uploads folder once sent, or at once
+    when taken out before sending; any still attached when the page closes stay up to 24 hours.
   - Blocks go by name: another copy of a blocked file (a backup, a file of another name, git's history of a folder
     whose git does not keep the file now) is not blocked.
   - Commands see your `~/.gitconfig` (name and email), which Claude Code's sandbox shows for git, and the tool folders

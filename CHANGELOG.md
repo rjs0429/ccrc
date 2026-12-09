@@ -18,6 +18,8 @@ your version and the new one, and the lines under "Breaking" separately.
   1024 px), and you are told once. Small JPEG, PNG, GIF and WebP pictures go as they are.
 - A line under the attachments shows the photos and documents, their size out of 10 MB, the long side when photos were
   made smaller, and about how many tokens the photos take.
+- Attachments taken out before sending, and the copies a photo leaves when it is made smaller, are deleted from this
+  computer at once rather than after 24 hours (`DELETE /api/upload/:id`, recorded in the audit log).
 
 ## [0.10.0] - 2026-12-09
 

@@ -73,7 +73,8 @@ does not prevent (also in the README):
   session can fill the memory place (shared with the desktop) between two measures; its turn then stops.
 - With the internet allowed, commands can send things out, and each host asked for is put to you, other machines of
   your network included; only this machine is never reached, and an ask for it by address is refused without you.
-- What you paste or attach goes into the conversation. Attachments leave ccrc's uploads folder once sent.
+- What you paste or attach goes into the conversation. Attachments leave ccrc's uploads folder once sent, or at once
+  when taken out before sending; any still attached when the page closes stay up to 24 hours.
 - Blocks go by name: another copy of a blocked file (a backup, a file of another name, git's history of a folder whose
   git does not keep the file now) is not blocked.
 - Commands see your `~/.gitconfig` (name and email), which Claude Code's sandbox shows for git, and, read only, the

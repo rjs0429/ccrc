@@ -94,9 +94,22 @@ function set(scope: string, list: Attachment[]): void {
   for (const l of listeners) l();
 }
 
-// Wherever the attachment is now, as a fork's files move to the fork.
-function patch(key: number, p: Partial<Attachment>): void {
-  for (const [scope, list] of lists) if (list.some((a) => a.key === key)) return set(scope, list.map((a) => (a.key === key ? { ...a, ...p } : a)));
+// The broker's copy of a file, deleted once no chip holds it. The files of a message that goes out leave their chips
+// without this.
+function forget(upload: UploadInfo | undefined): void {
+  if (upload) api.forgetUpload(upload.id).catch(() => {});
+}
+
+// Wherever the attachment is now, as a fork's files move to the fork. Answers whether it is still there.
+function patch(key: number, p: Partial<Attachment>): boolean {
+  for (const [scope, list] of lists) {
+    const a = list.find((x) => x.key === key);
+    if (!a) continue;
+    if ("uploaded" in p && a.uploaded !== p.uploaded) forget(a.uploaded);
+    set(scope, list.map((x) => (x.key === key ? { ...x, ...p } : x)));
+    return true;
+  }
+  return false;
 }
 
 function subscribe(l: () => void): () => void {
@@ -119,6 +132,7 @@ function drop(a: Attachment): void {
   aborts.delete(a.key);
   sources.delete(a.key);
   files.delete(a.key);
+  forget(a.uploaded);
   if (a.thumb?.startsWith("blob:")) URL.revokeObjectURL(a.thumb);
 }
 
@@ -171,8 +185,8 @@ export async function reattachMessage(scope: string, sessionId: string, messageI
   const failures = placed.flatMap((a, i): ReattachFailure[] => {
     const f = result.files[i];
     if (f && "upload" in f) {
-      patch(a.key, { uploaded: f.upload, name: f.upload.name, kind: f.upload.kind, size: f.upload.size, progress: 1 });
-      if (a.thumb) void readSize(a.thumb).then((px) => px && patch(a.key, { px }));
+      if (!patch(a.key, { uploaded: f.upload, name: f.upload.name, kind: f.upload.kind, size: f.upload.size, progress: 1 })) forget(f.upload);
+      else if (a.thumb) void readSize(a.thumb).then((px) => px && patch(a.key, { px }));
       return [];
     }
     removeAttachment(scope, a.key);
@@ -384,7 +398,9 @@ function upload(scope: string, a: Attachment, blob: Blob): void {
   };
   if (blob.size > LIMITS[a.kind]) return fail(new ApiError(413, {}));
   api.upload(blob, a.name, (progress) => !abort.signal.aborted && patch(a.key, { progress }), abort.signal).then(
-    (uploaded) => !abort.signal.aborted && patch(a.key, { uploaded, name: uploaded.name, kind: uploaded.kind, size: uploaded.size, progress: 1 }),
+    (uploaded) => {
+      if (abort.signal.aborted || !patch(a.key, { uploaded, name: uploaded.name, kind: uploaded.kind, size: uploaded.size, progress: 1 })) forget(uploaded);
+    },
     (e: unknown) => !abort.signal.aborted && fail(e),
   );
 }
