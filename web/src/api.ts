@@ -191,6 +191,7 @@ export const api = {
   setVscodeArchive: (on: boolean) => request<{ vscodeArchive: boolean; entry?: HistoryEntry }>("POST", "/api/options/vscode-archive", { on }),
   setContinueAfterVscode: (on: boolean) => request<{ continueAfterVscode: boolean; entry?: HistoryEntry }>("POST", "/api/options/continue-after-vscode", { on }),
   upload,
+  forgetUpload: (id: string) => request<unknown>("DELETE", `/api/upload/${encodeURIComponent(id)}`),
   passkeys: () => request<PasskeyList>("GET", "/api/passkeys"),
   passkeyRegisterOptions: (password: string) => request<WebAuthnOptions>("POST", "/api/passkeys/register/options", { password }),
   passkeyRegister: (credential: unknown) => request<{ passkey: PasskeyView; entry?: HistoryEntry }>("POST", "/api/passkeys/register", { credential }),

@@ -34,6 +34,7 @@ import {
   type RelayOptions,
 } from "../src/wrapper/relay.ts";
 import { TurnStore } from "../src/wrapper/turns.ts";
+import { MAX_MESSAGE_BYTES, MAX_MESSAGE_LINE } from "../src/uploads.ts";
 import { elicitInfo, elicitResult } from "../src/elicit.ts";
 import { peerHold } from "../src/dialogs.ts";
 import { tempDir } from "./helpers.ts";
@@ -403,6 +404,35 @@ test("long lines pass intact to VS Code and the broker", async () => {
   assert.equal((m.message as { content: { text: string }[] }).content[0].text.length, 3_000_000);
   const f = await t.broker.frames.wait(frameOut((x) => x.type === "assistant"), "big frame", 10_000);
   assert.equal(((f.m as Msg).message as { content: { text: string }[] }).content[0].text.length, 3_000_000);
+});
+
+test("a phone message with the most attachments one message carries passes the link to Claude Code and back", async () => {
+  const t = await setup();
+  await t.broker.frames.wait((f) => f.t === "hello", "hello");
+  const images = Array.from({ length: 20 }, (_, i) => ({ type: "image", source: { type: "base64", media_type: "image/jpeg", data: Buffer.alloc(MAX_MESSAGE_BYTES / 20, i + 1).toString("base64") } }));
+  const m = { type: "user", uuid: "u-photos", session_id: "", parent_tool_use_id: null, message: { role: "user", content: [...images, { type: "text", text: "twenty photos" }] } };
+  assert.ok(JSON.stringify({ t: "to_cli", m }).length > 13_900_000, "the line is the base64 of 10MB");
+  t.broker.send({ t: "to_cli", m });
+  const data = (x: Msg) => ((x.message as { content: { source?: { data: string } }[] }).content.flatMap((b) => (b.source ? [b.source.data] : [])));
+  const shown = await t.host.wait((x) => x.type === "user" && x.uuid === "u-photos", "shown in VS Code", 20_000);
+  assert.deepEqual(data(shown), data(m), "VS Code gets every image whole");
+  const back = await t.broker.frames.wait(frameOut((x) => x.type === "user" && x.uuid === "u-photos"), "copied back to the broker", 20_000);
+  assert.deepEqual(data(back.m as Msg), data(m), "the broker gets every image whole");
+  await t.broker.frames.wait(frameOut((x) => x.type === "assistant" && JSON.stringify(x).includes("echo: twenty photos")), "answered over the same link", 20_000);
+  assert.equal(t.broker.frames.items.filter((f) => f.t === "hello").length, 1, "the link held");
+});
+
+test("the longest line the broker lets a phone message make passes the link", async () => {
+  const t = await setup();
+  await t.broker.frames.wait((f) => f.t === "hello", "hello");
+  const docs = Array.from({ length: 20 }, (_, i) => ({ type: "document", source: { type: "text", media_type: "text/plain", data: "x".repeat(MAX_MESSAGE_LINE / 20 - 100) }, title: `d${i}.txt` }));
+  assert.ok(Buffer.byteLength(JSON.stringify(docs)) <= MAX_MESSAGE_LINE);
+  const longestText = "\u0001".repeat(100_000);
+  const m = { type: "user", uuid: "u-longest", session_id: "", parent_tool_use_id: null, message: { role: "user", content: [...docs, { type: "text", text: longestText }] } };
+  t.broker.send({ t: "to_cli", m });
+  await t.broker.frames.wait(frameOut((x) => x.type === "user" && x.uuid === "u-longest"), "copied back to the broker", 20_000);
+  await t.broker.frames.wait(frameOut((x) => x.type === "assistant" && JSON.stringify(x).includes("echo: \\u0001")), "answered over the same link", 20_000);
+  assert.equal(t.broker.frames.items.filter((f) => f.t === "hello").length, 1, "the link held");
 });
 
 test("exits with Claude Code's status after VS Code closes its input", async () => {

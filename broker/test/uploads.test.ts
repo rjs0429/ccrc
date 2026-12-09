@@ -6,7 +6,7 @@ import Fastify, { type FastifyReply, type FastifyRequest } from "fastify";
 import type { Audit } from "../src/audit.ts";
 import { registerUploads } from "../src/routes/upload.ts";
 import type { RouteDeps } from "../src/routes/types.ts";
-import { Uploads } from "../src/uploads.ts";
+import { MAX_MESSAGE_BYTES, MAX_MESSAGE_LINE, Uploads } from "../src/uploads.ts";
 import { tempDir } from "./helpers.ts";
 
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(32, 1)]);
@@ -81,6 +81,19 @@ test("one message carries a bounded amount of attachments", async () => {
   await assert.rejects(u.blocks([a.id, b.id]), /^Error: attachments too large$/);
 });
 
+test("a message is held to the line it makes, a text document's escapes included", async () => {
+  const u = new Uploads(tempDir());
+  const doc = async (ch: string, i: number) => (await u.save(Buffer.from(ch.repeat(200 * 1024)), `d${i}.txt`, "text/plain")).id;
+  const quotes = await Promise.all(Array.from({ length: 50 }, (_, i) => doc('"', i)));
+  const plain = await Promise.all(Array.from({ length: 50 }, (_, i) => doc("a", i)));
+  await assert.rejects(u.blocks(quotes), /^Error: attachments too large$/);
+  assert.equal((await u.blocks(quotes.slice(0, 35))).length, 35);
+  assert.equal((await u.blocks(plain)).length, 50);
+  const images = await Promise.all(Array.from({ length: 2 }, (_, i) => u.save(Buffer.concat([JPEG, Buffer.alloc(MAX_MESSAGE_BYTES / 2 - JPEG.length, i)]), `p${i}.jpg`, "image/jpeg")));
+  const line = Buffer.byteLength(JSON.stringify(await u.blocks(images.map((i) => i.id))));
+  assert.ok(line > (MAX_MESSAGE_BYTES * 4) / 3 && line <= MAX_MESSAGE_LINE, "the most bytes of images fit");
+});
+
 test("the sweep removes uploads older than a day and nothing else", async () => {
   const dir = tempDir();
   const u = new Uploads(dir);
@@ -105,8 +118,9 @@ async function serve() {
     if (req.headers.cookie !== "ccrc=ok") return reply.code(401).send({ error: "unauthorized" });
   };
   const audit = { log: (event: string, detail: Record<string, unknown>) => events.push([event, detail]) } as unknown as Audit;
-  await registerUploads(app, { uploads: new Uploads(tempDir()), audit, requireAuth } as unknown as RouteDeps);
-  return { app, events };
+  const uploads = new Uploads(tempDir());
+  await registerUploads(app, { uploads, audit, requireAuth } as unknown as RouteDeps);
+  return { app, events, uploads };
 }
 
 test("POST /api/upload stores a file for a logged-in window and records it", async () => {
@@ -128,6 +142,55 @@ test("POST /api/upload stores a file for a logged-in window and records it", asy
   assert.equal((await upload({ cookie, "content-type": "image/png", "x-file-name": "%E0%A4%A" }, PNG)).statusCode, 400);
   assert.equal((await upload({ cookie, "content-type": "application/zip", "x-file-name": "a.zip" }, Buffer.from("PK\x03\x04"))).statusCode, 415);
   assert.equal(events.filter(([e]) => e === "upload").length, 2);
+});
+
+test("DELETE /api/upload/:id removes an upload for a logged-in window, records it and tells nothing of one not there", async () => {
+  const { app, events, uploads } = await serve();
+  const cookie = "ccrc=ok";
+  const remove = (id: string, headers: Record<string, string> = { cookie }) => app.inject({ method: "DELETE", url: `/api/upload/${id}`, headers });
+  const files = () => fs.readdirSync(uploads.dir).sort();
+  const { id } = await uploads.save(PNG, "a.png", "image/png");
+  const outside = path.join(tempDir(), id);
+  fs.writeFileSync(outside, "not an upload");
+  assert.equal((await remove(id, {})).statusCode, 401);
+  for (const bad of [encodeURIComponent(`../${id}`), id.toUpperCase(), `${id}0`, id.slice(1), "0".repeat(64)]) assert.equal((await remove(bad)).statusCode, 400, bad);
+  // The router itself refuses a value longer than it takes.
+  for (const bad of [encodeURIComponent(outside), "0".repeat(200)]) assert.ok([400, 414].includes((await remove(bad)).statusCode), bad);
+  assert.deepEqual(files(), [id, `${id}.json`].sort(), "nothing goes without the login or for a malformed id");
+  assert.ok(fs.existsSync(outside));
+  assert.equal(events.length, 0);
+
+  const removed = await remove(id);
+  assert.deepEqual([removed.statusCode, removed.body], [204, ""]);
+  assert.deepEqual(files(), []);
+  assert.deepEqual(events, [["upload_removed", { device: "local", kind: "image", size: PNG.length }]]);
+  for (const missing of [id, "0".repeat(32)]) {
+    const r = await remove(missing);
+    assert.deepEqual([r.statusCode, r.body], [204, ""], "an upload not there gets the same answer");
+  }
+  assert.equal(events.length, 1, "and is not recorded");
+});
+
+test("an upload a message is being made from is removed only once the message has it", async (t) => {
+  const u = new Uploads(tempDir());
+  const { id } = await u.save(PNG, "a.png", "image/png");
+  const readFile = fs.promises.readFile;
+  t.after(() => {
+    fs.promises.readFile = readFile;
+  });
+  let release = () => {};
+  const reading = new Promise<void>((r) => (release = r));
+  fs.promises.readFile = (async (file: Parameters<typeof readFile>[0], options?: Parameters<typeof readFile>[1]) => {
+    if (file === path.join(u.dir, id)) await reading;
+    return readFile(file, options);
+  }) as typeof readFile;
+  const making = u.blocks([id]);
+  assert.equal(await u.forget(id), undefined);
+  release();
+  assert.equal((await making).length, 1);
+  assert.ok(fs.existsSync(path.join(u.dir, id)));
+  assert.equal((await u.forget(id))?.size, PNG.length);
+  assert.deepEqual(fs.readdirSync(u.dir), []);
 });
 
 test("other routes keep the small JSON body limit", async () => {

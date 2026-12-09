@@ -567,6 +567,7 @@ export const g1: Record<string, string> = {
   "VS Code 세션 연결": "VS Code session connected",
   "VS Code로 넘김": "Handed off to VS Code",
   "첨부 다시 붙임": "Attachments reattached",
+  "첨부 파일 지움": "Attached file removed",
   "파일 열람": "File viewed",
   "에이전트 기록 열람": "Agent transcript viewed",
   "세션 작업": "Session action",

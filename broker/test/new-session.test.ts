@@ -196,6 +196,26 @@ test("a first message may carry attachments, or only attachments", async (t) => 
   assert.ok(s.sessionId);
 });
 
+test("a message carries up to 50 files, at the start and after it; one more is refused", async (t) => {
+  const { ws, uploads, say, logged, started } = setup(t);
+  const ids = await Promise.all(Array.from({ length: 51 }, (_, i) => uploads.save(PNG, `p${i}.png`, "image/png").then((u) => u.id)));
+  say({ t: "new_session", cwd, text: "many", attachments: ids });
+  await until(() => ws.sent.some((m) => m.t === "error"), "51 refused");
+  assert.equal(started(), undefined);
+  say({ t: "new_session", cwd, text: "many", attachments: ids.slice(0, 50) });
+  const s = await until(started, "session_started");
+  const first = await until(() => recorded().find((r) => r.user === "many"), "first message");
+  assert.equal(first.blocks?.length, 50);
+  assert.equal(logged.find(([e]) => e === "new_session")?.[1].attachments, 50);
+  const errors = () => ws.sent.filter((m) => m.t === "error").length;
+  say({ t: "send", sessionId: s.sessionId, text: "more", attachments: ids });
+  await until(() => errors() === 2, "51 refused on send");
+  say({ t: "send", sessionId: s.sessionId, text: "more", attachments: ids.slice(1) });
+  const next = await until(() => recorded().find((r) => r.user === "more"), "second message");
+  assert.equal(next.blocks?.length, 50);
+  assert.equal(errors(), 2);
+});
+
 test("a first message with an attachment that is gone starts nothing and names the start in the error", async (t) => {
   const { manager, ws, say, started } = setup(t);
   const before = (await manager.list()).length;
@@ -236,7 +256,7 @@ test("a new session's fields are checked", async (t) => {
   const bad = [
     { text: "x", ultracode: "yes" },
     { text: "", attachments: [] },
-    { text: "x", attachments: new Array(11).fill("a") },
+    { text: "x", attachments: new Array(51).fill("a") },
     { text: "x", attachments: "abc" },
     { text: "x", draftId: "../x" },
     { text: "x", mode: "bypassPermissions" },

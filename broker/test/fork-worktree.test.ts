@@ -332,14 +332,24 @@ test("no more files come back than one message from the phone carries", async (t
   const { call, uploads } = setup(t);
   const root = repo();
   const src = randomUUID();
-  const docs: Block[] = Array.from({ length: 12 }, (_, i) => ({ type: "document", source: { type: "text", media_type: "text/plain", data: `${i}\n` }, title: `n${i}.txt` }));
+  const docs: Block[] = Array.from({ length: 52 }, (_, i) => ({ type: "document", source: { type: "text", media_type: "text/plain", data: `${i}\n` }, title: `n${i}.txt` }));
   const ids = transcript(src, root, docs);
   const files = ((await call(src, "reattach", { messageId: ids.u1 })).data as ReattachResult).files;
   assert.deepEqual(
     files.map((f) => ("upload" in f ? f.upload.name : f.failed)),
-    docs.slice(0, 10).map((d) => d.title),
+    docs.slice(0, 50).map((d) => d.title),
   );
-  assert.equal(fs.readdirSync(uploads.dir).filter((n) => !n.endsWith(".json")).length, 10, "only those are kept as uploads");
+  assert.equal(fs.readdirSync(uploads.dir).filter((n) => !n.endsWith(".json")).length, 50, "only those are kept as uploads");
+});
+
+test("a fork's first message carries up to 50 files", async (t) => {
+  const { call } = setup(t);
+  const root = repo();
+  const src = randomUUID();
+  transcript(src, root);
+  const none = "0".repeat(32);
+  assert.equal((await call(src, "fork", { id: randomUUID(), text: "x", attachments: new Array(51).fill(none) })).error, "invalid request");
+  assert.equal((await call(src, "fork", { id: randomUUID(), text: "x", attachments: new Array(50).fill(none) })).error, "attachment expired", "50 pass the count");
 });
 
 test("a message sent while Claude worked gives its files back from the queued row that holds it", async (t) => {
@@ -371,5 +381,7 @@ test("what could not be attached again reads in one line", () => {
   assert.equal(reattachNote([]), undefined);
   assert.equal(reattachNote(["gone"]), "첨부 1개는 다시 붙이지 못했습니다 (기록에 없음)");
   assert.equal(reattachNote(["gone", "too_large", "gone"]), "첨부 3개는 다시 붙이지 못했습니다 (기록에 없음 2개, 너무 큼 1개)");
-  assert.equal(reattachNote(["unreadable", "too_many", "failed"]), "첨부 3개는 다시 붙이지 못했습니다 (붙일 수 없는 형식 1개, 10개 넘음 1개, 가져오지 못함 1개)");
+  assert.equal(reattachNote(["unreadable", "too_many", "failed"]), "첨부 3개는 다시 붙이지 못했습니다 (붙일 수 없는 형식 1개, 50개 넘음 1개, 가져오지 못함 1개)");
+  assert.equal(reattachNote(["over_total", "over_total"]), "첨부 2개는 다시 붙이지 못했습니다 (10MB 넘음)");
+  assert.equal(reattachNote(["over_total", "too_many"]), "첨부 2개는 다시 붙이지 못했습니다 (10MB 넘음 1개, 50개 넘음 1개)");
 });

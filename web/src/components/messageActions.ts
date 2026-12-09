@@ -1,6 +1,7 @@
 import type { DisplayItem, RewindResult } from "../../../broker/src/protocol.ts";
 import { k, t } from "../i18n/index.ts";
 import { errorText } from "../labels.ts";
+import { MAX_ATTACHMENTS, MAX_MESSAGE_BYTES } from "./composer/attachPlan.ts";
 
 export type UserMessage = Extract<DisplayItem, { kind: "user" }>;
 
@@ -36,15 +37,16 @@ export function filesBack(r: RewindResult, previewed: number): string {
   return r.skippedLinks ? t("파일을 되돌렸습니다 · 링크라서 건너뛴 파일 {n}개", { n: r.skippedLinks }) : t("파일 {n}개를 되돌렸습니다", { n: previewed });
 }
 
-// Why one of a message's files was not attached again: the broker's reasons, "too_many" past the composer's limit, or
-// "failed" when the broker could not be asked.
-export type ReattachFailure = "gone" | "unreadable" | "too_large" | "too_many" | "failed";
+// Why one of a message's files was not attached again: the broker's reasons, "too_many" and "over_total" past the count
+// or the bytes one message carries, or "failed" when the broker could not be asked.
+export type ReattachFailure = "gone" | "unreadable" | "too_large" | "too_many" | "over_total" | "failed";
 
 const NOT_ATTACHED: Record<ReattachFailure, string> = {
   gone: k("기록에 없음"),
   unreadable: k("붙일 수 없는 형식"),
   too_large: k("너무 큼"),
-  too_many: k("10개 넘음"),
+  too_many: k("{n}개 넘음"),
+  over_total: k("{max} 넘음"),
   failed: k("가져오지 못함"),
 };
 
@@ -53,6 +55,7 @@ export function reattachNote(failed: ReattachFailure[]): string | undefined {
   if (!failed.length) return undefined;
   const counts = new Map<ReattachFailure, number>();
   for (const f of failed) counts.set(f, (counts.get(f) ?? 0) + 1);
-  const why = [...counts].map(([f, n]) => (counts.size > 1 ? t("{reason} {n}개", { reason: t(NOT_ATTACHED[f]), n }) : t(NOT_ATTACHED[f]))).join(", ");
+  const reason = (f: ReattachFailure) => t(NOT_ATTACHED[f], { n: MAX_ATTACHMENTS, max: `${MAX_MESSAGE_BYTES / 1024 / 1024}MB` });
+  const why = [...counts].map(([f, n]) => (counts.size > 1 ? t("{reason} {n}개", { reason: reason(f), n }) : reason(f))).join(", ");
   return t("첨부 {n}개는 다시 붙이지 못했습니다 ({why})", { n: failed.length, why });
 }
