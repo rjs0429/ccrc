@@ -84,6 +84,8 @@ function block(s: Stored, data: Buffer): ContentBlock {
 export class Uploads {
   readonly dir: string;
   private sweeper: NodeJS.Timeout;
+  // How many messages being made read each upload.
+  private held = new Map<string, number>();
 
   constructor(dir: string) {
     this.dir = dir;
@@ -125,16 +127,39 @@ export class Uploads {
 
   // Claude Code content blocks for uploaded files, in the given order.
   async blocks(ids: string[]): Promise<ContentBlock[]> {
-    const stored = await Promise.all(ids.map((id) => this.stored(id)));
-    if (stored.reduce((n, s) => n + s.size, 0) > MAX_MESSAGE_BYTES) throw Error("attachments too large");
-    const blocks = await Promise.all(ids.map(async (id, i) => block(stored[i], await this.read(id))));
-    if (Buffer.byteLength(JSON.stringify(blocks)) > MAX_MESSAGE_LINE) throw Error("attachments too large");
-    return blocks;
+    for (const id of ids) this.held.set(id, (this.held.get(id) ?? 0) + 1);
+    try {
+      const stored = await Promise.all(ids.map((id) => this.stored(id)));
+      if (stored.reduce((n, s) => n + s.size, 0) > MAX_MESSAGE_BYTES) throw Error("attachments too large");
+      const blocks = await Promise.all(ids.map(async (id, i) => block(stored[i], await this.read(id))));
+      if (Buffer.byteLength(JSON.stringify(blocks)) > MAX_MESSAGE_LINE) throw Error("attachments too large");
+      return blocks;
+    } finally {
+      for (const id of ids) {
+        const n = this.held.get(id)! - 1;
+        if (n) this.held.set(id, n);
+        else this.held.delete(id);
+      }
+    }
   }
 
   // Removes uploads now, for a message that leaves nothing on this machine.
   async take(ids: string[]): Promise<void> {
     for (const id of ids.filter((i) => ID.test(i))) for (const name of [id, `${id}.json`]) await fs.promises.rm(path.join(this.dir, name), { force: true });
+  }
+
+  // Removes an upload taken out of a message before it was sent, unless a message is being made from it. Answers what
+  // was removed, if anything.
+  async forget(id: string): Promise<Stored | undefined> {
+    if (!ID.test(id)) throw new UploadError(400, "invalid");
+    const meta = await fs.promises.readFile(path.join(this.dir, `${id}.json`), "utf8").catch(() => undefined);
+    if (this.held.has(id)) return undefined;
+    await this.take([id]);
+    try {
+      return meta === undefined ? undefined : (JSON.parse(meta) as Stored);
+    } catch {
+      return undefined;
+    }
   }
 
   // Removes uploads older than a day.

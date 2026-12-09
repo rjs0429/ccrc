@@ -780,7 +780,16 @@ test("a temporary session starts in its own folder by its rules, is listed with 
   assert.ok(!found.body.includes(id), "search leaves temporary sessions out");
   await app.close();
 
-  assert.deepEqual(await manager.call(id, "temp_end", { erase: false }), { erased: false });
+  // Files attached again for the session are kept for it: one taken out on the phone goes at once, the rest when it ends.
+  const again = await Promise.all(["b.txt", "c.txt"].map((name) => uploads.save(Buffer.from(`${name}\n`), name, "text/plain")));
+  (hub as unknown as { tempUploads: Map<string, Set<string>> }).tempUploads.set(id, new Set(again.map((u) => u.id)));
+  assert.equal((await uploads.forget(again[0].id))?.name, "b.txt");
+  say({ t: "call", id: 7, sessionId: id, op: "temp_end", args: { erase: false } });
+  assert.deepEqual(
+    await until(() => ws.sent.find((m) => m.t === "call_result" && m.id === 7), "temp_end"),
+    { t: "call_result", id: 7, ok: true, data: { erased: false } },
+  );
+  assert.deepEqual(fs.readdirSync(uploads.dir), [], "nothing attached for it stays in the uploads");
   await until(() => !(manager as unknown as { owned: Map<string, unknown> }).owned.has(id), "stopped");
   const stopped = (await manager.list()).find((s) => s.id === id)!;
   assert.equal(stopped.state, "inactive");

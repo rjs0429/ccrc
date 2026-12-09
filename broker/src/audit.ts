@@ -26,6 +26,7 @@ export type AuditEvent =
   | "handoff"
   | "continue"
   | "upload"
+  | "upload_removed"
   | "reattach"
   | "file_read"
   | "agent_transcript"

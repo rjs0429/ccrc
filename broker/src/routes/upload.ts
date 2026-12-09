@@ -31,4 +31,16 @@ export async function registerUploads(app: FastifyInstance, d: RouteDeps): Promi
       }
     });
   });
+
+  // The answer is the same whether the upload was there or not.
+  app.delete<{ Params: { id: string } }>("/api/upload/:id", { onRequest: d.requireAuth }, async (req, reply) => {
+    try {
+      const removed = await d.uploads.forget(req.params.id);
+      if (removed) d.audit.log("upload_removed", { device: req.device, kind: removed.kind, size: removed.size });
+      return reply.code(204).send();
+    } catch (e) {
+      if (e instanceof UploadError) return reply.code(e.status).send({ error: e.message });
+      throw e;
+    }
+  });
 }

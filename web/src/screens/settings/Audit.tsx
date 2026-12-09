@@ -36,6 +36,7 @@ const EVENT_LABEL: Record<string, string | Placed> = {
   handoff: k("VS Code로 넘김"),
   continue: k("VS Code가 닫혀 이어 감"),
   upload: kc("audit", "파일 첨부"),
+  upload_removed: k("첨부 파일 지움"),
   reattach: k("첨부 다시 붙임"),
   file_read: k("파일 열람"),
   agent_transcript: k("에이전트 기록 열람"),
