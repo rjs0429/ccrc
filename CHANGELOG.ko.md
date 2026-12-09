@@ -6,6 +6,8 @@ ccrc 의 주요 변경을 여기에 적는다. 형식은 [Keep a Changelog](http
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-10
+
 ### 추가
 
 - 휴대폰에서 파일 편집. 휴대폰이 쓸 수 있는 글 파일은 파일 탭에서 편집 단추가 생긴다. 편집기(CodeMirror)는 처음 쓸 때 받아 오고, 파일의 언어에 맞게 색을 입히며, 키보드 위에 tab·화살표·기호 한 줄을, 머리 아래에 실행 취소·다시 실행을 두고, ⋯ 메뉴에 간단 편집(평범한 글 상자)이 있다. 저장은 파일이 편집기가 열었을 때 그대로일 때만 쓰고, 그사이 바뀌었으면 겹치지 않는 바뀜은 합치고 겹친 곳은 한 곳씩 고른다. 저장한 뒤에는 머리 아래 줄에서 되돌릴 수 있다. 파일을 연 동안 Claude 나 다른 무엇이 파일을 바꾸면 띠가 알리고 다시 불러오기를, 저장하지 않은 편집이 있으면 합치기를 준다. 저장하지 않은 편집은 편집기를 떠나도, 탭을 바꿔도, 새로 고쳐도 남고(파일에 점이 붙는다), 컴퓨터에서는 Ctrl+S(⌘S)로 저장한다. 브로커 쪽은 `GET`·`PUT /api/sessions/:id/file/edit` 와 `/api/home` 아래의 같은 경로이고, 감사 로그가 저장마다 경로·크기·결과를 남긴다. 휴대폰이 무엇을 쓸 수 있는지는 README 보안 모델의 "파일 편집"에 있다.
@@ -533,7 +535,8 @@ ccrc 의 주요 변경을 여기에 적는다. 형식은 [Keep a Changelog](http
 - 쉬는 브로커 세션 프로세스는 15분 뒤 닫는다. 메시지 내용 없는 감사 로그. 라이트·다크 테마.
 - `ccrc serve | passwd | status | logout` 과 `deploy/install-service.sh`.
 
-[Unreleased]: https://github.com/rjs0429/ccrc/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/rjs0429/ccrc/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/rjs0429/ccrc/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/rjs0429/ccrc/compare/v0.9.1...v0.10.0
 [0.9.1]: https://github.com/rjs0429/ccrc/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/rjs0429/ccrc/compare/v0.8.6...v0.9.0

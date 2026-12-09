@@ -8,6 +8,8 @@ your version and the new one, and the lines under "Breaking" separately.
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-10
+
 ### Added
 
 - Editing files from the phone. A text file the phone may write has an Edit button in the files tab: CodeMirror,
@@ -1204,7 +1206,8 @@ The first public release: an installer, updates, and the changes needed to run o
 - Idle broker session processes close after 15 minutes; an audit log without message contents; light and dark themes.
 - `ccrc serve | passwd | status | logout` and `deploy/install-service.sh`.
 
-[Unreleased]: https://github.com/rjs0429/ccrc/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/rjs0429/ccrc/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/rjs0429/ccrc/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/rjs0429/ccrc/compare/v0.9.1...v0.10.0
 [0.9.1]: https://github.com/rjs0429/ccrc/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/rjs0429/ccrc/compare/v0.8.6...v0.9.0
