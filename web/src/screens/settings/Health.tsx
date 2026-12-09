@@ -181,7 +181,7 @@ export function HealthSection({ round = 0 }: { round?: number }) {
       ) : !info ? (
         <Skeleton>
           <div className="divide-y divide-line rounded-xl bg-surface px-3.5">
-            <SkeletonRows count={8} row="flex items-center gap-3 py-2.5" meta={null} trail={<SkeletonBlock className="h-3 w-24 shrink-0 rounded" />} />
+            <SkeletonRows count={9} row="flex items-center gap-3 py-2.5" meta={null} trail={<SkeletonBlock className="h-3 w-24 shrink-0 rounded" />} />
           </div>
         </Skeleton>
       ) : (
