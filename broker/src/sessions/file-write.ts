@@ -68,6 +68,22 @@ export function realIfThere(p: string): string | undefined {
 
 const realOr = (p: string) => realIfThere(p) ?? p;
 
+// Where `p` leads with the links on its way followed, also when its end, or what a link names, is not made yet;
+// undefined when something on the way is neither a folder nor a link. Throws when the links go on for too many steps.
+function leadsTo(p: string, left = { steps: 256 }): string | undefined {
+  const real = realIfThere(p);
+  if (real) return real;
+  const dir = path.dirname(p);
+  if (dir === p) return undefined;
+  if (--left.steps < 0) throw new Error("links too long");
+  const up = leadsTo(dir, left);
+  if (!up) return undefined;
+  const at = path.join(up, path.basename(p));
+  const st = fs.lstatSync(at, { throwIfNoEntry: false });
+  if (!st) return at;
+  return st.isSymbolicLink() ? leadsTo(path.resolve(up, fs.readlinkSync(at)), left) : undefined;
+}
+
 export const secret = (p: string) => isSecretPath(p) || isSecretPath(fold(p));
 
 function linksIn(dir: string): string[] {
@@ -113,6 +129,10 @@ export function nameRefusal(parent: string | undefined, name: string): WriteRefu
   return undefined;
 }
 
+// Why a link is refused by its name (folded) alone: a repository or a settings folder of git, Claude Code or VS Code,
+// wherever it leads.
+export const linkNameRefusal = (name: string): WriteRefusal | undefined => NAMED.find(([first]) => first === name)?.[2];
+
 // The refusal rule for one request: the refused places are read once, and what each folder's names lead to once.
 // near: folders whose settings links count besides those above a path (a session's own folders).
 export class Refusals {
@@ -124,7 +144,8 @@ export class Refusals {
     this.near = near;
   }
 
-  // The real paths, folded, that the names NAMED lists lead to from the folder `d`.
+  // The real paths, folded, that the names NAMED lists lead to from the folder `d`: where they are, or where a link on
+  // the way has them made. Links that cannot be followed to an end refuse all of `d`.
   private targetsOf(d: string): [string, WriteRefusal][] {
     let found = this.targets.get(d);
     if (found) return found;
@@ -133,7 +154,13 @@ export class Refusals {
       if (!fs.lstatSync(path.join(d, first), { throwIfNoEntry: false })) continue;
       for (const rest of under) {
         const real = realIfThere(path.join(d, first, rest));
-        if (real) found.push([fold(real), why]);
+        let to: string | undefined;
+        try {
+          to = real ?? leadsTo(path.join(d, first, rest));
+        } catch {
+          to = realOr(d);
+        }
+        if (to && (real || to !== path.join(realOr(d), first, rest))) found.push([fold(to), why]);
       }
     }
     this.targets.set(d, found);

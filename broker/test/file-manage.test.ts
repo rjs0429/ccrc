@@ -243,6 +243,39 @@ test("a rename stays in its folder, checks both names, never replaces, and takes
   noContent(s.events, ["one", "two"]);
 });
 
+test("links named as a repository or a settings folder stay, and settings a link leads to are not made", async () => {
+  const start = tree({ "conf/settings.json": "{}", "proj/.vscode/": "", "pkg/sub/a.txt": "a", "staging/settings.json": "{}", "conf_d/y.json": "{}", "real/.claude/": "" });
+  const s = await server({ start });
+  fs.symlinkSync(path.join(start, "conf"), path.join(start, "lnk"));
+  assert.deepEqual((await s.rename(path.join(start, "lnk"), ".claude")).json(), { error: "read_only", reason: "claude" });
+  assert.deepEqual((await s.rename(path.join(start, "lnk"), ".VSCode")).json(), { error: "read_only", reason: "vscode" });
+  assert.deepEqual((await s.rename(path.join(start, "lnk"), ".git")).json(), { error: "read_only", reason: "git" });
+  fs.symlinkSync(path.join(start, "conf"), path.join(start, "proj", ".claude"));
+  assert.deepEqual((await s.del(path.join(start, "proj", ".claude"))).json(), { error: "read_only", reason: "claude" });
+  assert.deepEqual((await s.rename(path.join(start, "proj", ".claude"), "c")).json(), { error: "read_only", reason: "claude" });
+  assert.deepEqual((await s.del(path.join(start, "proj"))).json(), { error: "read_only", reason: "claude" }, "a folder holding such a link");
+  fs.symlinkSync("../../conf", path.join(start, "pkg", "sub", ".vscode"));
+  assert.deepEqual((await s.del(path.join(start, "pkg"))).json(), { error: "read_only", reason: "vscode" });
+  const fixed = Object.fromEntries(((await s.list(path.join(start, "proj"))).json() as FolderListing).entries.map((x) => [x.name, x.fixed === true]));
+  assert.deepEqual(fixed, { ".claude": true, ".vscode": false });
+
+  fs.symlinkSync("conf_c", path.join(start, ".claude"));
+  assert.deepEqual((await s.make(start, "conf_c", "folder")).json(), { error: "read_only", reason: "claude" }, "the folder a dangling link names");
+  assert.deepEqual((await s.rename(path.join(start, "staging"), "conf_c")).json(), { error: "read_only", reason: "claude" });
+  fs.mkdirSync(path.join(start, "conf_c"));
+  assert.deepEqual((await s.make(path.join(start, "conf_c"), "settings.json")).json(), { error: "read_only", reason: "claude" });
+  assert.equal((await s.make(path.join(start, "conf_c"), "notes.txt")).statusCode, 200);
+  fs.symlinkSync("../../conf_d/x.json", path.join(start, "real", ".claude", "settings.json"));
+  const s2 = await server({ start: path.join(start, "real"), fileRoots: [start] });
+  assert.deepEqual((await s2.make(path.join(start, "conf_d"), "x.json")).json(), { error: "read_only", reason: "claude" }, "the file a dangling link names");
+  assert.deepEqual((await s2.rename(path.join(start, "conf_d", "y.json"), "x.json")).json(), { error: "read_only", reason: "claude" });
+  assert.ok(!fs.existsSync(path.join(start, "conf_d", "x.json")) && !fs.existsSync(path.join(start, "conf_c", "settings.json")));
+
+  fs.symlinkSync("loop", path.join(start, "real", "loop"));
+  fs.symlinkSync("loop/settings.json", path.join(start, "real", ".vscode"));
+  assert.deepEqual((await s2.make(path.join(start, "real"), "n.txt")).json(), { error: "read_only", reason: "vscode" }, "links that never end refuse the folder");
+});
+
 test("the folders files open from, those holding them, and the home folder stay as they are", async () => {
   const top = tree({ "work/a/b/f.txt": "f", "work/other/g.txt": "g", "work/repo/.git/HEAD": "ref", "work/repo/r.txt": "r" });
   const work = path.join(top, "work");

@@ -5,7 +5,7 @@ import { paths } from "../paths.ts";
 import { ITEM_SHOW, type FolderListing, type ItemKind, type ItemSurvey, type ListEntry, type TrashItem } from "../protocol.ts";
 import { fileHistory } from "./file-history.ts";
 import { ReadError, scopedPath } from "./file-read.ts";
-import { EditError, Refusals, fold, nameRefusal, realIfThere, secret, type Refusal } from "./file-write.ts";
+import { EditError, Refusals, fold, linkNameRefusal, nameRefusal, realIfThere, secret, type Refusal } from "./file-write.ts";
 import { nameProblem } from "./item-name.ts";
 import { liveProcesses } from "./live.ts";
 import { inside } from "./secret-paths.ts";
@@ -99,9 +99,11 @@ const kindOf = (st: fs.Stats): ItemKind => (st.isSymbolicLink() ? "link" : st.is
 // A folder is secret when every file in it would be.
 const secretAs = (p: string, folder: boolean): boolean => secret(p) || (folder && secret(path.join(p, "_")));
 
+const lower = (name: string) => name.normalize("NFC").toLowerCase();
+
 // A thing the phone may rename or delete: in a folder of this place, by both its paths neither secret (refused as a
 // thing outside is) nor in a refused place, not kept, not a folder with .git right in it, and not a folder holding a
-// refused place. A link is the link itself.
+// refused place. A link is the link itself, but one named as a repository or a settings folder stays.
 async function itemAt(g: Guard, abs: string): Promise<Item> {
   const name = path.basename(abs);
   if (!path.isAbsolute(abs) || abs.includes("\0") || abs === "/" || nameProblem(name)) throw new EditError("invalid");
@@ -114,7 +116,7 @@ async function itemAt(g: Guard, abs: string): Promise<Item> {
   if (!st) throw new EditError("not_found");
   const kind = kindOf(st);
   if (kind === "folder" && (secretAs(abs, true) || secretAs(real, true))) throw new EditError("denied");
-  const why = g.refusals.of(abs, real);
+  const why = g.refusals.of(abs, real) ?? (kind === "link" ? linkNameRefusal(lower(name)) : undefined);
   if (why) throw why === "secret" ? new EditError("denied") : new EditError("read_only", why);
   if (holdsKept(g, abs, real)) throw new EditError("read_only", "root");
   if (kind === "folder") {
@@ -131,10 +133,12 @@ async function same(parent: fs.promises.FileHandle, it: Item): Promise<void> {
   if (!now || now.ino !== it.st.ino || now.dev !== it.st.dev || kindOf(now) !== it.kind) throw new EditError("not_found");
 }
 
-// A new name's place in the folder: neither secret nor refused, by the path as written and the real one.
-function nameAllowed(g: Guard, abs: string, real: string, folder: boolean): void {
+// A new name's place in the folder for a thing of `kind`: neither secret nor refused, by the path as written and the
+// real one; a folder there holds no refused place, and a link is not named as a repository or a settings folder.
+function nameAllowed(g: Guard, abs: string, real: string, kind: ItemKind): void {
+  const folder = kind === "folder";
   if (secretAs(abs, folder) || secretAs(real, folder)) throw new EditError("read_only", "secret");
-  const why = g.refusals.of(abs, real);
+  const why = g.refusals.of(abs, real) ?? (folder ? g.refusals.holds(abs, real) : kind === "link" ? linkNameRefusal(lower(path.basename(abs))) : undefined);
   if (why) throw new EditError("read_only", why);
 }
 
@@ -145,12 +149,10 @@ interface Survey {
   why?: Refusal;
 }
 
-const lower = (name: string) => name.normalize("NFC").toLowerCase();
-
 // A look through the folder at `real` without following links: how many files and folders it holds, up to `max`
 // entries within `ms`, and the first name in it refused by itself (a secret, .git, Claude Code's or VS Code's
-// settings), a secret by where it shows: under each of `shown`. A folder that does not open is refused for its
-// permission.
+// settings, a link named as their folders), a secret by where it shows: under each of `shown`. A folder that does not
+// open is refused for its permission.
 async function survey(real: string, shown: string[], max: number, ms: number): Promise<Survey> {
   const out: Survey = { files: 0, folders: 0, more: false };
   const until = Date.now() + ms;
@@ -167,7 +169,9 @@ async function survey(real: string, shown: string[], max: number, ms: number): P
       if (out.files + out.folders >= max || Date.now() > until) return { ...out, more: true };
       const r = path.join(rel, e.name);
       const name = lower(e.name);
-      const why = shown.some((s) => secret(path.join(s, r))) ? "secret" : dirNames.map((n) => nameRefusal(n, name)).find(Boolean);
+      const why = shown.some((s) => secret(path.join(s, r)))
+        ? "secret"
+        : (dirNames.map((n) => nameRefusal(n, name)).find(Boolean) ?? (e.isSymbolicLink() ? linkNameRefusal(name) : undefined));
       if (why) return { ...out, why };
       if (e.isDirectory()) {
         out.folders++;
@@ -201,7 +205,7 @@ export async function makeItem(g: Guard, folder: string, name: string, kind: "fi
   const parent = await folderIn(g.a, folder);
   const abs = path.join(folder, name);
   const real = path.join(parent, name);
-  nameAllowed(g, abs, real, kind === "folder");
+  nameAllowed(g, abs, real, kind);
   const fh = await hold(parent);
   try {
     await fs.promises.access(parent, fs.constants.W_OK).catch(() => {
@@ -226,7 +230,7 @@ export async function renameItem(g: Guard, abs: string, name: string): Promise<{
   if (name === it.name) throw new EditError("invalid");
   const to = path.join(path.dirname(abs), name);
   const toReal = path.join(it.parent, name);
-  nameAllowed(g, to, toReal, it.kind === "folder");
+  nameAllowed(g, to, toReal, it.kind);
   if (it.kind === "folder") await checkInside(it.real, [abs, it.real, to]);
   const fh = await hold(it.parent);
   try {
@@ -289,7 +293,7 @@ async function madeFolder(g: Guard, dir: string): Promise<string> {
   let real = await folderIn(g.a, up);
   for (const name of missing) {
     up = path.join(up, name);
-    nameAllowed(g, up, path.join(real, name), true);
+    nameAllowed(g, up, path.join(real, name), "folder");
     const fh = await hold(real);
     try {
       await fs.promises.mkdir(at(fh, name), { mode: 0o777 }).catch((e: NodeJS.ErrnoException) => {
@@ -314,15 +318,18 @@ export async function restoreItem(g: Guard, id: string): Promise<{ item: TrashIt
   if (!shows(g.a, item.path)) throw new EditError("denied");
   const dir = path.dirname(item.path);
   const own = path.basename(item.path);
+  const st = await fs.promises.lstat(trash.itemPath(id)).catch(() => undefined);
+  if (!st) throw new EditError("not_found");
+  const kind = kindOf(st);
   const parent = await madeFolder(g, dir);
-  if (item.kind === "folder") await checkInside(trash.itemPath(id), [item.path]);
+  if (kind === "folder") await checkInside(trash.itemPath(id), [item.path]);
   const fh = await hold(parent);
   try {
     for (let n = 1; n <= NAME_TRIES; n++) {
-      const name = n === 1 ? own : numbered(own, n, item.kind === "folder");
+      const name = n === 1 ? own : numbered(own, n, kind === "folder");
       if (nameProblem(name)) break;
       const abs = path.join(dir, name);
-      nameAllowed(g, abs, path.join(parent, name), item.kind === "folder");
+      nameAllowed(g, abs, path.join(parent, name), kind);
       if (await fs.promises.lstat(at(fh, name)).catch(() => undefined)) continue;
       try {
         await trash.takeOut(id, fh, name);
@@ -354,6 +361,7 @@ function fixedEntry(g: Guard, abs: string, real: string, e: ListEntry): boolean 
   const p = path.join(abs, e.name);
   const r = path.join(real, e.name);
   if (nameProblem(e.name) || secret(p) || secret(r) || g.refusals.of(p, r) || holdsKept(g, p, r)) return true;
+  if (e.link && linkNameRefusal(lower(e.name))) return true;
   if (!e.dir || e.link) return false;
   return Boolean(fs.lstatSync(path.join(r, ".git"), { throwIfNoEntry: false })) || Boolean(g.refusals.holds(p, r));
 }

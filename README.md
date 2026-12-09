@@ -746,24 +746,26 @@ elsewhere: it says so and leaves it.
   file's earlier versions, only where the editing rule above lets it write (the whole home folder under the same
   conditions), judging the path asked for and the real one, both names of a rename, and a deletion as a change. A
   folder is renamed or deleted only when nothing in it, looked through without following links (200,000 entries within
-  5 seconds), is secret or lies in a place the phone never writes, also under the name it would take. Never renamed or
-  deleted: the folders files open from (the session's folders, `fileRoots`, the folders new sessions start in), the
-  home folder, a folder a Claude Code session runs in now, a folder holding one of them, `.git` and a folder with `.git`
-  right in it (a repository's or worktree's own folder); nothing is made, renamed or deleted in a temporary session,
-  and a name that is or would become secret (`a.txt` to `.env`, or back) is refused. A link is renamed or deleted as
-  the link itself, in a real folder the rule opens. The broker holds the folder open and works through it: a new thing
-  never replaces one there and gets the permissions your umask leaves, a rename stays in its folder and refuses a name
-  taken, and a deletion moves the thing into the trash (`~/.local/state/ccrc/trash`, 0700) by one rename, never a copy,
-  so a thing on another file system is not deleted. What is deleted goes after 7 days, links as links. A thing brought
-  back takes a free name when its own is taken and makes its folders again only inside a folder files open from.
-  Before ccrc writes a file it keeps what the file held (20 versions a file, 30 days, 100 MB in all) by the file's real
-  path, so a rename takes them along and a deletion leaves them to expire; changes made elsewhere are not kept. The
-  committed version of a file git tracks is read by object name with `git cat-file`: no hooks, fsmonitor, filters or
-  textconv, no fetch and no optional locks. The trash and the history are ccrc's state, which the file viewer never
-  opens, and they show only what lies, or lay, where the place's rule opens for that device now; bringing something
-  back is judged again. Something made under a name between the check and a rename or a restore is replaced, and what
-  appears in a folder after it was looked through goes with it. The audit log records each with its path, size or
-  counts and outcome, never contents.
+  5 seconds), is secret or lies in a place the phone never writes, also under the name it would take; the refusal
+  tells that such a thing is in it, not where. Never renamed or deleted: the folders files open from (the session's
+  folders, `fileRoots`, the folders new sessions start in), the home folder, a folder a Claude Code session runs in
+  now, a folder holding one of them, `.git` and a folder with `.git` right in it (a repository's or worktree's own
+  folder); nothing is made, renamed or deleted in a temporary session, and a name that is or would become secret
+  (`a.txt` to `.env`, or back) is refused. A link is renamed or deleted as the link itself, in a real folder the rule
+  opens, but one named `.git`, `.claude` or `.vscode` stays, as does a folder holding one, and where such a link leads
+  to a repository or to settings not made yet, nothing is made or moved there. The broker holds the folder open and
+  works through it: a new thing never replaces one there and gets the permissions your umask leaves, a rename stays in
+  its folder and refuses a name taken, and a deletion moves the thing into the trash (`~/.local/state/ccrc/trash`,
+  0700) by one rename, never a copy, so a thing on another file system is not deleted. What is deleted goes after 7
+  days, links as links. A thing brought back takes a free name when its own is taken and makes its folders again only
+  inside a folder files open from. Before ccrc writes a file it keeps what the file held (20 versions a file, 30 days,
+  100 MB in all) by the file's real path, so a rename takes them along and a deletion leaves them to expire; changes
+  made elsewhere are not kept. The committed version of a file git tracks is read by object name with `git cat-file`:
+  no hooks, fsmonitor, filters or textconv, no fetch and no optional locks. The trash and the history are ccrc's
+  state, which the file viewer never opens, and they show only what lies, or lay, where the place's rule opens for
+  that device now; bringing something back is judged again. Something made under a name between the check and a rename
+  or a restore is replaced, and what appears in a folder after it was looked through goes with it. The audit log
+  records each with its path, size or counts and outcome, never contents.
 - **File roots from the phone.** The phone adds a `fileRoots` folder only after a recent passkey (above) and only
   when, as written and as the folder it really is (links followed, `..` resolved), it is a folder that exists and is
   not `/`, the home folder or one holding it, Claude Code's folder or ccrc's config, state or data folder, in one or
