@@ -41,28 +41,72 @@ export class ChangedOnDisk extends Error {
 // Paths are compared with case and Unicode composition folded, as a file system may fold them.
 const fold = (p: string) => path.resolve(p).normalize("NFC").toLowerCase();
 
-function realOr(p: string): string {
+function realIfThere(p: string): string | undefined {
   try {
     return fs.realpathSync(p);
   } catch {
-    return p;
+    return undefined;
   }
 }
 
+const realOr = (p: string) => realIfThere(p) ?? p;
+
+const secret = (p: string) => isSecretPath(p) || isSecretPath(fold(p));
+
+function linksIn(dir: string): string[] {
+  try {
+    return fs
+      .readdirSync(dir, { withFileTypes: true })
+      .filter((e) => e.isSymbolicLink())
+      .map((e) => path.join(dir, e.name));
+  } catch {
+    return [];
+  }
+}
+
+// The places refused by where they are, as written and as real paths, with where the links they hold lead: a settings
+// file kept in a dotfiles folder and linked in is still that settings file.
 function refusedFolders(): [string, WriteRefusal][] {
   const unit = unitFile(paths.xdgConfigHome);
   const ccrc = [paths.configDir, paths.stateDir, paths.dataDir, path.dirname(runtimeSocket("_")), tempPaths.memory, tempPaths.disk, unit, `${unit}.d`];
-  const claude = [paths.claudeConfigDir, path.join(paths.home, ".claude")];
-  const all: [string, WriteRefusal][] = [...ccrc.map((d): [string, WriteRefusal] => [d, "ccrc"]), ...claude.map((d): [string, WriteRefusal] => [d, "claude"]), [paths.vscodeUserDir, "vscode"]];
-  return all.flatMap(([d, why]): [string, WriteRefusal][] => [
-    [fold(d), why],
-    [fold(realOr(d)), why],
-  ]);
+  const claude = [paths.claudeConfigDir, path.join(paths.home, ".claude"), path.join(paths.home, ".claude.json"), path.join(paths.claudeConfigDir, ".claude.json")];
+  const vscode = [paths.vscodeUserDir, path.join(paths.vscodeUserDir, "User")];
+  const all: [string, WriteRefusal][] = [
+    ...ccrc.map((d): [string, WriteRefusal] => [d, "ccrc"]),
+    ...claude.map((d): [string, WriteRefusal] => [d, "claude"]),
+    ...vscode.map((d): [string, WriteRefusal] => [d, "vscode"]),
+  ];
+  return all.flatMap(([d, why]) => [d, realOr(d), ...linksIn(d).map(realOr)].map((p): [string, WriteRefusal] => [fold(p), why]));
 }
 
-function refusalOf(p: string, folders: [string, WriteRefusal][]): WriteRefusal | undefined {
+// What git, Claude Code and VS Code read in a folder as its repository and its settings, by the first name and what
+// lies under it.
+const NAMED: [string, string[], WriteRefusal][] = [
+  [".git", [""], "git"],
+  [".claude", ["settings.json", "settings.local.json"], "claude"],
+  [".vscode", ["settings.json"], "vscode"],
+];
+
+// Why `p` is refused as what one of those names leads to through a link, in a folder above it or in `near`.
+function linkedAs(p: string, near: readonly string[]): WriteRefusal | undefined {
   const f = fold(p);
-  if (isSecretPath(p) || isSecretPath(f)) return "secret";
+  const dirs = new Set(near);
+  let up = p;
+  while (up !== path.dirname(up)) dirs.add((up = path.dirname(up)));
+  for (const d of dirs)
+    for (const [first, under, why] of NAMED) {
+      if (!fs.lstatSync(path.join(d, first), { throwIfNoEntry: false })) continue;
+      for (const rest of under) {
+        const real = realIfThere(path.join(d, first, rest));
+        if (real && (f === fold(real) || inside(f, fold(real)))) return why;
+      }
+    }
+  return undefined;
+}
+
+function refusalOf(p: string, folders: [string, WriteRefusal][], near: readonly string[]): WriteRefusal | undefined {
+  if (secret(p)) return "secret";
+  const f = fold(p);
   const segs = f.split(path.sep).filter(Boolean);
   const name = segs.at(-1) ?? "";
   const parent = segs.at(-2);
@@ -70,15 +114,15 @@ function refusalOf(p: string, folders: [string, WriteRefusal][]): WriteRefusal |
   for (const [dir, why] of folders) if (f === dir || inside(f, dir)) return why;
   if (parent === ".claude" && (name === "settings.json" || name === "settings.local.json")) return "claude";
   if ((parent === ".vscode" && name === "settings.json") || name.endsWith(".code-workspace")) return "vscode";
-  return undefined;
+  return linkedAs(p, near);
 }
 
 // Why writing the file at `p` is refused, by the path as asked for and by the real path its links lead to; undefined
-// when it is not.
-export function writeRefusal(p: string, real?: string): WriteRefusal | undefined {
+// when it is not. near: folders whose settings links count besides those above the file (a session's own folders).
+export function writeRefusal(p: string, real?: string, near: readonly string[] = []): WriteRefusal | undefined {
   const folders = refusedFolders();
   for (const q of new Set([p, ...(real ? [real] : [])])) {
-    const why = refusalOf(q, folders);
+    const why = refusalOf(q, folders, near);
     if (why) return why;
   }
   return undefined;
@@ -125,7 +169,7 @@ export interface Opened extends Decoded {
 // is refused as a file outside is, whether or not it exists.
 export async function writable(a: Access, abs: string): Promise<{ real: string; st: fs.Stats }> {
   if (!path.isAbsolute(abs) || abs.includes("\0")) throw new EditError("invalid");
-  if (writeRefusal(abs) === "secret") throw new EditError("denied");
+  if (secret(abs)) throw new EditError("denied");
   if (a.temp || a.layers) throw new EditError("read_only", "temp");
   let real: string;
   try {
@@ -134,7 +178,7 @@ export async function writable(a: Access, abs: string): Promise<{ real: string; 
     const code = e instanceof ReadError ? e.code : "failed";
     throw new EditError(code === "not_found" && lexicallyWithin(abs, a.roots, a.files) ? "not_found" : "denied");
   }
-  const why = writeRefusal(abs, real);
+  const why = writeRefusal(abs, real, a.roots);
   if (why === "secret") throw new EditError("denied");
   if (why) throw new EditError("read_only", why);
   const st = await fs.promises.lstat(real).catch(() => undefined);
@@ -156,7 +200,7 @@ async function readAll(a: Access, real: string): Promise<{ data: Buffer; st: fs.
   });
   try {
     const opened = await fs.promises.readlink(`/proc/self/fd/${fh.fd}`).catch(() => "");
-    if (opened !== real || writeRefusal(opened)) throw new EditError("denied");
+    if (opened !== real || writeRefusal(opened, undefined, a.roots)) throw new EditError("denied");
     await scopedPath(opened, a.roots, a.files).catch(() => {
       throw new EditError("denied");
     });

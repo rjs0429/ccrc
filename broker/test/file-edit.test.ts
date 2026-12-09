@@ -328,6 +328,49 @@ test("ccrc's own folders, Claude Code's folder and VS Code's are never written, 
   assert.equal(writeRefusal(path.join(home, "proj", "a.md"), path.join(home, ".claude", "agents", "a.md")), "claude", "by the real path too");
 });
 
+test("a file that a refused place, a project's settings or its .git link to is refused as that place", async () => {
+  const dot = tree({ "claude.json": "{}\n", "agents/a.md": "# a\n", "code.json": "{}\n", "keys.json": "{}\n", "proj-claude.json": "{}\n", "free.md": "free\n" });
+  const start = tree({ "conf/claude.json": "{}\n", "conf/vscode.json": "{}\n", "gitdata/config": "[core]\n", "notes.md": "notes\n" });
+  const links: string[] = [];
+  const link = (to: string, at: string) => {
+    fs.mkdirSync(path.dirname(at), { recursive: true });
+    fs.symlinkSync(to, at);
+    links.push(at);
+  };
+  link(path.join(dot, "claude.json"), path.join(home, ".claude", "settings.local.json"));
+  link(path.join(dot, "agents"), path.join(home, ".claude", "agents"));
+  link(path.join(dot, "code.json"), path.join(home, ".config", "Code", "User", "settings.json"));
+  link(path.join(dot, "keys.json"), path.join(process.env.CCRC_CONFIG_DIR!, "passkeys.json"));
+  link(path.join(dot, "proj-claude.json"), path.join(start, ".claude", "settings.local.json"));
+  link("../conf/claude.json", path.join(start, ".claude", "settings.json"));
+  link("../conf/vscode.json", path.join(start, ".vscode", "settings.json"));
+  link("gitdata", path.join(start, ".git"));
+  try {
+    const s = await server({ start, fileRoots: [dot] });
+    const code = async (p: string) => {
+      const r = await s.open(p);
+      return r.statusCode === 200 ? "ok" : [r.statusCode, r.json().error, r.json().reason].filter(Boolean).join(" ");
+    };
+    assert.equal(await code(path.join(dot, "claude.json")), "403 read_only claude");
+    assert.equal(await code(path.join(dot, "agents", "a.md")), "403 read_only claude");
+    assert.equal(await code(path.join(dot, "code.json")), "403 read_only vscode");
+    assert.equal(await code(path.join(dot, "keys.json")), "403 read_only ccrc");
+    assert.equal(await code(path.join(dot, "proj-claude.json")), "403 read_only claude", "the session folder's settings lead out to it");
+    assert.equal(await code(path.join(start, "conf", "claude.json")), "403 read_only claude");
+    assert.equal(await code(path.join(start, "conf", "vscode.json")), "403 read_only vscode");
+    assert.equal(await code(path.join(start, "gitdata", "config")), "403 read_only git");
+    assert.equal(await code(path.join(dot, "free.md")), "ok");
+    assert.equal(await code(path.join(start, "notes.md")), "ok");
+    for (const p of [path.join(dot, "claude.json"), path.join(start, "gitdata", "config")]) {
+      const before = fs.readFileSync(p, "utf8");
+      assert.equal((await s.save(p, sha(before), "changed\n")).statusCode, 403, p);
+      assert.equal(fs.readFileSync(p, "utf8"), before);
+    }
+  } finally {
+    for (const l of links) fs.unlinkSync(l);
+  }
+});
+
 test("the home folder edits on the terms it opens on, a temporary session's files only show", async () => {
   const notes = tree({ "notes.md": "home\n" }, home);
   const start = tree({ "a.md": "a\n" });
