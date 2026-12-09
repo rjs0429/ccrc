@@ -6,6 +6,8 @@ ccrc 의 주요 변경을 여기에 적는다. 형식은 [Keep a Changelog](http
 
 ## [Unreleased]
 
+## [0.11.1] - 2026-12-10
+
 ### 고침
 
 - 크기 한도에 가까운 휴대폰 메시지를 VS Code 에서 연 세션에 보내면, 소켓 버퍼가 기본 크기인 시스템에서 래퍼가 브로커와의 연결을 끊어 휴대폰이 그 메시지와 답의 앞부분을 받지 못할 수 있었다.
@@ -539,7 +541,8 @@ ccrc 의 주요 변경을 여기에 적는다. 형식은 [Keep a Changelog](http
 - 쉬는 브로커 세션 프로세스는 15분 뒤 닫는다. 메시지 내용 없는 감사 로그. 라이트·다크 테마.
 - `ccrc serve | passwd | status | logout` 과 `deploy/install-service.sh`.
 
-[Unreleased]: https://github.com/rjs0429/ccrc/compare/v0.11.0...HEAD
+[Unreleased]: https://github.com/rjs0429/ccrc/compare/v0.11.1...HEAD
+[0.11.1]: https://github.com/rjs0429/ccrc/compare/v0.11.0...v0.11.1
 [0.11.0]: https://github.com/rjs0429/ccrc/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/rjs0429/ccrc/compare/v0.9.1...v0.10.0
 [0.9.1]: https://github.com/rjs0429/ccrc/compare/v0.9.0...v0.9.1

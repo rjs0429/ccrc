@@ -8,6 +8,8 @@ your version and the new one, and the lines under "Breaking" separately.
 
 ## [Unreleased]
 
+## [0.11.1] - 2026-12-10
+
 ### Fixed
 
 - A phone message near the size limit, sent to a session open in VS Code, could make the wrapper drop its link to the
@@ -1212,7 +1214,8 @@ The first public release: an installer, updates, and the changes needed to run o
 - Idle broker session processes close after 15 minutes; an audit log without message contents; light and dark themes.
 - `ccrc serve | passwd | status | logout` and `deploy/install-service.sh`.
 
-[Unreleased]: https://github.com/rjs0429/ccrc/compare/v0.11.0...HEAD
+[Unreleased]: https://github.com/rjs0429/ccrc/compare/v0.11.1...HEAD
+[0.11.1]: https://github.com/rjs0429/ccrc/compare/v0.11.0...v0.11.1
 [0.11.0]: https://github.com/rjs0429/ccrc/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/rjs0429/ccrc/compare/v0.9.1...v0.10.0
 [0.9.1]: https://github.com/rjs0429/ccrc/compare/v0.9.0...v0.9.1
