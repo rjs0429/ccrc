@@ -275,6 +275,17 @@ unsaved edits. Leaving the editor, switching tabs or reloading the page keeps un
 until you save or discard them; they live in the tab, a reload keeps those of the last eight files, and closing the
 app may lose them. On a computer Ctrl+S (⌘S) saves.
 
+The explorer's New button makes an empty file, which opens in the editor, or a folder, in the folder it shows, never
+over something already there. A long press on a file or folder (a right click on a computer) opens its menu: Rename,
+within the same folder, Delete, History for a file, and Copy path. Delete moves a file to ccrc's trash at once and a
+folder after a sheet that counts what it holds; the row then offers Undo, as it does after a rename. The trash, in the
+folder's ⋯ menu, lists what was deleted where the tab opens now, each to restore for 7 days, under a free name such as
+`a (2).txt` when its own is taken. Each time ccrc writes a file (a save, its undo, a merged save, a restore) it keeps
+what the file held before: History, in the ⋯ menu of the viewer and the editor, lists those versions, up to 20 a file
+for 30 days, with what each came before and how many lines differ from now, and for a file git tracks, the committed
+one (HEAD). A version opens read only, with Restore this version. What the phone may change is under "Managing files"
+in [Security model](#security-model).
+
 A conversation whose folder is in a git repository has a Git tab among its tools: that repository's commit graph,
 read only (changes are made in a terminal). It shows the local branches, every worktree's HEAD and each local
 branch's upstream, with the tags on the commits shown, 200 commits at a time; "Remote branches" adds the branches only
@@ -503,8 +514,10 @@ start Claude Code if the wrapper went first), stops and removes `ccrc.service`, 
 the terminal host with the terminals it holds, removes
 the folders of temporary sessions (`$XDG_RUNTIME_DIR/ccrc/temp`, `/tmp/ccrc-<uid>/temp`), and removes
 `~/.local/share/ccrc` with the installed versions and the `~/.local/bin/ccrc` link. `--purge` also removes
-settings (`~/.config/ccrc`) and state (`~/.local/state/ccrc`, with the backups); the copy of VS Code's settings is then
-kept next to `settings.json` instead. Tailscale, Node.js on the system and Claude Code are left alone.
+settings (`~/.config/ccrc`) and state (`~/.local/state/ccrc`, with the backups, the trash and the file history); the
+copy of VS Code's settings is then kept next to `settings.json` instead. Without it, the notes say where what the phone
+deleted and the earlier versions of files stay, when there are any. Tailscale, Node.js on the system and Claude Code
+are left alone.
 
 - It only removes a VS Code setting or service that points into the install. When one is left because it runs a
   development checkout, `~/.local/share/ccrc/node` stays too, as that checkout finds Node.js there.
@@ -615,6 +628,8 @@ while setup runs, setup writes it into the service unit too.
 | `~/.local/state/ccrc/update-check.json` | The last new-release check |
 | `~/.local/state/ccrc/install.log`, `wrapper.log` | Logs of `install.sh` and the wrapper (no conversation content); past 1 MB `wrapper.log` moves to `wrapper.log.1` |
 | `~/.local/state/ccrc/uploads/` | Phone attachments, kept 24 hours; those sent to a temporary session are removed once sent |
+| `~/.local/state/ccrc/trash/` | What the phone deleted, each in a folder of its own: the thing itself and `meta.json` (where it was, its kind, size or counts, when, from which device). Removed after 7 days, when the broker starts and every hour, links in it as links |
+| `~/.local/state/ccrc/file-history/` | What files held before ccrc wrote them: a folder per file, named by the SHA-256 of its real path, with `index.json` (the path, and each version's time, size, cause and device) and the versions. 20 a file within 30 days and 100 MB in all, the oldest going first; a rename takes them along, a deletion leaves them to expire |
 | `~/.local/state/ccrc/settings-history.jsonl`, `settings-seen.json` | Settings history: each change of the Claude Code settings the phone shows, of the ccrc settings it sets (file folders, the VS Code switches) and of passkeys, from which device or found made on the laptop, with the values before and after. No `env` values or other keys; passkeys by device name only. The newest 300 within 180 days are kept. `settings-seen.json` holds the values last seen, to tell the laptop's changes |
 | `~/.local/state/ccrc/*.json`, `turns/`, `cli/`, `doctor/` | Working state: archived, unread, muted and hidden sessions, hidden and muted folders, sessions brought back from VS Code's archive, recent remote activity, start settings, model and context window lists, the last compatibility check, cut-off turns |
 | `~/.local/state/ccrc/term-host.json` | The running terminal host: its process, the version folder it runs from, its protocol, socket and systemd scope; removed when it ends |
@@ -727,6 +742,28 @@ elsewhere: it says so and leaves it.
   (`.ccrc-save-*.tmp`) beside the file. Replacing the file also breaks its hard links (their other names keep the old
   text), and the file becomes yours with none of the old one's extended attributes or ACLs. The audit log records each
   save with its path, size and outcome, never the text.
+- **Managing files.** The phone makes, renames, deletes and brings back files and folders, and shows and restores a
+  file's earlier versions, only where the editing rule above lets it write (the whole home folder under the same
+  conditions), judging the path asked for and the real one, both names of a rename, and a deletion as a change. A
+  folder is renamed or deleted only when nothing in it, looked through without following links (200,000 entries within
+  5 seconds), is secret or lies in a place the phone never writes, also under the name it would take. Never renamed or
+  deleted: the folders files open from (the session's folders, `fileRoots`, the folders new sessions start in), the
+  home folder, a folder a Claude Code session runs in now, a folder holding one of them, `.git` and a folder with `.git`
+  right in it (a repository's or worktree's own folder); nothing is made, renamed or deleted in a temporary session,
+  and a name that is or would become secret (`a.txt` to `.env`, or back) is refused. A link is renamed or deleted as
+  the link itself, in a real folder the rule opens. The broker holds the folder open and works through it: a new thing
+  never replaces one there and gets the permissions your umask leaves, a rename stays in its folder and refuses a name
+  taken, and a deletion moves the thing into the trash (`~/.local/state/ccrc/trash`, 0700) by one rename, never a copy,
+  so a thing on another file system is not deleted. What is deleted goes after 7 days, links as links. A thing brought
+  back takes a free name when its own is taken and makes its folders again only inside a folder files open from.
+  Before ccrc writes a file it keeps what the file held (20 versions a file, 30 days, 100 MB in all) by the file's real
+  path, so a rename takes them along and a deletion leaves them to expire; changes made elsewhere are not kept. The
+  committed version of a file git tracks is read by object name with `git cat-file`: no hooks, fsmonitor, filters or
+  textconv, no fetch and no optional locks. The trash and the history are ccrc's state, which the file viewer never
+  opens, and they show only what lies, or lay, where the place's rule opens for that device now; bringing something
+  back is judged again. Something made under a name between the check and a rename or a restore is replaced, and what
+  appears in a folder after it was looked through goes with it. The audit log records each with its path, size or
+  counts and outcome, never contents.
 - **File roots from the phone.** The phone adds a `fileRoots` folder only after a recent passkey (above) and only
   when, as written and as the folder it really is (links followed, `..` resolved), it is a folder that exists and is
   not `/`, the home folder or one holding it, Claude Code's folder or ccrc's config, state or data folder, in one or

@@ -2,7 +2,7 @@ import path from "node:path";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { FileWatch } from "../file-watch.ts";
 import { PLACES, placeLog, stepUpOpens, type Access, type Place } from "../file-scope.ts";
-import { MAX_EDIT_BYTES, type FileChangedReply, type FileEdit } from "../protocol.ts";
+import { MAX_EDIT_BYTES, type FileChangedReply, type FileEdit, type VersionWhy } from "../protocol.ts";
 import { LOGGED_PATH_MAX } from "../sessions/file-read.ts";
 import { ChangedOnDisk, EDIT_STATUS, EditError, openText, saveText } from "../sessions/file-write.ts";
 import { touchedFiles } from "../sessions/touched.ts";
@@ -12,6 +12,8 @@ import type { RouteDeps } from "./types.ts";
 // A save carries the text as JSON, whose escapes may take several bytes for one.
 const SAVE_BODY_MAX = MAX_EDIT_BYTES * 6 + 4096;
 const SHA = /^[0-9a-f]{64}$/;
+// What a save from the editor may be, as the file's history names it; putting a version back has its own route.
+const SAVE_WHY: VersionWhy[] = ["save", "undo", "merge"];
 // The sessions besides the place's own whose transcripts may tell a file was Claude Code's write: those busy lately.
 const RECENT_MS = 10 * 60_000;
 const RECENT_MAX = 8;
@@ -21,6 +23,18 @@ const WROTE_AFTER_MS = 10_000;
 
 const absolute = (v: unknown): string | undefined => (typeof v === "string" && path.isAbsolute(v) && !v.includes("\0") && v.length <= 4096 ? path.normalize(v) : undefined);
 
+// A refused write at `p`: 409 with what the disk holds now for a changed file, 403 step_up_required when the path is
+// refused only until this device confirms its passkey again, else the code and why it is refused.
+export function editFailure(d: Pick<RouteDeps, "passkeys">, reply: FastifyReply, a: Access, e: unknown, p: string): FastifyReply {
+  if (e instanceof ChangedOnDisk) {
+    const body: FileChangedReply = { error: "changed", ...(e.disk ? { disk: e.disk } : {}) };
+    return reply.code(409).send(body);
+  }
+  const err = e instanceof EditError ? e : new EditError("failed");
+  if (err.code === "denied" && stepUpOpens(a, p)) return stepUpReply(d, reply);
+  return reply.code(EDIT_STATUS[err.code]).send({ error: err.code, ...(err.reason ? { reason: err.reason } : {}) });
+}
+
 export interface EditDeps {
   // The rule for a request at a place; undefined for a session not known.
   access: (place: Place, device: string) => Promise<Access | undefined>;
@@ -28,7 +42,7 @@ export interface EditDeps {
 
 // The editor at a place: a file opened for editing and saved over itself, and the watch on files a window edits. What
 // is refused, and why, is the rule of sessions/file-write.ts.
-export async function registerEdit(app: FastifyInstance, d: RouteDeps, x: EditDeps): Promise<void> {
+export async function registerEdit(app: FastifyInstance, d: RouteDeps, x: EditDeps): Promise<FileWatch> {
   const sessions = async (place: Place, mtime: number): Promise<string[]> => {
     const ids = new Set<string>("session" in place ? [place.session] : []);
     for (const s of await d.manager.list()) {
@@ -50,15 +64,7 @@ export async function registerEdit(app: FastifyInstance, d: RouteDeps, x: EditDe
   const watch = new FileWatch({ access: x.access, claudeWrote, post: (c) => d.hub?.fileChanged(c) });
   if (d.hub) d.hub.files = watch;
 
-  const fail = (reply: FastifyReply, a: Access, e: unknown, p: string): FastifyReply => {
-    if (e instanceof ChangedOnDisk) {
-      const body: FileChangedReply = { error: "changed", ...(e.disk ? { disk: e.disk } : {}) };
-      return reply.code(409).send(body);
-    }
-    const err = e instanceof EditError ? e : new EditError("failed");
-    if (err.code === "denied" && stepUpOpens(a, p)) return stepUpReply(d, reply);
-    return reply.code(EDIT_STATUS[err.code]).send({ error: err.code, ...(err.reason ? { reason: err.reason } : {}) });
-  };
+  const fail = (reply: FastifyReply, a: Access, e: unknown, p: string): FastifyReply => editFailure(d, reply, a, e, p);
 
   for (const [prefix, placeOf] of PLACES) {
     app.get<{ Querystring: { path?: unknown } }>(`${prefix}/file/edit`, { preHandler: d.requireAuth }, async (req, reply) => {
@@ -80,7 +86,7 @@ export async function registerEdit(app: FastifyInstance, d: RouteDeps, x: EditDe
       }
     });
 
-    app.put<{ Querystring: { path?: unknown }; Body: { base?: unknown; text?: unknown } }>(
+    app.put<{ Querystring: { path?: unknown }; Body: { base?: unknown; text?: unknown; why?: unknown } }>(
       `${prefix}/file/edit`,
       { onRequest: d.requireAuth, bodyLimit: SAVE_BODY_MAX },
       async (req, reply) => {
@@ -88,14 +94,15 @@ export async function registerEdit(app: FastifyInstance, d: RouteDeps, x: EditDe
         const p = absolute(req.query.path);
         const base = req.body?.base;
         const text = req.body?.text;
-        if (!p || typeof base !== "string" || !SHA.test(base) || typeof text !== "string") return reply.code(400).send({ error: "invalid" });
+        const why = req.body?.why ?? "save";
+        if (!p || typeof base !== "string" || !SHA.test(base) || typeof text !== "string" || !SAVE_WHY.includes(why as VersionWhy)) return reply.code(400).send({ error: "invalid" });
         const place = placeOf(req);
         const a = await x.access(place, req.device);
         if (!a) return reply.code(404).send({ error: "unknown_session" });
         const log = (outcome: string, size?: number) =>
           d.audit.log("file_save", { device: req.device, ...placeLog(place), path: p.slice(0, LOGGED_PATH_MAX), outcome, ...(size !== undefined ? { size } : {}) });
         try {
-          const saved = await saveText(a, p, base, text);
+          const saved = await saveText(a, p, base, text, why as VersionWhy, req.device);
           log("ok", saved.base.size);
           watch.saved({ path: p, ...("session" in place ? { sessionId: place.session } : {}) }, saved.base, text.replace(/\r\n?/g, "\n"));
           return { base: saved.base };
@@ -106,4 +113,5 @@ export async function registerEdit(app: FastifyInstance, d: RouteDeps, x: EditDe
       },
     );
   }
+  return watch;
 }

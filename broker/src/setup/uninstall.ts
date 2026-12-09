@@ -65,6 +65,8 @@ const OWN: Record<Kind, { names: string[]; patterns: RegExp[] }> = {
       "audit.jsonl.1",
       "backup",
       "uploads",
+      "trash",
+      "file-history",
       "turns",
       "cli",
       "doctor",
@@ -247,7 +249,13 @@ export async function runUninstall(ctx: UninstallCtx): Promise<boolean> {
   if (o.purge) {
     removeDir(at.configDir, "config", "settings");
     removeDir(at.stateDir, "state", "state and logs");
-  } else notes.push(`Settings and state stay in ${at.configDir} and ${at.stateDir} (--purge removes them).`);
+  } else {
+    notes.push(`Settings and state stay in ${at.configDir} and ${at.stateDir} (--purge removes them).`);
+    const trash = path.join(at.stateDir, "trash");
+    const history = path.join(at.stateDir, "file-history");
+    if (entries(trash).length) notes.push(`What was deleted from the phone stays in ${trash} (--purge removes it).`);
+    if (entries(history).length) notes.push(`Earlier versions of files saved from the phone stay in ${history} (--purge removes them).`);
+  }
 
   for (const n of notes) ctx.out(n);
   if (!actions.length) {

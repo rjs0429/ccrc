@@ -4,6 +4,7 @@ import { listPage, searchFolder } from "../explorer.ts";
 import { PLACES, placeFolders, placeLog, stepUpOpens, type Access, type Place, type ScopeDeps } from "../file-scope.ts";
 import { LIST_SCAN } from "../protocol.ts";
 import { LOGGED_PATH_MAX, READ_STATUS, lexicallyWithin, readFailure } from "../sessions/file-read.ts";
+import { guardOf, markListing } from "../sessions/file-items.ts";
 import { stepUpReply } from "./passkeys.ts";
 import type { RouteDeps } from "./types.ts";
 
@@ -51,6 +52,7 @@ export async function registerExplorer(app: FastifyInstance, d: RouteDeps, x: Ex
         d.audit.log("file_read", { device: req.device, ...placeLog(place), path: p.slice(0, LOGGED_PATH_MAX), outcome, list: true, ...extra });
       try {
         const listing = await listPage(p, a, from);
+        await markListing(guardOf(a, [...d.manager.fileRoots(), ...d.manager.roots()]), listing);
         log("ok", { entries: listing.entries.length });
         return listing;
       } catch (e) {

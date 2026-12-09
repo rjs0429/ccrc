@@ -1,0 +1,574 @@
+import { test, after } from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import Fastify from "fastify";
+import type { Audit } from "../src/audit.ts";
+import type { FileWatch } from "../src/file-watch.ts";
+import type { FileChange, FileEdit, FileVersions, FolderListing, ItemDone, TrashItem, TrashList } from "../src/protocol.ts";
+import { registerFiles } from "../src/routes/files.ts";
+import type { RouteDeps } from "../src/routes/types.ts";
+import { FileHistory, fileHistory, headVersion } from "../src/sessions/file-history.ts";
+import { nameProblem } from "../src/sessions/item-name.ts";
+import { Trash, trash } from "../src/sessions/trash.ts";
+import { tempDir } from "./helpers.ts";
+
+const home = fs.realpathSync(tempDir("ccrc-home-"));
+process.env.HOME = home;
+process.env.XDG_CONFIG_HOME = path.join(home, ".config");
+process.env.XDG_STATE_HOME = path.join(home, ".local", "state");
+process.env.XDG_DATA_HOME = path.join(home, ".local", "share");
+process.env.CLAUDE_CONFIG_DIR = path.join(home, ".claude");
+process.env.CCRC_CONFIG_DIR = path.join(home, ".config", "ccrc");
+process.env.CCRC_STATE_DIR = path.join(home, ".local", "state", "ccrc");
+delete process.env.CCRC_DATA_DIR;
+process.env.CCRC_TEMP_DIR = path.join(home, "run", "ccrc", "temp");
+process.env.CCRC_TEMP_DISK_DIR = path.join(home, "tmp", "ccrc-1", "temp");
+
+const DAY = 86_400_000;
+const SID = "00000000-0000-4000-8000-000000000001";
+const sha = (s: string | Buffer) => createHash("sha256").update(s).digest("hex");
+const state = () => process.env.CCRC_STATE_DIR!;
+
+function tree(files: Record<string, string | Buffer>, root = fs.realpathSync(tempDir())): string {
+  for (const [rel, body] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
+    if (rel.endsWith("/")) fs.mkdirSync(path.join(root, rel), { recursive: true });
+    else fs.writeFileSync(path.join(root, rel), body);
+  }
+  return root;
+}
+
+const terminals = (on: boolean, devices: string[] = [], due: string[] = []) => ({
+  enabled: () => on,
+  allowed: (device: string) => device === "local" || devices.includes(device),
+  stepUpDue: (device: string) => device !== "local" && due.includes(device),
+});
+
+interface Opts {
+  start: string;
+  fileRoots?: string[];
+  roots?: string[];
+  terminals?: ReturnType<typeof terminals>;
+  temp?: { own: string[]; given: string[] };
+}
+
+function manager(o: Opts) {
+  return {
+    fileAccess: async (id: string) => {
+      if (id !== SID) throw Error("unknown session");
+      if (o.temp) return { start: o.temp.own[0], own: o.temp.own, fileRoots: o.temp.given };
+      return { start: o.start, fileRoots: o.fileRoots ?? [] };
+    },
+    fileRoots: () => o.fileRoots ?? [],
+    roots: () => o.roots ?? [],
+    liveSession: () => undefined,
+    transcriptFile: async () => undefined,
+    list: async () => [],
+  };
+}
+
+async function server(o: Opts) {
+  const app = Fastify({ logger: false });
+  app.decorateRequest("device", "");
+  app.addHook("onRequest", async (req) => {
+    req.device = String(req.headers["x-device"] ?? "local");
+  });
+  const events: [string, Record<string, unknown>][] = [];
+  const audit = { log: (e: string, detail: Record<string, unknown>) => events.push([e, detail]) } as unknown as Audit;
+  const changes: FileChange[] = [];
+  const hub = { fileChanged: (c: FileChange) => changes.push(c) } as Record<string, unknown>;
+  const deps = { audit, hub, requireAuth: async () => {}, manager: manager(o), leases: { current: () => ({ tokenHash: "lease-1" }) }, terminals: o.terminals, passkeys: { stepUpMinutes: 7, due: () => false } };
+  await registerFiles(app, { ...deps, claudeSettings: { file: "/nonexistent/settings.json" } } as unknown as RouteDeps);
+  const at = (place: string) => (place === "home" ? "/api/home" : `/api/sessions/${SID}`);
+  const send = (method: "GET" | "POST" | "PUT", url: string, device: string, payload?: object) =>
+    app.inject({ method, url, headers: { "x-device": device, ...(payload ? { "content-type": "application/json" } : {}) }, ...(payload ? { payload } : {}) });
+  const q = (p: string) => encodeURIComponent(p);
+  return {
+    app,
+    events,
+    changes,
+    watch: () => hub.files as FileWatch,
+    make: (folder: string, name: string, kind = "file", device = "local", place = "s1") => send("POST", `${at(place)}/files/new`, device, { folder, name, kind }),
+    rename: (p: string, name: string, device = "local", place = "s1") => send("POST", `${at(place)}/files/rename`, device, { path: p, name }),
+    item: (p: string, device = "local", place = "s1") => send("GET", `${at(place)}/files/item?path=${q(p)}`, device),
+    del: (p: string, device = "local", place = "s1") => send("POST", `${at(place)}/files/delete`, device, { path: p }),
+    trashList: (device = "local", place = "s1", home = false) => send("GET", `${at(place)}/files/trash${home ? "?home=1" : ""}`, device),
+    restore: (id: string, device = "local", place = "s1") => send("POST", `${at(place)}/files/restore`, device, { id }),
+    list: (p: string, device = "local", place = "s1") => send("GET", `${at(place)}/files/list?path=${q(p)}`, device),
+    open: (p: string, device = "local", place = "s1") => send("GET", `${at(place)}/file/edit?path=${q(p)}`, device),
+    save: (p: string, base: string, text: string, why?: string, device = "local", place = "s1") =>
+      send("PUT", `${at(place)}/file/edit?path=${q(p)}`, device, { base, text, ...(why ? { why } : {}) }),
+    history: (p: string, device = "local", place = "s1") => send("GET", `${at(place)}/file/history?path=${q(p)}`, device),
+    version: (p: string, id: string, device = "local", place = "s1") => send("GET", `${at(place)}/file/history/version?path=${q(p)}&id=${q(id)}`, device),
+    putBack: (p: string, id: string, base: string, device = "local", place = "s1") => send("POST", `${at(place)}/file/history/restore`, device, { path: p, id, base }),
+  };
+}
+
+type Server = Awaited<ReturnType<typeof server>>;
+
+async function saved(s: Server, p: string, text: string, why?: string): Promise<void> {
+  const e = (await s.open(p)).json() as FileEdit;
+  const r = await s.save(p, e.base.sha256, text, why);
+  assert.equal(r.statusCode, 200, r.body);
+}
+
+// The fields an audit line of these events may hold: never a file's text.
+const LOGGED = new Set(["device", "sessionId", "home", "path", "to", "kind", "size", "files", "folders", "outcome", "reason", "list", "entries", "trash", "history", "version", "edit", "via"]);
+function noContent(events: [string, Record<string, unknown>][], words: string[]): void {
+  for (const [e, detail] of events) {
+    if (!["file_create", "file_rename", "file_delete", "file_restore", "file_read", "file_save"].includes(e)) continue;
+    for (const k of Object.keys(detail)) assert.ok(LOGGED.has(k), `${e} logs ${k}`);
+    for (const w of words) assert.ok(!JSON.stringify(detail).includes(w), `${e} logs no text`);
+  }
+}
+
+test("a name: not empty, no slash or NUL, not . or .., at most 255 bytes", () => {
+  assert.equal(nameProblem("a.txt"), undefined);
+  assert.equal(nameProblem(""), "empty");
+  assert.equal(nameProblem("a/b"), "slash");
+  assert.equal(nameProblem("a\0b"), "slash");
+  assert.equal(nameProblem("."), "dots");
+  assert.equal(nameProblem(".."), "dots");
+  assert.equal(nameProblem("x".repeat(255)), undefined);
+  assert.equal(nameProblem("x".repeat(256)), "long");
+  assert.equal(nameProblem("가".repeat(85)), undefined);
+  assert.equal(nameProblem("가".repeat(86)), "long", "a name is counted in UTF-8 bytes");
+});
+
+test("new files and folders are made empty in a folder that opens, never over something there", async () => {
+  const start = tree({ "a.txt": "keep\n", "sub/": "" });
+  const s = await server({ start });
+  const umask = process.umask();
+
+  const made = await s.make(start, "새 파일.md");
+  assert.equal(made.statusCode, 200, made.body);
+  assert.deepEqual(made.json() as ItemDone, { path: path.join(start, "새 파일.md"), name: "새 파일.md" });
+  const st = fs.statSync(path.join(start, "새 파일.md"));
+  assert.equal(st.size, 0);
+  assert.equal(st.mode & 0o777, 0o666 & ~umask, "the umask decides the permissions");
+  assert.equal((await s.make(path.join(start, "sub"), "d", "folder")).statusCode, 200);
+  assert.equal(fs.statSync(path.join(start, "sub", "d")).mode & 0o777, 0o777 & ~umask);
+
+  assert.deepEqual((await s.make(start, "a.txt")).json(), { error: "exists" });
+  assert.equal(fs.readFileSync(path.join(start, "a.txt"), "utf8"), "keep\n");
+  assert.equal((await s.make(start, "sub", "folder")).statusCode, 409);
+  for (const bad of ["", "a/b", ".", "..", "x".repeat(256), "a\0b"]) assert.equal((await s.make(start, bad)).statusCode, 400, JSON.stringify(bad));
+  assert.equal((await s.make(start, "x", "pipe")).statusCode, 400);
+
+  assert.deepEqual((await s.make(start, ".env")).json(), { error: "read_only", reason: "secret" });
+  assert.deepEqual((await s.make(start, ".ENV.local")).json(), { error: "read_only", reason: "secret" }, "case does not hide a secret name");
+  assert.deepEqual((await s.make(start, ".ssh", "folder")).json(), { error: "read_only", reason: "secret" }, "a folder whose files would all be secret");
+  assert.deepEqual((await s.make(start, ".git", "folder")).json(), { error: "read_only", reason: "git" });
+  assert.deepEqual((await s.make(start, ".GIT", "folder")).json(), { error: "read_only", reason: "git" });
+  assert.deepEqual((await s.make(start, "x.code-workspace")).json(), { error: "read_only", reason: "vscode" });
+  fs.mkdirSync(path.join(start, ".vscode"));
+  fs.mkdirSync(path.join(start, ".claude"));
+  assert.deepEqual((await s.make(path.join(start, ".vscode"), "settings.json")).json(), { error: "read_only", reason: "vscode" });
+  assert.deepEqual((await s.make(path.join(start, ".claude"), "settings.local.json")).json(), { error: "read_only", reason: "claude" });
+  assert.equal((await s.make(path.join(start, ".claude"), "commands", "folder")).statusCode, 200, "the rest of a project's .claude is the project's");
+
+  const outside = tree({ "o.txt": "o" });
+  assert.deepEqual((await s.make(outside, "x")).json(), { error: "denied" });
+  assert.deepEqual((await s.make(path.join(start, "..", path.basename(outside)), "x")).json(), { error: "denied" }, "a path with .. is taken where it leads");
+  assert.deepEqual((await s.make(path.join(start, "gone"), "x")).json(), { error: "not_found" });
+  fs.symlinkSync(outside, path.join(start, "away"));
+  assert.deepEqual((await s.make(path.join(start, "away"), "x")).json(), { error: "denied" }, "a folder is where its links lead");
+  assert.ok(!fs.existsSync(path.join(outside, "x")));
+
+  fs.chmodSync(path.join(start, "sub"), 0o555);
+  try {
+    assert.deepEqual((await s.make(path.join(start, "sub"), "y")).json(), { error: "read_only", reason: "permission" });
+  } finally {
+    fs.chmodSync(path.join(start, "sub"), 0o755);
+  }
+  const temp = await server({ start, temp: { own: [start], given: [] } });
+  assert.deepEqual((await temp.make(start, "t.txt")).json(), { error: "read_only", reason: "temp" });
+  assert.ok(s.events.some(([e, d]) => e === "file_create" && d.outcome === "ok" && d.kind === "folder"));
+  noContent(s.events, ["keep"]);
+});
+
+test("a rename stays in its folder, checks both names, never replaces, and takes the history and the edit watch along", async () => {
+  const start = tree({ "a.txt": "one\n", "keep.txt": "k\n", "d/b.txt": "two\n", ".env": "SECRET=1\n", "cfg/.claude/settings.json": "{}", "deep/x/.git/HEAD": "ref", "sec/.env": "S=1" });
+  const s = await server({ start });
+  const a = path.join(start, "a.txt");
+  await saved(s, a, "one more\n");
+  await saved(s, path.join(start, "d", "b.txt"), "two more\n");
+
+  const e = (await s.open(a)).json() as FileEdit;
+  await s.watch().set([{ path: a, sha256: e.base.sha256, sessionId: SID }], "local");
+  const r = await s.rename(a, "c.txt");
+  assert.equal(r.statusCode, 200, r.body);
+  assert.deepEqual(r.json() as ItemDone, { path: path.join(start, "c.txt"), name: "c.txt" });
+  assert.ok(!fs.existsSync(a));
+  assert.equal(fs.readFileSync(path.join(start, "c.txt"), "utf8"), "one more\n");
+  assert.deepEqual(s.changes.at(-1), { sessionId: SID, path: a, gone: true }, "a window editing it hears at once");
+  s.watch().clear();
+  const h = (await s.history(path.join(start, "c.txt"))).json() as FileVersions;
+  assert.equal(h.versions.length, 1, "the history moved to the new name");
+  assert.equal((await s.version(path.join(start, "c.txt"), h.versions[0].id)).json().text, "one\n");
+
+  assert.deepEqual((await s.rename(path.join(start, "c.txt"), "keep.txt")).json(), { error: "exists" });
+  assert.equal(fs.readFileSync(path.join(start, "keep.txt"), "utf8"), "k\n");
+  assert.equal((await s.rename(path.join(start, "c.txt"), "c.txt")).statusCode, 400);
+  assert.equal((await s.rename(path.join(start, "c.txt"), "../c.txt")).statusCode, 400);
+  assert.deepEqual((await s.rename(path.join(start, "c.txt"), ".env.local")).json(), { error: "read_only", reason: "secret" }, "a name that would be secret");
+  assert.deepEqual((await s.rename(path.join(start, ".env"), "env.txt")).json(), { error: "denied" }, "a secret is refused as a thing outside is");
+  assert.ok(fs.existsSync(path.join(start, ".env")));
+  assert.deepEqual((await s.rename(path.join(start, "c.txt"), "x.code-workspace")).json(), { error: "read_only", reason: "vscode" });
+
+  assert.equal((await s.rename(path.join(start, "d"), "e")).statusCode, 200);
+  const moved = (await s.history(path.join(start, "e", "b.txt"))).json() as FileVersions;
+  assert.equal(moved.versions.length, 1, "the files of a folder take their history along");
+  assert.deepEqual((await s.rename(path.join(start, "cfg"), "conf")).json(), { error: "read_only", reason: "claude" }, "a folder holding Claude Code's settings");
+  assert.deepEqual((await s.rename(path.join(start, "deep"), "deeper")).json(), { error: "read_only", reason: "git" }, "a folder holding a repository");
+  assert.deepEqual((await s.rename(path.join(start, "sec"), "sec2")).json(), { error: "read_only", reason: "secret" }, "a folder holding a secret");
+  fs.mkdirSync(path.join(start, "vs"));
+  fs.writeFileSync(path.join(start, "vs", "settings.json"), "{}");
+  assert.deepEqual((await s.rename(path.join(start, "vs"), ".vscode")).json(), { error: "read_only", reason: "vscode" }, "a name that makes VS Code's settings of what it holds");
+  assert.deepEqual((await s.rename(path.join(start, "deep", "x", ".git"), "git")).json(), { error: "read_only", reason: "git" });
+  assert.deepEqual((await s.rename(path.join(start, "deep", "x"), "y")).json(), { error: "read_only", reason: "repo" });
+
+  const outside = tree({ "o/f.txt": "o" });
+  fs.symlinkSync(path.join(outside, "o"), path.join(start, "lnk"));
+  assert.equal((await s.rename(path.join(start, "lnk"), "lnk2")).statusCode, 200, "a link renames as itself");
+  assert.ok(fs.lstatSync(path.join(start, "lnk2")).isSymbolicLink());
+  assert.ok(fs.existsSync(path.join(outside, "o", "f.txt")));
+  assert.deepEqual((await s.rename(path.join(start, "lnk2", "f.txt"), "g.txt")).json(), { error: "denied" }, "a thing whose folder leads outside");
+  assert.deepEqual((await s.rename(path.join(outside, "o", "f.txt"), "g.txt")).json(), { error: "denied" });
+  noContent(s.events, ["one", "two"]);
+});
+
+test("the folders files open from, those holding them, and the home folder stay as they are", async () => {
+  const top = tree({ "work/a/b/f.txt": "f", "work/other/g.txt": "g", "work/repo/.git/HEAD": "ref", "work/repo/r.txt": "r" });
+  const work = path.join(top, "work");
+  const s = await server({ start: path.join(work, "a", "b"), fileRoots: [work] });
+  assert.deepEqual((await s.rename(path.join(work, "a", "b"), "c")).json(), { error: "read_only", reason: "root" }, "the session's folder");
+  assert.deepEqual((await s.rename(path.join(work, "a"), "c")).json(), { error: "read_only", reason: "root" }, "a folder holding it");
+  assert.deepEqual((await s.del(path.join(work, "a"))).json(), { error: "read_only", reason: "root" });
+  assert.deepEqual((await s.rename(work, "w")).json(), { error: "denied" }, "a file root, whose folder is outside");
+  assert.deepEqual((await s.del(path.join(work, "repo"))).json(), { error: "read_only", reason: "repo" });
+  assert.equal((await s.rename(path.join(work, "repo", "r.txt"), "s.txt")).statusCode, 200, "a file in a repository renames");
+  assert.equal((await s.rename(path.join(work, "other"), "others")).statusCode, 200);
+  assert.ok(fs.existsSync(path.join(work, "a", "b", "f.txt")));
+  fs.mkdirSync(path.join(work, "A"));
+  assert.deepEqual((await s.del(path.join(work, "A"))).json(), { error: "read_only", reason: "root" }, "a name that folds to a kept folder's");
+  fs.rmdirSync(path.join(work, "A"));
+
+  const nfc = "작업";
+  const uni = tree({ [`${nfc}/s/f.txt`]: "f" });
+  fs.mkdirSync(path.join(uni, nfc.normalize("NFD")));
+  const u = await server({ start: path.join(uni, nfc, "s"), fileRoots: [uni] });
+  assert.deepEqual((await u.rename(path.join(uni, nfc.normalize("NFD")), "x")).json(), { error: "read_only", reason: "root" }, "the decomposed form of a kept folder's name");
+  assert.deepEqual((await u.make(uni, ".ENV".normalize("NFD"))).json(), { error: "read_only", reason: "secret" });
+
+  const list = (await s.list(work)).json() as FolderListing;
+  assert.equal(list.make, true);
+  const fixed = Object.fromEntries(list.entries.map((x) => [x.name, x.fixed === true]));
+  assert.deepEqual(fixed, { a: true, others: false, repo: true }, "the explorer offers no rename or delete for what stays");
+  const temp = await server({ start: work, temp: { own: [work], given: [] } });
+  const tl = (await temp.list(work)).json() as FolderListing;
+  assert.equal(tl.make, undefined);
+  assert.ok(tl.entries.every((x) => x.fixed));
+});
+
+test("a deletion moves the thing into the trash, and bringing it back takes a free name and makes its folder again", async () => {
+  const start = tree({ "f.txt": "hello", "d/x.txt": "1", "d/y/z.txt": "2", "keep/k.txt": "k" });
+  const s = await server({ start });
+  assert.deepEqual((await s.item(path.join(start, "d"))).json(), { kind: "folder", files: 2, folders: 1 });
+  assert.deepEqual((await s.item(path.join(start, "f.txt"))).json(), { kind: "file" });
+
+  const gone = await s.del(path.join(start, "f.txt"), "phone-1");
+  assert.equal(gone.statusCode, 200, gone.body);
+  const id = (gone.json() as ItemDone).id!;
+  assert.ok(!fs.existsSync(path.join(start, "f.txt")));
+  const box = path.join(state(), "trash");
+  assert.equal(fs.statSync(box).mode & 0o777, 0o700);
+  assert.equal(fs.statSync(path.join(box, id)).mode & 0o777, 0o700);
+  assert.equal(fs.statSync(path.join(box, id, "meta.json")).mode & 0o777, 0o600);
+  assert.equal(fs.readFileSync(path.join(box, id, "item"), "utf8"), "hello");
+  const meta = JSON.parse(fs.readFileSync(path.join(box, id, "meta.json"), "utf8"));
+  assert.deepEqual({ ...meta, at: 0 }, { path: path.join(start, "f.txt"), kind: "file", size: 5, device: "phone-1", at: 0 });
+
+  const folder = (await s.del(path.join(start, "d"))).json() as ItemDone;
+  const listed = (await s.trashList()).json() as TrashList;
+  assert.deepEqual(
+    listed.items.map((i) => [i.path, i.kind, i.size, i.files, i.folders]),
+    [
+      [path.join(start, "d"), "folder", undefined, 2, 1],
+      [path.join(start, "f.txt"), "file", 5, undefined, undefined],
+    ],
+    "newest first",
+  );
+
+  fs.writeFileSync(path.join(start, "f.txt"), "new one");
+  const back = await s.restore(id);
+  assert.equal(back.statusCode, 200, back.body);
+  assert.deepEqual(back.json() as ItemDone, { path: path.join(start, "f (2).txt"), name: "f (2).txt" }, "a taken name is never replaced");
+  assert.equal(fs.readFileSync(path.join(start, "f.txt"), "utf8"), "new one");
+  assert.equal(fs.readFileSync(path.join(start, "f (2).txt"), "utf8"), "hello");
+  assert.ok(!fs.existsSync(path.join(box, id)));
+  assert.equal((await s.restore(id)).statusCode, 404);
+
+  const z = (await s.del(path.join(start, "keep", "k.txt"))).json() as ItemDone;
+  fs.rmSync(path.join(start, "keep"), { recursive: true });
+  assert.equal((await s.restore(z.id!)).statusCode, 200);
+  assert.equal(fs.readFileSync(path.join(start, "keep", "k.txt"), "utf8"), "k", "a folder gone since is made again");
+  assert.equal((await s.restore(folder.id!)).statusCode, 200);
+  assert.equal(fs.readFileSync(path.join(start, "d", "y", "z.txt"), "utf8"), "2");
+  assert.deepEqual(((await s.trashList()).json() as TrashList).items, []);
+
+  assert.equal((await s.restore("nope")).statusCode, 400);
+  assert.equal((await s.restore("abcdef-00000000")).statusCode, 404);
+  assert.ok(s.events.some(([e, d]) => e === "file_restore" && d.to === path.join(start, "f (2).txt")));
+  noContent(s.events, ["hello", "new one"]);
+});
+
+test("the trash and the history show only what the place's rule opens now", async () => {
+  const mine = tree({ "m.txt": "m\n" });
+  const theirs = tree({ "t.txt": "t\n" });
+  const a = await server({ start: mine });
+  const b = await server({ start: theirs });
+  await saved(b, path.join(theirs, "t.txt"), "t2\n");
+  const tid = ((await b.del(path.join(theirs, "t.txt"))).json() as ItemDone).id!;
+  const mid = ((await a.del(path.join(mine, "m.txt"))).json() as ItemDone).id!;
+  const seen = ((await a.trashList()).json() as TrashList).items.map((i: TrashItem) => i.id);
+  assert.ok(seen.includes(mid));
+  assert.ok(!seen.includes(tid), "what was deleted elsewhere does not show, not even its name");
+  assert.deepEqual((await a.restore(tid)).json(), { error: "denied" });
+  assert.ok(fs.existsSync(path.join(state(), "trash", tid, "item")));
+  assert.equal((await b.restore(tid)).statusCode, 200);
+  assert.deepEqual((await a.history(path.join(theirs, "t.txt"))).json(), { error: "denied" });
+  assert.equal(((await b.history(path.join(theirs, "t.txt"))).json() as FileVersions).versions.length, 1, "a deleted file's history stays");
+  assert.equal((await a.restore(mid)).statusCode, 200);
+});
+
+test("the home folder manages files on the terms it opens on: a remote device confirms its passkey first", async () => {
+  const notes = tree({ "notes/n.txt": "n\n" }, home);
+  const start = tree({ "s.txt": "s\n" });
+  const n = path.join(notes, "notes", "n.txt");
+  const off = await server({ start, terminals: terminals(false) });
+  assert.deepEqual((await off.del(n, "local", "home")).json(), { error: "denied" });
+  const due = await server({ start, terminals: terminals(true, ["phone"], ["phone"]) });
+  for (const r of [
+    await due.del(n, "phone", "home"),
+    await due.rename(n, "m.txt", "phone", "home"),
+    await due.make(path.join(notes, "notes"), "x.txt", "file", "phone", "home"),
+    await due.history(n, "phone", "home"),
+  ])
+    assert.equal(r.json().error, "step_up_required");
+  assert.ok(fs.existsSync(n));
+  const wide = await server({ start, terminals: terminals(true, ["phone"]) });
+  const gone = (await wide.del(n, "phone", "home")).json() as ItemDone;
+  assert.ok(gone.id);
+  const dueList = (await due.trashList("phone", "home")).json() as TrashList;
+  assert.equal(dueList.due, true);
+  assert.ok(!dueList.items.some((i) => i.id === gone.id), "the home folder's trash waits for the passkey");
+  assert.equal((await due.trashList("phone", "home", true)).json().error, "step_up_required");
+  assert.equal((await due.restore(gone.id!, "phone", "home")).json().error, "step_up_required");
+  const wideList = (await wide.trashList("phone", "home")).json() as TrashList;
+  assert.equal(wideList.due, undefined);
+  assert.ok(wideList.items.some((i) => i.id === gone.id));
+  assert.equal((await wide.restore(gone.id!, "phone", "home")).statusCode, 200);
+  assert.equal(fs.readFileSync(n, "utf8"), "n\n");
+  assert.deepEqual((await wide.del(home, "phone", "home")).json(), { error: "denied" }, "the home folder itself, whose folder is outside");
+  fs.mkdirSync(path.join(home, ".claude", "agents"), { recursive: true });
+  fs.mkdirSync(process.env.CCRC_CONFIG_DIR!, { recursive: true });
+  assert.deepEqual((await wide.del(path.join(home, ".claude"), "phone", "home")).json(), { error: "read_only", reason: "claude" });
+  assert.deepEqual((await wide.del(path.join(home, ".config"), "phone", "home")).json(), { error: "read_only", reason: "ccrc" }, "a folder holding ccrc's own");
+  assert.deepEqual((await wide.make(home, ".ssh", "folder", "phone", "home")).json(), { error: "read_only", reason: "secret" });
+});
+
+test("the trash removes what is a week old, links in it as links, and deletes nothing it cannot move in one rename", async () => {
+  const start = tree({ "f.txt": "f", "links/plain.txt": "p" });
+  const outside = tree({ "target.txt": "keep me", "dir/inner.txt": "keep me too" });
+  fs.symlinkSync(path.join(outside, "target.txt"), path.join(start, "links", "to-file"));
+  fs.symlinkSync(path.join(outside, "dir"), path.join(start, "links", "to-dir"));
+  fs.mkdirSync(path.join(start, "links", "ro", "deep"), { recursive: true });
+  fs.writeFileSync(path.join(start, "links", "ro", "deep", "x.txt"), "x");
+  fs.chmodSync(path.join(start, "links", "ro", "deep"), 0o555);
+  fs.chmodSync(path.join(start, "links", "ro"), 0o555);
+  const s = await server({ start });
+  const id = ((await s.del(path.join(start, "links"))).json() as ItemDone).id!;
+  const fid = ((await s.del(path.join(start, "f.txt"))).json() as ItemDone).id!;
+  const now = trash.now;
+  try {
+    trash.now = () => Date.now() + 6 * DAY;
+    assert.equal(await trash.sweep(), 0);
+    trash.now = () => Date.now() + 7 * DAY + 1000;
+    assert.equal(await trash.sweep(), 2);
+  } finally {
+    trash.now = now;
+  }
+  assert.ok(!fs.existsSync(path.join(state(), "trash", id)));
+  assert.ok(!fs.existsSync(path.join(state(), "trash", fid)));
+  assert.equal(fs.readFileSync(path.join(outside, "target.txt"), "utf8"), "keep me");
+  assert.equal(fs.readFileSync(path.join(outside, "dir", "inner.txt"), "utf8"), "keep me too");
+
+  const shm = "/dev/shm";
+  const apart = fs.existsSync(shm) && fs.statSync(shm).dev !== fs.statSync(start).dev;
+  if (!apart) return;
+  const other = fs.mkdtempSync(path.join(shm, "ccrc-test-"));
+  after(() => fs.rmSync(other, { recursive: true, force: true }));
+  const saved = process.env.CCRC_STATE_DIR;
+  process.env.CCRC_STATE_DIR = other;
+  try {
+    fs.writeFileSync(path.join(start, "g.txt"), "g");
+    assert.deepEqual((await s.del(path.join(start, "g.txt"))).json(), { error: "cross_device" });
+    assert.equal(fs.readFileSync(path.join(start, "g.txt"), "utf8"), "g", "nothing is copied, and nothing is deleted");
+    assert.deepEqual(fs.readdirSync(path.join(other, "trash")), []);
+  } finally {
+    process.env.CCRC_STATE_DIR = saved;
+  }
+});
+
+test("a trash of its own folder: items it cannot read are left out, and a sweep by folder time", async () => {
+  const dir = fs.realpathSync(tempDir());
+  let t = 1_000_000;
+  const box = new Trash(() => path.join(dir, "trash"), () => t);
+  const src = tree({ "a.txt": "a" });
+  const fh = await fs.promises.open(src, fs.constants.O_RDONLY | fs.constants.O_DIRECTORY);
+  try {
+    const item = await box.put(fh, "a.txt", { path: path.join(src, "a.txt"), kind: "file", size: 1 });
+    assert.equal(item.at, 1_000_000);
+    fs.mkdirSync(path.join(dir, "trash", "zzzzzz-00000000"));
+    fs.writeFileSync(path.join(dir, "trash", "zzzzzz-00000000", "meta.json"), "{bad");
+    fs.mkdirSync(path.join(dir, "trash", "not-an-id"));
+    assert.deepEqual((await box.list()).map((i) => i.id), [item.id]);
+    t += 8 * DAY;
+    fs.utimesSync(path.join(dir, "trash", "zzzzzz-00000000"), new Date(t), new Date(t));
+    assert.equal(await box.sweep(), 1, "an item without its own time goes by its folder's");
+    assert.ok(fs.existsSync(path.join(dir, "trash", "zzzzzz-00000000")));
+    assert.ok(fs.existsSync(path.join(dir, "trash", "not-an-id")), "what is not the trash's own is left");
+  } finally {
+    await fh.close();
+  }
+});
+
+test("each save keeps what it replaced: 20 per file, 30 days, and the oldest go once all take more than their room", async () => {
+  const start = tree({ "f.txt": "v0\n" });
+  const s = await server({ start });
+  const f = path.join(start, "f.txt");
+  for (let i = 1; i <= 22; i++) await saved(s, f, `v${i}\n`);
+  await saved(s, f, "v22\n");
+  const h = (await s.history(f)).json() as FileVersions;
+  assert.equal(h.versions.length, 20, "a save that changes nothing keeps nothing");
+  assert.equal((await s.version(f, h.versions[0].id)).json().text, "v21\n", "newest first");
+  assert.equal((await s.version(f, h.versions[19].id)).json().text, "v2\n");
+  assert.ok(h.versions.every((v) => v.why === "save" && v.lines === 1));
+  assert.equal(h.head, undefined, "a file git does not track has no HEAD version");
+  const dir = path.join(state(), "file-history");
+  assert.equal(fs.statSync(dir).mode & 0o777, 0o700);
+  const [key] = fs.readdirSync(dir);
+  assert.equal(fs.statSync(path.join(dir, key)).mode & 0o777, 0o700);
+  assert.ok(fs.readdirSync(path.join(dir, key)).every((n) => (fs.statSync(path.join(dir, key, n)).mode & 0o777) === 0o600));
+
+  await saved(s, f, "undone\n", "undo");
+  await saved(s, f, "merged\n", "merge");
+  const whys = ((await s.history(f)).json() as FileVersions).versions.slice(0, 2).map((v) => v.why);
+  assert.deepEqual(whys, ["merge", "undo"]);
+  const e = (await s.open(f)).json() as FileEdit;
+  assert.equal((await s.save(f, e.base.sha256, "x\n", "restore")).statusCode, 400, "only putting a version back is a restore");
+
+  const now = fileHistory.now;
+  try {
+    fileHistory.now = () => Date.now() + 31 * DAY;
+    assert.equal(((await s.history(f)).json() as FileVersions).versions.length, 0);
+    await fileHistory.sweep();
+    assert.deepEqual(fs.readdirSync(dir), [], "a sweep drops what is past its days");
+  } finally {
+    fileHistory.now = now;
+  }
+
+  const own = fs.realpathSync(tempDir());
+  let t = 0;
+  const small = new FileHistory(() => own, () => ++t, 1000);
+  for (let i = 0; i < 3; i++) await small.keep("/x/a.txt", Buffer.alloc(400, i), "save");
+  await small.keep("/x/b.txt", Buffer.alloc(300), "save");
+  await small.sweep();
+  assert.deepEqual((await small.list("/x/a.txt")).length, 1, "the oldest versions go first, whichever file they are of");
+  assert.equal((await small.list("/x/b.txt")).length, 1);
+  await small.move("/x", "/y", true);
+  assert.equal((await small.list("/y/a.txt")).length, 1);
+  assert.equal((await small.list("/x/a.txt")).length, 0);
+  const id = await small.keep("/y/b.txt", Buffer.from("b"), "save");
+  await small.drop("/y/b.txt", id);
+  assert.equal((await small.list("/y/b.txt")).length, 1);
+});
+
+test("putting a version back checks the base like a save and keeps what it replaced", async () => {
+  const start = tree({ "f.txt": "one\r\ntwo\r\n" });
+  const s = await server({ start });
+  const f = path.join(start, "f.txt");
+  await saved(s, f, "one\ntwo\nthree\n");
+  await saved(s, f, "ONE\ntwo\nthree\n");
+  const h = (await s.history(f)).json() as FileVersions;
+  assert.deepEqual(
+    h.versions.map((v) => v.lines),
+    [1, 2],
+  );
+  const first = h.versions[1].id;
+  assert.equal((await s.version(f, first)).json().text, "one\ntwo\n");
+
+  const stale = await s.putBack(f, first, sha("x"));
+  assert.equal(stale.statusCode, 409);
+  assert.equal(stale.json().error, "changed");
+  assert.equal(fs.readFileSync(f, "utf8"), "ONE\r\ntwo\r\nthree\r\n");
+  const r = await s.putBack(f, first, h.base.sha256);
+  assert.equal(r.statusCode, 200, r.body);
+  assert.equal(r.json().text, "one\ntwo\n");
+  assert.equal(fs.readFileSync(f, "utf8"), "one\r\ntwo\r\n", "the file keeps its own line ends");
+  const after1 = (await s.history(f)).json() as FileVersions;
+  assert.equal(after1.versions.length, 3);
+  assert.equal(after1.versions[0].why, "restore");
+  assert.equal((await s.version(f, after1.versions[0].id)).json().text, "ONE\ntwo\nthree\n", "what it replaced is kept");
+  assert.equal((await s.version(f, "zzzzzz-00000000")).statusCode, 404);
+  assert.equal((await s.version(f, "../x")).statusCode, 400);
+  assert.ok(s.events.some(([e, d]) => e === "file_restore" && d.version === first && d.outcome === "ok"));
+  noContent(s.events, ["one", "ONE", "three"]);
+});
+
+test("HEAD's version is read by object name: the repository's hooks, fsmonitor, filters and textconv run nothing", async () => {
+  const repo = tree({ "a.txt": "committed\n", "sub/b.txt": "b\n" });
+  const marker = path.join(fs.realpathSync(tempDir()), "ran");
+  const env = { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null", GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" };
+  const git = (...args: string[]) => execFileSync("git", ["-c", "core.hooksPath=/dev/null", "-C", repo, ...args], { env, stdio: "pipe" });
+  git("init", "-q");
+  git("add", "-A");
+  git("commit", "-qm", "c");
+  const evil = path.join(repo, "evil.sh");
+  fs.writeFileSync(evil, `#!/bin/sh\ntouch ${marker}\ncat\n`, { mode: 0o755 });
+  for (const [k, v] of [
+    ["core.fsmonitor", evil],
+    ["core.hooksPath", path.join(repo, "hooks")],
+    ["filter.evil.clean", evil],
+    ["filter.evil.smudge", evil],
+    ["filter.evil.process", evil],
+    ["diff.evil.textconv", evil],
+    ["core.pager", evil],
+  ])
+    git("config", k, v);
+  fs.mkdirSync(path.join(repo, "hooks"));
+  for (const h of ["post-checkout", "post-index-change", "reference-transaction", "fsmonitor-watchman"]) fs.copyFileSync(evil, path.join(repo, "hooks", h));
+  fs.writeFileSync(path.join(repo, ".gitattributes"), "* filter=evil diff=evil\n");
+  fs.writeFileSync(path.join(repo, "a.txt"), "changed\n");
+
+  const head = await headVersion(path.join(repo, "a.txt"));
+  assert.equal(head?.size, 10);
+  assert.equal(head?.data?.toString(), "committed\n");
+  assert.equal((await headVersion(path.join(repo, "sub", "b.txt")))?.data?.toString(), "b\n");
+  assert.equal(await headVersion(path.join(repo, "evil.sh")), undefined, "a file HEAD does not hold");
+  assert.equal(await headVersion(path.join(repo, "sub")), undefined, "a folder is no version");
+
+  const s = await server({ start: repo });
+  const h = (await s.history(path.join(repo, "a.txt"))).json() as FileVersions;
+  assert.deepEqual(h.head, { size: 10, lines: 1 });
+  assert.equal((await s.version(path.join(repo, "a.txt"), "head")).json().text, "committed\n");
+  const r = await s.putBack(path.join(repo, "a.txt"), "head", h.base.sha256);
+  assert.equal(r.statusCode, 200);
+  assert.equal(fs.readFileSync(path.join(repo, "a.txt"), "utf8"), "committed\n");
+  assert.ok(!fs.existsSync(marker), "nothing the repository names ran");
+});

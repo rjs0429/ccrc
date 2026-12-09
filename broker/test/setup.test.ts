@@ -1098,8 +1098,12 @@ test("uninstall takes VS Code's setting out first, then the service, serve and t
   assert.ok(fs.existsSync(m.at.dataDir));
   assert.match(dry.lines.join("\n"), /--dry-run/);
 
+  fs.mkdirSync(path.join(m.at.stateDir, "trash", "a-00000000"), { recursive: true });
+  fs.mkdirSync(path.join(m.at.stateDir, "file-history"), { recursive: true });
   const { ctx, lines } = uninstallCtx(m);
   assert.equal(await runUninstall(ctx), true, lines.join("\n"));
+  assert.match(lines.join("\n"), /What was deleted from the phone stays in .*trash \(--purge removes it\)/);
+  assert.doesNotMatch(lines.join("\n"), /file-history/, "an empty history goes unmentioned");
   assert.deepEqual(order, ["service; wrapper setting there: false"]);
   assert.equal(fs.readFileSync(settings, "utf8"), `{\n  // mine\n  "a": 1\n}\n`);
   assert.ok(!fs.existsSync(path.join(m.at.xdgConfigHome, "systemd", "user", "ccrc.service")));
@@ -1306,6 +1310,7 @@ test("uninstall --purge takes the list's marks out of a state folder of another 
   const mine = path.join(m.at.home, "apps-state");
   fs.mkdirSync(mine, { recursive: true });
   for (const n of ["archived.json", "unread.json", "muted.json", "hidden.json", "hidden-folders.json", "muted-folders.json", "notes.txt"]) fs.writeFileSync(path.join(mine, n), "{}\n");
+  for (const d of ["trash/a-00000000", "file-history/0a"]) fs.mkdirSync(path.join(mine, d), { recursive: true });
   m.at = { ...m.at, stateDir: mine };
   const u = uninstallCtx(m, { purge: true, noSystem: true });
   assert.equal(await runUninstall(u.ctx), true, u.lines.join("\n"));

@@ -4,8 +4,9 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Access } from "../file-scope.ts";
 import { paths, runtimeSocket, tempPaths } from "../paths.ts";
-import { MAX_EDIT_BYTES, type FileBase } from "../protocol.ts";
+import { MAX_EDIT_BYTES, type FileBase, type VersionWhy } from "../protocol.ts";
 import { unitFile } from "../setup/service.ts";
+import { fileHistory } from "./file-history.ts";
 import { ReadError, lexicallyWithin, scopedPath } from "./file-read.ts";
 import { inside, isSecretPath } from "./secret-paths.ts";
 
@@ -13,15 +14,31 @@ import { inside, isSecretPath } from "./secret-paths.ts";
 // decide how Claude Code starts and what it may do (Claude Code's and VS Code's), which only the laptop changes.
 export type WriteRefusal = "secret" | "git" | "ccrc" | "claude" | "vscode";
 
-export type EditErrorCode = "invalid" | "not_found" | "denied" | "read_only" | "too_large" | "not_text" | "failed";
+// root: a folder files open from, or one holding it; repo: a folder with .git right in it.
+export type Refusal = WriteRefusal | "temp" | "permission" | "root" | "repo";
 
-export const EDIT_STATUS: Record<EditErrorCode, number> = { invalid: 400, not_found: 404, denied: 403, read_only: 403, too_large: 413, not_text: 415, failed: 500 };
+// exists: the name is taken; cross_device: the trash lies on another file system; too_many: a folder holds more than
+// can be looked through.
+export type EditErrorCode = "invalid" | "not_found" | "denied" | "read_only" | "too_large" | "not_text" | "exists" | "cross_device" | "too_many" | "failed";
+
+export const EDIT_STATUS: Record<EditErrorCode, number> = {
+  invalid: 400,
+  not_found: 404,
+  denied: 403,
+  read_only: 403,
+  too_large: 413,
+  not_text: 415,
+  exists: 409,
+  cross_device: 409,
+  too_many: 409,
+  failed: 500,
+};
 
 export class EditError extends Error {
   readonly code: EditErrorCode;
-  readonly reason?: WriteRefusal | "temp" | "permission";
+  readonly reason?: Refusal;
 
-  constructor(code: EditErrorCode, reason?: WriteRefusal | "temp" | "permission") {
+  constructor(code: EditErrorCode, reason?: Refusal) {
     super(code);
     this.code = code;
     this.reason = reason;
@@ -39,9 +56,9 @@ export class ChangedOnDisk extends Error {
 }
 
 // Paths are compared with case and Unicode composition folded, as a file system may fold them.
-const fold = (p: string) => path.resolve(p).normalize("NFC").toLowerCase();
+export const fold = (p: string) => path.resolve(p).normalize("NFC").toLowerCase();
 
-function realIfThere(p: string): string | undefined {
+export function realIfThere(p: string): string | undefined {
   try {
     return fs.realpathSync(p);
   } catch {
@@ -51,7 +68,7 @@ function realIfThere(p: string): string | undefined {
 
 const realOr = (p: string) => realIfThere(p) ?? p;
 
-const secret = (p: string) => isSecretPath(p) || isSecretPath(fold(p));
+export const secret = (p: string) => isSecretPath(p) || isSecretPath(fold(p));
 
 function linksIn(dir: string): string[] {
   try {
@@ -87,45 +104,86 @@ const NAMED: [string, string[], WriteRefusal][] = [
   [".vscode", ["settings.json"], "vscode"],
 ];
 
-// Why `p` is refused as what one of those names leads to through a link, in a folder above it or in `near`.
-function linkedAs(p: string, near: readonly string[]): WriteRefusal | undefined {
-  const f = fold(p);
-  const dirs = new Set(near);
-  let up = p;
-  while (up !== path.dirname(up)) dirs.add((up = path.dirname(up)));
-  for (const d of dirs)
+// Why a name is refused by itself, under a parent folder of the name `parent` (both folded): what git, Claude Code
+// and VS Code read as a repository and as settings.
+export function nameRefusal(parent: string | undefined, name: string): WriteRefusal | undefined {
+  if (name === ".git") return "git";
+  if (parent === ".claude" && (name === "settings.json" || name === "settings.local.json")) return "claude";
+  if ((parent === ".vscode" && name === "settings.json") || name.endsWith(".code-workspace")) return "vscode";
+  return undefined;
+}
+
+// The refusal rule for one request: the refused places are read once, and what each folder's names lead to once.
+// near: folders whose settings links count besides those above a path (a session's own folders).
+export class Refusals {
+  private readonly folders: [string, WriteRefusal][] = refusedFolders();
+  private readonly targets = new Map<string, [string, WriteRefusal][]>();
+  private readonly near: readonly string[];
+
+  constructor(near: readonly string[] = []) {
+    this.near = near;
+  }
+
+  // The real paths, folded, that the names NAMED lists lead to from the folder `d`.
+  private targetsOf(d: string): [string, WriteRefusal][] {
+    let found = this.targets.get(d);
+    if (found) return found;
+    found = [];
     for (const [first, under, why] of NAMED) {
       if (!fs.lstatSync(path.join(d, first), { throwIfNoEntry: false })) continue;
       for (const rest of under) {
         const real = realIfThere(path.join(d, first, rest));
-        if (real && (f === fold(real) || inside(f, fold(real)))) return why;
+        if (real) found.push([fold(real), why]);
       }
     }
-  return undefined;
-}
+    this.targets.set(d, found);
+    return found;
+  }
 
-function refusalOf(p: string, folders: [string, WriteRefusal][], near: readonly string[]): WriteRefusal | undefined {
-  if (secret(p)) return "secret";
-  const f = fold(p);
-  const segs = f.split(path.sep).filter(Boolean);
-  const name = segs.at(-1) ?? "";
-  const parent = segs.at(-2);
-  if (segs.includes(".git")) return "git";
-  for (const [dir, why] of folders) if (f === dir || inside(f, dir)) return why;
-  if (parent === ".claude" && (name === "settings.json" || name === "settings.local.json")) return "claude";
-  if ((parent === ".vscode" && name === "settings.json") || name.endsWith(".code-workspace")) return "vscode";
-  return linkedAs(p, near);
+  // What those names lead to from a folder above `p` or in `near`.
+  private reached(p: string): [string, WriteRefusal][] {
+    const dirs = new Set(this.near);
+    let up = p;
+    while (up !== path.dirname(up)) dirs.add((up = path.dirname(up)));
+    return [...dirs].flatMap((d) => this.targetsOf(d));
+  }
+
+  private refusalOf(p: string): WriteRefusal | undefined {
+    if (secret(p)) return "secret";
+    const f = fold(p);
+    const segs = f.split(path.sep).filter(Boolean);
+    if (segs.includes(".git")) return "git";
+    for (const [dir, why] of this.folders) if (f === dir || inside(f, dir)) return why;
+    const named = nameRefusal(segs.at(-2), segs.at(-1) ?? "");
+    if (named) return named;
+    for (const [to, why] of this.reached(p)) if (f === to || inside(f, to)) return why;
+    return undefined;
+  }
+
+  // Why writing at `p` is refused, by the path as asked for and by the real path its links lead to.
+  of(p: string, real?: string): WriteRefusal | undefined {
+    for (const q of new Set([p, ...(real ? [real] : [])])) {
+      const why = this.refusalOf(q);
+      if (why) return why;
+    }
+    return undefined;
+  }
+
+  // Why a folder is refused for a refused place inside it: a refused folder, or what those names lead to from above
+  // it. Names inside it are for a walk through it to find.
+  holds(dir: string, real?: string): WriteRefusal | undefined {
+    for (const q of new Set([dir, ...(real ? [real] : [])])) {
+      const f = fold(q);
+      for (const [at, why] of [...this.folders, ...this.reached(q)]) if (inside(at, f)) return why;
+    }
+    return undefined;
+  }
 }
 
 // Why writing the file at `p` is refused, by the path as asked for and by the real path its links lead to; undefined
 // when it is not. near: folders whose settings links count besides those above the file (a session's own folders).
 export function writeRefusal(p: string, real?: string, near: readonly string[] = []): WriteRefusal | undefined {
-  const folders = refusedFolders();
-  for (const q of new Set([p, ...(real ? [real] : [])])) {
-    const why = refusalOf(q, folders, near);
-    if (why) return why;
-  }
-  return undefined;
+  return new Refusals(near).of(p, real);
 }
 
 export interface Decoded {
@@ -258,8 +316,9 @@ function failure(e: unknown): Error {
 // Saves `text` over the file when it still holds the bytes `base` names: a temporary file beside it takes the text in
 // the file's line ends, byte order mark and permissions, reaches the disk, then takes the file's place in one rename.
 // A link stays a link to the file it led to. The folder is held open from the check of its path on, and every step
-// after names files through it. Whatever fails leaves the file as it was and no temporary file.
-export async function saveText(a: Access, abs: string, base: string, text: string): Promise<{ real: string; base: FileBase }> {
+// after names files through it. Whatever fails leaves the file as it was and no temporary file. The bytes replaced
+// join the file's history (`why`: what the save was), kept before the last check so that check stays next to the rename.
+export async function saveText(a: Access, abs: string, base: string, text: string, why: VersionWhy = "save", device?: string): Promise<{ real: string; base: FileBase }> {
   const { real, st } = await writable(a, abs);
   const now = await onDisk(a, real);
   if (sha256(now.data) !== base) throw new ChangedOnDisk(now.disk);
@@ -274,12 +333,14 @@ export async function saveText(a: Access, abs: string, base: string, text: strin
   const at = (name: string) => `/proc/self/fd/${folder.fd}/${name}`;
   const tmp = at(`.ccrc-save-${randomBytes(6).toString("hex")}.tmp`);
   let fh: fs.promises.FileHandle | undefined;
+  let kept: string | undefined;
   try {
     if ((await fs.promises.readlink(`/proc/self/fd/${folder.fd}`)) !== dir) throw new EditError("denied");
     fh = await fs.promises.open(tmp, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_NOFOLLOW, 0o600);
     await fh.chmod(st.mode & 0o777);
     await saveIo.write(fh, data);
     await fh.sync();
+    if (!data.equals(now.data)) kept = await fileHistory.keep(real, now.data, why, device).catch(() => undefined);
     const latest = await onDisk(a, real);
     if (!latest.data.equals(now.data)) throw new ChangedOnDisk(latest.disk);
     await saveIo.rename(tmp, at(path.basename(real)));
@@ -287,6 +348,7 @@ export async function saveText(a: Access, abs: string, base: string, text: strin
     return { real, base: baseOf(data, await fh.stat()) };
   } catch (e) {
     if (fh) await fs.promises.unlink(tmp).catch(() => {});
+    if (kept) await fileHistory.drop(real, kept).catch(() => {});
     throw failure(e);
   } finally {
     await fh?.close().catch(() => {});

@@ -82,6 +82,14 @@ export const paths = {
   get settingsSeenFile(): string {
     return path.join(this.stateDir, "settings-seen.json");
   },
+  // What the phone deleted, kept a while to bring back (sessions/trash.ts), and the earlier versions of files it saved
+  // (sessions/file-history.ts); made 0700 when first used.
+  get trashDir(): string {
+    return path.join(this.stateDir, "trash");
+  },
+  get fileHistoryDir(): string {
+    return path.join(this.stateDir, "file-history");
+  },
   // The terminal host's pid, code folder and protocol while it runs, and its log (term/host.ts).
   get termHostFile(): string {
     return path.join(this.stateDir, "term-host.json");

@@ -39,6 +39,7 @@ import { run as runCommand } from "./run.ts";
 import { buildServer } from "./server.ts";
 import { inBrokerService } from "./service-cgroup.ts";
 import { retagTranscripts } from "./sessions/entrypoint.ts";
+import { sweepKept } from "./sessions/file-items.ts";
 import { SessionManager } from "./sessions/manager.ts";
 import { SessionSearch } from "./sessions/search.ts";
 import { ensureOomPolicy } from "./setup/service.ts";
@@ -55,6 +56,8 @@ import { envLang } from "./wrapper/hold.ts";
 import { TurnStore } from "./wrapper/turns.ts";
 
 const WARM_DELAY_MS = 5000;
+// How often the trash and the file history drop what is past its days.
+const SWEEP_MS = 3_600_000;
 
 const USAGE = `usage: ccrc <command>
   serve                       run the broker
@@ -106,6 +109,8 @@ async function serve(): Promise<void> {
   await manager.loadTemps();
   audit.bare = (sessionId) => manager.isTemp(sessionId);
   logUnusedFileRoots(config.fileRoots ?? []);
+  void sweepKept();
+  setInterval(() => void sweepKept(), SWEEP_MS).unref();
   const uploads = new Uploads(path.join(paths.stateDir, "uploads"));
   const hub = new Hub(manager, leases, audit, uploads, new RemoteActivity(path.join(paths.stateDir, "remote-activity.json")));
   const push = new Push(paths.configDir);

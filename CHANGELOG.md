@@ -20,6 +20,18 @@ your version and the new one, and the lines under "Breaking" separately.
   computer Ctrl+S (⌘S) saves. The broker side is `GET` and `PUT /api/sessions/:id/file/edit` and the same under
   `/api/home`; the audit log records each save (path, size, outcome). What the phone may write is under "Editing
   files" in the README's security model.
+- Managing files from the phone. The explorer's New button makes an empty file (opened in the editor) or folder, and a
+  long press on an entry (a right click on a computer) renames it within its folder or deletes it into ccrc's trash, a
+  folder after a sheet that counts what it holds; the row then offers Undo. The trash, in the folder's ⋯ menu, brings
+  back for 7 days what was deleted where the tab opens, under a free name when its own is taken. Each time ccrc writes
+  a file it keeps what the file held (20 versions a file, 30 days, 100 MB in all): History in the ⋯ menu of the viewer
+  and the editor lists them, with how many lines differ from now, and the committed version of a file git tracks, each
+  to open and restore. The broker side is `POST files/new`, `files/rename`, `files/delete`, `files/restore` and
+  `file/history/restore`, and `GET files/item`, `files/trash`, `file/history` and `file/history/version`, under
+  `/api/sessions/:id/` and `/api/home/`; the audit log records `file_create`, `file_rename`, `file_delete` and
+  `file_restore` (path, size or counts, outcome). The trash (`~/.local/state/ccrc/trash`) and the history
+  (`~/.local/state/ccrc/file-history`) are made 0700 when first used; `ccrc uninstall` keeps them without `--purge` and
+  says where. What the phone may change is under "Managing files" in the README's security model.
 
 ## [0.10.0] - 2026-12-09
 

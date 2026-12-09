@@ -1,0 +1,178 @@
+import { randomBytes } from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { paths } from "../paths.ts";
+import { TRASH_DAYS, type ItemKind, type TrashItem } from "../protocol.ts";
+
+const DAY_MS = 86_400_000;
+const META = "meta.json";
+const META_MAX = 64 * 1024;
+const ITEM = "item";
+export const TRASH_ID = /^[0-9a-z]{1,12}-[0-9a-f]{8}$/;
+const KINDS = new Set<ItemKind>(["file", "folder", "link"]);
+const DIR_FLAGS = fs.constants.O_RDONLY | fs.constants.O_DIRECTORY | fs.constants.O_NOFOLLOW;
+
+// A step that cannot move what was asked for: the trash lies on another file system, or the name is taken.
+export class TrashError extends Error {
+  readonly code: "cross_device" | "exists";
+
+  constructor(code: "cross_device" | "exists") {
+    super(code);
+    this.code = code;
+  }
+}
+
+const at = (fh: fs.promises.FileHandle, name: string) => `/proc/self/fd/${fh.fd}/${name}`;
+
+function isMeta(v: unknown): v is Omit<TrashItem, "id"> {
+  const m = v as TrashItem;
+  return !!m && typeof m.path === "string" && path.isAbsolute(m.path) && KINDS.has(m.kind) && Number.isFinite(m.at);
+}
+
+const crossDevice = (e: unknown) => (e as NodeJS.ErrnoException).code === "EXDEV";
+
+// Gives the user write access to the folder at `dir` and the folders in it, links not followed, so a read-only folder
+// (a module cache, say) can be emptied.
+async function openUp(dir: string): Promise<void> {
+  const fh = await fs.promises.open(dir, DIR_FLAGS).catch(() => undefined);
+  if (!fh) return;
+  try {
+    await fh.chmod(((await fh.stat()).mode & 0o7777) | 0o700);
+  } catch {
+    return;
+  } finally {
+    await fh.close();
+  }
+  for (const e of await fs.promises.readdir(dir, { withFileTypes: true }).catch(() => [])) if (e.isDirectory()) await openUp(path.join(dir, e.name));
+}
+
+async function remove(where: string): Promise<boolean> {
+  const rm = () => fs.promises.rm(where, { recursive: true, force: true }).then(() => true, () => false);
+  if (await rm()) return true;
+  await openUp(where);
+  return rm();
+}
+
+// What the phone deleted, each in a folder of its own (0700) under the trash: the thing itself, moved there by one
+// rename, as `item`, and `meta.json` with where it was, what it was, its size or how many files and folders it held,
+// when and from which device. Nothing is copied: a thing on another file system than the trash is not deleted.
+// After TRASH_DAYS it is removed, links in it removed as links.
+export class Trash {
+  private readonly dirOf: () => string;
+  now: () => number;
+
+  constructor(dir: () => string, now = () => Date.now()) {
+    this.dirOf = dir;
+    this.now = now;
+  }
+
+  // The trash folder, made on first use, held open so every step after names files through it.
+  private async open(): Promise<fs.promises.FileHandle> {
+    await fs.promises.mkdir(this.dirOf(), { recursive: true, mode: 0o700 });
+    return fs.promises.open(this.dirOf(), DIR_FLAGS);
+  }
+
+  // Moves `name` out of the folder held by `parent` into the trash.
+  async put(parent: fs.promises.FileHandle, name: string, meta: Omit<TrashItem, "id" | "at">): Promise<TrashItem> {
+    const trash = await this.open();
+    try {
+      if ((await parent.stat()).dev !== (await trash.stat()).dev) throw new TrashError("cross_device");
+      const when = this.now();
+      const id = `${when.toString(36)}-${randomBytes(4).toString("hex")}`;
+      await fs.promises.mkdir(at(trash, id), { mode: 0o700 });
+      const item = await fs.promises.open(at(trash, id), DIR_FLAGS);
+      const stored = { ...meta, at: when };
+      let moved = false;
+      try {
+        await fs.promises.writeFile(at(item, META), JSON.stringify(stored), { mode: 0o600, flag: "wx" });
+        await fs.promises.rename(at(parent, name), at(item, ITEM)).catch((e: unknown) => {
+          throw crossDevice(e) ? new TrashError("cross_device") : e;
+        });
+        moved = true;
+        await item.sync().catch(() => {});
+        await parent.sync().catch(() => {});
+        return { id, ...stored };
+      } finally {
+        await item.close();
+        if (!moved) {
+          await fs.promises.rm(at(trash, `${id}/${META}`), { force: true }).catch(() => {});
+          await fs.promises.rmdir(at(trash, id)).catch(() => {});
+        }
+      }
+    } finally {
+      await trash.close();
+    }
+  }
+
+  async get(id: string): Promise<TrashItem | undefined> {
+    if (!TRASH_ID.test(id)) return undefined;
+    const dir = path.join(this.dirOf(), id);
+    try {
+      const fh = await fs.promises.open(path.join(dir, META), fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+      let v: unknown;
+      try {
+        if ((await fh.stat()).size > META_MAX) return undefined;
+        v = JSON.parse(await fh.readFile("utf8"));
+      } finally {
+        await fh.close();
+      }
+      if (!isMeta(v) || !(await fs.promises.lstat(path.join(dir, ITEM)).catch(() => undefined))) return undefined;
+      return { ...v, id };
+    } catch {
+      return undefined;
+    }
+  }
+
+  // Everything in the trash, newest first.
+  async list(): Promise<TrashItem[]> {
+    const names = await fs.promises.readdir(this.dirOf()).catch(() => [] as string[]);
+    const items = await Promise.all(names.filter((n) => TRASH_ID.test(n)).map((n) => this.get(n)));
+    return items.filter((i): i is TrashItem => i !== undefined).sort((x, y) => y.at - x.at);
+  }
+
+  // Where an item lies in the trash, for a look through a folder before it comes back.
+  itemPath(id: string): string {
+    return path.join(this.dirOf(), id, ITEM);
+  }
+
+  // Moves the item `id` back into the folder held by `parent` as `name`, never over something there.
+  async takeOut(id: string, parent: fs.promises.FileHandle, name: string): Promise<void> {
+    if (!TRASH_ID.test(id)) throw new TrashError("exists");
+    const trash = await this.open();
+    try {
+      const item = await fs.promises.open(at(trash, id), DIR_FLAGS);
+      try {
+        if ((await parent.stat()).dev !== (await item.stat()).dev) throw new TrashError("cross_device");
+        if (await fs.promises.lstat(at(parent, name)).catch(() => undefined)) throw new TrashError("exists");
+        await fs.promises.rename(at(item, ITEM), at(parent, name)).catch((e: unknown) => {
+          throw crossDevice(e) ? new TrashError("cross_device") : e;
+        });
+        await parent.sync().catch(() => {});
+        await fs.promises.rm(at(item, META), { force: true });
+      } finally {
+        await item.close();
+      }
+      await fs.promises.rmdir(at(trash, id)).catch(() => {});
+    } finally {
+      await trash.close();
+    }
+  }
+
+  // Removes what was deleted TRASH_DAYS ago or more, by its own time or, without one, its folder's; one that will not go
+  // is tried again at the next sweep.
+  async sweep(): Promise<number> {
+    const dir = this.dirOf();
+    const names = await fs.promises.readdir(dir).catch(() => [] as string[]);
+    const since = this.now() - TRASH_DAYS * DAY_MS;
+    let removed = 0;
+    for (const id of names) {
+      if (!TRASH_ID.test(id)) continue;
+      const when = (await this.get(id))?.at ?? (await fs.promises.lstat(path.join(dir, id)).catch(() => undefined))?.mtimeMs;
+      if (when === undefined || when > since) continue;
+      if (await remove(path.join(dir, id))) removed++;
+    }
+    return removed;
+  }
+}
+
+export const trash = new Trash(() => paths.trashDir);

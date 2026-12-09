@@ -30,6 +30,7 @@ import {
 import { openText } from "../sessions/file-write.ts";
 import { registerEdit } from "./edit.ts";
 import { registerExplorer } from "./explorer.ts";
+import { registerManage } from "./manage.ts";
 import { stepUpReply } from "./passkeys.ts";
 import { rawHeaders } from "./raw.ts";
 import { registerSent, sentRef } from "./sent.ts";
@@ -371,5 +372,6 @@ export async function registerFiles(app: FastifyInstance, d: RouteDeps): Promise
     access: (k) => keptAccess(scopeDeps, k),
   });
   await registerExplorer(app, d, { scope: scopeDeps, access: (place, device) => access(place, device) });
-  await registerEdit(app, d, { access: (place, device) => access(place, device) });
+  const watch = await registerEdit(app, d, { access: (place, device) => access(place, device) });
+  await registerManage(app, d, { access: (place, device) => access(place, device), watch });
 }

@@ -924,6 +924,80 @@ export interface FileChange {
 
 export const WATCH_MAX = 8;
 
+// What a version of a file kept by ccrc was replaced by: a save, the undo of a save, a merged save, or a version put
+// back from the history.
+export type VersionWhy = "save" | "undo" | "merge" | "restore";
+
+// Each file keeps its last HISTORY_MAX versions for HISTORY_DAYS; all files together keep HISTORY_BYTES, the oldest
+// versions going first.
+export const HISTORY_MAX = 20;
+export const HISTORY_DAYS = 30;
+export const HISTORY_BYTES = 100 * 1024 * 1024;
+
+// lines: the lines that differ from the file now; none when the version is no text the editor takes.
+export interface FileVersion {
+  id: string;
+  at: number;
+  size: number;
+  why: VersionWhy;
+  lines?: number;
+}
+
+// A file's history (GET …/file/history): the versions ccrc kept as it replaced the file, newest first, and the one git
+// holds at HEAD when git tracks the file; base: the file now, which putting a version back names.
+export interface FileVersions {
+  path: string;
+  base: FileBase;
+  versions: FileVersion[];
+  head?: { size: number; lines?: number };
+}
+
+// One version's text, when it is UTF-8 text of at most MAX_EDIT_BYTES.
+export interface VersionText {
+  size: number;
+  text?: string;
+}
+
+// Deleting moves a file or folder to ccrc's trash for TRASH_DAYS. kind link: a symbolic link, which moves as itself.
+export const TRASH_DAYS = 7;
+
+export type ItemKind = "file" | "folder" | "link";
+
+export interface TrashItem {
+  id: string;
+  path: string;
+  kind: ItemKind;
+  size?: number;
+  files?: number;
+  folders?: number;
+  at: number;
+  device?: string;
+}
+
+// The trash at a place (GET …/files/trash): what was deleted from where the place's rule opens now, newest first. due:
+// the home folder's would show too once this remote device confirms its passkey again, which ?home=1 asks for.
+export interface TrashList {
+  items: TrashItem[];
+  due?: true;
+}
+
+// What a folder holds, counted up to ITEM_SHOW entries (more: past them), for the sheet that asks before deleting it.
+export const ITEM_SHOW = 10_000;
+
+export interface ItemSurvey {
+  kind: ItemKind;
+  files?: number;
+  folders?: number;
+  more?: true;
+}
+
+// A file or folder made, renamed or brought back, by its path now; id: the trash entry a deletion made.
+export interface ItemDone {
+  path: string;
+  name: string;
+  id?: string;
+}
+
 // The file explorer (GET /api/sessions/:id/files/... over a conversation, /api/home/files/... from home). A page of a
 // folder holds at most LIST_PAGE entries, folders first in natural order; a folder holding more than LIST_SCAN names
 // lists the first of them. A search gives at most SEARCH_MAX hits within SEARCH_MS.
@@ -934,6 +1008,7 @@ export const SEARCH_MS = 5000;
 
 // git: changed (M), added (A) or not tracked yet (U); a folder takes what lies under it. ignored: .gitignore leaves it
 // out. link: a symbolic link; away: it leads outside what opens here, or nowhere, so it shows and does not open.
+// fixed: the phone neither renames nor deletes it, nor shows its history.
 export interface ListEntry {
   name: string;
   dir: boolean;
@@ -943,9 +1018,11 @@ export interface ListEntry {
   away?: true;
   ignored?: true;
   git?: "M" | "A" | "U";
+  fixed?: true;
 }
 
-// next: where the following page starts; capped: the folder holds more names than the explorer reads.
+// next: where the following page starts; capped: the folder holds more names than the explorer reads; make: the phone
+// may make files and folders in it.
 export interface FolderListing {
   path: string;
   entries: ListEntry[];
@@ -953,6 +1030,7 @@ export interface FolderListing {
   next?: number;
   capped?: true;
   repo?: true;
+  make?: true;
 }
 
 // The folders the explorer starts from: the session's own (start, where it last worked, Claude Code's additional
