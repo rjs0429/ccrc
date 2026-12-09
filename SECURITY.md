@@ -71,9 +71,10 @@ a place or a secret, a folder files open from or one holding it, `.git` or a rep
 something outside the window below, a deletion copying a thing or deleting one it could not move into the trash, the
 trash or a file's history showing or bringing back what the place's rule does not open for that device now, the file
 viewer opening the trash or the history, git running a repository's hooks, fsmonitor, filters or textconv for a
-committed version or reaching a remote, and contents reaching the audit log. Known limits, described there: something
-made under a name between the check and a rename or a restore is replaced, what appears in a folder after it was
-looked through moves with it, and a refused folder tells that it holds a secret or a refused place, not where.
+committed version or reaching a remote, and contents reaching the audit log. Known limits, described there: on a file
+system without hard links, a file made under a name between the check and a rename or a restore is replaced; what
+appears in a folder after it was looked through moves with it; and a refused folder tells that it holds a secret or a
+refused place, not where.
 
 Temporary sessions are in scope too: a temporary session reading or writing outside its working folders, the folders
 given to it and the tool folders it reads, its commands reading the runtime folder, `/tmp` or another session's folders

@@ -9,7 +9,7 @@ import { EditError, Refusals, fold, linkNameRefusal, nameRefusal, realIfThere, s
 import { nameProblem } from "./item-name.ts";
 import { liveProcesses } from "./live.ts";
 import { inside } from "./secret-paths.ts";
-import { TrashError, trash } from "./trash.ts";
+import { TrashError, moveNew, trash } from "./trash.ts";
 
 // A folder renamed, deleted or brought back is looked through first, up to CHECK_MAX entries within CHECK_MS; one
 // that holds more stays where it is. The sheet that asks before a deletion counts up to ITEM_SHOW within SHOW_MS.
@@ -235,8 +235,7 @@ export async function renameItem(g: Guard, abs: string, name: string): Promise<{
   const fh = await hold(it.parent);
   try {
     await same(fh, it);
-    if (await fs.promises.lstat(at(fh, name)).catch(() => undefined)) throw new EditError("exists");
-    await fs.promises.rename(at(fh, it.name), at(fh, name));
+    await moveNew(at(fh, it.name), at(fh, name), it.kind === "folder");
     await fh.sync().catch(() => {});
   } catch (e) {
     throw failure(e);

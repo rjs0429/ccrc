@@ -31,6 +31,38 @@ function isMeta(v: unknown): v is Omit<TrashItem, "id"> {
 
 const crossDevice = (e: unknown) => (e as NodeJS.ErrnoException).code === "EXDEV";
 
+// What link(2) answers on a file system that makes no hard links, or for a file the kernel will not link.
+const NO_LINK = new Set(["EPERM", "EMLINK", "ENOTSUP", "EOPNOTSUPP", "ENOSYS"]);
+const taken = () => Object.assign(new Error("name taken"), { code: "EEXIST" });
+
+// Moves `from` to the name `to`, never over something there: a folder into an empty folder made under the name, else a
+// hard link a taken name refuses, the old name unlinked unless another thing came there meanwhile. Without hard links
+// it is renamed after a look at the name, between which something made there would be replaced.
+export async function moveNew(from: string, to: string, folder: boolean): Promise<void> {
+  if (folder) {
+    await fs.promises.mkdir(to, { mode: 0o700 });
+    await fs.promises.rename(from, to).catch(async (e: unknown) => {
+      await fs.promises.rmdir(to).catch(() => {});
+      throw e;
+    });
+    return;
+  }
+  try {
+    await fs.promises.link(from, to);
+  } catch (e) {
+    if (!NO_LINK.has((e as NodeJS.ErrnoException).code ?? "")) throw e;
+    if (await fs.promises.lstat(to).catch(() => undefined)) throw taken();
+    await fs.promises.rename(from, to);
+    return;
+  }
+  const [was, now] = await Promise.all([fs.promises.lstat(from).catch(() => undefined), fs.promises.lstat(to)]);
+  if (!was || was.ino !== now.ino || was.dev !== now.dev) return;
+  await fs.promises.unlink(from).catch(async (e: unknown) => {
+    await fs.promises.unlink(to).catch(() => {});
+    throw e;
+  });
+}
+
 // Gives the user write access to the folder at `dir` and the folders in it, links not followed, so a read-only folder
 // (a module cache, say) can be emptied.
 async function openUp(dir: string): Promise<void> {
@@ -143,9 +175,10 @@ export class Trash {
       const item = await fs.promises.open(at(trash, id), DIR_FLAGS);
       try {
         if ((await parent.stat()).dev !== (await item.stat()).dev) throw new TrashError("cross_device");
-        if (await fs.promises.lstat(at(parent, name)).catch(() => undefined)) throw new TrashError("exists");
-        await fs.promises.rename(at(item, ITEM), at(parent, name)).catch((e: unknown) => {
-          throw crossDevice(e) ? new TrashError("cross_device") : e;
+        const folder = (await fs.promises.lstat(at(item, ITEM))).isDirectory();
+        await moveNew(at(item, ITEM), at(parent, name), folder).catch((e: unknown) => {
+          const code = (e as NodeJS.ErrnoException).code;
+          throw crossDevice(e) ? new TrashError("cross_device") : code === "EEXIST" || code === "ENOTEMPTY" ? new TrashError("exists") : e;
         });
         await parent.sync().catch(() => {});
         await fs.promises.rm(at(item, META), { force: true });

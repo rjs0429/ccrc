@@ -13,7 +13,7 @@ import { registerFiles } from "../src/routes/files.ts";
 import type { RouteDeps } from "../src/routes/types.ts";
 import { FileHistory, fileHistory, headVersion } from "../src/sessions/file-history.ts";
 import { nameProblem } from "../src/sessions/item-name.ts";
-import { Trash, trash } from "../src/sessions/trash.ts";
+import { Trash, moveNew, trash } from "../src/sessions/trash.ts";
 import { SAFE, gitEnv } from "../src/sessions/worktrees.ts";
 import { tempDir } from "./helpers.ts";
 
@@ -274,6 +274,42 @@ test("links named as a repository or a settings folder stay, and settings a link
   fs.symlinkSync("loop", path.join(start, "real", "loop"));
   fs.symlinkSync("loop/settings.json", path.join(start, "real", ".vscode"));
   assert.deepEqual((await s2.make(path.join(start, "real"), "n.txt")).json(), { error: "read_only", reason: "vscode" }, "links that never end refuse the folder");
+});
+
+test("a move never replaces: a file by a hard link a taken name refuses, a folder into one made under the name", async () => {
+  const d = tree({ "a.txt": "a", "b.txt": "b", "f/x.txt": "x", "e/": "", "g/y.txt": "y" });
+  const ino = fs.statSync(path.join(d, "a.txt")).ino;
+  await assert.rejects(moveNew(path.join(d, "a.txt"), path.join(d, "b.txt"), false), { code: "EEXIST" });
+  await assert.rejects(moveNew(path.join(d, "f"), path.join(d, "e"), true), { code: "EEXIST" }, "not even an empty folder");
+  await assert.rejects(moveNew(path.join(d, "f"), path.join(d, "g"), true), { code: "EEXIST" });
+  assert.deepEqual(
+    ["a.txt", "b.txt", "f/x.txt", "g/y.txt"].map((f) => fs.readFileSync(path.join(d, f), "utf8")),
+    ["a", "b", "x", "y"],
+  );
+  await moveNew(path.join(d, "a.txt"), path.join(d, "c.txt"), false);
+  assert.equal(fs.statSync(path.join(d, "c.txt")).ino, ino);
+  assert.equal(fs.statSync(path.join(d, "c.txt")).nlink, 1);
+  assert.ok(!fs.existsSync(path.join(d, "a.txt")));
+  await moveNew(path.join(d, "f"), path.join(d, "h"), true);
+  assert.equal(fs.readFileSync(path.join(d, "h", "x.txt"), "utf8"), "x");
+  fs.symlinkSync("nowhere", path.join(d, "l"));
+  await moveNew(path.join(d, "l"), path.join(d, "m"), false);
+  assert.equal(fs.readlinkSync(path.join(d, "m")), "nowhere", "a link moves as itself");
+
+  const promises = fs.promises as unknown as Record<string, unknown>;
+  const link = fs.promises.link;
+  promises.link = async (from: string, to: string) => {
+    await link(from, to);
+    fs.writeFileSync(path.join(d, "saved.tmp"), "saved meanwhile");
+    fs.renameSync(path.join(d, "saved.tmp"), from);
+  };
+  try {
+    await moveNew(path.join(d, "b.txt"), path.join(d, "n.txt"), false);
+  } finally {
+    promises.link = link;
+  }
+  assert.equal(fs.readFileSync(path.join(d, "b.txt"), "utf8"), "saved meanwhile", "a file saved over the old name stays");
+  assert.equal(fs.readFileSync(path.join(d, "n.txt"), "utf8"), "b");
 });
 
 test("the folders files open from, those holding them, and the home folder stay as they are", async () => {

@@ -755,7 +755,8 @@ elsewhere: it says so and leaves it.
   opens, but one named `.git`, `.claude` or `.vscode` stays, as does a folder holding one, and where such a link leads
   to a repository or to settings not made yet, nothing is made or moved there. The broker holds the folder open and
   works through it: a new thing never replaces one there and gets the permissions your umask leaves, a rename stays in
-  its folder and refuses a name taken, and a deletion moves the thing into the trash (`~/.local/state/ccrc/trash`,
+  its folder and refuses a name taken, even a moment before (a file moves as a hard link the name refuses, a folder
+  into an empty one made under the name), and a deletion moves the thing into the trash (`~/.local/state/ccrc/trash`,
   0700) by one rename, never a copy, so a thing on another file system is not deleted. What is deleted goes after 7
   days, links as links. A thing brought back takes a free name when its own is taken and makes its folders again only
   inside a folder files open from. Before ccrc writes a file it keeps what the file held (20 versions a file, 30 days,
@@ -763,9 +764,9 @@ elsewhere: it says so and leaves it.
   made elsewhere are not kept. The committed version of a file git tracks is read by object name with `git cat-file`:
   no hooks, fsmonitor, filters or textconv, no fetch and no optional locks. The trash and the history are ccrc's
   state, which the file viewer never opens, and they show only what lies, or lay, where the place's rule opens for
-  that device now; bringing something back is judged again. Something made under a name between the check and a rename
-  or a restore is replaced, and what appears in a folder after it was looked through goes with it. The audit log
-  records each with its path, size or counts and outcome, never contents.
+  that device now; bringing something back is judged again. Only on a file system without hard links is a file made
+  under a name between the check and a rename or a restore replaced; what appears in a folder after it was looked
+  through goes with it. The audit log records each with its path, size or counts and outcome, never contents.
 - **File roots from the phone.** The phone adds a `fileRoots` folder only after a recent passkey (above) and only
   when, as written and as the folder it really is (links followed, `..` resolved), it is a folder that exists and is
   not `/`, the home folder or one holding it, Claude Code's folder or ccrc's config, state or data folder, in one or
