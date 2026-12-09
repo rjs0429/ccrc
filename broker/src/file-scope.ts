@@ -37,6 +37,8 @@ export interface Access {
   layers?: Layer[];
   // due: the home folder would open once this remote device confirms its passkey again.
   home?: HomeReach;
+  // A temporary session's files show and are never written from the phone.
+  temp?: true;
 }
 
 // What a session adds to the file roots and the home folder; own: where it started first; near: the folders besides its
@@ -79,6 +81,7 @@ export function accessOf(parts: ScopeParts, fileRoots: string[], reach: HomeReac
     ...(session ? { session } : {}),
     ...(parts.layers?.length && !session ? { layers: parts.layers } : {}),
     ...(reach && !parts.temp ? { home: reach } : {}),
+    ...(parts.temp ? { temp: true as const } : {}),
   };
 }
 

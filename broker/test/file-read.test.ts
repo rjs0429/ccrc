@@ -252,6 +252,7 @@ test("the file route resolves, reads and serves without rendering active content
       truncated: false,
       via: "broker",
       heading: "usage",
+      edit: true,
     },
   );
   const rel = await get(q("../src/a.ts#L1", path.join(proj, "docs")));

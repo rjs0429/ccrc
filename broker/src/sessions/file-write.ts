@@ -1,0 +1,241 @@
+import { createHash, randomBytes } from "node:crypto";
+import { isUtf8 } from "node:buffer";
+import fs from "node:fs";
+import path from "node:path";
+import type { Access } from "../file-scope.ts";
+import { paths, runtimeSocket, tempPaths } from "../paths.ts";
+import { MAX_EDIT_BYTES, type FileBase } from "../protocol.ts";
+import { unitFile } from "../setup/service.ts";
+import { ReadError, lexicallyWithin, scopedPath } from "./file-read.ts";
+import { inside, isSecretPath } from "./secret-paths.ts";
+
+// Why the phone may read a file but never write it: a secret, git's own files, ccrc's own folders, or settings that
+// decide how Claude Code starts and what it may do (Claude Code's and VS Code's), which only the laptop changes.
+export type WriteRefusal = "secret" | "git" | "ccrc" | "claude" | "vscode";
+
+export type EditErrorCode = "invalid" | "not_found" | "denied" | "read_only" | "too_large" | "not_text" | "failed";
+
+export const EDIT_STATUS: Record<EditErrorCode, number> = { invalid: 400, not_found: 404, denied: 403, read_only: 403, too_large: 413, not_text: 415, failed: 500 };
+
+export class EditError extends Error {
+  readonly code: EditErrorCode;
+  readonly reason?: WriteRefusal | "temp" | "permission";
+
+  constructor(code: EditErrorCode, reason?: WriteRefusal | "temp" | "permission") {
+    super(code);
+    this.code = code;
+    this.reason = reason;
+  }
+}
+
+// The disk no longer holds the base a save named: what it holds now, when that is still text the editor takes.
+export class ChangedOnDisk extends Error {
+  readonly disk?: { text: string; base: FileBase };
+
+  constructor(disk?: { text: string; base: FileBase }) {
+    super("changed");
+    this.disk = disk;
+  }
+}
+
+// Paths are compared with case and Unicode composition folded, as a file system may fold them.
+const fold = (p: string) => path.resolve(p).normalize("NFC").toLowerCase();
+
+function realOr(p: string): string {
+  try {
+    return fs.realpathSync(p);
+  } catch {
+    return p;
+  }
+}
+
+function refusedFolders(): [string, WriteRefusal][] {
+  const unit = unitFile(paths.xdgConfigHome);
+  const ccrc = [paths.configDir, paths.stateDir, paths.dataDir, path.dirname(runtimeSocket("_")), tempPaths.memory, tempPaths.disk, unit, `${unit}.d`];
+  const claude = [paths.claudeConfigDir, path.join(paths.home, ".claude")];
+  const all: [string, WriteRefusal][] = [...ccrc.map((d): [string, WriteRefusal] => [d, "ccrc"]), ...claude.map((d): [string, WriteRefusal] => [d, "claude"]), [paths.vscodeUserDir, "vscode"]];
+  return all.flatMap(([d, why]): [string, WriteRefusal][] => [
+    [fold(d), why],
+    [fold(realOr(d)), why],
+  ]);
+}
+
+function refusalOf(p: string, folders: [string, WriteRefusal][]): WriteRefusal | undefined {
+  const f = fold(p);
+  if (isSecretPath(p) || isSecretPath(f)) return "secret";
+  const segs = f.split(path.sep).filter(Boolean);
+  const name = segs.at(-1) ?? "";
+  const parent = segs.at(-2);
+  if (segs.includes(".git")) return "git";
+  for (const [dir, why] of folders) if (f === dir || inside(f, dir)) return why;
+  if (parent === ".claude" && (name === "settings.json" || name === "settings.local.json")) return "claude";
+  if ((parent === ".vscode" && name === "settings.json") || name.endsWith(".code-workspace")) return "vscode";
+  return undefined;
+}
+
+// Why writing the file at `p` is refused, by the path as asked for and by the real path its links lead to; undefined
+// when it is not.
+export function writeRefusal(p: string, real?: string): WriteRefusal | undefined {
+  const folders = refusedFolders();
+  for (const q of new Set([p, ...(real ? [real] : [])])) {
+    const why = refusalOf(q, folders);
+    if (why) return why;
+  }
+  return undefined;
+}
+
+export interface Decoded {
+  text: string;
+  crlf: boolean;
+  bom: boolean;
+}
+
+const BOM = Buffer.from([0xef, 0xbb, 0xbf]);
+
+// A file's bytes as the editor's text: UTF-8 without NUL. Line ends become LF; the file's own is CRLF when most of its
+// breaks are, and a save writes every break that way.
+export function decode(data: Buffer): Decoded | undefined {
+  const bom = data.subarray(0, 3).equals(BOM);
+  const body = bom ? data.subarray(3) : data;
+  if (body.includes(0) || !isUtf8(body)) return undefined;
+  const raw = body.toString("utf8");
+  const crlfs = raw.match(/\r\n/g)?.length ?? 0;
+  const lfs = (raw.match(/\n/g)?.length ?? 0) - crlfs;
+  return { text: raw.replace(/\r\n?/g, "\n"), crlf: crlfs > 0 && crlfs >= lfs, bom };
+}
+
+export function encode(text: string, how: { crlf: boolean; bom: boolean }): Buffer {
+  const lf = text.replace(/\r\n?/g, "\n");
+  const body = Buffer.from(how.crlf ? lf.replace(/\n/g, "\r\n") : lf, "utf8");
+  return how.bom ? Buffer.concat([BOM, body]) : body;
+}
+
+const sha256 = (data: Buffer) => createHash("sha256").update(data).digest("hex");
+
+export const baseOf = (data: Buffer, st: fs.Stats): FileBase => ({ sha256: sha256(data), size: data.length, mtime: Math.round(st.mtimeMs) });
+
+export interface Opened extends Decoded {
+  // The file the path leads to, which a save replaces.
+  real: string;
+  base: FileBase;
+}
+
+// The real path of a file the phone may write at this place: inside what opens there, in no refused place by either
+// path, a regular file this user may write in a folder it may write. A temporary session's files only show; a secret
+// is refused as a file outside is, whether or not it exists.
+export async function writable(a: Access, abs: string): Promise<{ real: string; st: fs.Stats }> {
+  if (!path.isAbsolute(abs) || abs.includes("\0")) throw new EditError("invalid");
+  if (writeRefusal(abs) === "secret") throw new EditError("denied");
+  if (a.temp || a.layers) throw new EditError("read_only", "temp");
+  let real: string;
+  try {
+    real = await scopedPath(abs, a.roots, a.files);
+  } catch (e) {
+    const code = e instanceof ReadError ? e.code : "failed";
+    throw new EditError(code === "not_found" && lexicallyWithin(abs, a.roots, a.files) ? "not_found" : "denied");
+  }
+  const why = writeRefusal(abs, real);
+  if (why === "secret") throw new EditError("denied");
+  if (why) throw new EditError("read_only", why);
+  const st = await fs.promises.lstat(real).catch(() => undefined);
+  if (!st?.isFile()) throw new EditError("not_found");
+  try {
+    await fs.promises.access(real, fs.constants.W_OK);
+    await fs.promises.access(path.dirname(real), fs.constants.W_OK);
+  } catch {
+    throw new EditError("read_only", "permission");
+  }
+  return { real, st };
+}
+
+// At most MAX_EDIT_BYTES of a regular file, opened without following a link at its end or waiting on a pipe, checked
+// again by the path the kernel names for what it opened.
+async function readAll(a: Access, real: string): Promise<{ data: Buffer; st: fs.Stats }> {
+  const fh = await fs.promises.open(real, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK).catch((e: NodeJS.ErrnoException) => {
+    throw new EditError(e.code === "ENOENT" ? "not_found" : e.code === "ELOOP" ? "denied" : "failed");
+  });
+  try {
+    const opened = await fs.promises.readlink(`/proc/self/fd/${fh.fd}`).catch(() => "");
+    if (opened !== real || writeRefusal(opened)) throw new EditError("denied");
+    await scopedPath(opened, a.roots, a.files).catch(() => {
+      throw new EditError("denied");
+    });
+    const st = await fh.stat();
+    if (!st.isFile()) throw new EditError("not_found");
+    if (st.size > MAX_EDIT_BYTES) throw new EditError("too_large");
+    const data = Buffer.alloc(MAX_EDIT_BYTES + 1);
+    let got = 0;
+    while (got < data.length) {
+      const { bytesRead } = await fh.read(data, got, data.length - got, got);
+      if (!bytesRead) break;
+      got += bytesRead;
+    }
+    if (got > MAX_EDIT_BYTES) throw new EditError("too_large");
+    return { data: data.subarray(0, got), st };
+  } finally {
+    await fh.close();
+  }
+}
+
+// The file as the editor opens it.
+export async function openText(a: Access, abs: string): Promise<Opened> {
+  const { real } = await writable(a, abs);
+  const { data, st } = await readAll(a, real);
+  const d = decode(data);
+  if (!d) throw new EditError("not_text");
+  return { ...d, real, base: baseOf(data, st) };
+}
+
+// What the disk holds now, for a save refused because it changed; nothing when that is no text the editor takes.
+async function onDisk(a: Access, real: string): Promise<{ data: Buffer; disk?: { text: string; base: FileBase } }> {
+  const { data, st } = await readAll(a, real).catch((e: unknown) => {
+    if (e instanceof EditError && e.code === "too_large") throw new ChangedOnDisk();
+    throw e;
+  });
+  const d = decode(data);
+  return { data, ...(d ? { disk: { text: d.text, base: baseOf(data, st) } } : {}) };
+}
+
+// The steps a save takes on disk, which a test may make fail.
+export const saveIo = {
+  write: (fh: fs.promises.FileHandle, data: Buffer) => fh.writeFile(data),
+  rename: (from: string, to: string) => fs.promises.rename(from, to),
+};
+
+const denial = (code: string | undefined) => code === "EACCES" || code === "EPERM" || code === "EROFS";
+
+// Saves `text` over the file when it still holds the bytes `base` names: a temporary file beside it takes the text in
+// the file's line ends, byte order mark and permissions, reaches the disk, then takes the file's place in one rename.
+// A link stays a link to the file it led to. Whatever fails leaves the file as it was and no temporary file.
+export async function saveText(a: Access, abs: string, base: string, text: string): Promise<{ real: string; base: FileBase }> {
+  const { real, st } = await writable(a, abs);
+  const now = await onDisk(a, real);
+  if (sha256(now.data) !== base) throw new ChangedOnDisk(now.disk);
+  const data = encode(text, decode(now.data) ?? { crlf: false, bom: false });
+  if (data.length > MAX_EDIT_BYTES) throw new EditError("too_large");
+  const dir = path.dirname(real);
+  const tmp = path.join(dir, `.ccrc-save-${randomBytes(6).toString("hex")}.tmp`);
+  let fh: fs.promises.FileHandle | undefined;
+  try {
+    fh = await fs.promises.open(tmp, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_NOFOLLOW, 0o600);
+    await fh.chmod(st.mode & 0o777);
+    await saveIo.write(fh, data);
+    await fh.sync();
+    await fh.close();
+    fh = undefined;
+    if ((await fs.promises.realpath(dir)) !== dir) throw new EditError("denied");
+    const latest = await onDisk(a, real);
+    if (!latest.data.equals(now.data)) throw new ChangedOnDisk(latest.disk);
+    await saveIo.rename(tmp, real);
+  } catch (e) {
+    await fh?.close().catch(() => {});
+    await fs.promises.unlink(tmp).catch(() => {});
+    if (e instanceof EditError || e instanceof ChangedOnDisk) throw e;
+    const code = (e as NodeJS.ErrnoException).code;
+    throw denial(code) ? new EditError("read_only", "permission") : new EditError("failed");
+  }
+  const folder = await fs.promises.open(dir, fs.constants.O_RDONLY | fs.constants.O_DIRECTORY).catch(() => undefined);
+  await folder?.sync().catch(() => {});
+  await folder?.close().catch(() => {});
+  return { real, base: baseOf(data, await fs.promises.stat(real)) };
+}

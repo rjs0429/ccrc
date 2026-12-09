@@ -15,6 +15,7 @@ import {
   type ClientMsg,
   type EffortName,
   type ExportInfo,
+  type FileChange,
   type GitChanges,
   type HistoryPage,
   type ServerMsg,
@@ -172,6 +173,8 @@ export class Hub {
   webBuild?: () => string | undefined;
   // Called each time a window becomes the one in use.
   windowChanged?: () => void;
+  // The files the window in use edits, watched while it is in front (file-watch.ts).
+  files?: { set(files: unknown, device: string): Promise<void>; clear(): void; pause(): void; resume(): void };
 
   constructor(manager: SessionManager, leases: Leases, audit: Audit, uploads: Uploads, activity = new RemoteActivity()) {
     this.manager = manager;
@@ -226,6 +229,7 @@ export class Hub {
       this.standby.delete(ws);
       if (ws === this.active) {
         this.active = undefined;
+        this.files?.clear();
         void this.setView(null).catch(() => {});
       }
     });
@@ -251,6 +255,10 @@ export class Hub {
     if (this.active) send(this.active, { t: "terminals_changed", ...o });
   }
 
+  fileChanged(c: FileChange): void {
+    if (this.active) send(this.active, { t: "file_changed", ...c });
+  }
+
   // Whether the remote user has this session in front of them right now.
   isWatching(sessionId: string): boolean {
     return Boolean(this.active) && this.visible && this.viewing === sessionId;
@@ -268,12 +276,14 @@ export class Hub {
 
   close(): void {
     this.follows.stopAll();
+    this.files?.clear();
     clearInterval(this.pinger);
     for (const ws of [this.active, ...this.standby.keys()]) ws?.close(1001, "shutdown");
   }
 
   private activate(ws: WebSocket, device: string): void {
     this.follows.stopAll();
+    this.files?.clear();
     this.adds.reset();
     this.active = ws;
     this.device = device;
@@ -473,6 +483,11 @@ export class Hub {
         this.visible = msg.visible === true;
         this.tellViewed();
         if (this.visible && this.viewing) this.manager.markSeen(this.viewing);
+        if (this.visible) this.files?.resume();
+        else this.files?.pause();
+        return;
+      case "watch_files":
+        await this.files?.set(msg.files, device);
         return;
       case "call":
         await this.call(msg, ws);

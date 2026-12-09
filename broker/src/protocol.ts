@@ -869,7 +869,61 @@ export interface FileView {
   sent?: { changed: boolean };
   entries?: FolderEntry[];
   more?: boolean;
+  // The phone may edit it (GET/PUT …/file/edit).
+  edit?: true;
 }
+
+// The editor (GET and PUT …/file/edit): a regular UTF-8 text file of at most MAX_EDIT_BYTES, given with LF line ends
+// and no byte order mark, which a save puts back as the file had them (crlf, bom). A save names its base by sha256 and
+// is refused (409 FileChangedReply) once the file on disk no longer holds those bytes.
+export const MAX_EDIT_BYTES = 1_000_000;
+
+export interface FileBase {
+  sha256: string;
+  size: number;
+  mtime: number;
+}
+
+export interface FileEdit {
+  path: string;
+  name: string;
+  text: string;
+  base: FileBase;
+  crlf?: true;
+  bom?: true;
+}
+
+export interface FileSave {
+  base: string;
+  text: string;
+}
+
+// disk: what the file holds now, when it is still text the editor takes; gone: it is no longer there.
+export interface FileChangedReply {
+  error: "changed";
+  disk?: { text: string; base: FileBase };
+  gone?: true;
+}
+
+// What a file being edited is watched for (watch_files) and what is told of it (file_changed). sessionId: the place is
+// that session's conversation, else home. sha256: the base the window holds. lines: the lines that differ from that
+// base; by: a session's Claude Code wrote it so (Write, Edit, MultiEdit, NotebookEdit).
+export interface WatchedFile {
+  sessionId?: string;
+  path: string;
+  sha256: string;
+}
+
+export interface FileChange {
+  sessionId?: string;
+  path: string;
+  base?: FileBase;
+  gone?: true;
+  lines?: number;
+  by?: "claude";
+}
+
+export const WATCH_MAX = 8;
 
 // The file explorer (GET /api/sessions/:id/files/... over a conversation, /api/home/files/... from home). A page of a
 // folder holds at most LIST_PAGE entries, folders first in natural order; a folder holding more than LIST_SCAN names
@@ -1116,6 +1170,8 @@ export type ClientMsg =
   | { t: "call"; id: number; cwd: string; op: FolderOp; args?: Record<string, unknown> }
   // Whether the page is in front, so the broker knows when to notify instead.
   | { t: "visibility"; visible: boolean }
+  // The files the window edits now, all of them each time (at most WATCH_MAX); file_changed tells of each.
+  | { t: "watch_files"; files: WatchedFile[] }
   // The phone no longer shows what it followed.
   | { t: "unfollow"; id: string }
   // The page could not add a stream message to the text it shows: the next one carries the whole text.
@@ -1213,6 +1269,8 @@ export type ServerMsg =
   // the window's device and where each was opened (term/protocol.ts), each time that changes and to each window as it
   // becomes the one in use.
   | ({ t: "terminals_changed" } & TermOverview)
+  // A file the window watches no longer holds the base it named.
+  | ({ t: "file_changed" } & FileChange)
   | { t: "error"; message: string; sessionId?: string; draftId?: string; sendId?: string }
   // The send with this id reached its session.
   | { t: "sent"; id: string }

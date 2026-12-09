@@ -27,6 +27,8 @@ import {
   servedType,
   withinRoots,
 } from "../sessions/file-read.ts";
+import { openText } from "../sessions/file-write.ts";
+import { registerEdit } from "./edit.ts";
 import { registerExplorer } from "./explorer.ts";
 import { stepUpReply } from "./passkeys.ts";
 import { rawHeaders } from "./raw.ts";
@@ -239,6 +241,7 @@ export async function registerFiles(app: FastifyInstance, d: RouteDeps): Promise
         const id = kind === "html" && target.line !== undefined && at >= 0 ? safeDecode(href.slice(at + 1)) : undefined;
         const lines = id === undefined ? { line: target.line, endLine: target.endLine } : {};
         const heading = id ?? target.heading;
+        const edit = text !== undefined && !r.truncated && (await openText(a, abs).then(() => true, () => false));
         const view: FileView = {
           path: abs,
           name: path.basename(abs),
@@ -250,6 +253,7 @@ export async function registerFiles(app: FastifyInstance, d: RouteDeps): Promise
           ...(lines.line ? { line: lines.line } : {}),
           ...(lines.endLine ? { endLine: lines.endLine } : {}),
           ...(heading ? { heading } : {}),
+          ...(edit ? { edit: true as const } : {}),
         };
         log(abs, text !== undefined && r.truncated ? "truncated" : "ok", r.via);
         return view;
@@ -367,4 +371,5 @@ export async function registerFiles(app: FastifyInstance, d: RouteDeps): Promise
     access: (k) => keptAccess(scopeDeps, k),
   });
   await registerExplorer(app, d, { scope: scopeDeps, access: (place, device) => access(place, device) });
+  await registerEdit(app, d, { access: (place, device) => access(place, device) });
 }

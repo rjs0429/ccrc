@@ -28,6 +28,7 @@ export type AuditEvent =
   | "upload"
   | "reattach"
   | "file_read"
+  | "file_save"
   | "agent_transcript"
   | "call"
   | "archive"
