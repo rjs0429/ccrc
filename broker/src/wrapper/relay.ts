@@ -90,7 +90,7 @@ const CAUSES_MAX = 50;
 const SETTLED_KEEP = 500;
 const WAITING_KEEP = 100;
 const ASKED_KEEP = 100;
-const LINK_BUFFER_MAX = 16 * 1024 * 1024;
+const LINK_BUFFER_MAX = 64 * 1024 * 1024;
 const RELEASE_WAIT_MS = 9000;
 // VS Code ends Claude Code by closing its input and then by SIGTERM. In the middle of a turn the input stays open this
 // long for the SIGTERM: closed input fails the permission requests waiting, which a continued turn takes as their answer.

@@ -8,6 +8,12 @@ your version and the new one, and the lines under "Breaking" separately.
 
 ## [Unreleased]
 
+### Fixed
+
+- A phone message near the size limit, sent to a session open in VS Code, could make the wrapper drop its link to the
+  broker where the system's socket buffers have the default size, and the phone missed the message and the start of
+  the answer.
+
 ## [0.11.0] - 2026-12-10
 
 ### Added
