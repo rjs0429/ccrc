@@ -717,8 +717,11 @@ elsewhere: it says so and leaves it.
   files, `.ssh`, `.gnupg`, cloud and package-manager credentials, Claude Code's settings and credentials, ccrc's own
   folders, `/proc`) are blocked for every session, also for files Claude sends to the phone, for `@` suggestions, for
   the lines of the changes sheet's git view and for the Git tab's commits; both also show the lines of files inside
-  the session's folders only. The Git tab reads the repository the session's folder belongs to, never one the request
-  names, with no write command.
+  the session's folders only. Where a secret of the home folder leads when it is a link (into a dotfiles folder, say)
+  is secret too, for a link right in the home folder, in a folder that holds the secrets above (`~/.config/gh`,
+  Claude Code's folder, say) or right in a secret folder (`~/.ssh`), within a second of a change; where a link deeper
+  down or elsewhere (a project's `.env`, say) leads is not. The Git tab reads the repository the session's folder
+  belongs to, never one the request names, with no write command.
 - **Editing files.** The phone writes a file only where the file rule above opens it (the whole home folder under the
   same conditions, a recent passkey included), and only a regular file of 1,000,000 bytes at most, UTF-8 text, that
   you may write in a folder you may write. A link writes the file it leads to when that file may be written too, and

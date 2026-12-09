@@ -58,6 +58,9 @@ your version and the new one, and the lines under "Breaking" separately.
   through the promisor remote the repository's own config names, running the command such a remote names (an `ext::`
   URL) where that config allows it. git now reaches no remote by any transport and fetches nothing a partial clone
   lacks.
+- A secret of the home folder kept elsewhere through a link (`~/.ssh` or `~/.netrc` linked into a dotfiles folder,
+  say) could be read, listed, found and edited by its real path, and the full-screen viewer's folder list showed the
+  names of links to secrets. Where such a link leads is now secret too (README, "Files").
 
 ## [0.10.0] - 2026-12-09
 

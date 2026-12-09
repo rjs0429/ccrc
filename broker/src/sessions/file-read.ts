@@ -196,8 +196,8 @@ export const lexicallyWithin = (p: string, roots: string[], files: string[] = []
 // A folder whose every file would be secret is itself refused.
 export const isSecretFolder = (p: string): boolean => isSecretPath(p) || isSecretPath(path.join(p, "_"));
 
-// The entries of a folder inside the roots, folders first and then by name, without hidden or secret ones; the first
-// FOLDER_MAX of those found among the first `scan` names.
+// The entries of a folder inside the roots, folders first and then by name, without hidden or secret ones or links to
+// secrets; the first FOLDER_MAX of those found among the first `scan` names.
 export async function listFolder(abs: string, roots: string[], scan = FOLDER_SCAN): Promise<{ entries: FolderEntry[]; more: boolean }> {
   if (isSecretFolder(abs)) throw new ReadError("denied", `read denied: ${abs}`);
   const real = await scopedPath(abs, roots, [], true);
@@ -209,11 +209,13 @@ export async function listFolder(abs: string, roots: string[], scan = FOLDER_SCA
   let more = false;
   for await (const e of dir) {
     if (e.name.startsWith(".") || isSecretPath(path.join(real, e.name))) continue;
+    const target = e.isSymbolicLink() ? await fs.promises.realpath(path.join(real, e.name)).catch(() => undefined) : undefined;
+    if (target && isSecretFolder(target)) continue;
     if (found.length >= scan) {
       more = true;
       break;
     }
-    const dirLink = e.isSymbolicLink() && (await fs.promises.stat(path.join(real, e.name)).then((s) => s.isDirectory(), () => false));
+    const dirLink = target !== undefined && (await fs.promises.stat(target).then((s) => s.isDirectory(), () => false));
     found.push({ name: e.name, dir: e.isDirectory() || dirLink });
   }
   found.sort((a, b) => Number(b.dir) - Number(a.dir) || NAME_ORDER.compare(a.name, b.name));

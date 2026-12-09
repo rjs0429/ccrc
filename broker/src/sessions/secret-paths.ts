@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import path from "node:path";
 import { paths } from "../paths.ts";
 
@@ -44,8 +45,79 @@ const SECRET_SUBPATHS = [
   "/.local/share/keyrings/",
 ];
 
-// Files that hold keys or tokens, and ccrc's own state, are never shown, wherever they lie.
+// Files that hold keys or tokens, and ccrc's own state, are never shown, wherever they lie; nor is a secret of the
+// home folder kept elsewhere, where it lies (linkedSecrets).
 export function isSecretPath(p: string): boolean {
+  if (named(p)) return true;
+  const to = linkedSecrets();
+  if (!to.length) return false;
+  const f = keyOf(p);
+  return to.some((t) => f === t || f.startsWith(`${t}/`));
+}
+
+// Folders of the home folder that hold secrets by name, whose entries are looked at besides the home folder's own.
+const HOLDERS = [".config", ".config/gh", ".config/rclone", ".cargo", ".local/share", ".claude"];
+const LINKED_MS = 1000;
+let linked: { at: number; to: string[] } | undefined;
+
+const keyOf = (p: string) => path.resolve(p).normalize("NFC").toLowerCase();
+
+// Where the home folder's secrets kept elsewhere lie: the real path of each secret by name or place in the home folder,
+// in HOLDERS and right in a secret folder of those, when it differs from the path the secret is named by (a link, or a
+// linked folder on the way). One that is the home folder or holds it is left out. Read again once a second at most.
+function linkedSecrets(): string[] {
+  const now = Date.now();
+  if (linked && now - linked.at < LINKED_MS) return linked.to;
+  const homes = [paths.home, realIfThere(paths.home) ?? paths.home].map(keyOf);
+  const to = new Set<string>();
+  const seen = new Set<string>();
+  const look = (dir: string, deeper: boolean): void => {
+    if (seen.has(dir)) return;
+    seen.add(dir);
+    let real: string;
+    let entries: fs.Dirent[];
+    try {
+      real = fs.realpathSync(dir);
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    const moved = keyOf(real) !== keyOf(dir);
+    for (const e of entries) {
+      const link = e.isSymbolicLink();
+      if (!link && !moved && !(deeper && e.isDirectory())) continue;
+      const p = path.join(dir, e.name);
+      const whole = named(path.join(p, "_"));
+      if (!whole && !named(p)) continue;
+      const at = link ? realIfThere(p) : path.join(real, e.name);
+      if (at === undefined) continue;
+      const k = keyOf(at);
+      if (homes.some((h) => k === h || inside(h, k))) continue;
+      if (k !== keyOf(p)) to.add(k);
+      if (whole && deeper) look(p, false);
+    }
+  };
+  look(paths.home, true);
+  for (const d of [...HOLDERS.map((h) => path.join(paths.home, h)), paths.claudeConfigDir, path.dirname(paths.configDir), path.dirname(paths.stateDir)]) look(d, true);
+  linked = { at: now, to: [...to] };
+  return linked.to;
+}
+
+// The home folder's secret places are read again at the next check.
+export function forgetLinkedSecrets(): void {
+  linked = undefined;
+}
+
+function realIfThere(p: string): string | undefined {
+  try {
+    return fs.realpathSync(p);
+  } catch {
+    return undefined;
+  }
+}
+
+// A secret by its name and place.
+function named(p: string): boolean {
   const lower = path.resolve(p).toLowerCase();
   const segs = lower.split(path.sep).filter(Boolean);
   const name = segs[segs.length - 1] ?? "";
