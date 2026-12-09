@@ -186,6 +186,7 @@ export default function EditPage({ api, place, sessionId, cwd, path, name, onBac
       return setChange(undefined);
     }
     const base = b.noBase ? "" : b.baseText;
+    (document.activeElement as HTMLElement | null)?.blur();
     setMerging({ base, mine: b.text, disk, ...merge3(base, b.text, disk.text) });
   };
 
@@ -229,6 +230,10 @@ export default function EditPage({ api, place, sessionId, cwd, path, name, onBac
     try {
       const r = await put(b.base.sha256, before);
       if (!r) return setLine({ state: "done", what: t("저장함"), undo: () => void undoSave(before, saved) });
+      if (pull()?.text !== saved) {
+        setLine(undefined);
+        return startMerge({ text: before, base: r.base });
+      }
       take(before, r.base);
       setLine({ state: "done", what: t("되돌림") });
     } catch (e) {
@@ -249,16 +254,19 @@ export default function EditPage({ api, place, sessionId, cwd, path, name, onBac
   };
   const reload = () =>
     fresh((f) => {
+      if (dirty(pull())) return startMerge({ text: f.text, base: f.base });
       take(f.text, f.base);
       setLine(undefined);
     });
   const mergeNow = () => fresh((f) => startMerge({ text: f.text, base: f.base }));
 
+  // A merge holds for the text it was made from; text the editor took since then is merged again.
   const merged = (text: string) => {
     const m = merging;
-    const b = bufferOf(key);
+    const b = pull();
     setMerging(undefined);
     if (!m || !b) return;
+    if (b.text !== m.mine) return startMerge(m.disk);
     keepBuffer(key, { ...b, text, baseText: m.disk.text, base: m.disk.base, noBase: undefined });
     editor.current?.reset(text);
     setSha(m.disk.base.sha256);
@@ -414,11 +422,13 @@ export default function EditPage({ api, place, sessionId, cwd, path, name, onBac
         </div>
       ) : (
         <ToolScroll className="pb-safe">
-          <div className="flex min-h-full flex-col">{simple ? <PlainEditor key="plain" {...props} /> : <CodeEditor key="code" {...props} />}</div>
+          <div className="flex min-h-full flex-col" inert={Boolean(merging)}>
+            {simple ? <PlainEditor key="plain" {...props} /> : <CodeEditor key="code" {...props} />}
+          </div>
         </ToolScroll>
       )}
       {ready && (
-        <div className="hidden shrink-0 pointer-coarse:keyboard:block">
+        <div className="hidden shrink-0 pointer-coarse:keyboard:block" inert={Boolean(merging)}>
           <KeyStrip name="edit" keys={keys} />
         </div>
       )}
