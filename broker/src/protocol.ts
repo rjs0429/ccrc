@@ -898,11 +898,10 @@ export interface FileSave {
   text: string;
 }
 
-// disk: what the file holds now, when it is still text the editor takes; gone: it is no longer there.
+// disk: what the file holds now, when it is still text the editor takes. A file no longer there answers 404 instead.
 export interface FileChangedReply {
   error: "changed";
   disk?: { text: string; base: FileBase };
-  gone?: true;
 }
 
 // What a file being edited is watched for (watch_files) and what is told of it (file_changed). sessionId: the place is
