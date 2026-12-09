@@ -251,8 +251,9 @@ function readSize(src: Blob | string): Promise<Size | null> {
   });
 }
 
-// A decoded image drawn at a size as JPEG, on white like other formats Claude does not read.
-async function jpeg(img: HTMLImageElement, size: Size, quality: number): Promise<Blob | undefined> {
+// A decoded image drawn at a size: as JPEG on white like other formats Claude does not read, or as PNG with its
+// transparency.
+async function draw(img: HTMLImageElement, size: Size, quality: number, png = false): Promise<Blob | undefined> {
   const canvas = document.createElement("canvas");
   try {
     canvas.width = size.w;
@@ -260,25 +261,31 @@ async function jpeg(img: HTMLImageElement, size: Size, quality: number): Promise
     const ctx = canvas.getContext("2d");
     if (!ctx) return undefined;
     ctx.imageSmoothingQuality = "high";
-    ctx.fillStyle = "#fff";
-    ctx.fillRect(0, 0, size.w, size.h);
+    if (!png) {
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(0, 0, size.w, size.h);
+    }
     ctx.drawImage(img, 0, 0, size.w, size.h);
-    return (await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", quality))) ?? undefined;
+    return (await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, png ? "image/png" : "image/jpeg", quality))) ?? undefined;
+  } catch {
+    return undefined;
   } finally {
     canvas.width = canvas.height = 0;
   }
 }
 
-// The original decoded once: made at a size when one is given, and its small copy.
+// The original decoded once: made at a size when one is given, and its small copy, which keeps the transparency of an
+// original that goes as it is.
 async function render(file: File, size: Size | undefined, quality: number): Promise<{ blob?: Blob; thumb?: Blob }> {
   const url = URL.createObjectURL(file);
   const img = new Image();
   try {
     img.src = url;
     await img.decode();
-    const blob = size ? await jpeg(img, size, quality) : undefined;
+    const blob = size ? await draw(img, size, quality) : undefined;
     const k = Math.min(1, THUMB_SIDE / Math.min(img.naturalWidth, img.naturalHeight));
-    const thumb = await jpeg(img, { w: Math.max(1, Math.round(img.naturalWidth * k)), h: Math.max(1, Math.round(img.naturalHeight * k)) }, 0.8);
+    const small = { w: Math.max(1, Math.round(img.naturalWidth * k)), h: Math.max(1, Math.round(img.naturalHeight * k)) };
+    const thumb = await draw(img, small, 0.8, !size && file.type !== "image/jpeg");
     return { blob, thumb };
   } catch {
     return {};
