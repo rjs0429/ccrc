@@ -5,8 +5,8 @@ const MB = 1024 * 1024;
 export const MAX_MESSAGE_BYTES = 10 * MB;
 // A safety cap on the files of one message; the API counts the images of the whole conversation.
 export const MAX_ATTACHMENTS = 50;
-// Claude Code scales an image longer than MAX_SIDE on a side down before it sends it on, and Claude models from 4.7 on
-// read one whole up to MAX_TILES 28px tiles, so anything larger only costs bytes.
+// Claude Code scales an image longer than MAX_SIDE on a side down before it sends it on, and Claude reads an image whole
+// up to MAX_TILES tiles, so anything larger only costs bytes.
 export const MAX_SIDE = 2000;
 export const MAX_TILES = 4784;
 const TILE = 28;
