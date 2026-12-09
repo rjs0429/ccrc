@@ -5,7 +5,7 @@ import { request } from "../../api.ts";
 import { CHIPS, chipName } from "../../temp.ts";
 import { Skeleton, SkeletonBlock, SkeletonRows, Spinner } from "../../components/ui.tsx";
 import { k, kc, t, tc, type Placed } from "../../i18n/index.ts";
-import { EFFORT_LABEL, MODE_LABEL, baseName, shortPath } from "../../labels.ts";
+import { EFFORT_LABEL, MODE_LABEL, baseName, shortPath, sizeText } from "../../labels.ts";
 import { placeLabel } from "../../worktree.ts";
 import { SectionTitle, dateTime, showError } from "./common.tsx";
 
@@ -38,6 +38,7 @@ const EVENT_LABEL: Record<string, string | Placed> = {
   upload: kc("audit", "파일 첨부"),
   reattach: k("첨부 다시 붙임"),
   file_read: k("파일 열람"),
+  file_save: k("파일 저장"),
   agent_transcript: k("에이전트 기록 열람"),
   call: k("세션 작업"),
   folder_index: k("폴더 파일 목록 만듦"),
@@ -123,6 +124,17 @@ const CALL_LABEL: Record<string, string | Placed> = {
   temp_end: k("임시 세션 끝냄"),
   temp_copy: k("임시 세션 파일 꺼냄"),
   temp_apply: k("임시 세션 변경 적용"),
+};
+
+const SAVE_OUTCOME: Record<string, string> = {
+  ok: "",
+  changed: k("그사이 바뀌어 저장 안 함"),
+  read_only: k("고칠 수 없는 파일"),
+  denied: k("거부됨"),
+  too_large: k("너무 큼"),
+  not_text: k("글이 아님"),
+  invalid: k("잘못된 요청"),
+  failed: k("실패"),
 };
 
 const READ_OUTCOME: Record<string, string> = {
@@ -225,6 +237,14 @@ function detail(e: AuditEntry): string {
       return [typeof e.messages === "number" ? t("메시지 {n}개", { n: e.messages }) : "", e.ticket ? t("내려받기") : "", e.outcome === "failed" ? t("실패") : ""].filter(Boolean).join(" · ");
     case "file_read":
       return [typeof e.path === "string" ? baseName(e.path) : "", e.ticket && e.outcome === "ok" ? t("임시 링크") : "", e.outcome === "not_found" ? tc("file read", "없음") : named(e.outcome, READ_OUTCOME)].filter(Boolean).join(" · ");
+    case "file_save":
+      return [
+        typeof e.path === "string" ? baseName(e.path) : "",
+        e.outcome === "ok" && typeof e.size === "number" ? sizeText(e.size) : "",
+        e.outcome === "not_found" ? tc("file read", "없음") : named(e.outcome, SAVE_OUTCOME),
+      ]
+        .filter(Boolean)
+        .join(" · ");
     case "new_session":
       return [
         typeof e.cwd === "string" ? placeLabel(e.cwd) : "",

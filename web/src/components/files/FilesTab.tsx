@@ -1,10 +1,11 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { t } from "../../i18n/index.ts";
 import { dismissTop, useLayer } from "../../nav.ts";
 import { copyText } from "../clipboard.ts";
+import { useUnsaved } from "../editor/store.ts";
 import { ToolBar } from "../frame/ToolFrame.tsx";
 import { openTool, type ToolBodyProps } from "../frame/toolTabs.ts";
-import { Icon } from "../ui.tsx";
+import { Icon, Spinner } from "../ui.tsx";
 import { Folder, Places } from "./Explorer.tsx";
 import { FileView, dirName, pathHref, type FileTarget } from "./FileView.tsx";
 import { Search } from "./Search.tsx";
@@ -32,7 +33,12 @@ function PageLayer({ onClose }: { onClose: () => void }) {
   return null;
 }
 
+// The editor's code comes with the first file edited.
+const EditPage = lazy(() => import("../editor/EditPage.tsx"));
+
 const fileOf = (path: string, line?: number): Page => ({ kind: "file", target: { href: pathHref(path) + (line ? `#L${line}` : "") } });
+const isFilePage = (p: Page): boolean => p.kind === "file" || p.kind === "edit";
+const pathOf = (e: Entry): string | undefined => (e.page.kind === "edit" ? e.page.path : e.path);
 
 // The files tab: where to start, folders, a search and files, one page on show at a time. On a phone each page over the
 // first is a step of the history; a wide window's panel steps back in the page instead, and has a tab for each file
@@ -43,6 +49,7 @@ export default function FilesTab({ place, shown, beside }: ToolBodyProps) {
   const cwd = place.kind === "chat" ? place.cwd : "";
   const sessionId = place.kind === "chat" ? place.sessionId : undefined;
   const st = useFiles(key);
+  const unsaved = useUnsaved(key);
   const closing = useRef(false);
   const [begun, setBegun] = useState(false);
 
@@ -75,7 +82,7 @@ export default function FilesTab({ place, shown, beside }: ToolBodyProps) {
     if (e.from) openTool(e.from);
   };
   // The page under the files on top: the explorer they were opened from.
-  const underFiles = (): Entry | undefined => pages.findLast((e) => e.page.kind !== "file");
+  const underFiles = (): Entry | undefined => pages.findLast((e) => !isFilePage(e.page));
   const closeFile = () => {
     if (!beside && top.from) return dismissTop();
     const under = underFiles();
@@ -87,10 +94,12 @@ export default function FilesTab({ place, shown, beside }: ToolBodyProps) {
   };
   const openFolder = (path: string) => push(key, { kind: "folder", path });
   const openFile = (path: string, line?: number) => push(key, fileOf(path, line));
-  const showOpen = (f: OpenFile) => (top.page.kind === "file" ? replaceTop(key, fileOf(f.path)) : push(key, fileOf(f.path)));
+  // An open file with edits not saved opens in the editor.
+  const pageOf = (f: OpenFile): Page => (unsaved.has(f.path) ? { kind: "edit", path: f.path, name: f.name } : fileOf(f.path));
+  const showOpen = (f: OpenFile) => (isFilePage(top.page) ? replaceTop(key, pageOf(f)) : push(key, pageOf(f)));
   const closeTab = (f: OpenFile) => {
     closeOpen(key, f.path);
-    if (top.page.kind === "file" && top.path === f.path) closeFile();
+    if (isFilePage(top.page) && pathOf(top) === f.path) closeFile();
   };
   const showExplorer = () => {
     const under = underFiles();
@@ -109,19 +118,20 @@ export default function FilesTab({ place, shown, beside }: ToolBodyProps) {
             <button
               type="button"
               role="tab"
-              aria-selected={p.kind !== "file"}
+              aria-selected={!isFilePage(p)}
               onClick={showExplorer}
-              className={`shrink-0 rounded-lg px-3 py-1.5 text-sm ${p.kind !== "file" ? "bg-surface-2 font-semibold" : "text-muted"}`}
+              className={`shrink-0 rounded-lg px-3 py-1.5 text-sm ${!isFilePage(p) ? "bg-surface-2 font-semibold" : "text-muted"}`}
               data-files-tab="explorer"
             >
               {t("탐색기")}
             </button>
             {st.open.map((f) => {
-              const on = p.kind === "file" && top.path === f.path;
+              const on = isFilePage(p) && pathOf(top) === f.path;
               return (
                 <span key={f.path} className={`flex max-w-48 shrink-0 items-center rounded-lg text-sm ${on ? "bg-surface-2 font-semibold" : "text-muted"}`} data-files-tab={f.path}>
-                  <button type="button" role="tab" aria-selected={on} onClick={() => showOpen(f)} title={f.path} className="min-w-0 truncate py-1.5 pl-3">
-                    {f.name}
+                  <button type="button" role="tab" aria-selected={on} onClick={() => showOpen(f)} title={f.path} className="flex min-w-0 items-center gap-1.5 py-1.5 pl-3">
+                    {unsaved.has(f.path) && <span className="size-1.5 shrink-0 rounded-full bg-accent" aria-label={t("저장 안 함")} data-unsaved />}
+                    <span className="truncate">{f.name}</span>
                   </button>
                   <button type="button" onClick={() => closeTab(f)} aria-label={t("{name} 닫기", { name: f.name })} className="shrink-0 rounded-lg p-1.5">
                     <Icon.x className="size-3.5" />
@@ -139,12 +149,16 @@ export default function FilesTab({ place, shown, beside }: ToolBodyProps) {
           api={api}
           entry={top}
           open={st.open}
+          unsaved={unsaved}
           cwd={cwd}
           home={place.kind === "home"}
           showOpen={!beside}
           back={pageBack}
           onFolder={openFolder}
-          onFile={(path) => openFile(path)}
+          onFile={(path) => {
+            const f = st.open.find((o) => o.path === path);
+            push(key, f ? pageOf(f) : fileOf(path));
+          }}
           onCloseOpen={(path) => closeOpen(key, path)}
         />
       )}
@@ -189,11 +203,24 @@ export default function FilesTab({ place, shown, beside }: ToolBodyProps) {
           onLink={(target: FileTarget) => push(key, { kind: "file", target })}
           onFolder={(path) => updatePage(key, top.id, { kind: "folder", path })}
           onShown={(path, name) => shownFile(key, top.id, path, name)}
+          onEdit={(view) => push(key, { kind: "edit", path: view.path, name: view.name })}
+          unsaved={top.path !== undefined && unsaved.has(top.path)}
           menu={(view) => [
             { label: t("경로 복사"), run: () => copyText(view.path, t("경로를 복사했습니다")) },
             { label: t("탐색기에서 보기"), run: () => push(key, { kind: "folder", path: dirName(view.path) }) },
           ]}
         />
+      )}
+      {p.kind === "edit" && (
+        <Suspense
+          fallback={
+            <div className="flex flex-1 items-center justify-center text-muted" data-edit-loading>
+              <Spinner className="size-6" />
+            </div>
+          }
+        >
+          <EditPage key={top.id} api={api} place={key} sessionId={sessionId} cwd={cwd} path={p.path} name={p.name} onBack={back} />
+        </Suspense>
       )}
     </>
   );

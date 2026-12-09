@@ -153,6 +153,8 @@ export function Places(props: {
   api: string;
   entry: Entry;
   open: OpenFile[];
+  // The open files with edits not saved.
+  unsaved: Set<string>;
   cwd: string;
   home: boolean;
   showOpen: boolean;
@@ -193,7 +195,10 @@ export function Places(props: {
                   <button type="button" onClick={() => props.onFile(f.path)} className="flex min-w-0 flex-1 items-center gap-3 self-stretch py-1.5 text-left">
                     <Icon.file className="size-5 shrink-0 text-muted" />
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[15px]">{f.name}</span>
+                      <span className="flex min-w-0 items-center gap-1.5">
+                        <span className="truncate text-[15px]">{f.name}</span>
+                        {props.unsaved.has(f.path) && <span className="size-2 shrink-0 rounded-full bg-accent" aria-label={t("저장 안 함")} data-unsaved />}
+                      </span>
                       <span className="block truncate text-xs text-muted">{shown(f.path, cwd)}</span>
                     </span>
                   </button>

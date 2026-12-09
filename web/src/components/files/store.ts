@@ -5,11 +5,12 @@ import type { FileTarget } from "./FileView.tsx";
 
 export type SearchMode = "name" | "text";
 
-// What the files tab shows: where it starts from, a folder, a file, or a search under a folder.
+// What the files tab shows: where it starts from, a folder, a file, a file edited, or a search under a folder.
 export type Page =
   | { kind: "places" }
   | { kind: "folder"; path: string }
   | { kind: "file"; target: FileTarget }
+  | { kind: "edit"; path: string; name: string }
   | { kind: "search"; folder: string; q: string; mode: SearchMode };
 
 export interface Entry {

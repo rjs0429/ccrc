@@ -468,13 +468,16 @@ export interface FileViewProps {
   onError?: (code: string) => void;
   // Choices of the header's ⋯ for the file shown; without it there is no ⋯.
   menu?: (view: Viewed) => MenuItem[];
+  // The header's [Edit] for a file the place edits, and the way back to edits of it not saved (unsaved).
+  onEdit?: (view: Viewed) => void;
+  unsaved?: boolean;
   // Over everything, as a dialog of its own, not inside the files tab.
   dialog?: boolean;
 }
 
 // A file, as a link names it: read with the place's rule, drawn by its kind, with a header that names it and what it can
 // do. Links inside a Markdown file or a page open through onLink.
-export function FileView({ api, sessionId, cwd, target, linked, onBack, onClose, onDrop, onLink: follow, onFolder, onShown, onError, menu, dialog }: FileViewProps) {
+export function FileView({ api, sessionId, cwd, target, linked, onBack, onClose, onDrop, onLink: follow, onFolder, onShown, onError, menu, onEdit, unsaved, dialog }: FileViewProps) {
   const [loaded, setLoaded] = useState<Loaded | undefined>();
   const [raw, setRaw] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -697,6 +700,11 @@ export function FileView({ api, sessionId, cwd, target, linked, onBack, onClose,
                 </Skeleton>
               ))}
           </div>
+          {view?.edit && onEdit && (
+            <button onClick={() => onEdit(view)} className="rounded-lg px-3 py-2 text-[15px] font-semibold text-accent" data-file-edit>
+              {t("편집")}
+            </button>
+          )}
           {items.length > 0 && (
             <button onClick={() => setMenuOpen(true)} aria-label={t("파일 메뉴")} className="rounded-lg p-2" data-file-menu>
               <Icon.dots />
@@ -747,6 +755,14 @@ export function FileView({ api, sessionId, cwd, target, linked, onBack, onClose,
         )}
         {view?.truncated && !framed && (
           <div className="border-t border-line bg-surface-2 px-safe-3 py-1.5 text-xs text-warn">{t("파일이 커서 앞 1MB만 보입니다. 전체는 내려받아 보세요.")}</div>
+        )}
+        {view && unsaved && onEdit && (
+          <div className="flex items-center gap-3 border-t border-line bg-surface-2 px-safe-3 py-1.5 text-xs" data-file-unsaved>
+            <span className="min-w-0 flex-1 text-warn">{t("저장하지 않은 편집이 있습니다. 아래는 노트북의 파일입니다.")}</span>
+            <button onClick={() => onEdit(view)} className="shrink-0 py-0.5 font-medium text-accent">
+              {t("이어서 편집")}
+            </button>
+          </div>
         )}
       </header>
       {fixed ? (

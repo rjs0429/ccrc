@@ -5,6 +5,7 @@ import {
   type CallMap,
   type CallOp,
   type ClientMsg,
+  type FileChange,
   type FolderOp,
   type DisplayItem,
   type HistoryPage,
@@ -769,6 +770,14 @@ export function onConnected(fn: () => void): () => void {
   return () => connectedHooks.delete(fn);
 }
 
+const fileHooks = new Set<(c: FileChange) => void>();
+
+// Called when a file this window edits changed on the laptop.
+export function onFileChanged(fn: (c: FileChange) => void): () => void {
+  fileHooks.add(fn);
+  return () => fileHooks.delete(fn);
+}
+
 function settleCalls(): void {
   for (const c of calls.values()) {
     clearTimeout(c.timer);
@@ -1176,6 +1185,11 @@ function onServer(msg: ServerMsg): void {
     case "terminals_changed": {
       const { t: _t, ...terminals } = msg;
       setState({ terminals });
+      return;
+    }
+    case "file_changed": {
+      const { t: _t, ...change } = msg;
+      for (const fn of fileHooks) fn(change);
       return;
     }
     case "pong":
