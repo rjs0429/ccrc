@@ -14,7 +14,7 @@ const LIMITS: Record<Kind, number> = { image: 5 * MB, pdf: 10 * MB, text: 200 * 
 // The largest body the upload route reads.
 export const MAX_UPLOAD_BYTES = 10 * MB;
 // All attachments of a message reach Claude Code base64-encoded in one line, which has to pass the wrapper link.
-const MAX_MESSAGE_BYTES = 10 * MB;
+export const MAX_MESSAGE_BYTES = 10 * MB;
 const KEEP_MS = 24 * 3600_000;
 const SWEEP_MS = 3600_000;
 const ID = /^[0-9a-f]{32}$/;

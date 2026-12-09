@@ -39,7 +39,8 @@ const MAX_TEXT = 100_000;
 const PING_MS = 30_000;
 const CHANGED_DEBOUNCE_MS = 300;
 const EFFORTS: EffortName[] = ["low", "medium", "high", "xhigh", "max"];
-const MAX_ATTACHMENTS = 10;
+// The files one message carries, as the phone caps them; all of them together are held to the uploads' bytes per message.
+export const MAX_ATTACHMENTS = 50;
 const ELICIT_ACTIONS = new Set<unknown>(["accept", "decline", "cancel"]);
 const DIALOG_CHOICE = /^[a-z_]{1,32}$/;
 // Calls that change something are recorded in the audit log.
