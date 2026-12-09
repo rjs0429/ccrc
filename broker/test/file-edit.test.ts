@@ -294,6 +294,9 @@ test("what never edits: too large, not UTF-8, secret, git's, ccrc's, Claude Code
     assert.ok([403, 409].includes(r.statusCode), p);
     assert.notEqual(fs.readFileSync(path.join(start, p), "utf8"), "changed\n");
   }
+  const latin1 = fs.readFileSync(path.join(start, "latin1.txt"));
+  assert.equal((await s.save(path.join(start, "latin1.txt"), sha(latin1), "changed\n")).statusCode, 415, "what is no text stays, whatever base a save names");
+  assert.deepEqual(fs.readFileSync(path.join(start, "latin1.txt")), latin1);
 
   const viewEdit = async (p: string) => ((await s.view(p)).json() as FileView).edit === true;
   assert.equal(await viewEdit(path.join(start, "ok.ts")), true);
@@ -368,6 +371,49 @@ test("a file that a refused place, a project's settings or its .git link to is r
     }
   } finally {
     for (const l of links) fs.unlinkSync(l);
+  }
+});
+
+test("a save stays in the folder it checked, whatever its path leads to later", async () => {
+  const start = tree({ "sub/f.txt": "before\n" });
+  const elsewhere = tree({ "f.txt": "before\n" });
+  const s = await server({ start, fileRoots: [elsewhere] });
+  const sub = path.join(start, "sub");
+  const moved = path.join(start, "moved");
+  const swap = () => {
+    fs.renameSync(sub, moved);
+    fs.symlinkSync(elsewhere, sub);
+  };
+  const undo = () => {
+    fs.unlinkSync(sub);
+    fs.renameSync(moved, sub);
+  };
+  const write = saveIo.write;
+  const rename = saveIo.rename;
+  try {
+    saveIo.write = async (fh, data) => {
+      swap();
+      await fh.writeFile(data);
+    };
+    const r1 = await s.save(path.join(sub, "f.txt"), sha("before\n"), "after\n");
+    assert.equal(r1.statusCode, 403, "a folder that became a link before the last check refuses the save");
+    assert.deepEqual(fs.readdirSync(moved), ["f.txt"]);
+    assert.equal(fs.readFileSync(path.join(moved, "f.txt"), "utf8"), "before\n");
+    undo();
+    saveIo.write = write;
+    saveIo.rename = async (from, to) => {
+      swap();
+      await rename(from, to);
+    };
+    const r2 = await s.save(path.join(sub, "f.txt"), sha("before\n"), "after\n");
+    assert.equal(r2.statusCode, 200);
+    assert.deepEqual(fs.readdirSync(moved), ["f.txt"]);
+    assert.equal(fs.readFileSync(path.join(moved, "f.txt"), "utf8"), "after\n", "the file saved is the one checked");
+    assert.deepEqual(fs.readdirSync(elsewhere), ["f.txt"]);
+    assert.equal(fs.readFileSync(path.join(elsewhere, "f.txt"), "utf8"), "before\n");
+  } finally {
+    saveIo.write = write;
+    saveIo.rename = rename;
   }
 });
 

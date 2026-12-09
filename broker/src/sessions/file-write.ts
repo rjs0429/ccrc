@@ -246,40 +246,50 @@ export const saveIo = {
   rename: (from: string, to: string) => fs.promises.rename(from, to),
 };
 
-const denial = (code: string | undefined) => code === "EACCES" || code === "EPERM" || code === "EROFS";
+function failure(e: unknown): Error {
+  if (e instanceof EditError || e instanceof ChangedOnDisk) return e;
+  const code = (e as NodeJS.ErrnoException).code;
+  if (code === "ENOENT") return new EditError("not_found");
+  if (code === "ELOOP" || code === "ENOTDIR") return new EditError("denied");
+  if (code === "EACCES" || code === "EPERM" || code === "EROFS") return new EditError("read_only", "permission");
+  return new EditError("failed");
+}
 
 // Saves `text` over the file when it still holds the bytes `base` names: a temporary file beside it takes the text in
 // the file's line ends, byte order mark and permissions, reaches the disk, then takes the file's place in one rename.
-// A link stays a link to the file it led to. Whatever fails leaves the file as it was and no temporary file.
+// A link stays a link to the file it led to. The folder is held open from the check of its path on, and every step
+// after names files through it. Whatever fails leaves the file as it was and no temporary file.
 export async function saveText(a: Access, abs: string, base: string, text: string): Promise<{ real: string; base: FileBase }> {
   const { real, st } = await writable(a, abs);
   const now = await onDisk(a, real);
   if (sha256(now.data) !== base) throw new ChangedOnDisk(now.disk);
-  const data = encode(text, decode(now.data) ?? { crlf: false, bom: false });
+  const how = decode(now.data);
+  if (!how) throw new EditError("not_text");
+  const data = encode(text, how);
   if (data.length > MAX_EDIT_BYTES) throw new EditError("too_large");
   const dir = path.dirname(real);
-  const tmp = path.join(dir, `.ccrc-save-${randomBytes(6).toString("hex")}.tmp`);
+  const folder = await fs.promises.open(dir, fs.constants.O_RDONLY | fs.constants.O_DIRECTORY | fs.constants.O_NOFOLLOW).catch((e: unknown) => {
+    throw failure(e);
+  });
+  const at = (name: string) => `/proc/self/fd/${folder.fd}/${name}`;
+  const tmp = at(`.ccrc-save-${randomBytes(6).toString("hex")}.tmp`);
   let fh: fs.promises.FileHandle | undefined;
   try {
+    if ((await fs.promises.readlink(`/proc/self/fd/${folder.fd}`)) !== dir) throw new EditError("denied");
     fh = await fs.promises.open(tmp, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_NOFOLLOW, 0o600);
     await fh.chmod(st.mode & 0o777);
     await saveIo.write(fh, data);
     await fh.sync();
-    await fh.close();
-    fh = undefined;
-    if ((await fs.promises.realpath(dir)) !== dir) throw new EditError("denied");
     const latest = await onDisk(a, real);
     if (!latest.data.equals(now.data)) throw new ChangedOnDisk(latest.disk);
-    await saveIo.rename(tmp, real);
+    await saveIo.rename(tmp, at(path.basename(real)));
+    await folder.sync().catch(() => {});
+    return { real, base: baseOf(data, await fh.stat()) };
   } catch (e) {
+    if (fh) await fs.promises.unlink(tmp).catch(() => {});
+    throw failure(e);
+  } finally {
     await fh?.close().catch(() => {});
-    await fs.promises.unlink(tmp).catch(() => {});
-    if (e instanceof EditError || e instanceof ChangedOnDisk) throw e;
-    const code = (e as NodeJS.ErrnoException).code;
-    throw denial(code) ? new EditError("read_only", "permission") : new EditError("failed");
+    await folder.close().catch(() => {});
   }
-  const folder = await fs.promises.open(dir, fs.constants.O_RDONLY | fs.constants.O_DIRECTORY).catch(() => undefined);
-  await folder?.sync().catch(() => {});
-  await folder?.close().catch(() => {});
-  return { real, base: baseOf(data, await fs.promises.stat(real)) };
 }
