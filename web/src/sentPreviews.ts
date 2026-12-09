@@ -1,7 +1,8 @@
 import type { DisplayItem, QueuedMessage } from "../../broker/src/protocol.ts";
 
-// An image as it was sent, with its object URL and name, and the picked original it was made from.
-export type SentImage = { url: string; blob: Blob; name: string; file?: File } | undefined;
+// An image as it was sent, with its object URL and name, the object URL of its small copy for a thumbnail, and the
+// picked original it was made from.
+export type SentImage = { url: string; thumb?: string; blob: Blob; name: string; file?: File } | undefined;
 
 // The images of a message sent from here, with their object URLs in attachment order (none for a document),
 // shown on its item until the broker's copy takes over.
@@ -17,7 +18,12 @@ const KEEP_URLS = 20;
 const waiting: Waiting[] = [];
 const bound = new Map<string, SentImage[]>();
 
-const revoke = (urls: SentImage[]) => urls.forEach((u) => u && URL.revokeObjectURL(u.url));
+const revoke = (urls: SentImage[]) =>
+  urls.forEach((u) => {
+    if (!u) return;
+    URL.revokeObjectURL(u.url);
+    if (u.thumb) URL.revokeObjectURL(u.thumb);
+  });
 
 // The newest message keeps its images however many it has, so that it can be taken back whole.
 function prune(now: number): void {
@@ -47,7 +53,7 @@ export function bindSent(sessionId: string, item: DisplayItem | QueuedMessage): 
   prune(Date.now());
 }
 
-// Hands over the images of a message taken back; the caller revokes their URLs.
+// Hands over the images of a message taken back; the caller revokes their URLs and their small copies'.
 export function takeSent(itemId: string): SentImage[] {
   const urls = bound.get(itemId) ?? [];
   bound.delete(itemId);
@@ -56,4 +62,8 @@ export function takeSent(itemId: string): SentImage[] {
 
 export function sentPreview(itemId: string, index: number): string | undefined {
   return bound.get(itemId)?.[index]?.url;
+}
+
+export function sentThumb(itemId: string, index: number): string | undefined {
+  return bound.get(itemId)?.[index]?.thumb;
 }

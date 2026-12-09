@@ -4,7 +4,7 @@ import type { UserAttachment } from "../../../broker/src/protocol.ts";
 import { t } from "../i18n/index.ts";
 import { sizeText } from "../labels.ts";
 import { useLayer, useLayerState } from "../nav.ts";
-import { sentPreview } from "../sentPreviews.ts";
+import { sentPreview, sentThumb } from "../sentPreviews.ts";
 import { useApp } from "../state.ts";
 import { SERVED_IMAGES, messageImageUrl } from "./composer/attachments.ts";
 import { OfflineView } from "./offlineView.ts";
@@ -25,8 +25,10 @@ const opened = new Set<string>();
 export const openedLarge = (src: string): boolean => opened.has(src);
 
 // local: the preview of an image sent from here, which may have been let go; the broker's copy stands in then.
+// localThumb: the preview's small copy, which its thumbnail draws.
 export interface Shown {
   local?: string;
+  localThumb?: string;
   remote?: string;
   size: number;
 }
@@ -64,7 +66,7 @@ function Thumb({ shown, index, onOpen }: { shown: Shown; index: number; onOpen: 
   const [retry, setRetry] = useState(0);
   const [loaded, setLoaded] = useState(false);
   const [gone, setGone] = useState(false);
-  const local = !gone && shown.local;
+  const local = !gone && (shown.localThumb ?? shown.local);
   const src = local || shown.remote;
   const big = !local && shown.size > BIG_IMAGE_BYTES && !(src && opened.has(src));
 
@@ -255,7 +257,7 @@ export function UserAttachments({ messageId, list, waiting }: { messageId: strin
     .filter((e) => e.a.kind === "image")
     .map(({ a, i }) => {
       const remote = servable && SERVED_IMAGES.has(a.mediaType) ? messageImageUrl(sessionId!, messageId, i) : undefined;
-      return { local: sentPreview(messageId, i), remote, size: a.size };
+      return { local: sentPreview(messageId, i), localThumb: sentThumb(messageId, i), remote, size: a.size };
     });
   const docs = list.filter((a) => a.kind === "document");
   return (

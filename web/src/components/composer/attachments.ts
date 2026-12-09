@@ -14,7 +14,7 @@ export interface Attachment {
   key: number;
   name: string;
   kind: Kind;
-  // Object URL of the image as it is sent.
+  // What the chip shows: the object URL of a small copy of the image as it is sent, or the broker's copy.
   thumb?: string;
   image?: Blob;
   progress: number;
@@ -26,6 +26,9 @@ export interface Attachment {
 }
 
 const MB = 1024 * 1024;
+// The short side of the small copy that chips and sent messages' thumbnails draw: the larger of the two, a sent
+// message's, at three device pixels per CSS pixel. A phone keeps each image it draws decoded at full size.
+const THUMB_SIDE = 216;
 // The broker's limits per file.
 const LIMITS: Record<Kind, number> = { image: 5 * MB, pdf: 10 * MB, text: 200 * 1024 };
 const LIMIT_LABEL: Record<Kind, string> = { image: "5MB", pdf: "10MB", text: "200KB" };
@@ -191,10 +194,13 @@ export function moveAttachments(from: string, to: string): void {
   void pump(to);
 }
 
-// Empties the list of a message that went out; its images pass to the caller, one entry per attachment.
+// Empties the list of a message that went out; its images pass to the caller, one entry per attachment, with their
+// chips' small copies.
 export function takeAttachments(sessionId: string): SentImage[] {
   const list = lists.get(sessionId) ?? [];
-  const sent = list.map((a): SentImage => (a.thumb?.startsWith("blob:") && a.image ? { url: a.thumb, blob: a.image, name: a.name, file: sources.get(a.key)?.file } : undefined));
+  const sent = list.map((a): SentImage =>
+    a.image ? { url: URL.createObjectURL(a.image), thumb: a.thumb?.startsWith("blob:") ? a.thumb : undefined, blob: a.image, name: a.name, file: sources.get(a.key)?.file } : undefined,
+  );
   for (const a of list) {
     sources.delete(a.key);
     files.delete(a.key);
@@ -213,6 +219,7 @@ export function reattach(sessionId: string, attachments: UserAttachment[], image
     const image = images[i];
     if (!image) return;
     URL.revokeObjectURL(image.url);
+    if (image.thumb) URL.revokeObjectURL(image.thumb);
     picked.push(image.file ?? new File([image.blob], image.name, { type: image.blob.type || a.mediaType }));
   });
   addFiles(sessionId, picked);
@@ -234,6 +241,7 @@ function readSize(src: Blob | string): Promise<Size | null> {
     const img = new Image();
     const done = (size: Size | null) => {
       img.onload = img.onerror = null;
+      img.removeAttribute("src");
       if (typeof src !== "string") URL.revokeObjectURL(url);
       resolve(size);
     };
@@ -243,14 +251,10 @@ function readSize(src: Blob | string): Promise<Size | null> {
   });
 }
 
-// The original drawn at a size as JPEG, on white like other formats Claude does not read.
-async function scaled(file: File, size: Size, quality: number): Promise<Blob | undefined> {
-  const url = URL.createObjectURL(file);
+// A decoded image drawn at a size as JPEG, on white like other formats Claude does not read.
+async function jpeg(img: HTMLImageElement, size: Size, quality: number): Promise<Blob | undefined> {
   const canvas = document.createElement("canvas");
   try {
-    const img = new Image();
-    img.src = url;
-    await img.decode();
     canvas.width = size.w;
     canvas.height = size.h;
     const ctx = canvas.getContext("2d");
@@ -260,10 +264,26 @@ async function scaled(file: File, size: Size, quality: number): Promise<Blob | u
     ctx.fillRect(0, 0, size.w, size.h);
     ctx.drawImage(img, 0, 0, size.w, size.h);
     return (await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", quality))) ?? undefined;
-  } catch {
-    return undefined;
   } finally {
     canvas.width = canvas.height = 0;
+  }
+}
+
+// The original decoded once: made at a size when one is given, and its small copy.
+async function render(file: File, size: Size | undefined, quality: number): Promise<{ blob?: Blob; thumb?: Blob }> {
+  const url = URL.createObjectURL(file);
+  const img = new Image();
+  try {
+    img.src = url;
+    await img.decode();
+    const blob = size ? await jpeg(img, size, quality) : undefined;
+    const k = Math.min(1, THUMB_SIDE / Math.min(img.naturalWidth, img.naturalHeight));
+    const thumb = await jpeg(img, { w: Math.max(1, Math.round(img.naturalWidth * k)), h: Math.max(1, Math.round(img.naturalHeight * k)) }, 0.8);
+    return { blob, thumb };
+  } catch {
+    return {};
+  } finally {
+    img.removeAttribute("src");
     URL.revokeObjectURL(url);
   }
 }
@@ -362,19 +382,21 @@ function upload(scope: string, a: Attachment, blob: Blob): void {
   );
 }
 
-// Makes an image for a level from its original and shows it; its upload starts once the level holds.
+// Makes an image for a level from its original and shows its small copy; its upload starts once the level holds. One
+// the browser cannot read goes as it is and shows no picture.
 async function make(a: Attachment, level: number): Promise<void> {
   const s = sources.get(a.key)!;
   const shape = shapeOf(s, level);
   const size = s.dims && shape !== "asis" ? fitSize(s.dims, LEVELS[level].side) : undefined;
-  const blob = size ? await scaled(s.file, size, LEVELS[level].quality) : undefined;
+  const r = s.dims ? await render(s.file, size, LEVELS[level].quality) : {};
   if (sources.get(a.key) !== s) return;
-  const made = blob && size ? { shape, blob, px: size } : { shape, blob: s.file as Blob, px: s.dims ?? undefined };
+  const made = r.blob && size ? { shape, blob: r.blob, px: size } : { shape, blob: s.file as Blob, px: s.dims ?? undefined };
   s.made = made;
   s.sizes.set(shape, made.blob.size);
   for (const list of lists.values()) for (const x of list) if (x.key === a.key && x.thumb) URL.revokeObjectURL(x.thumb);
   const name = made.blob === s.file ? s.file.name : `${s.file.name.replace(/\.[^.]*$/, "") || "image"}.jpg`;
-  patch(a.key, { name, thumb: URL.createObjectURL(made.blob), image: made.blob, size: made.blob.size, px: made.px, uploaded: undefined, progress: 0 });
+  const shown = r.thumb ?? (s.dims ? made.blob : undefined);
+  patch(a.key, { name, thumb: shown && URL.createObjectURL(shown), image: made.blob, size: made.blob.size, px: made.px, uploaded: undefined, progress: 0 });
 }
 
 // One step of settling a message's files: read the new images' sizes, choose the level, leave out what does not fit even
