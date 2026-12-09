@@ -272,8 +272,8 @@ When the file changed meanwhile, changes that do not overlap are kept together a
 pick yours, the machine's or both, one place at a time. The line under the header then offers to undo the save.
 While the file is open, a band says when Claude or something else changed it, with Reload, or Merge when you have
 unsaved edits. Leaving the editor, switching tabs or reloading the page keeps unsaved edits (a dot marks the file)
-until you save or discard them; they live in the tab, so closing the app may lose them. On a computer Ctrl+S (⌘S)
-saves.
+until you save or discard them; they live in the tab, a reload keeps those of the last eight files, and closing the
+app may lose them. On a computer Ctrl+S (⌘S) saves.
 
 A conversation whose folder is in a git repository has a Git tab among its tools: that repository's commit graph,
 read only (changes are made in a terminal). It shows the local branches, every worktree's HEAD and each local
@@ -712,15 +712,20 @@ elsewhere: it says so and leaves it.
   (`CLAUDE_CONFIG_DIR` and `~/.claude`, `~/.claude.json` among the secret files), `.claude/settings.json` and
   `.claude/settings.local.json` in any folder, VS Code's user folder, `.vscode/settings.json` and `*.code-workspace`.
   These hold who may connect and what may run (allowed devices, passkeys, terminals, a default mode of
-  `bypassPermissions`), so only the machine changes them and the phone only shows them. A temporary session's files
-  only show too. A save names the SHA-256 of the bytes the editor opened, and the broker writes only while the file
-  still holds them: a temporary file in the same folder takes the text with the file's line ends (all CRLF when at
-  least half of them were), byte order mark and permission bits (not setuid, setgid or sticky), reaches the disk and
-  takes the file's place in one rename, after the file is checked once more. Otherwise the answer is HTTP 409 with
-  what the file holds now, which the phone merges and saves over. A change made between that last check and the
-  rename is lost. Replacing the file also breaks its hard links (their other names keep the old text), and the file
-  becomes yours with none of the old one's extended attributes or ACLs. The audit log records each save with its
-  path, size and outcome, never the text.
+  `bypassPermissions`), so only the machine changes them and the phone only shows them. Nor is a file they lead to
+  through a link written: one a link directly in those folders points to (a settings file kept elsewhere and linked
+  in), or one `.git`, `.claude/settings*.json` or `.vscode/settings.json` points to from a folder above the file or one
+  the file rule opens. Links deeper in those folders or in other folders, a `*.code-workspace` link and a `.git` file
+  naming a repository folder called otherwise are not followed back. A temporary session's files only show too. The
+  editor opens and writes files itself, so a session's Claude Code read rules, which the viewer follows in the
+  session's own folders, do not apply to it. A save names the SHA-256 of the bytes the editor opened, and the broker
+  writes only while the file still holds them: a temporary file in the same folder takes the text with the file's line
+  ends (all CRLF when at least half of them were), byte order mark and permission bits (not setuid, setgid or sticky),
+  reaches the disk and takes the file's place in one rename, after the file is checked once more. Otherwise the answer
+  is HTTP 409 with what the file holds now, which the phone merges and saves over. A change made between that last
+  check and the rename is lost. Replacing the file also breaks its hard links (their other names keep the old text),
+  and the file becomes yours with none of the old one's extended attributes or ACLs. The audit log records each save
+  with its path, size and outcome, never the text.
 - **File roots from the phone.** The phone adds a `fileRoots` folder only after a recent passkey (above) and only
   when, as written and as the folder it really is (links followed, `..` resolved), it is a folder that exists and is
   not `/`, the home folder or one holding it, Claude Code's folder or ccrc's config, state or data folder, in one or
