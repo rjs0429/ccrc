@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import xterm from "@xterm/headless";
 import type { TermClientMsg, TermOverview } from "../src/term/protocol.ts";
 import { inFolder, termCount } from "../../web/src/components/terminal/count.ts";
 import { color256, escapeHtml, historyHtml, rowsText, type CellLike, type LineLike } from "../../web/src/components/terminal/html.ts";
 import { fileHref, fileLinksIn, osc52Text } from "../../web/src/components/terminal/links.ts";
-import { Acks, afterKey, asksSecret, backoff, keyData, lineText, pasteData, splitInput, tapMod, TermLink, withMods, type LinkIO } from "../../web/src/components/terminal/model.ts";
+import { Acks, afterKey, asksSecret, backoff, keyData, lineText, onTermData, pasteData, splitInput, tapMod, TermLink, withMods, type LinkIO } from "../../web/src/components/terminal/model.ts";
 
 test("input goes in frames of at most 65,536 UTF-16 units, a surrogate pair never cut, in order", () => {
   const big = "a".repeat(65_535) + "😀" + "b".repeat(70_000);
@@ -56,6 +57,33 @@ test("the key bar's keys follow the cursor key mode and encode ctrl and alt as x
   assert.equal(keyData("pgup"), "\x1b[5~");
   assert.equal(keyData("pgdn", { ctrl: true }), "\x1b[6;5~");
   assert.deepEqual([keyData("esc"), keyData("esc", { alt: true }), keyData("tab"), keyData("tab", { alt: true })], ["\x1b", "\x1b\x1b", "\t", "\x1b\t"]);
+});
+
+test("xterm's replies to the program (focus reports, device attributes, the cursor's place) come apart from what was typed", async () => {
+  const t = new xterm.Terminal({ allowProposedApi: true });
+  const typed: string[] = [];
+  const answered: string[] = [];
+  onTermData(
+    t,
+    (d) => typed.push(d),
+    (d) => answered.push(d),
+  );
+  t.input("x");
+  t.input("\x1b[I", false);
+  await new Promise<void>((r) => t.write("\x1b[c\x1b[6n\x1b[>c", r));
+  t.input("y", true);
+  t.dispose();
+  assert.deepEqual(typed, ["x", "y"]);
+  assert.equal(answered[0], "\x1b[I");
+  assert.match(answered.slice(1).join(""), /^\x1b\[\?[\d;]+c\x1b\[1;1R\x1b\[>[\d;]+c$/);
+  const listeners: ((d: string) => void)[] = [];
+  onTermData(
+    { onData: (f: (d: string) => void) => listeners.push(f) },
+    (d) => typed.push(d),
+    (d) => answered.push(d),
+  );
+  listeners[0]("z");
+  assert.equal(typed.at(-1), "z", "without xterm's mark everything counts as typed");
 });
 
 test("a line asking for a password, passphrase or PIN hides the input line; other lines do not", () => {

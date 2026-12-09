@@ -12,7 +12,7 @@ import { isStepUp } from "../StepUp.tsx";
 import { ofSession } from "./count.ts";
 import { historyHtml, rowsText, type LineLike } from "./html.ts";
 import { fileHref, fileLinksIn, isWebUrl, osc52Text } from "./links.ts";
-import { afterKey, asksSecret, backoff, pasteData, TermLink, withMods, type Mod } from "./model.ts";
+import { afterKey, asksSecret, backoff, onTermData, pasteData, TermLink, withMods, type Mod } from "./model.ts";
 import { onPicked, takePicked } from "./pick.ts";
 import { palette, termTheme } from "./theme.ts";
 
@@ -180,9 +180,15 @@ function makeScreen(): Screen {
     if (text) set({ clip: text });
     return true;
   });
-  term.onData((d) => {
-    if (!replaying) type(d);
-  });
+  onTermData(
+    term,
+    (d) => {
+      if (!replaying) type(d);
+    },
+    (d) => {
+      if (!replaying) link.input(d);
+    },
+  );
   term.onBinary((d) => {
     if (!replaying) link.input(d);
   });
@@ -321,7 +327,8 @@ export function type(data: string): void {
   send(out);
 }
 
-// Text for the terminal shown as it is; Enter marks where "copy the last output" starts.
+// The user's text for the terminal, as it is. Enter marks where "copy the last output" starts, and a program's
+// clipboard text waiting for Copy goes away.
 export function send(data: string): boolean {
   if (!link.input(data)) return false;
   if (screen && /\r$/.test(data)) {

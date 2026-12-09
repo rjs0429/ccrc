@@ -48,6 +48,31 @@ export function withMods(data: string, ctrl: boolean, alt: boolean): string {
   return alt ? `\x1b${s}` : s;
 }
 
+interface DataSource {
+  onData(listener: (data: string) => void): unknown;
+  _core?: { coreService?: { onUserInput?: (listener: () => void) => unknown } };
+}
+
+// What xterm sends splits into what the user typed, pasted or clicked, which xterm marks just before sending it, and
+// xterm's own replies to the program (focus reports, device attributes, the cursor's place). Without that mark,
+// everything counts as typed.
+export function onTermData(term: DataSource, typed: (data: string) => void, answered: (data: string) => void): void {
+  const core = term._core?.coreService;
+  if (typeof core?.onUserInput !== "function") {
+    term.onData(typed);
+    return;
+  }
+  let user = false;
+  core.onUserInput(() => {
+    user = true;
+  });
+  term.onData((d) => {
+    const was = user;
+    user = false;
+    (was ? typed : answered)(d);
+  });
+}
+
 export type BarKey = "esc" | "tab" | "up" | "down" | "right" | "left" | "home" | "end" | "pgup" | "pgdn";
 const FINAL: Partial<Record<BarKey, string>> = { up: "A", down: "B", right: "C", left: "D", home: "H", end: "F" };
 const TILDE: Partial<Record<BarKey, number>> = { pgup: 5, pgdn: 6 };
