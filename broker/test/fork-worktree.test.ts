@@ -381,5 +381,7 @@ test("what could not be attached again reads in one line", () => {
   assert.equal(reattachNote([]), undefined);
   assert.equal(reattachNote(["gone"]), "첨부 1개는 다시 붙이지 못했습니다 (기록에 없음)");
   assert.equal(reattachNote(["gone", "too_large", "gone"]), "첨부 3개는 다시 붙이지 못했습니다 (기록에 없음 2개, 너무 큼 1개)");
-  assert.equal(reattachNote(["unreadable", "too_many", "failed"]), "첨부 3개는 다시 붙이지 못했습니다 (붙일 수 없는 형식 1개, 10개 넘음 1개, 가져오지 못함 1개)");
+  assert.equal(reattachNote(["unreadable", "too_many", "failed"]), "첨부 3개는 다시 붙이지 못했습니다 (붙일 수 없는 형식 1개, 50개 넘음 1개, 가져오지 못함 1개)");
+  assert.equal(reattachNote(["over_total", "over_total"]), "첨부 2개는 다시 붙이지 못했습니다 (10MB 넘음)");
+  assert.equal(reattachNote(["over_total", "too_many"]), "첨부 2개는 다시 붙이지 못했습니다 (10MB 넘음 1개, 50개 넘음 1개)");
 });

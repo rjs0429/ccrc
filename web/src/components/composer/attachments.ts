@@ -2,8 +2,11 @@ import { useSyncExternalStore } from "react";
 import type { ReattachResult, UploadInfo, UserAttachment } from "../../../../broker/src/protocol.ts";
 import { ApiError, api } from "../../api.ts";
 import { t } from "../../i18n/index.ts";
+import { sizeText } from "../../labels.ts";
+import type { SentImage } from "../../sentPreviews.ts";
 import { call, holdReload, loggedOut, toast } from "../../state.ts";
 import type { ReattachFailure } from "../messageActions.ts";
+import { LEVELS, LOWEST, MAX_ATTACHMENTS, MAX_MESSAGE_BYTES, fitSize, guessBytes, keptAsIs, plan, type Size, type Sizer } from "./attachPlan.ts";
 
 type Kind = UploadInfo["kind"];
 
@@ -16,17 +19,16 @@ export interface Attachment {
   image?: Blob;
   progress: number;
   uploaded?: UploadInfo;
+  // The bytes it is sent as, once known.
+  size?: number;
+  // An image's size as sent.
+  px?: Size;
 }
 
 const MB = 1024 * 1024;
-// The broker's limits per file and per message.
+// The broker's limits per file.
 const LIMITS: Record<Kind, number> = { image: 5 * MB, pdf: 10 * MB, text: 200 * 1024 };
 const LIMIT_LABEL: Record<Kind, string> = { image: "5MB", pdf: "10MB", text: "200KB" };
-export const MAX_MESSAGE_BYTES = 10 * MB;
-const MAX_ATTACHMENTS = 10;
-const MAX_EDGE = 1568;
-const KEEP_BYTES = 1.5 * MB;
-const KEEP_TYPES = new Set(["image/jpeg", "image/png", "image/gif", "image/webp"]);
 // The image types the broker serves from a transcript.
 export const SERVED_IMAGES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
 const IMAGE_EXT = new Set(["jpg", "jpeg", "png", "gif", "webp", "heic", "heif"]);
@@ -42,22 +44,56 @@ export const ATTACH_ACCEPT = ["image/*", "application/pdf", ".pdf", "text/*", ..
 // Attachments are kept per session, and for the new-session screen under this name whatever folder it starts in.
 export const NEW_SESSION_SCOPE = "new";
 
+// What a picked image is made as at a level: its own file, or a JPEG made for that level.
+type Shape = number | "asis";
+
+// A picked image, kept whole while the app is open so that it is always made from the original.
+interface Source {
+  file: File;
+  // undefined until read; null when the browser cannot read it, so it goes as it is.
+  dims?: Size | null;
+  made?: { shape: Shape; blob: Blob; px?: Size };
+  // The bytes it came to as each shape it was made as.
+  sizes: Map<Shape, number>;
+}
+
+// What came of the picks into one message, told once its images have settled: the files left out for their format, for
+// their own size, past the count and past the bytes, and the level the images were at before.
+interface Batch {
+  picked: number;
+  formats: string[];
+  large: { name: string; kind: Kind }[];
+  over: number;
+  dropped: number;
+  from: number;
+}
+
 const lists = new Map<string, Attachment[]>();
+// The level the images of each message are made at; it only goes down until the message is sent or emptied.
+const levels = new Map<string, number>();
+const sources = new Map<number, Source>();
+// Documents waiting for their upload.
+const files = new Map<number, File>();
 const aborts = new Map<number, AbortController>();
+const batches = new Map<string, Batch>();
+const running = new Set<string>();
 const listeners = new Set<() => void>();
 const NONE: Attachment[] = [];
 let seq = 0;
 holdReload(() => lists.size > 0);
 
-function set(sessionId: string, list: Attachment[]): void {
-  if (list.length) lists.set(sessionId, list);
-  else lists.delete(sessionId);
+function set(scope: string, list: Attachment[]): void {
+  if (list.length) lists.set(scope, list);
+  else {
+    lists.delete(scope);
+    levels.delete(scope);
+  }
   for (const l of listeners) l();
 }
 
-function patch(sessionId: string, key: number, p: Partial<Attachment>): void {
-  const list = lists.get(sessionId);
-  if (list?.some((a) => a.key === key)) set(sessionId, list.map((a) => (a.key === key ? { ...a, ...p } : a)));
+// Wherever the attachment is now, as a fork's files move to the fork.
+function patch(key: number, p: Partial<Attachment>): void {
+  for (const [scope, list] of lists) if (list.some((a) => a.key === key)) return set(scope, list.map((a) => (a.key === key ? { ...a, ...p } : a)));
 }
 
 function subscribe(l: () => void): () => void {
@@ -70,10 +106,17 @@ export function useAttachments(sessionId?: string): Attachment[] {
   return useSyncExternalStore(subscribe, () => (sessionId ? lists.get(sessionId) : undefined) ?? NONE);
 }
 
+// The level the images of a message are made at, an index of LEVELS.
+export function useAttachLevel(scope: string): number {
+  return useSyncExternalStore(subscribe, () => levels.get(scope) ?? 0);
+}
+
 function drop(a: Attachment): void {
   aborts.get(a.key)?.abort();
   aborts.delete(a.key);
-  if (a.thumb) URL.revokeObjectURL(a.thumb);
+  sources.delete(a.key);
+  files.delete(a.key);
+  if (a.thumb?.startsWith("blob:")) URL.revokeObjectURL(a.thumb);
 }
 
 export function removeAttachment(sessionId: string, key: number): void {
@@ -84,6 +127,7 @@ export function removeAttachment(sessionId: string, key: number): void {
 
 export function clearAttachments(sessionId: string): void {
   (lists.get(sessionId) ?? []).forEach(drop);
+  batches.delete(sessionId);
   set(sessionId, []);
 }
 
@@ -93,20 +137,26 @@ export function messageImageUrl(sessionId: string, messageId: string, index: num
 }
 
 // Attaches again to a composer (scope) the images and documents of a message the session holds, which the broker
-// uploads anew from the transcript; they show at once and wait like uploads. replace: they take the place of what the
-// composer had. Answers why each one that could not be was left out.
+// uploads anew from the transcript at the size they were sent; they show at once and wait like uploads. replace: they
+// take the place of what the composer had. Those past the count or the bytes one message carries are left out. Answers
+// why each one that could not be was left out.
 export async function reattachMessage(scope: string, sessionId: string, messageId: string, list: UserAttachment[], replace = false): Promise<ReattachFailure[]> {
   if (replace) clearAttachments(scope);
   if (!list.length) return [];
-  const room = Math.max(0, MAX_ATTACHMENTS - (lists.get(scope)?.length ?? 0));
-  const placed: Attachment[] = list.slice(0, room).map((a, i) => ({
+  const have = lists.get(scope) ?? [];
+  const level = levels.get(scope) ?? 0;
+  let bytes = have.reduce((n, a) => n + sizer(a, 1)(level).bytes, 0);
+  let fit = 0;
+  while (fit < list.length && have.length + fit < MAX_ATTACHMENTS && bytes + list[fit].size <= MAX_MESSAGE_BYTES) bytes += list[fit++].size;
+  const placed: Attachment[] = list.slice(0, fit).map((a, i) => ({
     key: ++seq,
     name: a.name || (a.kind === "image" ? t("이미지") : t("문서")),
     kind: a.kind === "image" ? "image" : a.mediaType === "application/pdf" ? "pdf" : "text",
     ...(a.kind === "image" && SERVED_IMAGES.has(a.mediaType) ? { thumb: messageImageUrl(sessionId, messageId, i) } : {}),
     progress: 0,
+    size: a.size,
   }));
-  const skipped: ReattachFailure[] = list.slice(room).map(() => "too_many");
+  const skipped = list.slice(fit).map((_, i): ReattachFailure => (have.length + fit + i >= MAX_ATTACHMENTS ? "too_many" : "over_total"));
   set(scope, [...(lists.get(scope) ?? []), ...placed]);
   let result: ReattachResult;
   try {
@@ -118,7 +168,8 @@ export async function reattachMessage(scope: string, sessionId: string, messageI
   const failures = placed.flatMap((a, i): ReattachFailure[] => {
     const f = result.files[i];
     if (f && "upload" in f) {
-      patch(scope, a.key, { uploaded: f.upload, name: f.upload.name, kind: f.upload.kind, progress: 1 });
+      patch(a.key, { uploaded: f.upload, name: f.upload.name, kind: f.upload.kind, size: f.upload.size, progress: 1 });
+      if (a.thumb) void readSize(a.thumb).then((px) => px && patch(a.key, { px }));
       return [];
     }
     removeAttachment(scope, a.key);
@@ -131,32 +182,41 @@ export async function reattachMessage(scope: string, sessionId: string, messageI
 export function moveAttachments(from: string, to: string): void {
   const list = lists.get(from) ?? [];
   if (!list.length) return;
+  const level = Math.max(levels.get(from) ?? 0, levels.get(to) ?? 0);
   lists.delete(from);
+  levels.delete(from);
+  batches.delete(from);
   set(to, [...(lists.get(to) ?? []), ...list]);
+  levels.set(to, level);
+  void pump(to);
 }
-
-// An image as it was sent, with its object URL and name.
-export type SentImage = { url: string; blob: Blob; name: string } | undefined;
 
 // Empties the list of a message that went out; its images pass to the caller, one entry per attachment.
 export function takeAttachments(sessionId: string): SentImage[] {
   const list = lists.get(sessionId) ?? [];
+  const sent = list.map((a): SentImage => (a.thumb?.startsWith("blob:") && a.image ? { url: a.thumb, blob: a.image, name: a.name, file: sources.get(a.key)?.file } : undefined));
+  for (const a of list) {
+    sources.delete(a.key);
+    files.delete(a.key);
+    aborts.delete(a.key);
+  }
+  batches.delete(sessionId);
   set(sessionId, []);
-  return list.map((a) => (a.thumb && a.image ? { url: a.thumb, blob: a.image, name: a.name } : undefined));
+  return sent;
 }
 
-// Attaches again the files of a message taken back, from the images kept of it (in attachment order); answers
-// how many could not be, such as documents or a message sent from another device.
+// Attaches again the files of a message taken back, from the originals kept of its images (in attachment order);
+// answers how many could not be, such as documents or a message sent from another device.
 export function reattach(sessionId: string, attachments: UserAttachment[], images: SentImage[]): number {
-  const files: File[] = [];
+  const picked: File[] = [];
   attachments.forEach((a, i) => {
     const image = images[i];
     if (!image) return;
     URL.revokeObjectURL(image.url);
-    files.push(new File([image.blob], image.name, { type: image.blob.type || a.mediaType }));
+    picked.push(image.file ?? new File([image.blob], image.name, { type: image.blob.type || a.mediaType }));
   });
-  addFiles(sessionId, files);
-  return attachments.length - files.length;
+  addFiles(sessionId, picked);
+  return attachments.length - picked.length;
 }
 
 function kindOf(file: File): Kind | undefined {
@@ -167,31 +227,116 @@ function kindOf(file: File): Kind | undefined {
   return undefined;
 }
 
-// Large photos are scaled to fit MAX_EDGE and sent as JPEG, like other formats Claude does not read;
-// a small JPEG, PNG, GIF or WebP goes as it is. What the browser cannot decode is left to the broker.
-async function prepareImage(file: File): Promise<Blob> {
+// An image's size as the browser shows it, read without drawing it; null when the browser cannot read it.
+function readSize(src: Blob | string): Promise<Size | null> {
+  const url = typeof src === "string" ? src : URL.createObjectURL(src);
+  return new Promise((resolve) => {
+    const img = new Image();
+    const done = (size: Size | null) => {
+      img.onload = img.onerror = null;
+      if (typeof src !== "string") URL.revokeObjectURL(url);
+      resolve(size);
+    };
+    img.onload = () => done(img.naturalWidth && img.naturalHeight ? { w: img.naturalWidth, h: img.naturalHeight } : null);
+    img.onerror = () => done(null);
+    img.src = url;
+  });
+}
+
+// The original drawn at a size as JPEG, on white like other formats Claude does not read.
+async function scaled(file: File, size: Size, quality: number): Promise<Blob | undefined> {
   const url = URL.createObjectURL(file);
+  const canvas = document.createElement("canvas");
   try {
     const img = new Image();
     img.src = url;
     await img.decode();
-    const w = img.naturalWidth;
-    const h = img.naturalHeight;
-    if (KEEP_TYPES.has(file.type) && file.size <= KEEP_BYTES && Math.max(w, h) <= MAX_EDGE) return file;
-    const scale = Math.min(1, MAX_EDGE / Math.max(w, h));
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.max(1, Math.round(w * scale));
-    canvas.height = Math.max(1, Math.round(h * scale));
+    canvas.width = size.w;
+    canvas.height = size.h;
     const ctx = canvas.getContext("2d");
-    if (!ctx) return file;
+    if (!ctx) return undefined;
+    ctx.imageSmoothingQuality = "high";
     ctx.fillStyle = "#fff";
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-    return (await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.85))) ?? file;
+    ctx.fillRect(0, 0, size.w, size.h);
+    ctx.drawImage(img, 0, 0, size.w, size.h);
+    return (await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", quality))) ?? undefined;
   } catch {
-    return file;
+    return undefined;
   } finally {
+    canvas.width = canvas.height = 0;
     URL.revokeObjectURL(url);
+  }
+}
+
+function shapeOf(s: Source, level: number): Shape {
+  return !s.dims || keptAsIs(s.file.type, s.file.size, s.dims, level) ? "asis" : level;
+}
+
+// What an attachment comes to at a level: what it was made as, or a guess scaled by what the images made so far came to.
+function sizer(a: Attachment, ratio: number): Sizer {
+  const s = sources.get(a.key);
+  if (!s?.dims) return () => ({ bytes: a.size ?? s?.file.size ?? 0 });
+  const dims = s.dims;
+  return (level) => {
+    const shape = shapeOf(s, level);
+    const known = shape === "asis" ? s.file.size : s.sizes.get(shape);
+    return known === undefined ? { bytes: guessBytes(dims, level) * ratio, guess: true } : { bytes: known };
+  };
+}
+
+// How the images made so far in a message compare with their guesses, when any was made.
+function calibration(list: Attachment[]): number | undefined {
+  let made = 0;
+  let guessed = 0;
+  for (const a of list) {
+    const s = sources.get(a.key);
+    if (!s?.dims) continue;
+    for (const [shape, bytes] of s.sizes) {
+      if (shape === "asis") continue;
+      made += bytes;
+      guessed += guessBytes(s.dims, shape);
+    }
+  }
+  return guessed ? Math.min(5, Math.max(0.2, made / guessed)) : undefined;
+}
+
+// The bytes of all the files at a level when each is known there.
+function knownTotal(list: Attachment[], level: number): number | undefined {
+  let total = 0;
+  for (const a of list) {
+    const s = sizer(a, 1)(level);
+    if (s.guess) return undefined;
+    total += s.bytes;
+  }
+  return total;
+}
+
+// The first file, in order, past which the known bytes overflow at a level; -1 when none does yet.
+function overflow(list: Attachment[], level: number): number {
+  let total = 0;
+  for (const [i, a] of list.entries()) {
+    const s = sizer(a, 1)(level);
+    if (s.guess) return -1;
+    if ((total += s.bytes) > MAX_MESSAGE_BYTES) return i;
+  }
+  return -1;
+}
+
+function batchOf(scope: string): Batch {
+  let b = batches.get(scope);
+  if (!b) batches.set(scope, (b = { picked: 0, formats: [], large: [], over: 0, dropped: 0, from: levels.get(scope) ?? 0 }));
+  return b;
+}
+
+// The images of a message go down to a level together; those made for another are made again.
+function lower(scope: string, level: number): void {
+  levels.set(scope, level);
+  for (const a of lists.get(scope) ?? []) {
+    const s = sources.get(a.key);
+    if (!s?.made || s.made.shape === shapeOf(s, level)) continue;
+    aborts.get(a.key)?.abort();
+    aborts.delete(a.key);
+    patch(a.key, { uploaded: undefined, progress: 0 });
   }
 }
 
@@ -202,40 +347,152 @@ function uploadError(e: unknown, name: string, kind: Kind): string {
   return t("파일을 올리지 못했습니다 ({name})", { name });
 }
 
-async function upload(sessionId: string, a: Attachment, file: File, signal: AbortSignal): Promise<void> {
-  let name = a.name;
-  try {
-    const blob = a.kind === "image" ? await prepareImage(file) : file;
-    if (signal.aborted) return;
-    if (blob !== file) name = `${name.replace(/\.[^.]*$/, "") || "image"}.jpg`;
-    if (blob.size > LIMITS[a.kind]) throw new ApiError(413, {});
-    patch(sessionId, a.key, { name, ...(a.kind === "image" ? { thumb: URL.createObjectURL(blob), image: blob } : {}) });
-    const uploaded = await api.upload(blob, name, (progress) => patch(sessionId, a.key, { progress }), signal);
-    patch(sessionId, a.key, { uploaded, name: uploaded.name, kind: uploaded.kind, progress: 1 });
-  } catch (e) {
-    if (signal.aborted) return;
-    removeAttachment(sessionId, a.key);
+function upload(scope: string, a: Attachment, blob: Blob): void {
+  const abort = new AbortController();
+  aborts.set(a.key, abort);
+  const fail = (e: unknown) => {
+    removeAttachment(scope, a.key);
     if (e instanceof ApiError && e.status === 401) loggedOut("expired");
-    else toast(uploadError(e, name, a.kind));
-  } finally {
-    aborts.delete(a.key);
-  }
+    else toast(uploadError(e, a.name, a.kind));
+  };
+  if (blob.size > LIMITS[a.kind]) return fail(new ApiError(413, {}));
+  api.upload(blob, a.name, (progress) => !abort.signal.aborted && patch(a.key, { progress }), abort.signal).then(
+    (uploaded) => !abort.signal.aborted && patch(a.key, { uploaded, name: uploaded.name, kind: uploaded.kind, size: uploaded.size, progress: 1 }),
+    (e: unknown) => !abort.signal.aborted && fail(e),
+  );
 }
 
-// Starts uploading the picked files at once; each shows as a chip until it is sent or removed.
-export function addFiles(sessionId: string, files: File[]): void {
-  for (const file of files) {
-    const list = lists.get(sessionId) ?? [];
-    if (list.length >= MAX_ATTACHMENTS) return toast(t("첨부는 {n}개까지 할 수 있습니다", { n: MAX_ATTACHMENTS }));
+// Makes an image for a level from its original and shows it; its upload starts once the level holds.
+async function make(a: Attachment, level: number): Promise<void> {
+  const s = sources.get(a.key)!;
+  const shape = shapeOf(s, level);
+  const size = s.dims && shape !== "asis" ? fitSize(s.dims, LEVELS[level].side) : undefined;
+  const blob = size ? await scaled(s.file, size, LEVELS[level].quality) : undefined;
+  if (sources.get(a.key) !== s) return;
+  const made = blob && size ? { shape, blob, px: size } : { shape, blob: s.file as Blob, px: s.dims ?? undefined };
+  s.made = made;
+  s.sizes.set(shape, made.blob.size);
+  for (const list of lists.values()) for (const x of list) if (x.key === a.key && x.thumb) URL.revokeObjectURL(x.thumb);
+  const name = made.blob === s.file ? s.file.name : `${s.file.name.replace(/\.[^.]*$/, "") || "image"}.jpg`;
+  patch(a.key, { name, thumb: URL.createObjectURL(made.blob), image: made.blob, size: made.blob.size, px: made.px, uploaded: undefined, progress: 0 });
+}
+
+// One step of settling a message's files: read the new images' sizes, choose the level, leave out what does not fit even
+// at the lowest, start the uploads of what is ready and make the next image. Answers whether there is more to do.
+async function step(scope: string): Promise<boolean> {
+  const list = lists.get(scope);
+  if (!list) return false;
+  const unread = list.map((a) => sources.get(a.key)).find((s) => s && s.dims === undefined);
+  if (unread) {
+    unread.dims = await readSize(unread.file);
+    return true;
+  }
+  const level = levels.get(scope) ?? 0;
+  const ratio = calibration(list);
+  const next = plan(
+    list.map((a) => sizer(a, ratio ?? 1)),
+    level,
+  ).level;
+  if (next > level && (ratio !== undefined || (knownTotal(list, level) ?? 0) > MAX_MESSAGE_BYTES)) {
+    lower(scope, ratio !== undefined ? next : level + 1);
+    return true;
+  }
+  const cut = level === LOWEST ? overflow(list, level) : -1;
+  if (cut >= 0) {
+    batchOf(scope).dropped += list.length - cut;
+    list.slice(cut).forEach(drop);
+    set(scope, list.slice(0, cut));
+    return true;
+  }
+  for (const a of list) {
+    if (a.uploaded || aborts.has(a.key)) continue;
+    const s = sources.get(a.key);
+    const doc = files.get(a.key);
+    if (s?.made && s.made.shape === shapeOf(s, level)) upload(scope, a, s.made.blob);
+    else if (doc) upload(scope, a, doc);
+  }
+  const todo = list.find((a) => {
+    const s = sources.get(a.key);
+    return s && s.made?.shape !== shapeOf(s, level);
+  });
+  if (!todo) return false;
+  await make(todo, level);
+  return true;
+}
+
+// Tells once what came of the picks: the level the images went down to, and what was left out and why.
+function settle(scope: string): void {
+  const b = batches.get(scope);
+  batches.delete(scope);
+  const list = lists.get(scope) ?? [];
+  if (!b) return;
+  const level = levels.get(scope) ?? 0;
+  const made = list.some((a) => typeof sources.get(a.key)?.made?.shape === "number");
+  const lowered = level > b.from && made ? t("사진이 많아 긴 변 {side}px로 줄였습니다", { side: LEVELS[level].side }) : "";
+  const left = b.formats.length + b.large.length + b.over + b.dropped;
+  if (!b.over && !b.dropped && b.formats.length + b.large.length <= 1) {
+    const one = b.formats.length
+      ? t("보낼 수 없는 파일 형식입니다 ({name})", { name: b.formats[0] })
+      : b.large.length
+        ? uploadError(new ApiError(413, {}), b.large[0].name, b.large[0].kind)
+        : "";
+    const said = [lowered, one].filter(Boolean).join(". ");
+    if (said) toast(said);
+    return;
+  }
+  const reasons: [number, string][] = [
+    [b.over, t("{n}개 넘음", { n: MAX_ATTACHMENTS })],
+    [b.dropped, t("{max} 넘음", { max: `${MAX_MESSAGE_BYTES / MB}MB` })],
+    [b.large.length, t("너무 큼")],
+    [b.formats.length, t("붙일 수 없는 형식")],
+  ];
+  const why = reasons
+    .filter(([n]) => n > 0)
+    .map(([n, reason], _, all) => (all.length > 1 ? t("{reason} {n}개", { reason, n }) : reason))
+    .join(", ");
+  const room = sizeText(Math.max(0, MAX_MESSAGE_BYTES - list.reduce((n, a) => n + (a.uploaded?.size ?? a.size ?? 0), 0)));
+  const said = t("{picked}개 중 {added}개를 넣었습니다. {left}개는 뺐습니다 ({why}) · 남은 용량 {room}", { picked: b.picked, added: b.picked - left, left, why, room });
+  toast(lowered ? `${lowered}. ${said}` : said);
+}
+
+// Settles a message's files, one step at a time, until nothing is left to do; a pick while it runs joins in.
+async function pump(scope: string): Promise<void> {
+  if (running.has(scope)) return;
+  running.add(scope);
+  try {
+    while (await step(scope));
+  } finally {
+    running.delete(scope);
+  }
+  settle(scope);
+}
+
+// Adds the picked files in order, as many as one message takes, and settles them: images are made at the largest size
+// Claude gets, all of a message's images going down a level together when they do not fit, and each uploads once made.
+export function addFiles(sessionId: string, picked: File[]): void {
+  const b = batchOf(sessionId);
+  b.picked += picked.length;
+  const list = lists.get(sessionId) ?? [];
+  const added: Attachment[] = [];
+  for (const file of picked) {
     const kind = kindOf(file);
     if (!kind) {
-      toast(t("보낼 수 없는 파일 형식입니다 ({name})", { name: file.name }));
+      b.formats.push(file.name);
       continue;
     }
-    const a: Attachment = { key: ++seq, name: file.name, kind, progress: 0 };
-    const abort = new AbortController();
-    aborts.set(a.key, abort);
-    set(sessionId, [...list, a]);
-    void upload(sessionId, a, file, abort.signal);
+    if (list.length + added.length >= MAX_ATTACHMENTS) {
+      b.over++;
+      continue;
+    }
+    if (kind !== "image" && file.size > LIMITS[kind]) {
+      b.large.push({ name: file.name, kind });
+      continue;
+    }
+    const a: Attachment = { key: ++seq, name: file.name, kind, progress: 0, ...(kind === "image" ? {} : { size: file.size }) };
+    if (kind === "image") sources.set(a.key, { file, sizes: new Map() });
+    else files.set(a.key, file);
+    added.push(a);
   }
+  if (added.length) set(sessionId, [...list, ...added]);
+  void pump(sessionId);
 }

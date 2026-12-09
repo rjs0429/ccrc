@@ -1,5 +1,7 @@
 import type { DisplayItem, QueuedMessage } from "../../broker/src/protocol.ts";
-import type { SentImage } from "./components/composer/attachments.ts";
+
+// An image as it was sent, with its object URL and name, and the picked original it was made from.
+export type SentImage = { url: string; blob: Blob; name: string; file?: File } | undefined;
 
 // The images of a message sent from here, with their object URLs in attachment order (none for a document),
 // shown on its item until the broker's copy takes over.
@@ -17,11 +19,12 @@ const bound = new Map<string, SentImage[]>();
 
 const revoke = (urls: SentImage[]) => urls.forEach((u) => u && URL.revokeObjectURL(u.url));
 
+// The newest message keeps its images however many it has, so that it can be taken back whole.
 function prune(now: number): void {
   for (let i = waiting.length - 1; i >= 0; i--) if (now - waiting[i].at > WAIT_MS) revoke(waiting.splice(i, 1)[0].urls);
   let kept = [...bound.values()].reduce((n, urls) => n + urls.filter(Boolean).length, 0);
   for (const [id, urls] of bound) {
-    if (kept <= KEEP_URLS) break;
+    if (kept <= KEEP_URLS || bound.size === 1) break;
     bound.delete(id);
     revoke(urls);
     kept -= urls.filter(Boolean).length;
