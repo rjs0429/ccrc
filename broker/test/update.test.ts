@@ -269,11 +269,16 @@ test("an update keeps the version a terminal host runs from while it runs, and l
   fs.mkdirSync(path.join(w.dataDir, "versions", "v0.6.0"));
   const host = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60_000)", "term-host"], { stdio: "ignore" });
   t.after(() => host.kill());
-  const state = { pid: host.pid, proto: 1, caps: [], codeRoot: path.join(w.dataDir, "versions", "v0.6.0"), socket: "/run/user/0/ccrc/term.sock", startedAt: 0 };
+  const state = { pid: host.pid, proto: 1, caps: [], codeRoot: path.join(w.dataDir, "versions", "v0.6.0"), version: "v0.6.0", socket: "/run/user/0/ccrc/term.sock", startedAt: 0 };
   fs.writeFileSync(path.join(w.stateDir, "term-host.json"), JSON.stringify(state));
   assert.equal(await update({ yes: true }, w.deps), 0, output(w));
   assert.deepEqual(versions(w), ["v0.6.0", "v0.7.0", "v0.7.1"]);
   assert.match(output(w), /Kept v0\.6\.0: the terminal host runs from it until it ends/);
+  assert.match(output(w), /^- The terminal program still runs v0\.6\.0: restart it from the phone's status screen/m);
+  const same = installed(repo);
+  fs.writeFileSync(path.join(same.stateDir, "term-host.json"), JSON.stringify({ ...state, codeRoot: same.root, version: "v0.7.1" }));
+  assert.equal(await update({ yes: true }, same.deps), 0, output(same));
+  assert.doesNotMatch(output(same), /terminal program/, "not when it runs the version updated to");
   const [entry] = history(w);
   assert.ok(fs.existsSync(path.join(entry.backupDir!, "state", "archived.json")));
   assert.equal(fs.existsSync(path.join(entry.backupDir!, "state", "term-host.json")), false);

@@ -308,6 +308,8 @@ export class SessionManager extends EventEmitter {
   remoteReachable: () => boolean = () => false;
   // Whether the app is open on a phone now; otherwise a taken input request waits only a short while.
   remoteWatching: () => boolean = () => false;
+  // Whether the terminal host holds a terminal of this id, which a session running in it is then said to run in.
+  knownTerminal: (id: string) => boolean = () => false;
   // Where the model list comes from before any session reported one: (cwd, Claude Code path, sign-in environment).
   modelProbe: (cwd: string, claudePath?: string, env?: LaunchEnv) => Promise<ModelInfo[]> = probeModels;
   // Where a model's context window comes from when no session reported it: (cwd, model, Claude Code path, sign-in environment).
@@ -503,6 +505,7 @@ export class SessionManager extends EventEmitter {
         host: l?.host,
         liveStatus: l?.status,
         ...(l?.waitingFor ? { waitingFor: l.waitingFor } : {}),
+        ...this.terminalOf(l),
         busy: l?.status === "busy",
         ...(l && inboxOf(l) ? { inbox: true } : {}),
         ...(!l && info.cwd && missing(info.sessionId, info.cwd) ? { folderMissing: true } : {}),
@@ -645,6 +648,7 @@ export class SessionManager extends EventEmitter {
       host: l?.host,
       busy: l?.status === "busy",
       ...(l?.waitingFor ? { waitingFor: l.waitingFor } : {}),
+      ...this.terminalOf(l),
       ...(inbox ? { inbox } : {}),
       ...(ended ? { closedReason: ended.reason } : {}),
       ...(context ? { context } : {}),
@@ -652,6 +656,10 @@ export class SessionManager extends EventEmitter {
       ...(start ? { start } : {}),
       ...(l || isFolder(folder) ? {} : origin ? { resumeIn: origin } : { folderMissing: true }),
     };
+  }
+
+  private terminalOf(l: LiveProcess | undefined): { terminal?: string } {
+    return l?.terminal && this.knownTerminal(l.terminal) ? { terminal: l.terminal } : {};
   }
 
   private async inboxState(l: LiveProcess, sessionId: string, cwd: string): Promise<InboxInfo> {

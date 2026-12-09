@@ -3,7 +3,7 @@ import { t } from "../../i18n/index.ts";
 import { dismissTop, useLayer } from "../../nav.ts";
 import { copyText } from "../clipboard.ts";
 import { ToolBar } from "../frame/ToolFrame.tsx";
-import type { ToolBodyProps } from "../frame/toolTabs.ts";
+import { openTool, type ToolBodyProps } from "../frame/toolTabs.ts";
 import { Icon } from "../ui.tsx";
 import { Folder, Places } from "./Explorer.tsx";
 import { FileView, dirName, pathHref, type FileTarget } from "./FileView.tsx";
@@ -69,9 +69,15 @@ export default function FilesTab({ place, shown, beside }: ToolBodyProps) {
     if (!beside) return dismissTop();
     if (pages.length > 1) popFrom(key, top.id);
   };
+  // A page another tab's link asked for steps back to that tab.
+  const stepBack = (e: Entry) => {
+    popFrom(key, e.id);
+    if (e.from) openTool(e.from);
+  };
   // The page under the files on top: the explorer they were opened from.
   const underFiles = (): Entry | undefined => pages.findLast((e) => e.page.kind !== "file");
   const closeFile = () => {
+    if (!beside && top.from) return dismissTop();
     const under = underFiles();
     if (under) return popTo(key, under.id);
     if (beside) return replaceTop(key, { kind: "places" });
@@ -96,7 +102,7 @@ export default function FilesTab({ place, shown, beside }: ToolBodyProps) {
 
   return (
     <>
-      {!beside && shown && pages.slice(1).map((e) => <PageLayer key={e.id} onClose={() => popFrom(key, e.id)} />)}
+      {!beside && shown && pages.slice(1).map((e) => <PageLayer key={e.id} onClose={() => stepBack(e)} />)}
       {beside && (
         <ToolBar>
           <div role="tablist" aria-label={t("열어 둔 파일")} className="flex min-w-0 flex-1 gap-1 overflow-x-auto" data-files-tabs>

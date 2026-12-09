@@ -3,6 +3,7 @@ import "./styles.css";
 import { App } from "./App.tsx";
 import "./components/files/register.ts";
 import "./components/git/register.ts";
+import "./components/terminal/register.ts";
 import { startLang } from "./i18n/device.ts";
 import { onLang } from "./i18n/index.ts";
 import { startNav } from "./nav.ts";

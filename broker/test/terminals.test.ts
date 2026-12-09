@@ -17,7 +17,7 @@ import { buildServer } from "../src/server.ts";
 import type { SessionManager } from "../src/sessions/manager.ts";
 import { TermClient } from "../src/term/client.ts";
 import { TermHost } from "../src/term/host.ts";
-import { TERM_CLOSE, type TermInfo, type TermServerMsg, type TermsView } from "../src/term/protocol.ts";
+import { TERM_CLOSE, type TermInfo, type TermOverview, type TermServerMsg, type TermsView } from "../src/term/protocol.ts";
 import { TermService, type TermWindow } from "../src/term/service.ts";
 import { Uploads } from "../src/uploads.ts";
 import { tempDir, tempStore } from "./helpers.ts";
@@ -57,7 +57,7 @@ async function setup(o: Partial<Pick<Config, "terminal" | "terminalDevices" | "a
   const stateFile = path.join(dir, "term-host.json");
   const auditFile = path.join(dir, "audit.jsonl");
   const audit = new Audit(auditFile);
-  const host = new TermHost({ socket, stateFile, audit, env: { PATH: process.env.PATH, HOME: home, PS1: "$ " }, shell: { file: "/bin/bash", args: ["--noprofile", "--norc"] } });
+  const host = new TermHost({ socket, stateFile, audit, version: "0.9.1", env: { PATH: process.env.PATH, HOME: home, PS1: "$ " }, shell: { file: "/bin/bash", args: ["--noprofile", "--norc"] } });
   await host.listen();
   const config = { allowedDevices: ["phone", "tablet"], terminal: true, ...o } as Pick<Config, "allowedDevices" | "terminal" | "terminalDevices" | "terminalIdleHours">;
   const store = tempStore();
@@ -66,8 +66,9 @@ async function setup(o: Partial<Pick<Config, "terminal" | "terminalDevices" | "a
   const stepUp = { due: false };
   const passkeys = { stepUpDue: (_lease: unknown, device: string) => device !== "local" && stepUp.due, due: () => false, stepUpMinutes: 15 } as unknown as Passkeys;
   const client = new TermClient({ socket, stateFile, launch: "none" });
-  const counts: [number, number][] = [];
-  const terminals = new TermService({ client, leases, passkeys, audit, window: () => window.current, config: () => config, counted: (count, running) => counts.push([count, running]), bufferMax: BUFFER_MAX });
+  const heard: TermOverview[] = [];
+  const version = { current: undefined as string | undefined };
+  const terminals = new TermService({ client, leases, passkeys, audit, window: () => window.current, config: () => config, counted: (o) => heard.push(o), version: () => version.current, bufferMax: BUFFER_MAX });
   const status = async () => ({
     Peer: {
       a: { DNSName: "phone.example.ts.net.", TailscaleIPs: ["100.64.0.2"] },
@@ -110,7 +111,7 @@ async function setup(o: Partial<Pick<Config, "terminal" | "terminalDevices" | "a
       .split("\n")
       .filter(Boolean)
       .map((l) => JSON.parse(l) as Record<string, unknown>);
-  return { app, host, client, terminals, config, leases, window, stepUp, login, post, audits, auditFile, counts, stateFile };
+  return { app, host, client, terminals, config, leases, window, stepUp, login, post, audits, auditFile, stateFile, heard, version };
 }
 
 const SIZE = { cols: 80, rows: 24 };
@@ -351,21 +352,55 @@ test("a terminal keeps the folder it was opened in and the conversation it was o
   assert.deepEqual([now.startCwd, now.cwd, now.session], [dir, "/", session]);
 });
 
-test("the window in use hears how many terminals there are and how many run, also the moment it becomes the one", async () => {
+test("the window in use hears of the terminals and where each was opened, also the moment it becomes the one", async () => {
   const t = await setup();
   const ph = await t.login(PHONE);
-  const first = (await t.post(ph, "/api/terminals", { w: W1, ...SIZE })).body.terminal as TermInfo;
-  await t.post(ph, "/api/terminals", { w: W1, ...SIZE });
-  await until(() => JSON.stringify(t.counts.at(-1)) === "[2,2]", "two running");
+  const session = "0f8fad5b-d9cb-469f-a165-70867728950e";
+  const dir = fs.realpathSync(tempDir("ccrc-cwd-"));
+  const first = (await t.post(ph, "/api/terminals", { w: W1, ...SIZE, cwd: dir, session })).body.terminal as TermInfo;
+  const plain = (await t.post(ph, "/api/terminals", { w: W1, ...SIZE })).body.terminal as TermInfo;
+  const last = () => t.heard.at(-1);
+  const place = (o: TermOverview | undefined, start: string) => o?.terminals?.find((x) => x.startCwd === start);
+  await until(() => last()?.running === 2, "two running");
+  assert.deepEqual({ ...last(), terminals: undefined }, { count: 2, running: 2, on: true, allowed: true, terminals: undefined });
+  assert.deepEqual(place(last(), dir), { startCwd: dir, session, running: true });
+  assert.deepEqual(place(last(), plain.startCwd), { startCwd: plain.startCwd, running: true });
   t.client.send({ t: "input", id: first.id, data: "exit\r" });
-  await until(() => JSON.stringify(t.counts.at(-1)) === "[2,1]", "one ended");
-  const heard = t.counts.length;
+  await until(() => last()?.running === 1, "one ended");
+  assert.deepEqual([last()?.count, place(last(), dir)?.running], [2, false]);
+  assert.ok(t.terminals.has(first.id) && t.terminals.has(plain.id) && !t.terminals.has("0123456789ab"));
+
+  const told = t.heard.length;
   t.window.current = { id: W2, device: "phone" };
   t.terminals.windowChanged();
-  assert.deepEqual(t.counts.slice(heard), [[2, 1]], "at once, unchanged as it is");
+  assert.equal(t.heard.length, told + 1, "at once, unchanged as it is");
+  assert.deepEqual(t.heard.at(-1), t.heard.at(-2));
+  await t.terminals.configChanged([]);
+  assert.equal(t.heard.length, told + 1, "nothing new: nothing told");
+
+  t.config.terminalDevices = ["tablet"];
+  await t.terminals.configChanged(["terminalDevices"]);
+  assert.deepEqual(last(), { count: 0, running: 0, on: true, allowed: false }, "a device not let in hears of none");
+  t.config.terminalDevices = undefined;
   t.config.terminal = false;
-  t.terminals.windowChanged();
-  assert.equal(t.counts.length, heard + 1, "nothing while terminals are off");
+  await t.terminals.configChanged([]);
+  assert.deepEqual(last(), { count: 0, running: 0, on: false, allowed: false });
+});
+
+test("a host running another version than the broker's is told as stale, in the list and on the status screen", async () => {
+  const t = await setup();
+  const ph = await t.login(PHONE);
+  await t.post(ph, "/api/terminals", { w: W1, ...SIZE });
+  const view = async () => ((await t.app.inject({ method: "GET", url: "/api/terminals", headers: ph })).json() as TermsView).host;
+  t.version.current = "0.9.1";
+  assert.equal((await view())?.version, "0.9.1");
+  assert.equal((await view())?.stale, undefined);
+  assert.equal((await t.terminals.health()).host?.stale, undefined);
+  t.version.current = "0.10.0";
+  assert.equal((await view())?.stale, true);
+  assert.deepEqual([(await t.terminals.health()).host?.stale, (await t.terminals.health()).host?.count], [true, 1]);
+  t.version.current = undefined;
+  assert.equal((await view())?.stale, undefined, "unknown when the broker's own version is");
 });
 
 test("a tailnet machine named local gets nothing, even with allowedDevices naming it and a phone's login", async () => {

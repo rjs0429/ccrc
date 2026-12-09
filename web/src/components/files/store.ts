@@ -19,6 +19,8 @@ export interface Entry {
   path?: string;
   // Where the page was scrolled when another went over it.
   scroll?: number;
+  // The tool tab whose link asked for the page, which a step back from it shows again on a phone.
+  from?: string;
 }
 
 export interface OpenFile {
@@ -27,11 +29,12 @@ export interface OpenFile {
 }
 
 // A place's pages, last on show, and the files opened there. asked: a page a link of the conversation asked for, which
-// the tab takes when it shows.
+// the tab takes when it shows; askedFrom: the tool tab that link is in, if any.
 export interface FilesState {
   pages: Entry[];
   open: OpenFile[];
   asked?: Page;
+  askedFrom?: string;
 }
 
 const OPEN_KEY = "ccrc.files.open";
@@ -100,25 +103,28 @@ export function useFiles(key: string): FilesState {
   return useSyncExternalStore(subscribe, () => get(key));
 }
 
-const entry = (page: Page): Entry => ({ id: ++seq, page });
+const entry = (page: Page, from?: string): Entry => ({ id: ++seq, page, ...(from ? { from } : {}) });
 
-// A link of the conversation, for the files tab to show once it is open.
-export function ask(key: string, page: Page | undefined): void {
-  set(key, { asked: page });
+// A link of the conversation or of another tool tab (`from`), for the files tab to show once it is open.
+export function ask(key: string, page: Page | undefined, from?: string): void {
+  set(key, { asked: page, askedFrom: page ? from : undefined });
 }
 
 // The pages the tab starts with: what a link asked for, else where it starts from. Beside the screen it goes on from
-// the pages it showed last, a link's page on top.
+// the pages it showed last, a link's page on top. On a phone a page another tab asked for lies over where the tab
+// starts from, so stepping back from it is a step of the history.
 export function begin(key: string, beside: boolean): void {
   const s = get(key);
-  if (s.asked) set(key, { pages: beside && s.pages.length ? [...s.pages, entry(s.asked)] : [entry(s.asked)], asked: undefined });
-  else if (!beside || !s.pages.length) set(key, { pages: [entry({ kind: "places" })] });
+  if (s.asked) {
+    const under = beside ? s.pages : s.askedFrom ? [entry({ kind: "places" })] : [];
+    set(key, { pages: [...under, entry(s.asked, s.askedFrom)], asked: undefined, askedFrom: undefined });
+  } else if (!beside || !s.pages.length) set(key, { pages: [entry({ kind: "places" })] });
 }
 
 // A page a link asked for while the tab shows, over the others.
 export function takeAsked(key: string): void {
   const s = get(key);
-  if (s.asked) set(key, { pages: [...s.pages, entry(s.asked)], asked: undefined });
+  if (s.asked) set(key, { pages: [...s.pages, entry(s.asked, s.askedFrom)], asked: undefined, askedFrom: undefined });
 }
 
 export function push(key: string, page: Page): void {

@@ -1,4 +1,5 @@
 import type { Lang } from "./lang.ts";
+import type { TermOverview } from "./term/protocol.ts";
 
 // Messages and shapes shared by the broker and the web client.
 
@@ -28,6 +29,8 @@ export interface SessionSummary {
   // answer, not with a menu open there.
   liveStatus?: string;
   waitingFor?: OutsideWait;
+  // The ccrc terminal its process runs in, while the terminal host holds that terminal.
+  terminal?: string;
   busy?: boolean;
   pendingCount?: number;
   // A session without a process whose working folder is gone: Claude Code cannot start in it.
@@ -1069,8 +1072,9 @@ export interface LiveState {
   commands?: string;
   // A session open in another program that takes messages from here (inbox_send).
   inbox?: InboxInfo;
-  // A session open in another program waits for an answer there.
+  // A session open in another program waits for an answer there; terminal: the ccrc terminal that program runs in.
   waitingFor?: OutsideWait;
+  terminal?: string;
 }
 
 export type ClientMsg =
@@ -1205,9 +1209,10 @@ export type ServerMsg =
   // What /api/me tells of the login changed while the broker runs (`ccrc passwd`, leaseIdleMinutes, passkeyHours, the
   // first passkey or the last one gone): the window asks it again.
   | { t: "login_changed" }
-  // How many terminals the host holds and how many of them run (their shell has not ended), each time that changes and
-  // to each window as it becomes the one in use.
-  | { t: "terminals_changed"; count: number; running: number }
+  // How many terminals the host holds and how many of them run (their shell has not ended), whether terminals are on for
+  // the window's device and where each was opened (term/protocol.ts), each time that changes and to each window as it
+  // becomes the one in use.
+  | ({ t: "terminals_changed" } & TermOverview)
   | { t: "error"; message: string; sessionId?: string; draftId?: string; sendId?: string }
   // The send with this id reached its session.
   | { t: "sent"; id: string }

@@ -14,6 +14,7 @@ import {
   type SessionSummary,
   type SnapshotGap,
 } from "../../broker/src/protocol.ts";
+import type { TermOverview } from "../../broker/src/term/protocol.ts";
 import { api, ApiError, onPasskeyDue, type Me, type Options } from "./api.ts";
 import { t } from "./i18n/index.ts";
 import { isIos, lastTap, recentRequest, syncAttention, syncPushLang } from "./push.ts";
@@ -75,6 +76,8 @@ export interface AppState {
   sending?: Outgoing[];
   // The build the broker serves when it is not this page's: a reload brings it.
   newBuild?: string;
+  // What the broker last told of the terminals; kept while the connection is down.
+  terminals?: TermOverview;
 }
 
 export interface Outgoing {
@@ -615,7 +618,7 @@ let pongWait = PONG_WAIT_MS;
 let pongAsked = 0;
 // The page's name for itself and the number of its latest connection: the broker lets a later connection of the same
 // page take the place of an earlier one instead of asking which window to use.
-const WINDOW = newId();
+export const WINDOW = newId();
 let connections = 0;
 let heardAt = 0;
 let pongTimer: number | undefined;
@@ -1170,6 +1173,11 @@ function onServer(msg: ServerMsg): void {
     case "login_changed":
       void api.me().then(meAgain, () => {});
       return;
+    case "terminals_changed": {
+      const { t: _t, ...terminals } = msg;
+      setState({ terminals });
+      return;
+    }
     case "pong":
       return;
   }

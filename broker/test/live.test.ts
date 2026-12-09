@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { liveProcesses, startTime } from "../src/sessions/live.ts";
+import { liveProcesses, startTime, terminalOf } from "../src/sessions/live.ts";
 import { tempDir } from "./helpers.ts";
 
 const A = "11111111-2222-4333-8444-555555555555";
@@ -125,4 +125,36 @@ test("a registry file that cannot be read for a while reads as before", { skip: 
   fs.chmodSync(file, 0);
   t.after(() => fs.chmodSync(file, 0o600));
   assert.deepEqual(ids(dir), [[A, "waiting", "permission"]]);
+});
+
+test("the ccrc terminal of a process is the first CCRC_TERMINAL entry of its environment, and only a terminal id", () => {
+  const dir = tempDir("ccrc-env-");
+  const env = (name: string, ...entries: string[]) => {
+    const file = path.join(dir, name);
+    fs.writeFileSync(file, entries.join("\0"));
+    return file;
+  };
+  assert.equal(terminalOf(0, env("plain", "PATH=/usr/bin", "CCRC_TERMINAL=0123456789ab", "HOME=/home/user", "")), "0123456789ab");
+  assert.equal(terminalOf(0, env("first", "CCRC_TERMINAL=0123456789ab", "CCRC_TERMINAL=ba9876543210", "")), "0123456789ab");
+  assert.equal(terminalOf(0, env("last", "A=1", "CCRC_TERMINAL=0123456789ab")), "0123456789ab", "the last entry without its NUL");
+  assert.equal(terminalOf(0, env("inside", "X=CCRC_TERMINAL=0123456789ab", "CCRC_TERMINALS=0123456789ab", "")), undefined, "only an entry of that name");
+  for (const bad of ["", "0123456789AB", "0123456789abc", "../../etc", "0123456789ab\n"]) {
+    assert.equal(terminalOf(0, env("bad", "CCRC_TERMINAL=" + bad, "")), undefined, JSON.stringify(bad));
+  }
+  fs.writeFileSync(path.join(dir, "broken"), Buffer.from([0xff, 0x00, 0x43, 0x43, 0x52, 0xfe, 0x00]));
+  assert.equal(terminalOf(0, path.join(dir, "broken")), undefined);
+  assert.equal(terminalOf(0, path.join(dir, "missing")), undefined);
+  assert.equal(terminalOf(2 ** 31), undefined, "a pid no process has");
+});
+
+test("a terminal session's process names the ccrc terminal it was started in, and nothing else of its environment", async (t) => {
+  const child = spawn("sleep", ["30"], { stdio: "ignore", env: { PATH: process.env.PATH, CCRC_TERMINAL: "0123456789ab", SECRET_VALUE: "s3cr3t-in-env" } });
+  t.after(() => child.kill("SIGKILL"));
+  for (let waited = 0; waited < 4000 && startTime(child.pid!) === undefined; waited += 20) await sleep(20);
+  const dir = tempDir("ccrc-live-");
+  fs.writeFileSync(path.join(dir, "cli.json"), entry(A, child.pid!));
+  fs.writeFileSync(path.join(dir, "vscode.json"), entry(B, child.pid!, { entrypoint: "claude-vscode" }));
+  const found = liveProcesses({ dir });
+  assert.deepEqual(found.map((l) => [l.sessionId, l.terminal]).sort(), [[A, "0123456789ab"], [B, undefined]]);
+  assert.ok(!JSON.stringify(found).includes("s3cr3t"));
 });

@@ -101,8 +101,8 @@ test("the window in use names its page and device, each window that becomes it i
   b.say({ t: "take_window" });
   assert.deepEqual(hub.activeWindow(), { id: "page-bbbb", device: "tablet" });
   assert.deepEqual(changed, ["page-aaaa", "page-bbbb"]);
-  hub.terminalsChanged(2, 1);
-  assert.deepEqual(b.sent.at(-1), { t: "terminals_changed", count: 2, running: 1 });
+  hub.terminalsChanged({ count: 2, running: 1, on: true, allowed: true, terminals: [{ startCwd: "/home/user", running: true }, { startCwd: "/", running: false }] });
+  assert.deepEqual(b.sent.at(-1), { t: "terminals_changed", count: 2, running: 1, on: true, allowed: true, terminals: [{ startCwd: "/home/user", running: true }, { startCwd: "/", running: false }] });
   hub.close();
 });
 

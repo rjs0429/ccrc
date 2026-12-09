@@ -21,6 +21,7 @@ export const TERM_NAME_MAX = 64;
 export const TERM_COLS_MAX = 500;
 export const TERM_ROWS_MAX = 300;
 export const TERM_IDLE_HOURS = 24;
+export const TERM_ID = /^[0-9a-f]{12}$/;
 // A conversation's session id, which a terminal opened from it keeps.
 export const TERM_SESSION = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -105,12 +106,31 @@ export type HostEvent =
   | { t: "exit"; id: string; code: number; signal?: number };
 
 // What the broker says of the host on /api/terminals: version is the ccrc it runs (older than the broker's after an
-// update, until it is restarted); scope: it runs in a systemd scope of its own, so restarting ccrc.service leaves it.
+// update, until it is restarted); scope: it runs in a systemd scope of its own, so restarting ccrc.service leaves it;
+// stale: its version is not the broker's.
 export interface TermHostInfo {
   pid: number;
   version?: string;
   proto: number;
   scope: boolean;
+  stale?: boolean;
+}
+
+// Where a terminal was opened and whether its shell runs: what a conversation's header counts.
+export interface TermPlace {
+  startCwd: string;
+  session?: string;
+  running: boolean;
+}
+
+// What the window in use hears of the terminals (terminals_changed). on: the `terminal` setting; allowed: its device may
+// use them; terminals: each one's place, while both hold.
+export interface TermOverview {
+  count: number;
+  running: number;
+  on: boolean;
+  allowed: boolean;
+  terminals?: TermPlace[];
 }
 
 // GET /api/terminals. enabled: the `terminal` setting; allowed: this device may use them (terminalDevices); stepUp: a

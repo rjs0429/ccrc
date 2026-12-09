@@ -47,7 +47,12 @@ held by the broker, a session it starts or another terminal's shell. Not in scop
 session you let run commands or another terminal's shell among them, reaching every terminal through the host's socket
 (reading its screen, typing into it), as it can reach your tmux or VS Code terminals; and, as above, such a session
 turning `terminal` on. An allowed device with no passkey of its own confirms by registering one after the password, so
-there the password opens terminals.
+there the password opens terminals. The recent passkey is checked when a window connects to the terminals: a connection
+once made attaches to any terminal until it closes. A terminal's output is in scope as untrusted: it running script in
+the app (as text, a title, a link or the history view), a link of it opening anything but a web address in a new tab
+without an opener or a file the file viewer would show, and a program reading the phone's clipboard or writing it
+without a tap. So is pasted text: it ending a bracketed paste early or passing the terminal a control character other
+than tab and line breaks.
 
 Temporary sessions are in scope too: a temporary session reading or writing outside its working folders, the folders
 given to it and the tool folders it reads, its commands reading the runtime folder, `/tmp` or another session's folders

@@ -2,8 +2,8 @@ import os from "node:os";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { DEFAULT_STEP_UP_MINUTES } from "../passkeys.ts";
 import { HostUnavailable, type HostAnswer } from "../term/client.ts";
-import { TERM_SESSION, type TermError } from "../term/protocol.ts";
-import { TERM_ID, termNameOk, termSize, type TermRefusal, type TermService } from "../term/service.ts";
+import { TERM_ID, TERM_SESSION, type TermError } from "../term/protocol.ts";
+import { termNameOk, termSize, type TermRefusal, type TermService } from "../term/service.ts";
 import type { RouteDeps } from "./types.ts";
 
 const CWD_MAX = 4096;

@@ -375,14 +375,35 @@ ccrc config set terminal on    # or answer yes in ccrc setup; off hangs up every
 `terminalDevices` narrows the devices that may use them (this machine always may). To stop narrowing, remove the key
 from `config.json` (`ccrc config path`): `ccrc config set` cannot unset it, and `[]` means this machine alone. A remote
 device opens a terminal, starts its shell again or connects to the terminals only within `stepUpMinutes` of confirming
-its login with a passkey; closing or renaming one asks for nothing. An allowed device with no passkey of its own
-confirms by registering one after the password (see Passkey under Security model), so there the password alone opens a
-terminal: name in `terminalDevices` the devices whose passkeys you registered.
+its login with a passkey; closing or renaming one asks for nothing. A connection once made attaches to any terminal
+until it closes: the app keeps it open while it shows, and confirms again only to connect anew. An allowed device with
+no passkey of its own confirms by registering one after the password (see Passkey under Security model), so there the
+password alone opens a terminal: name in `terminalDevices` the devices whose passkeys you registered.
+
+The Terminal button in the header of the home screen, and of a conversation with the number of its terminals running
+(those opened from it or in its folder), opens the terminals: over the screen on a phone, in the panel beside it on a
+computer. A new terminal starts in the home folder from home and in the conversation's folder from a conversation.
+
+- On a phone, what you type goes to an input line and to the terminal with Enter (an empty line sends Enter). Tab sends
+  the line with a tab for the shell to complete; Escape, and Backspace on an empty line, go to the terminal at once. A
+  key bar above the keyboard has esc, tab, ctrl and alt (a tap holds one for the next key, a second tap locks it), the
+  arrows, `| ~ / -`, PgUp, PgDn, Home, End, paste and a key that lowers the keyboard. Direct input sends each key as
+  you type it; it turns on by itself while a full-screen program (vim, less) runs. At a password prompt the line hides
+  what you type and does not keep it.
+- On a computer the screen takes the keyboard itself, and the terminals are tabs.
+- The history view shows the output the laptop keeps as text to select and copy, and copies the last command's output.
+  The ⋯ menu sets the text size and an always-dark terminal for that device.
+- Web addresses in the output open in a new tab. A file path opens in the files tab at its line, from the terminal's
+  folder; on a phone, back returns to the terminal. Text a program sends for the clipboard (OSC 52) waits in a band
+  until you tap Copy; a program asking to read the clipboard gets nothing.
+- A session waiting for an answer in a ccrc terminal has a button on its card that opens that terminal.
 
 The broker starts the terminal host (`ccrc term-host`) when a window first opens a terminal, in a systemd scope of its
 own (`systemd-run --user --scope`). Terminals therefore live on when the window closes or another takes its place, when
 the login ends, and when `ccrc.service` restarts, as it does in `ccrc update`: an update run in a terminal goes on to
-the end. The scope has `OOMPolicy=continue`: a program one terminal runs that the kernel ends for want of memory leaves
+the end. The host goes on running the version it started with until it ends: `ccrc update`, the status screen and the
+terminal list say when that is not ccrc's version, and the list and the status screen restart it (open terminals
+close). The scope has `OOMPolicy=continue`: a program one terminal runs that the kernel ends for want of memory leaves
 the others running. A window that comes back gets the screen as it was and the 500 rows above it; 5,000 rows are kept
 to scroll back through. A terminal no window shows ends after `terminalIdleHours` without input or output; one whose
 shell ended stays listed with its output for an hour, and the host ends a minute after its last terminal goes. At most

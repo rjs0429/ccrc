@@ -1414,13 +1414,14 @@ export function Chat({ sessionId }: { sessionId: string }) {
     if (!href.startsWith("#")) setFile({ href });
   }, []);
   const openFile = useCallback(
-    (href: string) => {
+    (href: string, base?: string, from?: string) => {
       if (href.startsWith("#")) return;
+      const target = base ? { href, base } : { href };
       const key = placeKey(toolPlace);
-      ask(key, { kind: "file", target: { href } });
+      ask(key, { kind: "file", target }, from);
       if (openTool("files")) return;
       ask(key, undefined);
-      setFile({ href });
+      setFile(target);
     },
     [toolPlace],
   );
@@ -1866,7 +1867,7 @@ export function Chat({ sessionId }: { sessionId: string }) {
                     />
                   </div>
                 ))}
-                {chat?.loaded && outside && <OutsideWaitCard wait={outside} host={st?.host ?? summary?.host} />}
+                {chat?.loaded && outside && <OutsideWaitCard wait={outside} host={st?.host ?? summary?.host} terminal={st ? st.terminal : summary?.terminal} />}
                 {chat?.loaded && archived && (
                   <div className="flex items-center gap-3 rounded-xl bg-surface-2 px-3 py-2.5 text-sm text-muted" data-archived-note>
                     <p className="min-w-0 flex-1 break-keep text-balance">
@@ -2195,7 +2196,9 @@ export function Chat({ sessionId }: { sessionId: string }) {
           }}
         />
       )}
-      <ToolFrame tools={tools} />
+      <FileLinks.Provider value={openFile}>
+        <ToolFrame tools={tools} />
+      </FileLinks.Provider>
     </div>
   );
 }
