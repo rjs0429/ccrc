@@ -12,6 +12,7 @@ import { FileLinks } from "../fileLinks.ts";
 import { EmptyState } from "../frame/Frame.tsx";
 import { ToolActions, ToolBar, ToolScroll } from "../frame/ToolFrame.tsx";
 import type { ToolBodyProps, ToolPlace } from "../frame/toolTabs.ts";
+import { KeyStrip, type StripKey } from "../KeyStrip.tsx";
 import { useStepUp } from "../StepUp.tsx";
 import { Button, Choice, Icon, Sheet, Spinner } from "../ui.tsx";
 import { ofSession } from "./count.ts";
@@ -455,8 +456,8 @@ const KEYS: { key: BarKey | "ctrl" | "alt" | "text" | "paste" | "hide"; label: s
   { key: "hide", label: "", aria: () => t("키보드 내리기") },
 ];
 
-// Keys a phone's keyboard lacks, above it. A tap keeps the keyboard where it is; in the input line a character goes
-// into the line, elsewhere to the terminal.
+// The terminal's keys over the phone's keyboard: in the input line a character goes into the line, elsewhere to the
+// terminal.
 function KeyBar({ inputRef, direct }: { inputRef: RefObject<HTMLInputElement | null>; direct: boolean }) {
   const ctrl = useTerm((s) => s.ctrl);
   const altKey = useTerm((s) => s.altKey);
@@ -492,44 +493,37 @@ function KeyBar({ inputRef, direct }: { inputRef: RefObject<HTMLInputElement | n
     send(keyData(k.key, { ctrl: s.ctrl !== "off", alt: s.altKey !== "off", appCursor: screenTerm()?.modes.applicationCursorKeysMode }));
     if (s.ctrl === "once" || s.altKey === "once") setMods({ ctrl: s.ctrl === "once" ? "off" : s.ctrl, altKey: s.altKey === "once" ? "off" : s.altKey });
   };
-  return (
-    <div className="pb-safe flex shrink-0 touch-pan-x items-center gap-1 overflow-x-auto overscroll-x-contain bg-bg pt-1 pr-2 pl-5 [scrollbar-width:none]" data-term-keys>
-      <button
-        type="button"
-        onMouseDown={(e) => e.preventDefault()}
-        onClick={() => {
-          const next = !termState().direct;
-          setDirect(next);
-          if (next) screenTerm()?.focus();
-          else inputRef.current?.focus();
-        }}
-        aria-pressed={direct}
-        className={`flex h-9.5 shrink-0 items-center gap-1 rounded-lg px-2.5 text-[13px] ${direct ? "bg-accent text-white" : "bg-surface-2"}`}
-        data-term-key="direct"
-      >
-        <Icon.keyboard className="size-4" />
-        {t("직접")}
-      </button>
-      {KEYS.map((k, i) => {
-        const held = k.key === "ctrl" ? ctrl : k.key === "alt" ? altKey : "off";
-        return (
-          <button
-            key={i}
-            type="button"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => void press(k)}
-            aria-label={k.aria?.()}
-            aria-pressed={k.key === "ctrl" || k.key === "alt" ? held !== "off" : undefined}
-            className={`flex h-9.5 min-w-10 shrink-0 items-center justify-center rounded-lg px-2 font-mono text-[13px] ${held === "lock" ? "bg-accent text-white" : held === "once" ? "bg-accent-soft text-accent" : "bg-surface-2"}`}
-            data-term-key={k.key === "text" ? k.text : k.key}
-            data-held={held !== "off" ? held : undefined}
-          >
-            {k.key === "paste" ? <Icon.copy className="size-4" /> : k.key === "hide" ? <Icon.chevronDown className="size-4" /> : k.label}
-          </button>
-        );
-      })}
-    </div>
-  );
+  const keys: StripKey[] = [
+    {
+      id: "direct",
+      label: (
+        <>
+          <Icon.keyboard className="size-4" />
+          {t("직접")}
+        </>
+      ),
+      wide: true,
+      pressed: direct,
+      run: () => {
+        const next = !termState().direct;
+        setDirect(next);
+        if (next) screenTerm()?.focus();
+        else inputRef.current?.focus();
+      },
+    },
+    ...KEYS.map((k): StripKey => {
+      const held = k.key === "ctrl" ? ctrl : k.key === "alt" ? altKey : "off";
+      return {
+        id: k.key === "text" ? k.text! : k.key,
+        label: k.key === "paste" ? <Icon.copy className="size-4" /> : k.key === "hide" ? <Icon.chevronDown className="size-4" /> : k.label,
+        aria: k.aria?.(),
+        pressed: k.key === "ctrl" || k.key === "alt" ? held !== "off" : undefined,
+        held: held !== "off" ? held : undefined,
+        run: () => void press(k),
+      };
+    }),
+  ];
+  return <KeyStrip name="term" keys={keys} />;
 }
 
 // The terminal's past output kept on the laptop as text: scrolled, selected and copied as the phone does any text. On a
