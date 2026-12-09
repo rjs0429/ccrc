@@ -8,6 +8,17 @@ your version and the new one, and the lines under "Breaking" separately.
 
 ## [Unreleased]
 
+### Changed
+
+- A message's attachments are held by size rather than count: up to 50 files that fit in 10 MB together (it was 10
+  files). The composer, the new-session screen, the fork sheet and files brought back from a message keep to it; what
+  does not fit is left out, and you are told how many, why and the room left.
+- Photos go larger, at the most Claude Code passes on: 2000 px on the long side (they went at 1568 px). When the photos
+  of a message pass 10 MB, all of them are made again from the picked originals a step smaller (1568, 1280, then
+  1024 px), and you are told once. Small JPEG, PNG, GIF and WebP pictures go as they are.
+- A line under the attachments shows the photos and documents, their size out of 10 MB, the long side when photos were
+  made smaller, and about how many tokens the photos take.
+
 ## [0.10.0] - 2026-12-09
 
 ### Added
