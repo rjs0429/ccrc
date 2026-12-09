@@ -77,6 +77,9 @@ your version and the new one, and the lines under "Breaking" separately.
 - An HTML page in the file viewer that asked for a named pipe (FIFO) in its folder left one of the broker's file reads
   waiting for good, and a few such requests held up every file the broker reads. The broker now refuses a pipe at once,
   as it already did for files Claude sends.
+- A terminal's output that asks to insert, delete or scroll billions of lines, or to move as many tab stops or repeat a
+  character as many times, is cut to the screen's size, so a few bytes of it cannot hold up the terminal host (and with
+  it every terminal) or the app.
 
 ## [0.9.1] - 2026-12-08
 

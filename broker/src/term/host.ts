@@ -14,6 +14,7 @@ import { isPrivateDir } from "../link/protocol.ts";
 import { paths, termSocketPath } from "../paths.ts";
 import { watchProcessErrors } from "../process-errors.ts";
 import { termScope } from "../service-cgroup.ts";
+import { CountClamp } from "./clamp.ts";
 import { loginShell, shellEnv } from "./env.ts";
 import {
   TERM_CAPS,
@@ -140,6 +141,7 @@ class Term {
   readonly id = randomBytes(6).toString("hex");
   readonly head: Terminal;
   readonly ser = new SerializeAddon();
+  readonly counts = new CountClamp();
   readonly createdAt = Date.now();
   readonly shell: string;
   readonly startCwd: string;
@@ -466,14 +468,16 @@ export class TermHost {
       term.look = undefined;
       if (term.pty && term.listed !== this.listedAs(this.where(term))) this.listChanged();
     }, LOOK_MS);
-    term.headPending += d.length;
-    term.head.write(d, () => {
-      term.headPending -= d.length;
+    const out = term.counts.pass(d, term.head.rows, term.head.cols);
+    if (!out) return;
+    term.headPending += out.length;
+    term.head.write(out, () => {
+      term.headPending -= out.length;
       this.flow(term);
     });
     const a = term.att;
-    if (a?.queue) a.queue.push(d);
-    else if (a) this.send(term, a, d);
+    if (a?.queue) a.queue.push(out);
+    else if (a) this.send(term, a, out);
     this.flow(term);
   }
 

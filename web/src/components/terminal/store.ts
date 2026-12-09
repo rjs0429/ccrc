@@ -3,6 +3,7 @@ import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { Terminal, type IBufferLine, type IMarker } from "@xterm/xterm";
 import { useSyncExternalStore } from "react";
+import { CountClamp } from "../../../../broker/src/term/clamp.ts";
 import { TERM_CLOSE, TERM_MAX, TERM_SCROLLBACK, TERM_SESSION, type TermHistory, type TermHostInfo, type TermInfo, type TermServerMsg, type TermsView } from "../../../../broker/src/term/protocol.ts";
 import { ApiError, request } from "../../api.ts";
 import { getState, onConnected, WINDOW } from "../../state.ts";
@@ -129,6 +130,7 @@ interface Screen {
   opened: boolean;
   // The row the cursor was on when Enter was last sent, from which "copy the last output" starts.
   enter?: IMarker;
+  counts: CountClamp;
 }
 let screen: Screen | undefined;
 let replaying = false;
@@ -205,7 +207,7 @@ function makeScreen(): Screen {
     },
     true,
   );
-  return { term, fit, box, opened: false };
+  return { term, fit, box, opened: false, counts: new CountClamp() };
 }
 
 // The text of a row and the column each of its characters starts in; a wide character's second cell is skipped.
@@ -293,13 +295,13 @@ const link = new TermLink({
     replaying = true;
     // The screen starts over after the output still queued for it, a sequence that output left open cut by CAN:
     // xterm's reset keeps both.
-    s.term.write("\x18", () => {
+    s.term.write(s.counts.pass("\x18", rows, cols), () => {
       s.enter?.dispose();
       s.enter = undefined;
       s.term.reset();
       s.term.resize(cols, rows);
     });
-    s.term.write(data, () => {
+    s.term.write(s.counts.pass(data, rows, cols), () => {
       replaying = false;
       fitNow();
       checkSecret();
@@ -307,7 +309,7 @@ const link = new TermLink({
     });
   },
   write: (_id, data, done) => {
-    if (screen) screen.term.write(data, done);
+    if (screen) screen.term.write(screen.counts.pass(data, screen.term.rows, screen.term.cols), done);
     else done();
   },
 });

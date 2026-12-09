@@ -200,6 +200,21 @@ test("output stops while the window lags far behind and goes on once it catches 
   await t.stop();
 });
 
+test("output asking for billions of lines, tab moves or repeats reaches the headless terminal and the window cut to the screen", async () => {
+  const t = await startHost();
+  const term = await open(t.c);
+  const w = attach(t.c, term.id, "w1");
+  await until(() => w.replay !== undefined, "the replay");
+  const big = [..."bLMSTIZ"].map((f) => `\\033[2147483647${f}`).join("");
+  type(t.c, term.id, `printf 'x${big}'; echo DONE-$((1+1))`);
+  await until(() => w.text.includes("DONE-2"), "the line after it");
+  assert.ok(w.text.includes("x\x1b[1920b"));
+  for (const f of "LMST") assert.ok(w.text.includes(`\x1b[24${f}`), f);
+  for (const f of "IZ") assert.ok(w.text.includes(`\x1b[80${f}`), f);
+  assert.ok(!w.text.includes("\x1b[2147483647"));
+  await t.stop();
+});
+
 test("a shell that exits stays listed with its code until closed; closing hangs up a running one", async () => {
   const t = await startHost();
   const ended = await open(t.c);
