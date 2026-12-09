@@ -14,6 +14,7 @@ import type { RouteDeps } from "../src/routes/types.ts";
 import { FileHistory, fileHistory, headVersion } from "../src/sessions/file-history.ts";
 import { nameProblem } from "../src/sessions/item-name.ts";
 import { Trash, trash } from "../src/sessions/trash.ts";
+import { SAFE, gitEnv } from "../src/sessions/worktrees.ts";
 import { tempDir } from "./helpers.ts";
 
 const home = fs.realpathSync(tempDir("ccrc-home-"));
@@ -570,5 +571,34 @@ test("HEAD's version is read by object name: the repository's hooks, fsmonitor, 
   const r = await s.putBack(path.join(repo, "a.txt"), "head", h.base.sha256);
   assert.equal(r.statusCode, 200);
   assert.equal(fs.readFileSync(path.join(repo, "a.txt"), "utf8"), "committed\n");
+  assert.ok(!fs.existsSync(marker), "nothing the repository names ran");
+});
+
+test("git reaches no remote: a partial clone's missing blob is not fetched through the command its remote names", async () => {
+  const repo = tree({ "p.txt": "promised\n" });
+  const marker = path.join(fs.realpathSync(tempDir()), "ran");
+  const env = { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null", GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" };
+  const git = (...args: string[]) => execFileSync("git", ["-C", repo, ...args], { env, stdio: "pipe" }).toString().trim();
+  git("init", "-q");
+  git("add", "-A");
+  git("commit", "-qm", "c");
+  const blob = git("rev-parse", "HEAD:p.txt");
+  fs.rmSync(path.join(repo, ".git", "objects", blob.slice(0, 2), blob.slice(2)));
+  fs.writeFileSync(path.join(repo, ".git", "objects", "pack", "x.promisor"), "");
+  for (const [k, v] of [
+    ["core.repositoryformatversion", "1"],
+    ["extensions.partialClone", "origin"],
+    ["remote.origin.url", `ext::sh -c touch% ${marker}`],
+    ["remote.origin.promisor", "true"],
+    ["protocol.ext.allow", "always"],
+  ])
+    git("config", k, v);
+  const { GIT_NO_LAZY_FETCH: _, ...older } = gitEnv();
+  assert.throws(() => execFileSync("git", ["-C", repo, "cat-file", "blob", blob], { env: older, stdio: "pipe" }));
+  assert.ok(fs.existsSync(marker), "plain git runs it");
+  fs.rmSync(marker);
+
+  assert.equal((await headVersion(path.join(repo, "p.txt")))?.data, undefined);
+  assert.throws(() => execFileSync("git", [...SAFE, "-C", repo, "cat-file", "blob", blob], { env: older, stdio: "pipe" }), "a git without GIT_NO_LAZY_FETCH");
   assert.ok(!fs.existsSync(marker), "nothing the repository names ran");
 });

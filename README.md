@@ -712,13 +712,13 @@ elsewhere: it says so and leaves it.
   its `index.html`, or else the folder in the explorer; the full-screen viewer of a sheet or a temporary session lists
   it instead (hidden and secret entries left out, 1,000 at most). The explorer lists dot files but not `.git`, 2,000 at
   a time, marks what git sees changed, added or untracked (git runs without the repository's hooks, fsmonitor and
-  filter drivers), dims what `.gitignore` leaves out, shows a link that leads outside the rule without opening it, and
-  searches names and text under a folder (200 hits, 5 seconds). Secret files (`.env*`, key files, `.ssh`, `.gnupg`,
-  cloud and
-  package-manager credentials, Claude Code's settings and credentials, ccrc's own folders, `/proc`) are blocked for
-  every session, also for files Claude sends to the phone, for `@` suggestions, for the lines of the changes sheet's
-  git view and for the Git tab's commits; both also show the lines of files inside the session's folders only. The
-  Git tab reads the repository the session's folder belongs to, never one the request names, with no write command.
+  filter drivers, and reaches no remote), dims what `.gitignore` leaves out, shows a link that leads outside the rule
+  without opening it, and searches names and text under a folder (200 hits, 5 seconds). Secret files (`.env*`, key
+  files, `.ssh`, `.gnupg`, cloud and package-manager credentials, Claude Code's settings and credentials, ccrc's own
+  folders, `/proc`) are blocked for every session, also for files Claude sends to the phone, for `@` suggestions, for
+  the lines of the changes sheet's git view and for the Git tab's commits; both also show the lines of files inside
+  the session's folders only. The Git tab reads the repository the session's folder belongs to, never one the request
+  names, with no write command.
 - **Editing files.** The phone writes a file only where the file rule above opens it (the whole home folder under the
   same conditions, a recent passkey included), and only a regular file of 1,000,000 bytes at most, UTF-8 text, that
   you may write in a folder you may write. A link writes the file it leads to when that file may be written too, and

@@ -11,8 +11,19 @@ const INFO_MS = 2000;
 const STATUS_MS = 10_000;
 const REMOVE_MS = 60_000;
 const NAMES_MAX = 200;
-// Repositories here are not vouched for: git runs without their hooks or fsmonitor command, and never prompts.
-export const SAFE = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor="];
+// Repositories here are not vouched for: git runs without their hooks or fsmonitor command, reaches no remote (each
+// transport by name, as a repository's protocol.<name>.allow outranks protocol.allow), fetches nothing a partial
+// clone lacks, and never prompts.
+const TRANSPORTS = ["ext", "fd", "file", "git", "ssh", "http", "https", "ftp", "ftps"];
+export const SAFE = [
+  "-c",
+  "core.hooksPath=/dev/null",
+  "-c",
+  "core.fsmonitor=",
+  "-c",
+  "protocol.allow=never",
+  ...TRANSPORTS.flatMap((t) => ["-c", `protocol.${t}.allow=never`]),
+];
 // The lock Claude Code puts on a worktree one of its sessions or agents works in.
 const CLAUDE_LOCK = /^claude (?:agent|session) .{1,255} \(pid (\d{1,10})(?: start (.{1,255}))?\)$/;
 
@@ -24,7 +35,7 @@ export interface Run {
 
 export function gitEnv(): NodeJS.ProcessEnv {
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")));
-  return { ...env, LC_ALL: "C", GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0" };
+  return { ...env, LC_ALL: "C", GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0", GIT_NO_LAZY_FETCH: "1" };
 }
 
 export function git(dir: string, args: string[], ms = INFO_MS): Promise<Run> {

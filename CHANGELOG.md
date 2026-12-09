@@ -33,6 +33,13 @@ your version and the new one, and the lines under "Breaking" separately.
   (`~/.local/state/ccrc/file-history`) are made 0700 when first used; `ccrc uninstall` keeps them without `--purge` and
   says where. What the phone may change is under "Managing files" in the README's security model.
 
+### Security
+
+- In a partial clone, opening the changes sheet or a commit of the Git tab could make git fetch a missing object
+  through the promisor remote the repository's own config names, running the command such a remote names (an `ext::`
+  URL) where that config allows it. git now reaches no remote by any transport and fetches nothing a partial clone
+  lacks.
+
 ## [0.10.0] - 2026-12-09
 
 ### Added

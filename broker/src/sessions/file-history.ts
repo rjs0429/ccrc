@@ -251,8 +251,8 @@ function gitRun(dir: string, args: string[], max: number): Promise<{ code: numbe
   return new Promise((resolve) => {
     execFile(
       "git",
-      [...SAFE, "-c", "protocol.allow=never", "-C", dir, ...args],
-      { timeout: GIT_MS, maxBuffer: max, encoding: "buffer", env: { ...gitEnv(), GIT_NO_LAZY_FETCH: "1" } },
+      [...SAFE, "-C", dir, ...args],
+      { timeout: GIT_MS, maxBuffer: max, encoding: "buffer", env: gitEnv() },
       (err, stdout) => {
         const code = err ? (typeof (err as { code?: unknown }).code === "number" ? (err as { code: number }).code : -1) : 0;
         resolve({ code, out: stdout });
