@@ -174,6 +174,30 @@ test("the list follows a shell that sets no title into another folder and progra
   await t.stop();
 });
 
+test("a terminal opened or restarted stands in the folder it was given, with no program named, until its shell writes", async () => {
+  const start = fs.realpathSync(tempDir("ccrc-cwd-"));
+  assert.notEqual(start, process.cwd());
+  const t = await startHost({ shell: { file: "/bin/sh", args: ["-c", "exit 3"] } });
+  let listed: TermInfo[] = [];
+  t.c.on("event", (e: HostEvent) => e.t === "list" && (listed = e.terminals));
+  const opened: TermInfo[] = [];
+  for (let i = 0; i < TERM_MAX; i++) opened.push((await t.c.request({ t: "create", cwd: start, cols: 80, rows: 24, device: "local" })).terminal!);
+  assert.deepEqual(
+    opened.map((x) => [x.cwd, x.program]),
+    opened.map(() => [start, undefined]),
+  );
+  await until(() => listed.length === TERM_MAX && listed.every((x) => x.exit), "every shell ended");
+  for (const x of opened) assert.equal((await t.c.request({ t: "restart", id: x.id, cols: 80, rows: 24, device: "local" })).terminal?.cwd, start);
+  assert.deepEqual(
+    t.audits()
+      .filter((a) => a.event === "terminal_open" && a.restart)
+      .map((a) => a.cwd),
+    opened.map(() => start),
+    "each restart starts where it was opened",
+  );
+  await t.stop();
+});
+
 test("output stops while the window lags far behind and goes on once it catches up", async () => {
   const t = await startHost();
   const term = await open(t.c);

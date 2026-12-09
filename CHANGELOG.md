@@ -46,6 +46,12 @@ your version and the new one, and the lines under "Breaking" separately.
 - Attachments taken out before sending, and the copies a photo leaves when it is made smaller, are deleted from this
   computer at once rather than after 24 hours (`DELETE /api/upload/:id`, recorded in the audit log).
 
+### Fixed
+
+- A terminal just opened could show `node` as its name and the home folder as its folder until its shell first wrote,
+  and one whose shell ended before writing anything started again in the home folder. Until its shell writes, a
+  terminal now stands in the folder it was opened in.
+
 ### Security
 
 - In a partial clone, opening the changes sheet or a commit of the Git tab could make git fetch a missing object

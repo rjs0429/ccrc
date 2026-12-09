@@ -593,8 +593,10 @@ export class TermHost {
     this.checkEmpty();
   }
 
-  // The shell's folder and the program in front now.
+  // The shell's folder and the program in front now. Before the shell has written anything the child may still be
+  // between the fork and the exec, in the host's own folder and program, so the folder it was started in stands.
   private where(term: Term): { cwd: string; program?: string } {
+    if (term.pty && !term.bytesOut) return { cwd: term.cwd };
     const seen = term.pty ? procCwd(term.pty.pid) : undefined;
     if (seen) term.cwd = seen;
     let program: string | undefined;
