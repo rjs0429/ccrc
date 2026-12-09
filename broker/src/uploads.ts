@@ -15,6 +15,9 @@ const LIMITS: Record<Kind, number> = { image: 5 * MB, pdf: 10 * MB, text: 200 * 
 export const MAX_UPLOAD_BYTES = 10 * MB;
 // All attachments of a message reach Claude Code base64-encoded in one line, which has to pass the wrapper link.
 export const MAX_MESSAGE_BYTES = 10 * MB;
+// The most that line may hold of them as JSON, a text document's escapes included, so that with a message's longest
+// text it stays within the link's buffer.
+export const MAX_MESSAGE_LINE = 15 * MB;
 const KEEP_MS = 24 * 3600_000;
 const SWEEP_MS = 3600_000;
 const ID = /^[0-9a-f]{32}$/;
@@ -124,7 +127,9 @@ export class Uploads {
   async blocks(ids: string[]): Promise<ContentBlock[]> {
     const stored = await Promise.all(ids.map((id) => this.stored(id)));
     if (stored.reduce((n, s) => n + s.size, 0) > MAX_MESSAGE_BYTES) throw Error("attachments too large");
-    return Promise.all(ids.map(async (id, i) => block(stored[i], await this.read(id))));
+    const blocks = await Promise.all(ids.map(async (id, i) => block(stored[i], await this.read(id))));
+    if (Buffer.byteLength(JSON.stringify(blocks)) > MAX_MESSAGE_LINE) throw Error("attachments too large");
+    return blocks;
   }
 
   // Removes uploads now, for a message that leaves nothing on this machine.

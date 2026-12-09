@@ -34,7 +34,7 @@ import {
   type RelayOptions,
 } from "../src/wrapper/relay.ts";
 import { TurnStore } from "../src/wrapper/turns.ts";
-import { MAX_MESSAGE_BYTES } from "../src/uploads.ts";
+import { MAX_MESSAGE_BYTES, MAX_MESSAGE_LINE } from "../src/uploads.ts";
 import { elicitInfo, elicitResult } from "../src/elicit.ts";
 import { peerHold } from "../src/dialogs.ts";
 import { tempDir } from "./helpers.ts";
@@ -419,6 +419,19 @@ test("a phone message with the most attachments one message carries passes the l
   const back = await t.broker.frames.wait(frameOut((x) => x.type === "user" && x.uuid === "u-photos"), "copied back to the broker", 20_000);
   assert.deepEqual(data(back.m as Msg), data(m), "the broker gets every image whole");
   await t.broker.frames.wait(frameOut((x) => x.type === "assistant" && JSON.stringify(x).includes("echo: twenty photos")), "answered over the same link", 20_000);
+  assert.equal(t.broker.frames.items.filter((f) => f.t === "hello").length, 1, "the link held");
+});
+
+test("the longest line the broker lets a phone message make passes the link", async () => {
+  const t = await setup();
+  await t.broker.frames.wait((f) => f.t === "hello", "hello");
+  const docs = Array.from({ length: 20 }, (_, i) => ({ type: "document", source: { type: "text", media_type: "text/plain", data: "x".repeat(MAX_MESSAGE_LINE / 20 - 100) }, title: `d${i}.txt` }));
+  assert.ok(Buffer.byteLength(JSON.stringify(docs)) <= MAX_MESSAGE_LINE);
+  const longestText = "\u0001".repeat(100_000);
+  const m = { type: "user", uuid: "u-longest", session_id: "", parent_tool_use_id: null, message: { role: "user", content: [...docs, { type: "text", text: longestText }] } };
+  t.broker.send({ t: "to_cli", m });
+  await t.broker.frames.wait(frameOut((x) => x.type === "user" && x.uuid === "u-longest"), "copied back to the broker", 20_000);
+  await t.broker.frames.wait(frameOut((x) => x.type === "assistant" && JSON.stringify(x).includes("echo: \\u0001")), "answered over the same link", 20_000);
   assert.equal(t.broker.frames.items.filter((f) => f.t === "hello").length, 1, "the link held");
 });
 

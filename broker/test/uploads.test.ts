@@ -6,7 +6,7 @@ import Fastify, { type FastifyReply, type FastifyRequest } from "fastify";
 import type { Audit } from "../src/audit.ts";
 import { registerUploads } from "../src/routes/upload.ts";
 import type { RouteDeps } from "../src/routes/types.ts";
-import { Uploads } from "../src/uploads.ts";
+import { MAX_MESSAGE_BYTES, MAX_MESSAGE_LINE, Uploads } from "../src/uploads.ts";
 import { tempDir } from "./helpers.ts";
 
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(32, 1)]);
@@ -79,6 +79,19 @@ test("one message carries a bounded amount of attachments", async () => {
   const b = await u.save(pdf, "b.pdf", "application/pdf");
   assert.equal((await u.blocks([a.id])).length, 1);
   await assert.rejects(u.blocks([a.id, b.id]), /^Error: attachments too large$/);
+});
+
+test("a message is held to the line it makes, a text document's escapes included", async () => {
+  const u = new Uploads(tempDir());
+  const doc = async (ch: string, i: number) => (await u.save(Buffer.from(ch.repeat(200 * 1024)), `d${i}.txt`, "text/plain")).id;
+  const quotes = await Promise.all(Array.from({ length: 50 }, (_, i) => doc('"', i)));
+  const plain = await Promise.all(Array.from({ length: 50 }, (_, i) => doc("a", i)));
+  await assert.rejects(u.blocks(quotes), /^Error: attachments too large$/);
+  assert.equal((await u.blocks(quotes.slice(0, 35))).length, 35);
+  assert.equal((await u.blocks(plain)).length, 50);
+  const images = await Promise.all(Array.from({ length: 2 }, (_, i) => u.save(Buffer.concat([JPEG, Buffer.alloc(MAX_MESSAGE_BYTES / 2 - JPEG.length, i)]), `p${i}.jpg`, "image/jpeg")));
+  const line = Buffer.byteLength(JSON.stringify(await u.blocks(images.map((i) => i.id))));
+  assert.ok(line > (MAX_MESSAGE_BYTES * 4) / 3 && line <= MAX_MESSAGE_LINE, "the most bytes of images fit");
 });
 
 test("the sweep removes uploads older than a day and nothing else", async () => {
