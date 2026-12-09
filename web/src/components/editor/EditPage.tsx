@@ -8,6 +8,7 @@ import type { Line } from "../frame/changes.ts";
 import { ChangeLine } from "../frame/Frame.tsx";
 import { ToolScroll } from "../frame/ToolFrame.tsx";
 import { shown } from "../files/FileView.tsx";
+import { VersionsSheet } from "../files/History.tsx";
 import { KeyStrip, type StripKey } from "../KeyStrip.tsx";
 import { useStepUp } from "../StepUp.tsx";
 import { Button, Icon, Row, Sheet, Spinner } from "../ui.tsx";
@@ -96,6 +97,7 @@ export default function EditPage({ api, place, sessionId, cwd, path, name, onBac
   const [simple, setSimple] = useState(simpleChosen);
   const [steps, setSteps] = useState<[boolean, boolean]>([false, false]);
   const [menu, setMenu] = useState(false);
+  const [versions, setVersions] = useState(false);
   const editor = useRef<EditorHandle | null>(null);
   const lineNow = useRef<Line>(undefined);
   const saving = useRef(false);
@@ -129,7 +131,9 @@ export default function EditPage({ api, place, sessionId, cwd, path, name, onBac
   };
 
   const open = () => stepUp.run(() => request<FileEdit>("GET", url), t("홈 폴더의 파일 편집"));
-  const put = (base: string, text: string) => stepUp.run(() => request<{ base: FileBase }>("PUT", url, { base, text }, undefined, SAVE_MS), t("홈 폴더의 파일 저장"));
+  // why: what the file's history calls the save, when it is not one of the user's own.
+  const put = (base: string, text: string, why?: "undo" | "merge") =>
+    stepUp.run(() => request<{ base: FileBase }>("PUT", url, { base, text, ...(why ? { why } : {}) }, undefined, SAVE_MS), t("홈 폴더의 파일 저장"));
 
   useEffect(() => {
     let live = true;
@@ -190,14 +194,14 @@ export default function EditPage({ api, place, sessionId, cwd, path, name, onBac
     setMerging({ base, mine: b.text, disk, ...merge3(base, b.text, disk.text) });
   };
 
-  const save = async () => {
+  const save = async (why?: "merge") => {
     const b = pull();
     if (!b || !dirty(b) || saving.current) return;
     const text = b.text;
     saving.current = true;
     setLine({ state: "busy", what: t("저장하는 중") });
     try {
-      const r = await put(b.base.sha256, text);
+      const r = await put(b.base.sha256, text, why);
       if (!r) return setLine(undefined);
       const next = { ...(bufferOf(key) ?? b), baseText: text, base: r.base, noBase: undefined };
       keepBuffer(key, next);
@@ -228,7 +232,7 @@ export default function EditPage({ api, place, sessionId, cwd, path, name, onBac
     saving.current = true;
     setLine({ state: "busy", what: t("되돌리는 중") });
     try {
-      const r = await put(b.base.sha256, before);
+      const r = await put(b.base.sha256, before, "undo");
       if (!r) return setLine({ state: "done", what: t("저장함"), undo: () => void undoSave(before, saved) });
       if (pull()?.text !== saved) {
         setLine(undefined);
@@ -272,7 +276,15 @@ export default function EditPage({ api, place, sessionId, cwd, path, name, onBac
     setSha(m.disk.base.sha256);
     setUnsaved(text !== m.disk.text);
     setChange(undefined);
-    void save();
+    void save("merge");
+  };
+
+  // A version put back from the file's history: the editor takes it, or merges it with the edits not saved.
+  const restored = (text: string, base: FileBase) => {
+    const b = pull();
+    if (b && dirty(b)) return startMerge({ text, base });
+    take(text, base);
+    setLine({ state: "done", what: t("기록에서 되돌림") });
   };
 
   const discard = () => {
@@ -470,8 +482,18 @@ export default function EditPage({ api, place, sessionId, cwd, path, name, onBac
               copyText(path, t("경로를 복사했습니다"));
             }}
           />
+          {ready && (
+            <Row
+              label={t("기록")}
+              onClick={() => {
+                setMenu(false);
+                setVersions(true);
+              }}
+            />
+          )}
         </Sheet>
       )}
+      {versions && <VersionsSheet api={api} path={path} name={name} onRestored={restored} onClose={() => setVersions(false)} />}
       {stepUp.sheet}
     </section>
   );

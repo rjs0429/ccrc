@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import type { FilePlaces, FolderListing, ListEntry } from "../../../../broker/src/protocol.ts";
 import { ApiError, request } from "../../api.ts";
 import { shortDateTime } from "../../i18n/format.ts";
@@ -6,12 +7,17 @@ import { k, t, tc } from "../../i18n/index.ts";
 import { shortPath, sizeText } from "../../labels.ts";
 import { toast } from "../../state.ts";
 import { copyText } from "../clipboard.ts";
-import { EmptyState } from "../frame/Frame.tsx";
+import { bufferKey, bufferOf, dirty, moveBuffers } from "../editor/store.ts";
+import type { Line } from "../frame/changes.ts";
+import { ChangeLine, EmptyState, UndoPill, changedMark } from "../frame/Frame.tsx";
 import { ToolScroll } from "../frame/ToolFrame.tsx";
 import { useStepUp } from "../StepUp.tsx";
-import { Icon, Skeleton, SkeletonBlock, SkeletonRows, screenRows } from "../ui.tsx";
-import { LoadError, shown } from "./FileView.tsx";
-import { keepListing, keepScroll, keptListing, type Entry, type OpenFile } from "./store.ts";
+import { Icon, Row, Sheet, Skeleton, SkeletonBlock, SkeletonRows, screenRows } from "../ui.tsx";
+import { useLongPress } from "../useLongPress.ts";
+import { LoadError, dirName, pathHref, shown } from "./FileView.tsx";
+import { VersionsSheet } from "./History.tsx";
+import { DeleteFolderSheet, ItemMenu, NameSheet, TrashSheet, failureOf, failureText, manage, type RowChange } from "./Manage.tsx";
+import { closeUnder, keepListing, keepScroll, keptListing, movedPath, type Entry, type OpenFile } from "./store.ts";
 
 const ROW_PX = 50;
 
@@ -49,8 +55,26 @@ export function HeadButton({ label, onClick, children, ...marks }: { label: stri
 const GIT_TEXT: Record<NonNullable<ListEntry["git"]>, string> = { M: k("바뀜"), A: k("추가됨"), U: k("git 이 아직 모름") };
 
 // A row of a folder, of the same height everywhere the explorer lists: its name, size and time, git's mark, and
-// whether .gitignore leaves it out.
-export function EntryRow({ entry, folder, onOpen }: { entry: ListEntry; folder: string; onOpen: (path: string, dir: boolean) => void }) {
+// whether .gitignore leaves it out. A change made on it here (line) takes the place of its second line; a row deleted
+// (gone) stays, muted, with that line. A long press or a right click opens its actions.
+export function EntryRow({
+  entry,
+  folder,
+  onOpen,
+  line,
+  gone,
+  inline,
+  onActions,
+}: {
+  entry: ListEntry;
+  folder: string;
+  onOpen: (path: string, dir: boolean) => void;
+  line?: Line;
+  gone?: boolean;
+  inline?: boolean;
+  onActions?: () => void;
+}) {
+  const press = useLongPress(() => onActions?.());
   const detail = [
     entry.away ? t("열 수 없는 곳을 가리키는 링크") : entry.dir ? tc("folder entry", "폴더") : sizeText(entry.size),
     entry.mtime ? shortDateTime(new Date(entry.mtime)) : "",
@@ -59,27 +83,30 @@ export function EntryRow({ entry, folder, onOpen }: { entry: ListEntry; folder: 
   return (
     <button
       type="button"
-      onClick={() => (entry.away ? toast(t("열 수 있는 폴더 밖을 가리키는 링크입니다")) : onOpen(at(folder, entry.name), entry.dir))}
-      className={`flex min-h-12 w-full items-center gap-3 border-b border-line px-safe-4 py-1.5 text-left active:bg-surface-2 ${entry.ignored || entry.away ? "text-muted" : ""}`}
+      {...(onActions && !gone ? press : {})}
+      onClick={() => (gone ? undefined : entry.away ? toast(t("열 수 있는 폴더 밖을 가리키는 링크입니다")) : onOpen(at(folder, entry.name), entry.dir))}
+      className={`flex min-h-12 items-center gap-3 px-safe-4 py-1.5 text-left select-none [-webkit-touch-callout:none] ${gone ? "" : "active:bg-surface-2"} ${inline ? "min-w-0 flex-1" : "w-full border-b border-line"} ${entry.ignored || entry.away || gone ? "text-muted" : ""}`}
       data-entry={entry.name}
       data-git={entry.git}
       data-ignored={entry.ignored ? "" : undefined}
       data-away={entry.away ? "" : undefined}
+      data-gone={gone ? "" : undefined}
+      data-fixed={entry.fixed ? "" : undefined}
     >
       {entry.dir ? <Icon.folder className="size-5 shrink-0 text-muted" /> : <Icon.file className="size-5 shrink-0 text-muted" />}
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-[15px]">
+        <span className={`block truncate text-[15px] ${gone ? "line-through decoration-muted/60" : ""}`}>
           {entry.name}
           {entry.link && <span className="text-muted"> ↗</span>}
         </span>
-        <span className="block truncate text-xs text-muted">{detail.join(" · ")}</span>
+        {line ? <ChangeLine line={{ ...line, undo: undefined }} /> : <span className="block truncate text-xs text-muted">{detail.join(" · ")}</span>}
       </span>
-      {entry.git && (
+      {entry.git && !gone && (
         <span className={`shrink-0 font-mono text-xs font-semibold ${entry.git === "M" ? "text-warn" : "text-ok"}`} title={t(GIT_TEXT[entry.git])}>
           {entry.git}
         </span>
       )}
-      {entry.dir && !entry.away && <Icon.chevronRight className="size-4 shrink-0 text-muted" />}
+      {entry.dir && !entry.away && !gone && <Icon.chevronRight className="size-4 shrink-0 text-muted" />}
     </button>
   );
 }
@@ -232,7 +259,21 @@ export function Places(props: {
   );
 }
 
-// A folder's entries, a page at a time; what it held when last listed shows at once while it is listed again.
+const NAMES = new Intl.Collator(undefined, { numeric: true });
+
+// A listing with an entry put where the broker would list it, folders first; an entry of that name gives way.
+function placed(l: FolderListing, e: ListEntry): FolderListing {
+  const rest = l.entries.filter((x) => x.name !== e.name);
+  const i = rest.findIndex((x) => Number(x.dir) < Number(e.dir) || (x.dir === e.dir && NAMES.compare(x.name, e.name) > 0));
+  const entries = i < 0 ? [...rest, e] : [...rest.slice(0, i), e, ...rest.slice(i)];
+  return { ...l, entries, total: l.total + entries.length - l.entries.length };
+}
+
+type Naming = { kind: "new" } | { kind: "rename"; entry: ListEntry };
+
+// A folder's entries, a page at a time; what it held when last listed shows at once while it is listed again. Files
+// and folders are made here (New, when the folder takes them), and renamed, deleted and their history shown from a
+// row's actions; each change stays on its row with its undo while the page shows.
 export function Folder(props: {
   placeKey: string;
   api: string;
@@ -243,15 +284,24 @@ export function Folder(props: {
   onFolder: (path: string) => void;
   onFile: (path: string) => void;
   onSearch: (folder: string) => void;
+  onNewFile: (path: string, name: string) => void;
 }) {
   const { placeKey: key, api, entry, path, cwd } = props;
   const [listing, setListing] = useState<FolderListing | undefined>(keptListing(key, path));
   const [error, setError] = useState<string>();
   const [more, setMore] = useState(false);
   const [round, setRound] = useState(0);
+  const [changes, setChanges] = useState<Map<string, RowChange>>(new Map());
+  const [actions, setActions] = useState<ListEntry>();
+  const [naming, setNaming] = useState<Naming>();
+  const [deleting, setDeleting] = useState<ListEntry>();
+  const [versions, setVersions] = useState<ListEntry>();
+  const [headMenu, setHeadMenu] = useState(false);
+  const [trash, setTrash] = useState(false);
   const stepUp = useStepUp();
   const list = (from: number) =>
     stepUp.run(() => request<FolderListing>("GET", `${api}/files/list?${new URLSearchParams({ path, ...(from ? { from: String(from) } : {}) })}`), t("홈 폴더 열기"));
+  const run = <T,>(fn: () => Promise<T>) => stepUp.run(fn, t("홈 폴더의 파일 바꾸기"));
   useEffect(() => {
     let live = true;
     list(0).then(
@@ -278,17 +328,131 @@ export function Folder(props: {
       .finally(() => setMore(false));
   };
   const open = (p: string, dir: boolean) => (dir ? props.onFolder(p) : props.onFile(p));
+
+  const change = (name: string, c?: RowChange) =>
+    setChanges((m) => {
+      const n = new Map(m);
+      if (c) n.set(name, c);
+      else n.delete(name);
+      return n;
+    });
+  // The listing as the page shows it from now on; deleted rows are kept only on the page, not in what a revisit shows.
+  const relist = (fn: (l: FolderListing) => FolderListing, gone?: string) =>
+    setListing((l) => {
+      if (!l) return l;
+      const next = fn(l);
+      keepListing(key, path, { ...next, entries: next.entries.filter((e) => e.name !== gone && !changes.get(e.name)?.gone) });
+      return next;
+    });
+
+  const make = async (name: string, kind: "file" | "folder") => {
+    try {
+      const r = await run(() => manage.make(api, path, name, kind));
+      if (!r) return { error: "step_up_required" };
+      setNaming(undefined);
+      relist((l) => placed(l, { name: r.name, dir: kind === "folder", size: 0, mtime: Date.now() }));
+      if (kind === "file") return void props.onNewFile(r.path, r.name);
+      change(r.name, { line: { state: "done", what: t("만듦"), undo: () => void remove({ name: r.name, dir: true, size: 0, mtime: 0 }) } });
+    } catch (e) {
+      return failureOf(e);
+    }
+  };
+
+  const renamed = (from: string, to: string) => {
+    relist((l) => ({ ...l, entries: l.entries.map((e) => (e.name === from ? { ...e, name: to } : e)) }));
+    movedPath(key, at(path, from), at(path, to), pathHref);
+    moveBuffers(key, at(path, from), at(path, to));
+  };
+
+  const rename = async (e: ListEntry, name: string) => {
+    try {
+      const r = await run(() => manage.rename(api, at(path, e.name), name));
+      if (!r) return { error: "step_up_required" };
+      setNaming(undefined);
+      renamed(e.name, r.name);
+      change(e.name);
+      change(r.name, { line: { state: "done", what: t("이름 바꿈"), undo: () => void renameBack(r.name, e.name) } });
+    } catch (err) {
+      return failureOf(err);
+    }
+  };
+
+  const renameBack = async (now: string, was: string) => {
+    change(now, { line: { state: "busy", what: t("되돌리는 중") } });
+    try {
+      const r = await run(() => manage.rename(api, at(path, now), was));
+      if (!r) return change(now, { line: { state: "done", what: t("이름 바꿈"), undo: () => void renameBack(now, was) } });
+      renamed(now, r.name);
+      change(now);
+      change(r.name, { line: { state: "done", what: t("되돌림") } });
+    } catch (err) {
+      change(now, { line: { state: "failed", error: failureText(failureOf(err)) } });
+    }
+  };
+
+  const remove = async (e: ListEntry) => {
+    const p = at(path, e.name);
+    setDeleting(undefined);
+    change(e.name, { line: { state: "busy", what: t("지우는 중") } });
+    try {
+      const r = await run(() => manage.remove(api, p));
+      if (!r?.id) return change(e.name);
+      const id = r.id;
+      relist((l) => l, e.name);
+      closeUnder(key, p, (f) => dirty(bufferOf(bufferKey(key, f))));
+      change(e.name, { gone: true, line: { state: "done", what: t("지움"), undo: () => void putBack(e.name, id) } });
+    } catch (err) {
+      change(e.name, { line: { state: "failed", error: failureText(failureOf(err)) } });
+    }
+  };
+
+  const putBack = async (name: string, id: string) => {
+    change(name, { gone: true, line: { state: "busy", what: t("되살리는 중") } });
+    try {
+      const r = await run(() => manage.restore(api, id));
+      if (!r) return change(name, { gone: true, line: { state: "done", what: t("지움"), undo: () => void putBack(name, id) } });
+      change(name);
+      if (r.name !== name) {
+        relist((l) => {
+          const e = l.entries.find((x) => x.name === name);
+          return e ? placed(l, { ...e, name: r.name }) : l;
+        });
+        return change(r.name, { line: { state: "done", what: t("이름이 있어 '{name}'(으)로 되살림", { name: r.name }) } });
+      }
+      relist((l) => l);
+      change(r.name, { line: { state: "done", what: t("되살림") } });
+    } catch (err) {
+      change(name, { gone: true, line: { state: "failed", error: failureText(failureOf(err)) } });
+    }
+  };
+
+  const refresh = () => {
+    setChanges(new Map());
+    setRound((r) => r + 1);
+  };
+
   return (
     <>
       <PageHead title={baseName(path) || path} path={shown(path, cwd) || path} back={props.back}>
         <HeadButton label={t("이 폴더에서 찾기")} onClick={() => props.onSearch(path)} data-files-search="">
           <Icon.search />
         </HeadButton>
-        <HeadButton label={t("경로 복사")} onClick={() => copyText(path, t("경로를 복사했습니다"))} data-files-copy="">
-          <Icon.copy />
-        </HeadButton>
-        <HeadButton label={t("새로고침")} onClick={() => setRound((r) => r + 1)} data-files-refresh="">
+        <HeadButton label={t("새로고침")} onClick={refresh} data-files-refresh="">
           <Icon.refresh />
+        </HeadButton>
+        {listing?.make && (
+          <button
+            type="button"
+            onClick={() => flushSync(() => setNaming({ kind: "new" }))}
+            className="mx-1 flex shrink-0 items-center gap-1 rounded-xl bg-accent px-3 py-2 text-sm font-medium text-white"
+            data-files-new
+          >
+            <Icon.plus className="size-4" />
+            {t("새로")}
+          </button>
+        )}
+        <HeadButton label={t("폴더 메뉴")} onClick={() => setHeadMenu(true)} data-files-menu="">
+          <Icon.dots />
         </HeadButton>
       </PageHead>
       <ToolScroll ref={box} className="pb-safe">
@@ -296,9 +460,21 @@ export function Folder(props: {
         {error && <LoadError error={error} where={shown(path, cwd) || path} />}
         {listing && !error && (
           <div data-folder-page={path} data-total={listing.total}>
-            {listing.entries.map((e) => (
-              <EntryRow key={e.name} entry={e} folder={path} onOpen={open} />
-            ))}
+            {listing.entries.map((e) => {
+              const c = changes.get(e.name);
+              const row = <EntryRow key={e.name} entry={e} folder={path} onOpen={open} line={c?.line} gone={c?.gone} inline={Boolean(c)} onActions={() => setActions(e)} />;
+              if (!c) return row;
+              return (
+                <div key={e.name} className="flex items-center border-b border-line" data-changed-row data-changed={changedMark(c.line)}>
+                  {row}
+                  {c.line.undo && (c.line.state === "done" || c.line.state === "busy") && (
+                    <span className="mr-3 shrink-0">
+                      <UndoPill onClick={c.line.undo} busy={c.line.state === "busy"} />
+                    </span>
+                  )}
+                </div>
+              );
+            })}
             {!listing.entries.length && <EmptyState icon={<Icon.folder className="size-6" />} title={t("빈 폴더입니다")} />}
             {listing.next !== undefined && (
               <button type="button" onClick={loadMore} disabled={more} className="min-h-12 w-full px-safe-4 text-sm font-medium text-accent" data-files-more>
@@ -309,6 +485,61 @@ export function Folder(props: {
           </div>
         )}
       </ToolScroll>
+      {headMenu && (
+        <Sheet onClose={() => setHeadMenu(false)}>
+          <Row
+            label={t("경로 복사")}
+            onClick={() => {
+              setHeadMenu(false);
+              copyText(path, t("경로를 복사했습니다"));
+            }}
+          />
+          <Row
+            label={t("휴지통")}
+            onClick={() => {
+              setHeadMenu(false);
+              setTrash(true);
+            }}
+          />
+        </Sheet>
+      )}
+      {actions && (
+        <ItemMenu
+          entry={actions}
+          path={at(path, actions.name)}
+          onRename={() =>
+            flushSync(() => {
+              setActions(undefined);
+              setNaming({ kind: "rename", entry: actions });
+            })
+          }
+          onDelete={() => {
+            setActions(undefined);
+            if (actions.dir && !actions.link) setDeleting(actions);
+            else void remove(actions);
+          }}
+          onHistory={() => {
+            setActions(undefined);
+            setVersions(actions);
+          }}
+          onClose={() => setActions(undefined)}
+        />
+      )}
+      {naming?.kind === "new" && (
+        <NameSheet title={t("새로 만들기")} kinds where={t("{folder} 안에 만듭니다", { folder: shortPath(path) })} action={t("만들기")} onSubmit={make} onClose={() => setNaming(undefined)} />
+      )}
+      {naming?.kind === "rename" && (
+        <NameSheet
+          title={t("이름 바꾸기")}
+          initial={naming.entry.name}
+          action={t("바꾸기")}
+          onSubmit={(name) => rename(naming.entry, name)}
+          onClose={() => setNaming(undefined)}
+        />
+      )}
+      {deleting && <DeleteFolderSheet api={api} path={at(path, deleting.name)} run={run} onDelete={() => void remove(deleting)} onClose={() => setDeleting(undefined)} />}
+      {versions && <VersionsSheet api={api} path={at(path, versions.name)} name={versions.name} onRestored={() => setRound((r) => r + 1)} onClose={() => setVersions(undefined)} />}
+      {trash && <TrashSheet api={api} run={run} onRestored={(r) => dirName(r.path) === path && refresh()} onClose={() => setTrash(false)} />}
       {stepUp.sheet}
     </>
   );

@@ -8,6 +8,7 @@ import { openTool, type ToolBodyProps } from "../frame/toolTabs.ts";
 import { Icon, Spinner } from "../ui.tsx";
 import { Folder, Places } from "./Explorer.tsx";
 import { FileView, dirName, pathHref, type FileTarget } from "./FileView.tsx";
+import { VersionsSheet } from "./History.tsx";
 import { Search } from "./Search.tsx";
 import {
   apiOf,
@@ -52,6 +53,9 @@ export default function FilesTab({ place, shown, beside }: ToolBodyProps) {
   const unsaved = useUnsaved(key);
   const closing = useRef(false);
   const [begun, setBegun] = useState(false);
+  // The file whose history shows, and a count of versions put back, which reads the file shown again.
+  const [versions, setVersions] = useState<{ path: string; name: string }>();
+  const [reloads, setReloads] = useState(0);
 
   useLayoutEffect(() => {
     begin(key, beside);
@@ -174,6 +178,7 @@ export default function FilesTab({ place, shown, beside }: ToolBodyProps) {
           onFolder={openFolder}
           onFile={(path) => openFile(path)}
           onSearch={(folder) => push(key, { kind: "search", folder, q: "", mode: "name" })}
+          onNewFile={(path, name) => push(key, { kind: "edit", path, name })}
         />
       )}
       {p.kind === "search" && (
@@ -191,7 +196,7 @@ export default function FilesTab({ place, shown, beside }: ToolBodyProps) {
       )}
       {p.kind === "file" && (
         <FileView
-          key={top.id}
+          key={`${top.id}:${reloads}`}
           api={api}
           sessionId={sessionId}
           cwd={cwd}
@@ -208,8 +213,12 @@ export default function FilesTab({ place, shown, beside }: ToolBodyProps) {
           menu={(view) => [
             { label: t("경로 복사"), run: () => copyText(view.path, t("경로를 복사했습니다")) },
             { label: t("탐색기에서 보기"), run: () => push(key, { kind: "folder", path: dirName(view.path) }) },
+            ...(view.edit ? [{ label: t("기록"), run: () => setVersions({ path: view.path, name: view.name }) }] : []),
           ]}
         />
+      )}
+      {versions && (
+        <VersionsSheet api={api} path={versions.path} name={versions.name} onRestored={() => setReloads((n) => n + 1)} onClose={() => setVersions(undefined)} />
       )}
       {p.kind === "edit" && (
         <Suspense

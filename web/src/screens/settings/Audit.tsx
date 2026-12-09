@@ -39,6 +39,10 @@ const EVENT_LABEL: Record<string, string | Placed> = {
   reattach: k("첨부 다시 붙임"),
   file_read: k("파일 열람"),
   file_save: k("파일 저장"),
+  file_create: k("파일 만듦"),
+  file_rename: k("파일 이름 바꿈"),
+  file_delete: k("파일 지움"),
+  file_restore: k("파일 되살림"),
   agent_transcript: k("에이전트 기록 열람"),
   call: k("세션 작업"),
   folder_index: k("폴더 파일 목록 만듦"),
@@ -135,6 +139,14 @@ const SAVE_OUTCOME: Record<string, string> = {
   not_text: k("글이 아님"),
   invalid: k("잘못된 요청"),
   failed: k("실패"),
+};
+
+const ITEM_OUTCOME: Record<string, string> = {
+  ...SAVE_OUTCOME,
+  read_only: k("바꿀 수 없는 곳"),
+  exists: k("이름이 이미 있음"),
+  cross_device: k("휴지통으로 옮길 수 없음"),
+  too_many: k("안에 든 것이 너무 많음"),
 };
 
 const READ_OUTCOME: Record<string, string> = {
@@ -236,7 +248,29 @@ function detail(e: AuditEntry): string {
     case "export":
       return [typeof e.messages === "number" ? t("메시지 {n}개", { n: e.messages }) : "", e.ticket ? t("내려받기") : "", e.outcome === "failed" ? t("실패") : ""].filter(Boolean).join(" · ");
     case "file_read":
-      return [typeof e.path === "string" ? baseName(e.path) : "", e.ticket && e.outcome === "ok" ? t("임시 링크") : "", e.outcome === "not_found" ? tc("file read", "없음") : named(e.outcome, READ_OUTCOME)].filter(Boolean).join(" · ");
+      return [
+        typeof e.path === "string" ? baseName(e.path) : "",
+        e.trash ? t("휴지통") : e.history ? t("기록") : "",
+        e.ticket && e.outcome === "ok" ? t("임시 링크") : "",
+        e.outcome === "not_found" ? tc("file read", "없음") : named(e.outcome, READ_OUTCOME),
+      ]
+        .filter(Boolean)
+        .join(" · ");
+    case "file_create":
+    case "file_rename":
+    case "file_delete":
+    case "file_restore":
+      return [
+        typeof e.path === "string" ? baseName(e.path) : "",
+        typeof e.to === "string" ? `→ ${baseName(e.to)}` : "",
+        e.kind === "folder" ? tc("folder entry", "폴더") : "",
+        e.version ? t("기록에서") : "",
+        e.outcome === "ok" && typeof e.files === "number" ? t("파일 {files}개 · 폴더 {folders}개", { files: e.files, folders: Number(e.folders ?? 0) }) : "",
+        e.outcome === "ok" && typeof e.size === "number" ? sizeText(e.size) : "",
+        e.outcome === "not_found" ? tc("file read", "없음") : named(e.outcome, ITEM_OUTCOME),
+      ]
+        .filter(Boolean)
+        .join(" · ");
     case "file_save":
       return [
         typeof e.path === "string" ? baseName(e.path) : "",

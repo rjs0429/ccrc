@@ -125,6 +125,7 @@ export const Icon = {
   pin: svg(<path d="M12 17v5M9 10.76a2 2 0 01-1.11 1.79l-1.78.9A2 2 0 005 15.24V16a1 1 0 001 1h12a1 1 0 001-1v-.76a2 2 0 00-1.11-1.79l-1.78-.9A2 2 0 0115 10.76V7a1 1 0 011-1 2 2 0 000-4H8a2 2 0 000 4 1 1 0 011 1z" />),
   undo: svg(<path d="M9 14L4 9l5-5M4 9h10.5a5.5 5.5 0 010 11H11" />),
   history: svg(<path d="M3 3v5h5M3.05 13A9 9 0 106 5.3L3 8M12 7v5l4 2" />),
+  trash: svg(<path d="M3 6h18M8 6V4h8v2M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6M10 11v6M14 11v6" />),
   terminal: svg(
     <>
       <rect x="2" y="4" width="20" height="16" rx="2" />

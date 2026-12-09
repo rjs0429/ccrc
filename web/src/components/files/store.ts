@@ -176,6 +176,35 @@ export function closeOpen(key: string, path: string): void {
   set(key, { open: s.open.filter((f) => f.path !== path) });
 }
 
+// A file or folder deleted: the files opened from it close, but those `keep` holds on to.
+export function closeUnder(key: string, path: string, keep: (p: string) => boolean): void {
+  const s = get(key);
+  const open = s.open.filter((f) => (f.path !== path && !f.path.startsWith(`${path}/`)) || keep(f.path));
+  if (open.length !== s.open.length) set(key, { open });
+}
+
+// A file or folder renamed from `from` to `to`: the files opened from it, and their viewer and editor pages, go by
+// their new paths (href: a path's link for the viewer), and what was listed under it is forgotten.
+export function movedPath(key: string, from: string, to: string, href: (path: string) => string): void {
+  const moved = (p: string) => (p === from ? to : p.startsWith(`${from}/`) ? to + p.slice(from.length) : undefined);
+  const s = get(key);
+  const open = s.open.map((f) => {
+    const p = moved(f.path);
+    return p ? { path: p, name: p.split("/").pop() ?? f.name } : f;
+  });
+  const pages = s.pages.map((e): Entry => {
+    if (e.page.kind === "edit") {
+      const p = moved(e.page.path);
+      return p ? { ...e, page: { kind: "edit", path: p, name: p.split("/").pop() ?? p } } : e;
+    }
+    if (e.page.kind !== "file" || e.page.target.sent || e.page.target.within || !e.path) return e;
+    const p = moved(e.path);
+    return p ? { ...e, path: p, page: { kind: "file", target: { href: href(p) } } } : e;
+  });
+  for (const k of [...listings.keys()]) if (k.startsWith(`${key}\n`) && moved(k.slice(key.length + 1))) listings.delete(k);
+  set(key, { open, pages });
+}
+
 // What a folder held when last listed here, shown while it is listed again.
 export const keptListing = (key: string, path: string): FolderListing | undefined => listings.get(`${key}\n${path}`);
 

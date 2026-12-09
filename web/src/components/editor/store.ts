@@ -114,6 +114,24 @@ export function keepBuffer(key: string, b: Buffer | undefined): void {
   if (!was || !b || dirty(was) !== dirty(b)) changed();
 }
 
+// A file or folder at a place renamed from `from` to `to`: the buffers of what it held go by their new paths.
+export function moveBuffers(place: string, from: string, to: string): void {
+  const map = all();
+  let moved = false;
+  for (const [key, b] of [...map]) {
+    const p = key.startsWith(`${place}\n`) ? key.slice(place.length + 1) : undefined;
+    const rest = p === from ? "" : p?.startsWith(`${from}/`) ? p.slice(from.length) : undefined;
+    if (rest === undefined) continue;
+    map.delete(key);
+    map.set(bufferKey(place, to + rest), rest ? b : { ...b, name: to.split("/").pop() ?? b.name });
+    moved = true;
+  }
+  if (!moved) return;
+  window.clearTimeout(writeTimer);
+  writeTimer = window.setTimeout(write, WRITE_MS);
+  changed();
+}
+
 // The paths at a place with edits not saved.
 export function useUnsaved(place: string): Set<string> {
   const joined = useSyncExternalStore(subscribe, () => {
