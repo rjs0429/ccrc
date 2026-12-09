@@ -8,6 +8,19 @@ your version and the new one, and the lines under "Breaking" separately.
 
 ## [Unreleased]
 
+### Added
+
+- Editing files from the phone. A text file the phone may write has an Edit button in the files tab: CodeMirror,
+  loaded the first time it is used, with the file's language coloured, a row of tab, arrows and symbols over the
+  keyboard, undo and redo under the header, and a simple editor (a plain text box) in its ⋯ menu. A save writes the
+  file only while it still holds what the editor opened; when it changed meanwhile, the changes that do not overlap
+  are merged and those that do are picked one place at a time. After a save, the line under the header offers to undo
+  it. While the file is open, a band says when Claude or something else changed it, with Reload, or Merge over unsaved
+  edits. Unsaved edits stay through leaving the editor, switching tabs and reloading (a dot marks the file), and on a
+  computer Ctrl+S (⌘S) saves. The broker side is `GET` and `PUT /api/sessions/:id/file/edit` and the same under
+  `/api/home`; the audit log records each save (path, size, outcome). What the phone may write is under "Editing
+  files" in the README's security model.
+
 ## [0.10.0] - 2026-12-09
 
 ### Added

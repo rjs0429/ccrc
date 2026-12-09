@@ -264,6 +264,17 @@ opens in the tab, and the back button and the swipe go back a page at a time to 
 tab stays beside the conversation, with a tab of its own for each file opened. The session list has the same tab over
 the folders new sessions start in.
 
+A text file the phone may write (see "Editing files" in [Security model](#security-model)) has an Edit button. The
+editor loads the first time it is used, colours the file's language, and puts a row of tab, arrows and symbols over
+the phone's keyboard, with undo and redo under the header; for a keyboard the editor does not suit, its ⋯ menu
+offers the simple editor, a plain text box. A save writes the file only while it still holds what the editor opened.
+When the file changed meanwhile, changes that do not overlap are kept together and saved, and where they overlap you
+pick yours, the machine's or both, one place at a time. The line under the header then offers to undo the save.
+While the file is open, a band says when Claude or something else changed it, with Reload, or Merge when you have
+unsaved edits. Leaving the editor, switching tabs or reloading the page keeps unsaved edits (a dot marks the file)
+until you save or discard them; they live in the tab, so closing the app may lose them. On a computer Ctrl+S (⌘S)
+saves.
+
 A conversation whose folder is in a git repository has a Git tab among its tools: that repository's commit graph,
 read only (changes are made in a terminal). It shows the local branches, every worktree's HEAD and each local
 branch's upstream, with the tags on the commits shown, 200 commits at a time; "Remote branches" adds the branches only
@@ -693,6 +704,23 @@ elsewhere: it says so and leaves it.
   every session, also for files Claude sends to the phone, for `@` suggestions, for the lines of the changes sheet's
   git view and for the Git tab's commits; both also show the lines of files inside the session's folders only. The
   Git tab reads the repository the session's folder belongs to, never one the request names, with no write command.
+- **Editing files.** The phone writes a file only where the file rule above opens it (the whole home folder under the
+  same conditions, a recent passkey included), and only a regular file of 1,000,000 bytes at most, UTF-8 text, that
+  you may write in a folder you may write. A link writes the file it leads to when that file may be written too, and
+  stays a link. Never written, by the path asked for or by the real one: secret files, anything in a `.git` folder,
+  ccrc's folders (config, state, data, runtime, temporary sessions) and its service unit, Claude Code's folder
+  (`CLAUDE_CONFIG_DIR` and `~/.claude`, `~/.claude.json` among the secret files), `.claude/settings.json` and
+  `.claude/settings.local.json` in any folder, VS Code's user folder, `.vscode/settings.json` and `*.code-workspace`.
+  These hold who may connect and what may run (allowed devices, passkeys, terminals, a default mode of
+  `bypassPermissions`), so only the machine changes them and the phone only shows them. A temporary session's files
+  only show too. A save names the SHA-256 of the bytes the editor opened, and the broker writes only while the file
+  still holds them: a temporary file in the same folder takes the text with the file's line ends (all CRLF when at
+  least half of them were), byte order mark and permission bits (not setuid, setgid or sticky), reaches the disk and
+  takes the file's place in one rename, after the file is checked once more. Otherwise the answer is HTTP 409 with
+  what the file holds now, which the phone merges and saves over. A change made between that last check and the
+  rename is lost. Replacing the file also breaks its hard links (their other names keep the old text), and the file
+  becomes yours with none of the old one's extended attributes or ACLs. The audit log records each save with its
+  path, size and outcome, never the text.
 - **File roots from the phone.** The phone adds a `fileRoots` folder only after a recent passkey (above) and only
   when, as written and as the folder it really is (links followed, `..` resolved), it is a folder that exists and is
   not `/`, the home folder or one holding it, Claude Code's folder or ccrc's config, state or data folder, in one or
@@ -772,8 +800,8 @@ elsewhere: it says so and leaves it.
     from a tried-out folder (such as `~/.cargo/env` while `~/.cargo` is tried out) runs as the session left it.
   - Commands share System V shared memory and message queues with your other programs, unless the session tries out a
     folder, and can use the kernel keys the broker's session keyring holds or links (your user keyring under systemd).
-- **Audit log.** Logins, failed logins, denied devices, messages sent, answers, mode and model changes, file reads,
-  git changes and commit diffs read, side questions, conversation exports, new sessions, forks, hand-overs to VS Code and turns the
+- **Audit log.** Logins, failed logins, denied devices, messages sent, answers, mode and model changes, file reads and
+  saves, git changes and commit diffs read, side questions, conversation exports, new sessions, forks, hand-overs to VS Code and turns the
   broker ran on after VS Code closed, the phone's changes to `vscodeArchive` and `continueAfterVscode`, MCP sign-ins (by server, never the address they end on), passkeys registered, confirmed,
   refused and removed, `fileRoots` folders the phone added, removed or was refused (with the reason), and terminals
   opened (and the folder they opened in), attached to, closed (by whom or why, how long they ran, bytes in and out)

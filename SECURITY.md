@@ -54,6 +54,15 @@ without an opener or a file the file viewer would show, a program reading the ph
 a tap, and a few bytes of it holding up the terminal host or the app for long. So is pasted text: it ending a bracketed
 paste early or passing the terminal a control character other than tab and line breaks.
 
+Editing files is in scope too ("Editing files" in the README's security model): the phone writing a file the file rule
+does not open, a temporary session's file, or a file in a place it never writes (secrets, `.git`, ccrc's folders and
+service unit, Claude Code's folder and settings files, VS Code's settings), also through a link; writing in the whole
+home folder from a device that may not open a terminal now or, remotely, without a recent passkey; a save replacing a
+file that no longer holds the bytes the save names, or leaving it half written; and a save's text reaching the audit
+log. Known limits, described there: a change made between a save's last check and its rename is lost, and a save
+breaks the file's hard links and leaves a file of yours without the old one's extended attributes, ACLs and setuid,
+setgid or sticky bits.
+
 Temporary sessions are in scope too: a temporary session reading or writing outside its working folders, the folders
 given to it and the tool folders it reads, its commands reading the runtime folder, `/tmp` or another session's folders
 or reaching this machine's own services, reading a blocked file, your sign-in or your Claude Code folder (also through
