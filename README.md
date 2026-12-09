@@ -723,9 +723,10 @@ elsewhere: it says so and leaves it.
   ends (all CRLF when at least half of them were), byte order mark and permission bits (not setuid, setgid or sticky),
   reaches the disk and takes the file's place in one rename, after the file is checked once more. Otherwise the answer
   is HTTP 409 with what the file holds now, which the phone merges and saves over. A change made between that last
-  check and the rename is lost. Replacing the file also breaks its hard links (their other names keep the old text),
-  and the file becomes yours with none of the old one's extended attributes or ACLs. The audit log records each save
-  with its path, size and outcome, never the text.
+  check and the rename is lost, and a broker stopped in the middle of a save may leave its temporary file
+  (`.ccrc-save-*.tmp`) beside the file. Replacing the file also breaks its hard links (their other names keep the old
+  text), and the file becomes yours with none of the old one's extended attributes or ACLs. The audit log records each
+  save with its path, size and outcome, never the text.
 - **File roots from the phone.** The phone adds a `fileRoots` folder only after a recent passkey (above) and only
   when, as written and as the folder it really is (links followed, `..` resolved), it is a folder that exists and is
   not `/`, the home folder or one holding it, Claude Code's folder or ccrc's config, state or data folder, in one or
