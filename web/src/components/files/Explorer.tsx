@@ -125,7 +125,7 @@ export function RowsOutline() {
 }
 
 // The page's scroll goes back where it was when another page went over it.
-function useKeptScroll(key: string, entry: Entry, ready: boolean) {
+export function useKeptScroll(key: string, entry: Entry, ready: boolean) {
   const box = useRef<HTMLDivElement>(null);
   const put = useRef(false);
   useLayoutEffect(() => {

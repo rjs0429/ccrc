@@ -6,9 +6,9 @@ import { EmptyState } from "../frame/Frame.tsx";
 import { ToolScroll } from "../frame/ToolFrame.tsx";
 import { useStepUp } from "../StepUp.tsx";
 import { Icon, Spinner } from "../ui.tsx";
-import { PageHead, RowsOutline, baseName } from "./Explorer.tsx";
+import { PageHead, RowsOutline, baseName, useKeptScroll } from "./Explorer.tsx";
 import { LoadError, dirName, shown } from "./FileView.tsx";
-import type { SearchMode } from "./store.ts";
+import type { Entry, SearchMode } from "./store.ts";
 
 const TYPING_MS = 300;
 
@@ -32,8 +32,10 @@ function HitRow({ hit, folder, onOpen }: { hit: FileHit; folder: string; onOpen:
 }
 
 // Files under a folder by name or by a line of their text, found as the query is typed; a hit opens the file, at its
-// line for a text hit.
+// line for a text hit, and the hits come back scrolled as they were.
 export function Search(props: {
+  placeKey: string;
+  entry: Entry;
   api: string;
   folder: string;
   q: string;
@@ -80,6 +82,7 @@ export function Search(props: {
       window.clearTimeout(timer);
     };
   }, [query, mode, api, folder, tries]);
+  const box = useKeptScroll(props.placeKey, props.entry, Boolean(found));
   const tab = (m: SearchMode, label: string) => (
     <button type="button" aria-pressed={mode === m} onClick={() => setMode(m)} className={`px-2.5 py-1.5 ${mode === m ? "bg-accent-soft text-fg" : "text-muted"}`} data-search-mode={m}>
       {label}
@@ -118,7 +121,7 @@ export function Search(props: {
           {tab("text", t("내용"))}
         </span>
       </div>
-      <ToolScroll className="pb-safe">
+      <ToolScroll ref={box} className="pb-safe">
         {busy && !found && <RowsOutline />}
         {error && <LoadError error={error} where={shown(folder, cwd) || folder} onRetry={() => setTries((n) => n + 1)} />}
         {found && !error && (

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import type { FileView as Viewed, SentRef } from "../../../../broker/src/protocol.ts";
 import { ApiError, request } from "../../api.ts";
 import { k, t } from "../../i18n/index.ts";
@@ -8,6 +8,7 @@ import { useApp } from "../../state.ts";
 import { FileImages, FileLinks } from "../fileLinks.ts";
 import { ToolScroll } from "../frame/ToolFrame.tsx";
 import { Markdown } from "../Markdown.tsx";
+import { RESTORE_MS } from "../ScrollArea.tsx";
 import { useStepUp } from "../StepUp.tsx";
 import { Icon, Row, Sheet, Skeleton, SkeletonBlock, SkeletonDoc, SkeletonLine, SkeletonRows, SkeletonText, Spinner, screenRows } from "../ui.tsx";
 import { FolderList } from "../viewer/FolderList.tsx";
@@ -111,6 +112,27 @@ function refusedFolder(failed: Failed, href: string): string | undefined {
   } catch {}
   return p.startsWith("/") || p.startsWith("~/") ? dirName(p) : undefined;
 }
+
+// Scrolls the box to y, again as its content grows (pictures coming in), until it gets there, the user takes the box or
+// it is late; gives the stop.
+function scrollBack(el: HTMLElement, y: number): () => void {
+  const reached = () => {
+    el.scrollTop = y;
+    return Math.abs(el.scrollTop - y) < 1;
+  };
+  if (reached()) return () => {};
+  const watch = new ResizeObserver(() => reached() && stop());
+  const timer = window.setTimeout(() => stop(), RESTORE_MS);
+  const stop = () => {
+    watch.disconnect();
+    clearTimeout(timer);
+    for (const type of TAKES) el.removeEventListener(type, stop);
+  };
+  for (const c of el.children) watch.observe(c);
+  for (const type of TAKES) el.addEventListener(type, stop, { passive: true });
+  return stop;
+}
+const TAKES = ["pointerdown", "touchstart", "wheel", "keydown"];
 
 export function dirName(p: string): string {
   const i = p.lastIndexOf("/");
@@ -492,11 +514,33 @@ export interface FileViewProps {
   unsaved?: boolean;
   // Over everything, as a dialog of its own, not inside the files tab.
   dialog?: boolean;
+  // Where the file was scrolled when it was left for another, and where it is scrolled as it is left.
+  scrollTo?: number;
+  onKeepScroll?: (y: number) => void;
 }
 
 // A file, as a link names it: read with the place's rule, drawn by its kind, with a header that names it and what it can
 // do. Links inside a Markdown file or a page open through onLink.
-export function FileView({ api, sessionId, cwd, target, linked, onBack, onClose, onDrop, onLink: follow, onFolder, onShown, onError, menu, onEdit, unsaved, dialog }: FileViewProps) {
+export function FileView({
+  api,
+  sessionId,
+  cwd,
+  target,
+  linked,
+  onBack,
+  onClose,
+  onDrop,
+  onLink: follow,
+  onFolder,
+  onShown,
+  onError,
+  menu,
+  onEdit,
+  unsaved,
+  dialog,
+  scrollTo,
+  onKeepScroll,
+}: FileViewProps) {
   const [loaded, setLoaded] = useState<Loaded | undefined>();
   const [raw, setRaw] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -551,14 +595,29 @@ export function FileView({ api, sessionId, cwd, target, linked, onBack, onClose,
 
   const view = loaded && "view" in loaded ? loaded.view : undefined;
 
-  useEffect(() => {
+  // The first content of a file come back to goes where it was left, but for a page or a picture, which do not scroll
+  // here; any other shows its start, or the line or heading its link names.
+  const back = useRef(scrollTo);
+  const keep = useRef(onKeepScroll);
+  keep.current = onKeepScroll;
+  useLayoutEffect(() => {
     const el = scroller.current;
     if (!el || !view) return;
+    const y = back.current;
+    back.current = undefined;
+    if (y !== undefined && view.kind !== "image" && !(view.kind === "html" && !raw)) return scrollBack(el, y);
     el.scrollTop = 0;
     if (view.line && (view.kind === "text" || raw)) {
       el.querySelector(`[data-line="${view.line}"]`)?.scrollIntoView({ block: "center" });
     } else if (view.heading && view.kind === "markdown" && !raw) scrollToHeading(view.heading);
   }, [view, raw]);
+  useLayoutEffect(
+    () => () => {
+      const el = scroller.current;
+      if (el) keep.current?.(el.scrollTop);
+    },
+    [],
+  );
 
   const scrollToHeading = (id: string) => {
     const want = slug(id);

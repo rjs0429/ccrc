@@ -16,6 +16,9 @@ your version and the new one, and the lines under "Breaking" separately.
   from a file's history asks for the passkey again when the home folder needs it, as the list does.
 - Unsaved edits can be copied from the editor's ⋯ menu, and from the band when the file being edited is gone from the
   laptop, so they are not lost when the file can no longer be saved.
+- Coming back from a file opened from a link in a long Markdown or text file, or from a search's hit, shows the file or
+  the hits where they were scrolled, in the files tab and in the viewer a conversation opens, instead of their top.
+  An HTML page still starts at its top.
 - When the settings could not be read the first time, pulling down now reads Claude Code's settings again too, the
   file folders and the change history say so with Try again instead of an empty list or a toast, and a server error
   reads as the app's own words instead of the server's English text.
