@@ -10,6 +10,10 @@ your version and the new one, and the lines under "Breaking" separately.
 
 ### Fixed
 
+- A file, folder, search, file history, trash, folder count or terminal output history that could not be read for a
+  lost connection, no answer or a server error now offers Try again, which reads it again in place; before, it had to
+  be closed and opened again. In the editor, Try again comes before the buttons for unsaved edits. A version opened
+  from a file's history asks for the passkey again when the home folder needs it, as the list does.
 - When the settings could not be read the first time, pulling down now reads Claude Code's settings again too, the
   file folders and the change history say so with Try again instead of an empty list or a toast, and a server error
   reads as the app's own words instead of the server's English text.

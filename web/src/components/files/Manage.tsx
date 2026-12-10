@@ -8,6 +8,7 @@ import { copyText } from "../clipboard.ts";
 import type { Line } from "../frame/changes.ts";
 import { ChangeLine, EmptyState } from "../frame/Frame.tsx";
 import { Button, Choice, Icon, Sheet, Skeleton, SkeletonRows, Spinner } from "../ui.tsx";
+import { RetryButton, retryable } from "./FileView.tsx";
 
 export type Failure = { error: string; reason?: string };
 
@@ -194,24 +195,27 @@ const countText = (s: Pick<ItemSurvey, "files" | "folders" | "more">): string =>
 // Asks before a folder goes to the trash with what it holds, counted as far as a quick look reaches.
 export function DeleteFolderSheet({ api, path, run, onDelete, onClose }: { api: string; path: string; run: <T>(fn: () => Promise<T>) => Promise<T | undefined>; onDelete: () => void; onClose: () => void }) {
   const [survey, setSurvey] = useState<ItemSurvey>();
-  const [error, setError] = useState<string>();
+  const [error, setError] = useState<Failure>();
+  const [tries, setTries] = useState(0);
   useEffect(() => {
     let live = true;
+    setError(undefined);
     run(() => manage.survey(api, path)).then(
       (s) => live && (s ? setSurvey(s) : onClose()),
-      (e: unknown) => live && setError(failureText(failureOf(e))),
+      (e: unknown) => live && setError(failureOf(e)),
     );
     return () => {
       live = false;
     };
-  }, [api, path]);
+  }, [api, path, tries]);
   return (
     <Sheet title={t("폴더 지우기")} onClose={onClose}>
       <div data-delete-folder={baseName(path)}>
         <p className="text-[15px] break-words">{t("'{name}' 폴더를 안에 든 것과 함께 휴지통으로 옮깁니다.", { name: baseName(path) })}</p>
         <p className={`mt-1 text-sm ${error ? "text-danger" : "text-muted"}`} data-delete-count>
-          {error ?? (survey ? countText(survey) : <Spinner className="inline size-4" />)}
+          {error ? failureText(error) : survey ? countText(survey) : <Spinner className="inline size-4" />}
         </p>
+        {error && retryable(error.error) && <RetryButton onClick={() => setTries((n) => n + 1)} />}
         <p className="mt-1 text-xs text-muted">{t("휴지통에서 {n}일 동안 되살릴 수 있습니다.", { n: TRASH_DAYS })}</p>
       </div>
       <div className="mt-4 grid grid-cols-2 gap-2">
@@ -250,15 +254,16 @@ export function TrashSheet({
   onClose: () => void;
 }) {
   const [list, setList] = useState<TrashList>();
-  const [error, setError] = useState<string>();
+  // home: the failed read was the one that asked for the home folder's part too.
+  const [error, setError] = useState<Failure & { home?: boolean }>();
   const [lines, setLines] = useState<Map<string, Line>>(new Map());
   const load = (home: boolean) =>
     run(() => manage.trash(api, home)).then(
       (l) => {
         if (l) setList(l);
-        else if (!home) setError(failureText({ error: "step_up_required" }));
+        else if (!home) setError({ error: "step_up_required" });
       },
-      (e: unknown) => setError(failureText(failureOf(e))),
+      (e: unknown) => setError({ ...failureOf(e), home }),
     );
   useEffect(() => {
     void load(false);
@@ -289,7 +294,19 @@ export function TrashSheet({
             <SkeletonRows count={3} row="mb-2 flex items-center gap-3 rounded-xl bg-surface-2 px-3.5 py-3" />
           </Skeleton>
         )}
-        {error && <p className="px-1 text-sm text-danger">{error}</p>}
+        {error && (
+          <div className="px-1 text-sm" data-trash-failed={error.error}>
+            <p className="text-danger">{failureText(error)}</p>
+            {retryable(error.error) && (
+              <RetryButton
+                onClick={() => {
+                  setError(undefined);
+                  void load(Boolean(error.home));
+                }}
+              />
+            )}
+          </div>
+        )}
         {list && !list.items.length && <EmptyState icon={<Icon.trash className="size-7" />} title={t("휴지통이 비었습니다")} />}
         {list && list.items.length > 0 && (
           <div className="space-y-2">

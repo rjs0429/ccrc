@@ -7,7 +7,8 @@ import { sizeText } from "../../labels.ts";
 import { EmptyState } from "../frame/Frame.tsx";
 import { useStepUp } from "../StepUp.tsx";
 import { Button, Icon, Sheet, Skeleton, SkeletonRows, Spinner } from "../ui.tsx";
-import { failureOf, failureText } from "./Manage.tsx";
+import { RetryButton, retryable } from "./FileView.tsx";
+import { failureOf, failureText, type Failure } from "./Manage.tsx";
 
 const HEAD = "head";
 
@@ -26,6 +27,7 @@ interface Shown {
   size: number;
   text?: string;
   loading?: boolean;
+  failed?: Failure;
 }
 
 // A file's history: the versions ccrc kept as it saved over the file, newest first, and what git holds at HEAD for a
@@ -34,16 +36,17 @@ interface Shown {
 export function VersionsSheet({ api, path, name, onRestored, onClose }: { api: string; path: string; name: string; onRestored: (text: string, base: FileBase) => void; onClose: () => void }) {
   const stepUp = useStepUp();
   const [list, setList] = useState<FileVersions>();
-  const [error, setError] = useState<string>();
+  const [error, setError] = useState<Failure>();
   const [shown, setShown] = useState<Shown>();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string>();
   const q = `path=${encodeURIComponent(path)}`;
+  const what = t("홈 폴더 파일의 기록 보기");
 
   const load = () =>
-    stepUp.run(() => request<FileVersions>("GET", `${api}/file/history?${q}`), t("홈 폴더 파일의 기록 보기")).then(
-      (l) => (l ? setList(l) : setError(failureText({ error: "step_up_required" }))),
-      (e: unknown) => setError(failureText(failureOf(e))),
+    stepUp.run(() => request<FileVersions>("GET", `${api}/file/history?${q}`), what).then(
+      (l) => (l ? setList(l) : setError({ error: "step_up_required" })),
+      (e: unknown) => setError(failureOf(e)),
     );
   useEffect(() => {
     void load();
@@ -52,12 +55,9 @@ export function VersionsSheet({ api, path, name, onRestored, onClose }: { api: s
   const show = (id: string, title: string, size: number) => {
     setFailed(undefined);
     setShown({ id, title, size, loading: true });
-    request<VersionText>("GET", `${api}/file/history/version?${q}&id=${encodeURIComponent(id)}`).then(
-      (v) => setShown((s) => (s?.id === id ? { id, title, size: v.size, text: v.text } : s)),
-      (e: unknown) => {
-        setShown(undefined);
-        setFailed(failureText(failureOf(e)));
-      },
+    stepUp.run(() => request<VersionText>("GET", `${api}/file/history/version?${q}&id=${encodeURIComponent(id)}`), what).then(
+      (v) => setShown((s) => (s?.id !== id ? s : v ? { id, title, size: v.size, text: v.text } : { id, title, size, failed: { error: "step_up_required" } })),
+      (e: unknown) => setShown((s) => (s?.id === id ? { id, title, size, failed: failureOf(e) } : s)),
     );
   };
 
@@ -117,6 +117,11 @@ export function VersionsSheet({ api, path, name, onRestored, onClose }: { api: s
               <div className="flex justify-center py-8 text-muted">
                 <Spinner className="size-6" />
               </div>
+            ) : shown.failed ? (
+              <div className="px-1 py-4 text-sm" data-version-failed={shown.failed.error}>
+                <p className="text-danger">{failureText(shown.failed)}</p>
+                {retryable(shown.failed.error) && <RetryButton onClick={() => show(shown.id, shown.title, shown.size)} />}
+              </div>
             ) : shown.text === undefined ? (
               <p className="px-1 py-4 text-sm text-muted">{t("글로 볼 수 없는 판이라 되돌릴 수 없습니다.")}</p>
             ) : (
@@ -139,7 +144,19 @@ export function VersionsSheet({ api, path, name, onRestored, onClose }: { api: s
                 <SkeletonRows count={3} row="mb-2 flex items-center gap-3 rounded-xl bg-surface-2 px-3.5 py-3" />
               </Skeleton>
             )}
-            {error && <p className="px-1 text-sm text-danger">{error}</p>}
+            {error && (
+              <div className="px-1 text-sm" data-versions-failed={error.error}>
+                <p className="text-danger">{failureText(error)}</p>
+                {retryable(error.error) && (
+                  <RetryButton
+                    onClick={() => {
+                      setError(undefined);
+                      void load();
+                    }}
+                  />
+                )}
+              </div>
+            )}
             {failed && <p className="mb-2 px-1 text-xs text-danger" role="alert">{failed}</p>}
             {list && (
               <div className="space-y-2">

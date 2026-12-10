@@ -7,7 +7,7 @@ import { copyText } from "../clipboard.ts";
 import type { Line } from "../frame/changes.ts";
 import { ChangeLine } from "../frame/Frame.tsx";
 import { ToolScroll } from "../frame/ToolFrame.tsx";
-import { shown } from "../files/FileView.tsx";
+import { retryable, shown } from "../files/FileView.tsx";
 import { VersionsSheet } from "../files/History.tsx";
 import { KeyStrip, type StripKey } from "../KeyStrip.tsx";
 import { useStepUp } from "../StepUp.tsx";
@@ -89,6 +89,7 @@ export default function EditPage({ api, place, sessionId, cwd, path, name, onBac
   const url = `${api}/file/edit?path=${encodeURIComponent(path)}`;
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState<Failure>();
+  const [tries, setTries] = useState(0);
   const [unsaved, setUnsaved] = useState(() => dirty(bufferOf(key)));
   const [sha, setSha] = useState<string>();
   const [line, setLineState] = useState<Line>();
@@ -159,7 +160,7 @@ export default function EditPage({ api, place, sessionId, cwd, path, name, onBac
     return () => {
       live = false;
     };
-  }, [key]);
+  }, [key, tries]);
 
   // A buffer left with no edits goes; one with edits stays for the next visit.
   useEffect(() => {
@@ -287,6 +288,8 @@ export default function EditPage({ api, place, sessionId, cwd, path, name, onBac
     setLine({ state: "done", what: t("기록에서 되돌림") });
   };
 
+  const copyEdits = () => copyText(pull()?.text ?? "", t("편집한 내용을 복사했습니다"));
+
   const discard = () => {
     const b = pull();
     if (!b) return;
@@ -413,18 +416,32 @@ export default function EditPage({ api, place, sessionId, cwd, path, name, onBac
         <div className="selectable m-4 rounded-xl bg-surface-2 px-3 py-3 text-sm" data-edit-error={failed.error}>
           <div className="text-danger">{errorText(failed)}</div>
           <div className="mt-1 font-mono text-xs break-all text-muted">{shown(path, cwd)}</div>
-          {unsaved && (
+          {(retryable(failed.error) || unsaved) && (
             <div className="mt-3 flex flex-wrap gap-2">
-              <Button onClick={() => copyText(bufferOf(key)?.text ?? "", t("편집한 내용을 복사했습니다"))}>{t("편집한 내용 복사")}</Button>
-              <Button
-                kind="danger"
-                onClick={() => {
-                  keepBuffer(key, undefined);
-                  setUnsaved(false);
-                }}
-              >
-                {t("변경 버리기")}
-              </Button>
+              {retryable(failed.error) && (
+                <Button
+                  onClick={() => {
+                    setFailed(undefined);
+                    setTries((n) => n + 1);
+                  }}
+                >
+                  {t("다시 시도")}
+                </Button>
+              )}
+              {unsaved && (
+                <>
+                  <Button onClick={copyEdits}>{t("편집한 내용 복사")}</Button>
+                  <Button
+                    kind="danger"
+                    onClick={() => {
+                      keepBuffer(key, undefined);
+                      setUnsaved(false);
+                    }}
+                  >
+                    {t("변경 버리기")}
+                  </Button>
+                </>
+              )}
             </div>
           )}
         </div>

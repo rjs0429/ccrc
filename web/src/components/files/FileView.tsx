@@ -64,8 +64,22 @@ function loadErrorText(error: string, sent: boolean): string {
   return Object.hasOwn(ERROR_TEXT, error) ? t(ERROR_TEXT[error]) : t("파일을 읽지 못했습니다.");
 }
 
-// folder: the folder of a refused file, which the settings can add.
-export function LoadError({ error, sent = false, where, folder }: { error: string; sent?: boolean; where: string; folder?: string }) {
+// Errors the same request gives again; any other (no connection, no answer, the laptop's own failure, a passkey not
+// confirmed) is offered a retry.
+const FINAL = new Set(["not_found", "denied", "too_large", "invalid", "not_text", "read_only", "unknown_session", "gone", "not_sent", "too_many", "exists", "cross_device"]);
+export const retryable = (error: string): boolean => !FINAL.has(error);
+
+export function RetryButton({ onClick }: { onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} className="-mx-1 mt-1 min-h-11 rounded-lg px-1 text-sm font-medium text-accent" data-retry>
+      {t("다시 시도")}
+    </button>
+  );
+}
+
+// folder: the folder of a refused file, which the settings can add. onRetry: read it again, offered for a failure a
+// retry may mend.
+export function LoadError({ error, sent = false, where, folder, onRetry }: { error: string; sent?: boolean; where: string; folder?: string; onRetry?: () => void }) {
   return (
     <div className="selectable m-4 rounded-xl bg-surface-2 px-3 py-3 text-sm" data-load-error={error}>
       <div className="text-danger">{loadErrorText(error, sent)}</div>
@@ -77,6 +91,11 @@ export function LoadError({ error, sent = false, where, folder }: { error: strin
         <button onClick={() => proposeFileRoot(folder)} className="-mx-1 mt-1 min-h-11 rounded-lg px-1 text-sm font-medium text-accent" data-propose-root={folder}>
           {t("이 폴더 넣기…")}
         </button>
+      )}
+      {onRetry && retryable(error) && (
+        <div>
+          <RetryButton onClick={onRetry} />
+        </div>
       )}
     </div>
   );
@@ -651,7 +670,13 @@ export function FileView({ api, sessionId, cwd, target, linked, onBack, onClose,
     <>
       {outline && <FileOutline shape={outline.shape} />}
       {loaded && "error" in loaded && (
-        <LoadError error={loaded.error} sent={Boolean(target.sent)} where={loaded.path ? shown(loaded.path, cwd) : target.href} folder={refusedFolder(loaded, target.href)} />
+        <LoadError
+          error={loaded.error}
+          sent={Boolean(target.sent)}
+          where={loaded.path ? shown(loaded.path, cwd) : target.href}
+          folder={refusedFolder(loaded, target.href)}
+          onRetry={() => setRound((r) => r + 1)}
+        />
       )}
       {view && (
         <Body

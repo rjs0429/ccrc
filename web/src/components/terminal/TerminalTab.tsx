@@ -531,12 +531,14 @@ function KeyBar({ inputRef, direct }: { inputRef: RefObject<HTMLInputElement | n
 function HistoryView({ term, pc, onClose }: { term: TermInfo; pc: boolean; onClose: () => void }) {
   const dismiss = useLayer(onClose);
   const [got, setGot] = useState<{ html: string; more: boolean } | "failed">();
+  const [tries, setTries] = useState(0);
   const box = useRef<HTMLDivElement>(null);
   const text = useRef<HTMLPreElement>(null);
   const theme = termTheme(useLooksDark());
   useEffect(() => {
+    setGot(undefined);
     readHistory().then(setGot, () => setGot("failed"));
-  }, [term.id]);
+  }, [term.id, tries]);
   useLayoutEffect(() => {
     if (got && got !== "failed" && box.current) box.current.scrollTop = box.current.scrollHeight;
     if (pc) text.current?.focus({ preventScroll: true });
@@ -567,7 +569,13 @@ function HistoryView({ term, pc, onClose }: { term: TermInfo; pc: boolean; onClo
             <Spinner className="size-6" />
           </div>
         ) : got === "failed" ? (
-          <EmptyState icon={<Icon.history className="size-6" />} title={t("기록을 읽지 못했습니다")} />
+          <EmptyState
+            icon={<Icon.history className="size-6" />}
+            title={t("기록을 읽지 못했습니다")}
+            action={
+              <Button onClick={() => setTries((n) => n + 1)}>{t("다시 시도")}</Button>
+            }
+          />
         ) : (
           <pre
             ref={text}

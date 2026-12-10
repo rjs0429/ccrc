@@ -49,6 +49,7 @@ export function Search(props: {
   const [found, setFound] = useState<FileSearch>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  const [tries, setTries] = useState(0);
   const stepUp = useStepUp();
   const query = q.trim();
   useEffect(() => {
@@ -78,7 +79,7 @@ export function Search(props: {
       live = false;
       window.clearTimeout(timer);
     };
-  }, [query, mode, api, folder]);
+  }, [query, mode, api, folder, tries]);
   const tab = (m: SearchMode, label: string) => (
     <button type="button" aria-pressed={mode === m} onClick={() => setMode(m)} className={`px-2.5 py-1.5 ${mode === m ? "bg-accent-soft text-fg" : "text-muted"}`} data-search-mode={m}>
       {label}
@@ -119,7 +120,7 @@ export function Search(props: {
       </div>
       <ToolScroll className="pb-safe">
         {busy && !found && <RowsOutline />}
-        {error && <LoadError error={error} where={shown(folder, cwd) || folder} />}
+        {error && <LoadError error={error} where={shown(folder, cwd) || folder} onRetry={() => setTries((n) => n + 1)} />}
         {found && !error && (
           <div data-search-results={found.hits.length} aria-busy={busy}>
             {found.hits.map((h) => (
