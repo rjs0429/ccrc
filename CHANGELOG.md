@@ -15,7 +15,7 @@ your version and the new one, and the lines under "Breaking" separately.
   quarter of a second. Each address now gets 2 seconds.
 - A photo or file whose upload was stopped (its chip removed, or a smaller photo size chosen) just as the laptop had
   received it stayed in the laptop's upload folder until the daily cleanup. An upload whose window left before the
-  answer is now removed at once.
+  answer is now removed at once, and in Safari (iPhone) an upload whose file has gone is let finish and then removed.
 - A page that had once shown the terminal asked to connect it again each time the app came back; once the passkey
   confirmation was due, each try was refused and added "Terminal request refused" lines to the activity log. It now
   waits for the terminal tab to open, which asks for the confirmation. Coming back with the terminal shown, it could

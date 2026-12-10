@@ -151,16 +151,20 @@ export async function request<T>(method: string, url: string, body?: unknown, si
   }
 }
 
-// Sends a file as the raw body; XMLHttpRequest because fetch cannot report upload progress.
+// Sends a file as the raw body; XMLHttpRequest because fetch cannot report upload progress. The signal stops an upload
+// only while its body is still going: once that has gone the broker may keep the file, and only the answer names it for
+// the caller to delete.
 function upload(file: Blob, name: string, onProgress: (fraction: number) => void, signal?: AbortSignal): Promise<UploadInfo> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
+    let sent = false;
     xhr.open("POST", "/api/upload");
     xhr.setRequestHeader("content-type", file.type || "application/octet-stream");
     xhr.setRequestHeader("x-file-name", encodeURIComponent(name));
     xhr.upload.onprogress = (e) => {
       if (e.lengthComputable) onProgress(e.loaded / e.total);
     };
+    xhr.upload.onload = () => (sent = true);
     xhr.onload = () => {
       let body: Record<string, unknown> = {};
       try {
@@ -173,7 +177,13 @@ function upload(file: Blob, name: string, onProgress: (fraction: number) => void
     };
     xhr.onerror = () => reject(new ApiError(0, { error: "network" }));
     xhr.onabort = () => reject(new DOMException("aborted", "AbortError"));
-    signal?.addEventListener("abort", () => xhr.abort(), { once: true });
+    signal?.addEventListener(
+      "abort",
+      () => {
+        if (!sent) xhr.abort();
+      },
+      { once: true },
+    );
     const at = Date.now();
     xhr.send(file);
   });
