@@ -6,6 +6,10 @@ ccrc 의 주요 변경을 여기에 적는다. 형식은 [Keep a Changelog](http
 
 ## [Unreleased]
 
+### 고침
+
+- 가로 화면 홈에서 영어 검색 안내 글이 칸보다 길어 끝이 잘렸다. 이제 "Search conversations" 로 보인다.
+
 ## [0.11.1] - 2026-12-10
 
 ### 고침

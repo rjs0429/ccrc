@@ -8,6 +8,10 @@ your version and the new one, and the lines under "Breaking" separately.
 
 ## [Unreleased]
 
+### Fixed
+
+- In landscape, the English search hint on the home screen ran past its field. It now reads "Search conversations".
+
 ## [0.11.1] - 2026-12-10
 
 ### Fixed

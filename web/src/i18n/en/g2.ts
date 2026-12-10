@@ -174,7 +174,7 @@ export const g2: Record<string, string> = {
   "폴더 없음": "Folder missing",
   "읽지 않음": "Unread",
   "알림 꺼짐": "Notifications off",
-  "세션 제목·대화 내용 검색": "Search titles and conversations",
+  "세션 제목·대화 내용 검색": "Search conversations",
   "세션 검색": "Search sessions",
   "검색 지우기": "Clear search",
   폴더: "Folders",
