@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode, type RefObject } from "react";
 import type { GitFileChange, GitRef } from "../../../../broker/src/protocol.ts";
 import { t } from "../../i18n/index.ts";
 import { fullTime } from "../../i18n/format.ts";
+import { CopyButton } from "../CopyButton.tsx";
 import { DiffView } from "../diff/DiffView.tsx";
 import { ToolScroll } from "../frame/ToolFrame.tsx";
 import { Counts, HIDDEN_WHY, STATUS_LABEL, noLines } from "../sheets/Changes.tsx";
@@ -71,11 +72,11 @@ function useRead<T>(cached: () => T | undefined, read: () => Promise<T>, key: st
 
 // One commit: its whole message, who made it and when, its parents and names, and the files it changed against its
 // first parent (a merge) or against nothing (the first commit).
-export function CommitView({ id, sha, onParent, onFile }: { id: string; sha: string; onParent: (sha: string) => void; onFile: (n: number, from: HTMLElement) => void }) {
+export function CommitView({ id, repo, sha, onParent, onFile }: { id: string; repo: string; sha: string; onParent: (sha: string) => void; onFile: (n: number, from: HTMLElement) => void }) {
   const [view, error, retry] = useRead(
-    () => cachedCommit(id, sha),
-    () => readCommit(id, sha),
-    `${id}:${sha}`,
+    () => cachedCommit(id, repo, sha),
+    () => readCommit(id, repo, sha),
+    `${id}\n${repo}:${sha}`,
   );
   if (error) {
     return (
@@ -124,8 +125,13 @@ export function CommitView({ id, sha, onParent, onFile }: { id: string; sha: str
           </>
         )}
         <dt className="text-muted">{t("커밋")}</dt>
-        <dd className="selectable font-mono break-all" data-git-sha>
-          {view.sha}
+        <dd className="flex items-center gap-1">
+          <span className="selectable min-w-0 flex-1 font-mono break-all" data-git-sha>
+            {view.sha}
+          </span>
+          <span className="-my-3 -mr-2.5 shrink-0">
+            <CopyButton text={view.sha} label={t("커밋 SHA 복사")} done={t("커밋 SHA를 복사했습니다")} />
+          </span>
         </dd>
         <dt className="self-center text-muted">{t("부모")}</dt>
         <dd className="flex flex-wrap gap-1.5">
@@ -181,7 +187,9 @@ export function CommitView({ id, sha, onParent, onFile }: { id: string; sha: str
       {view.secret ? <p className="py-1 text-xs text-muted">{t("키·토큰이 든 파일 {n}개는 목록에서 뺐습니다.", { n: view.secret })}</p> : null}
       {view.more ? (
         <p className="py-1 text-xs text-muted">
-          {view.files.length ? t("파일이 많아 {n}개는 목록에서 뺐습니다.", { n: view.more }) : t("바뀐 파일이 너무 많아({n}개) 목록은 보여 주지 않습니다.", { n: view.more })}
+          {view.files.length
+            ? t("파일이 많아 {n}개는 목록에서 뺐습니다.", { n: view.more })
+            : t("바뀐 파일이 너무 많아({n}개) 목록은 보여 주지 않습니다.", { n: view.more })}
         </p>
       ) : null}
     </ToolScroll>
@@ -189,12 +197,12 @@ export function CommitView({ id, sha, onParent, onFile }: { id: string; sha: str
 }
 
 // A file of a commit, its lines against the commit's first parent.
-export function FileView({ id, sha, n }: { id: string; sha: string; n: number }) {
-  const listed = cachedCommit(id, sha)?.files[n];
+export function FileView({ id, repo, sha, n }: { id: string; repo: string; sha: string; n: number }) {
+  const listed = cachedCommit(id, repo, sha)?.files[n];
   const [file, error, retry] = useRead(
-    () => cachedFile(id, sha, n),
-    () => readFile(id, sha, n),
-    `${id}:${sha}:${n}`,
+    () => cachedFile(id, repo, sha, n),
+    () => readFile(id, repo, sha, n),
+    `${id}\n${repo}:${sha}:${n}`,
   );
   const f = file ?? listed;
   return (
