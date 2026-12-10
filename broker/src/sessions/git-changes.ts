@@ -33,11 +33,14 @@ const count = (v: unknown): number => (typeof v === "number" && Number.isSafeInt
 const name = (v: unknown): string | undefined => (typeof v === "string" && v && v.length <= NAME_MAX && !v.includes("\0") ? v : undefined);
 const clip = (line: string): string => (line.length > LINE_MAX ? `${line.slice(0, LINE_MAX)}…` : line);
 
-// The repository a folder belongs to: its top and git folder; undefined outside one.
-async function repoOf(cwd: string): Promise<{ root: string; gitDir: string } | undefined> {
+// The repository a folder belongs to: its top and git folder; undefined outside one, and with exact, unless the folder is
+// that top.
+async function repoOf(cwd: string, exact = false): Promise<{ root: string; gitDir: string } | undefined> {
   const r = await git(cwd, ["rev-parse", "--path-format=absolute", "--show-toplevel", "--absolute-git-dir"], GIT_MS);
   const [root, gitDir] = r.out.trim().split("\n");
-  return r.code === 0 && root && gitDir ? { root, gitDir } : undefined;
+  if (r.code !== 0 || !root || !gitDir) return undefined;
+  const real = (p: string) => fs.promises.realpath(p).catch(() => p);
+  return !exact || (await real(root)) === (await real(cwd)) ? { root, gitDir } : undefined;
 }
 
 const busy = (gitDir: string) => BUSY.some((f) => fs.existsSync(path.join(gitDir, f)));
@@ -203,10 +206,11 @@ async function untracked(root: string, since: number | undefined, known: Set<str
 
 // The changes ccrc works out with git for a session's folder, the way Claude Code's diff panel shows them, for a session
 // without a process to ask. Only files under the session's folders (`roots`) show their contents, never key or token
-// files. since: when the session began, which untracked files must have changed after to be listed.
-export async function brokerChanges(cwd: string, roots: string[], since?: number): Promise<GitChanges> {
+// files. since: when the session began, which untracked files must have changed after to be listed. exact: cwd is a
+// repository found under the session's folder, never one around it.
+export async function brokerChanges(cwd: string, roots: string[], since?: number, exact = false): Promise<GitChanges> {
   const until = Date.now() + TOTAL_MS;
-  const repo = await repoOf(cwd);
+  const repo = await repoOf(cwd, exact);
   if (!repo) return { state: "none", files: [], via: "broker" };
   const { root, gitDir } = repo;
   if (busy(gitDir)) return { state: "busy", root, files: [], via: "broker" };

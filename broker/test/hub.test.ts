@@ -440,6 +440,9 @@ test("a side question's progress goes to the window that asked; only its length 
   send(5, "git_changes", {});
   send(6, "agent_changes", {});
   send(7, "agent_changes", { follow: true });
+  send(8, "git_changes", { repo: "libs/sub" });
+  send(9, "git_changes", { repo: 7 });
+  send(10, "git_changes", { repo: "x".repeat(4097) });
   await sleep(80);
   assert.deepEqual(got[0], ["side_question", { question: "status?", history: [{ question: "a?", answer: "b", notice: "n" }] }], "only the question and its thread go on");
   assert.deepEqual(
@@ -452,11 +455,13 @@ test("a side question's progress goes to the window that asked; only its length 
   );
   const results = new Map(ws.sent.filter((m) => m.t === "call_result").map((m) => [m.id, m]));
   assert.deepEqual(results.get(1), { t: "call_result", id: 1, ok: true, data: { answer: "fine" } });
-  for (const id of [2, 3, 4]) assert.equal(results.get(id)?.ok, false, `call ${id} refused`);
+  for (const id of [2, 3, 4, 9, 10]) assert.equal(results.get(id)?.ok, false, `call ${id} refused`);
+  assert.deepEqual(got.at(-1), ["git_changes", { repo: "libs/sub" }]);
   assert.deepEqual(logged, [
     ["side_question", { device: "phone", sessionId: A, chars: 7, thread: 1 }],
     ["agent_changes", { device: "phone", sessionId: A }],
     ["git_changes", { device: "phone", sessionId: A, via: "claude", state: "ok", files: 2 }],
+    ["git_changes", { device: "phone", sessionId: A, repo: "libs/sub", via: "claude", state: "ok", files: 2 }],
   ]);
   hub.close();
 });

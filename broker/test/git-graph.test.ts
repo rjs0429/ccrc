@@ -10,6 +10,7 @@ import { registerGit } from "../src/routes/git.ts";
 import type { RouteDeps } from "../src/routes/types.ts";
 import { brokerChanges } from "../src/sessions/git-changes.ts";
 import { gitCommit, gitCommitFile, gitLog, gitState, parseLog } from "../src/sessions/git-graph.ts";
+import { git } from "../src/sessions/worktrees.ts";
 import { tempDir } from "./helpers.ts";
 
 let tick = 1_700_000_000;
@@ -113,6 +114,27 @@ test("the graph runs from the local branches and upstreams in topological order,
   assert.ok(subjects(all).includes("remote only"));
   assert.deepEqual(refsOf(all, "remote only"), [{ kind: "remote", name: "origin/gone" }]);
   assert.equal(all.key, g.key, "the key is the repository's, not the page's");
+
+  assert.deepEqual([g.ahead, g.behind], [1, 0], "main has the commit two, which origin/main lacks");
+  assert.equal((await gitLog(r.dir, { skip: 1 })).ahead, undefined, "the first page only");
+  sh(r.dir, "update-ref", "refs/remotes/origin/main", r.s2);
+  const apart = await gitLog(r.dir);
+  assert.deepEqual([apart.ahead, apart.behind], [3, 0], "s2 is merged into main: two, merge side and main after one are main's alone");
+  sh(r.dir, "checkout", "-q", "side");
+  const side = await gitLog(r.dir);
+  assert.deepEqual([side.branch, side.ahead, side.behind], ["side", undefined, undefined], "a branch with no upstream");
+  sh(r.dir, "checkout", "-q", "main");
+});
+
+test("git that runs past its time is stopped and marked late, which an output too large is not", async () => {
+  const dir = fs.realpathSync(tempDir("ccrc-graph-late-"));
+  sh(dir, "init", "-q", "-b", "main");
+  const late = await git(dir, ["hash-object", "--stdin"], 300);
+  assert.deepEqual([late.code, late.late], [-1, true], "git waits for input that never comes");
+  write(`${dir}/big.bin`, "x".repeat(17 << 20));
+  sh(dir, "add", "big.bin");
+  const full = await git(dir, ["cat-file", "blob", ":big.bin"], 5000);
+  assert.deepEqual([full.code, full.late], [-1, undefined]);
 });
 
 test("pages follow on from each other while nothing moves, and the key moves with a commit", async () => {
@@ -245,7 +267,7 @@ test("long messages, subjects and diffs are held to their bounds", async () => {
   sh(dir, "commit", "-q", "-m", `${"s".repeat(400)}\n\n${"body ".repeat(5000)}`);
   const sha = sh(dir, "rev-parse", "HEAD").trim();
   const g = await gitLog(dir);
-  assert.equal(g.commits[0].subject.length, 301);
+  assert.equal(g.commits[0].subject, `${"s".repeat(298)}..`, "git cuts the subject to its columns");
   const v = (await gitCommit(dir, sha, [dir])) as GitCommitView;
   assert.equal(v.cut, true);
   assert.equal(v.message.length, 20_000);

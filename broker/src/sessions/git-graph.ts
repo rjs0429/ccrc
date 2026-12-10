@@ -35,12 +35,17 @@ function failed(r: Run, what: string): Error {
   return Error(`${what}: ${r.err.trim().split("\n").pop()?.replace(/^(fatal|error): /, "") || `exit ${r.code}`}`);
 }
 
-// The top of the session's worktree, by its real path; undefined outside a repository.
-async function topOf(cwd: string): Promise<string | undefined> {
+// git log ran past its time: a repository with many commits and no commit-graph file, which git commit-graph write makes.
+export class GitSlow extends Error {}
+
+// The top of the worktree cwd lies in, by its real path; undefined outside a repository, and with exact, unless cwd is
+// that top (a repository found under a session's folder, which git would otherwise pass over for one around it).
+export async function topOf(cwd: string, exact = false): Promise<string | undefined> {
   const r = await git(cwd, ["rev-parse", "--path-format=absolute", "--show-toplevel"], GIT_MS);
   if (r.code === -1) throw failed(r, "git rev-parse failed");
   const top = r.out.trim();
-  return r.code === 0 && top ? real(top) : undefined;
+  if (r.code !== 0 || !top) return undefined;
+  return !exact || real(top) === real(cwd) ? real(top) : undefined;
 }
 
 interface Named {
@@ -54,7 +59,8 @@ interface Places {
   heads: Named[];
   remotes: Named[];
   tags: Named[];
-  // The HEADs of the repository's other worktrees, by folder; a folder gone or a bare repository has none.
+  // The HEADs of the repository's other worktrees, by folder; a folder gone or a bare repository has none, nor a
+  // submodule's git folder, which git lists as the submodule's main worktree.
   others: { name: string; head: string }[];
   head?: string;
   branch?: string;
@@ -95,6 +101,7 @@ async function places(cwd: string, top: string): Promise<Places> {
     if (mine && i > 0) p.worktree = path.basename(at);
     const sha = lines.find((l) => l.startsWith("HEAD "))?.slice(5);
     if (mine || !sha || !HEX.test(sha) || lines.some((l) => l === "bare" || l.startsWith("prunable"))) return;
+    if (i === 0 && fs.existsSync(path.join(at, "HEAD")) && !fs.existsSync(path.join(at, ".git"))) return;
     p.others.push({ name: path.basename(at), head: sha });
   });
   p.key = createHash("sha256").update([refs.out, trees.out, head.out, sym.out].join("\0")).digest("base64url").slice(0, 22);
@@ -115,8 +122,9 @@ function namesOf(p: Places, remote: boolean): Map<string, GitRef[]> {
   return at;
 }
 
-// git log's lines of LOG_FORMAT. A subject holds no line break, a name no NUL.
-const LOG_FORMAT = "--format=%H%x00%P%x00%at%x00%an%x00%s";
+// git log's lines of LOG_FORMAT. A subject holds no line break, a name no NUL. git cuts the author and the subject to
+// their columns (".." marks a cut) and pads them with spaces, which parseLog takes off.
+const LOG_FORMAT = `--format=%H%x00%P%x00%at%x00%<(${NAME_MAX},trunc)%an%x00%<(${SUBJECT_MAX},trunc)%s`;
 export function parseLog(out: string): GitCommit[] {
   const list: GitCommit[] = [];
   for (const line of out.split("\n")) {
@@ -125,8 +133,8 @@ export function parseLog(out: string): GitCommit[] {
     list.push({
       sha,
       parents: parents.split(" ").filter((x) => HEX.test(x)),
-      subject: clip(subject.join(" ").replace(/\r/g, ""), SUBJECT_MAX),
-      author: clip(author, NAME_MAX),
+      subject: clip(subject.join(" ").replace(/\r/g, "").replace(/ +$/, ""), SUBJECT_MAX),
+      author: clip(author.replace(/ +$/, ""), NAME_MAX),
       at: (Number(at) || 0) * 1000,
     });
   }
@@ -135,9 +143,19 @@ export function parseLog(out: string): GitCommit[] {
 
 const count = (v: unknown, least: number, most: number, fallback: number) => (Number.isSafeInteger(v) ? Math.min(most, Math.max(least, v as number)) : fallback);
 
-// A page of the session's repository's graph. skip and limit count commits; remote takes in every remote branch.
-export async function gitLog(cwd: string, o: { skip?: number; limit?: number; remote?: boolean } = {}): Promise<GitLog> {
-  const top = await topOf(cwd);
+// How far HEAD's branch and its upstream have gone apart: the commits each has that the other lacks.
+async function apart(cwd: string, p: Places): Promise<{ ahead: number; behind: number } | undefined> {
+  const up = p.branch === undefined ? undefined : p.heads.find((b) => b.name === p.branch)?.upstream;
+  if (!p.head || !up || ![...p.heads, ...p.remotes].some((b) => b.full === up)) return undefined;
+  const r = await git(cwd, ["rev-list", "--left-right", "--count", `${p.head}...${up}`, "--"], GIT_MS);
+  const [ahead, behind] = r.out.trim().split(/\s+/).map(Number);
+  return r.code === 0 && Number.isSafeInteger(ahead) && Number.isSafeInteger(behind) ? { ahead, behind } : undefined;
+}
+
+// A page of the graph of the repository cwd lies in (exact: whose top cwd is). skip and limit count commits; remote takes
+// in every remote branch.
+export async function gitLog(cwd: string, o: { skip?: number; limit?: number; remote?: boolean; exact?: boolean } = {}): Promise<GitLog> {
+  const top = await topOf(cwd, o.exact);
   if (!top) return { state: "none", commits: [] };
   const skip = count(o.skip, 0, 1_000_000, 0);
   const limit = count(o.limit, 1, LOG_MAX, LOG_PAGE);
@@ -154,12 +172,15 @@ export async function gitLog(cwd: string, o: { skip?: number; limit?: number; re
     ...(changed !== undefined ? { uncommitted: changed } : {}),
   };
   if (!p.heads.length && !starts.length && !(remote && p.remotes.length)) return { ...info, commits: [] };
-  const r = await git(
-    cwd,
-    [...LOG, "--topo-order", LOG_FORMAT, `--skip=${skip}`, `--max-count=${limit + 1}`, ...(p.heads.length ? ["--branches"] : []), ...(remote ? ["--remotes"] : []), ...starts, "--"],
-    GIT_MS,
-  );
-  if (r.code !== 0) throw failed(r, "git log failed");
+  const [r, gone] = await Promise.all([
+    git(
+      cwd,
+      [...LOG, "--topo-order", LOG_FORMAT, `--skip=${skip}`, `--max-count=${limit + 1}`, ...(p.heads.length ? ["--branches"] : []), ...(remote ? ["--remotes"] : []), ...starts, "--"],
+      GIT_MS,
+    ),
+    skip === 0 ? apart(cwd, p) : undefined,
+  ]);
+  if (r.code !== 0) throw r.late ? new GitSlow("git log took too long") : failed(r, "git log failed");
   const all = parseLog(r.out);
   const commits = all.slice(0, limit);
   const names = namesOf(p, remote);
@@ -167,12 +188,12 @@ export async function gitLog(cwd: string, o: { skip?: number; limit?: number; re
     const refs = names.get(c.sha);
     if (refs) c.refs = refs;
   }
-  return { ...info, commits, ...(all.length > limit ? { more: true } : {}) };
+  return { ...info, ...gone, commits, ...(all.length > limit ? { more: true } : {}) };
 }
 
-// What the refs and HEADs are now, and the session's uncommitted files: enough to tell whether the graph moved.
-export async function gitState(cwd: string): Promise<GitState> {
-  const top = await topOf(cwd);
+// What the refs and HEADs are now, and the uncommitted files: enough to tell whether the graph moved.
+export async function gitState(cwd: string, exact = false): Promise<GitState> {
+  const top = await topOf(cwd, exact);
   if (!top) return { state: "none" };
   const [p, changed] = await Promise.all([places(cwd, top), uncommitted(cwd)]);
   return { state: "ok", key: p.key, ...(changed !== undefined ? { uncommitted: changed } : {}) };
@@ -213,9 +234,10 @@ async function shownIn(roots: string[]): Promise<(abs: string) => boolean> {
 
 const META = "--format=%H%x00%P%x00%an%x00%at%x00%cn%x00%ct%x00%B";
 
-// One commit of the session's repository; undefined when there is none by that name. roots: the session's folders.
-export async function gitCommit(cwd: string, sha: string, roots: string[]): Promise<GitCommitView | undefined> {
-  const top = await topOf(cwd);
+// One commit of the repository cwd lies in (exact: whose top cwd is); undefined when there is none by that name. roots:
+// the session's folders.
+export async function gitCommit(cwd: string, sha: string, roots: string[], exact = false): Promise<GitCommitView | undefined> {
+  const top = await topOf(cwd, exact);
   const full = top && (await resolve(cwd, sha));
   if (!top || !full) return undefined;
   const [meta, p] = await Promise.all([git(cwd, [...LOG, "-1", META, full, "--"], GIT_MS), places(cwd, top)]);
@@ -249,8 +271,8 @@ export async function gitCommit(cwd: string, sha: string, roots: string[]): Prom
 }
 
 // The nth file of the commit as gitCommit lists it, with its hunks unless it is hidden, binary or too large.
-export async function gitCommitFile(cwd: string, sha: string, n: number, roots: string[]): Promise<GitFileChange | undefined> {
-  const top = await topOf(cwd);
+export async function gitCommitFile(cwd: string, sha: string, n: number, roots: string[], exact = false): Promise<GitFileChange | undefined> {
+  const top = await topOf(cwd, exact);
   const full = top && (await resolve(cwd, sha));
   if (!top || !full) return undefined;
   const meta = await git(cwd, [...LOG, "-1", "--format=%P", full, "--"], GIT_MS);

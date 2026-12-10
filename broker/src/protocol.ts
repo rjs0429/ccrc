@@ -596,9 +596,9 @@ export interface GitCommit {
   refs?: GitRef[];
 }
 
-// GET /api/sessions/:id/git/log: the session's repository from its local branches, worktree HEADs and upstreams (every
-// remote branch with ?remote=1), in topological order a page at a time. key: the refs and HEADs, the same while none
-// moves; worktree: the session's linked worktree's folder; uncommitted: git status's files there (first page only).
+// GET /api/sessions/:id/git/log[?repo=]: the repository from its local branches, worktree HEADs and upstreams (all remote
+// branches with ?remote=1), a page at a time in topological order. key: the same while no ref or HEAD moves; worktree:
+// the linked worktree's folder; first page only: uncommitted (git status's files), ahead and behind HEAD's upstream.
 export interface GitLog {
   state: "ok" | "none";
   key?: string;
@@ -609,6 +609,27 @@ export interface GitLog {
   more?: boolean;
   remotes?: number;
   uncommitted?: number;
+  ahead?: number;
+  behind?: number;
+}
+
+// A repository the Git tab shows: the one the session's folder lies in (session, path "") or one found under that
+// folder, by its path from there. kind: a checkout of its own, a submodule's or a linked worktree's. branch: the branch
+// checked out; head: the commit's short id when HEAD is detached.
+export interface GitRepo {
+  path: string;
+  name: string;
+  kind: "repo" | "submodule" | "worktree";
+  branch?: string;
+  head?: string;
+  session?: boolean;
+}
+
+// GET /api/sessions/:id/git/repos: the session's repository first, then those under its folder, 4 folders deep at most,
+// by depth and path. more: the look stopped at a bound (folders read, time, or 50 repositories) with more to see.
+export interface GitRepos {
+  repos: GitRepo[];
+  more?: boolean;
 }
 
 export interface GitState {
@@ -703,8 +724,8 @@ export interface CallMap {
   rename: { args: { title: string }; data: { title: string } };
   // Leaves the session out of ccrc's full list, or brings it back.
   archive: { args: { archived: boolean }; data: { archived: boolean } };
-  // The git changes of the session's folder.
-  git_changes: { args: Record<string, never>; data: GitChanges };
+  // The git changes of the session's folder, or of repo, a repository the Git tab lists under it.
+  git_changes: { args: { repo?: string }; data: GitChanges };
   // The file changes the session's subagents made; follow: asked again while the sheet stays open.
   agent_changes: { args: { follow?: boolean }; data: AgentFileChange[] };
   // A question beside the conversation that neither interrupts a turn nor enters the conversation, answered after

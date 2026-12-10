@@ -63,6 +63,7 @@ import { exportMarkdown, timeZone } from "./export.ts";
 import { additionalDirectories } from "./file-read.ts";
 import { searchFiles } from "./files.ts";
 import { brokerChanges, claudeChanges } from "./git-changes.ts";
+import { repoDir } from "./git-repos.ts";
 import { forkPoint, lastCwd, loadHistory, projectDirName, transcriptPath, transcriptTitle, turnPoint } from "./history.ts";
 import { inboxInfo, inboxLine, inboxToken, inboundSetting, lastPermissionMode, postToInbox, usableSocket } from "./inbox.ts";
 import { liveProcesses, type LiveProcess } from "./live.ts";
@@ -1364,7 +1365,7 @@ export class SessionManager extends EventEmitter {
       case "worktree_remove":
         return this.worktreeRemove(sessionId, args.discard === true);
       case "git_changes":
-        return this.gitChanges(sessionId);
+        return this.gitChanges(sessionId, typeof args.repo === "string" ? args.repo : "");
       case "agent_changes":
         return agentChanges(sessionId, await this.cwdOf(sessionId));
       case "side_question":
@@ -1410,17 +1411,24 @@ export class SessionManager extends EventEmitter {
   }
 
   // A running process works out its folder's git changes under Claude Code's own read rules; ccrc does it with git for a
-  // session without one, or when the process cannot answer.
-  async gitChanges(sessionId: string): Promise<GitChanges> {
+  // session without one, when the process cannot answer, and for repo, a repository the Git tab lists under the folder.
+  async gitChanges(sessionId: string, repo = ""): Promise<GitChanges> {
     const s = this.controlled(sessionId);
     const running = s && !s.closed ? s : undefined;
     const cwd = running?.cwd ?? (await this.cwdOf(sessionId));
     if (!isFolder(cwd)) throw Error("folder does not exist");
     const roots = [cwd, ...additionalDirectories(claudeSettingsFile(), cwd)];
+    const since = async () => (await this.info(sessionId).catch(() => undefined))?.createdAt;
+    if (repo) {
+      if (this.isTemp(sessionId)) throw Error("temp_session");
+      const dir = await repoDir(cwd, repo);
+      if (!dir) throw Error("unknown_repo");
+      return brokerChanges(dir, roots, await since(), true);
+    }
     const asked = running?.workspaceDiff();
     const answered = asked && (await asked.then((r) => claudeChanges(r, cwd, roots)).catch(() => undefined));
     if (answered) return answered;
-    return brokerChanges(cwd, roots, (await this.info(sessionId).catch(() => undefined))?.createdAt);
+    return brokerChanges(cwd, roots, await since());
   }
 
   // The worktree Claude Code made for the session, as its transcript records it or its folder shows.

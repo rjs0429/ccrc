@@ -469,6 +469,37 @@ test("a running session's git changes come from Claude Code, and from ccrc when 
   w.sock.destroy();
 });
 
+test("the git changes of a repository the Git tab lists under the session's folder are ccrc's, also while Claude Code runs", async () => {
+  const { execFileSync } = await import("node:child_process");
+  const G = "3b4c5d6e-7f80-4a9b-8c1d-2e3f4a5b6c7e";
+  const ws = fs.realpathSync(tempDir("ccrc-subrepo-"));
+  const sub = path.join(ws, "libs", "sub");
+  fs.mkdirSync(sub, { recursive: true });
+  const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=T", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "-C", sub, ...args]);
+  git("init", "-q", "-b", "main");
+  fs.writeFileSync(path.join(sub, "s.txt"), "one\n");
+  git("add", "-A");
+  git("commit", "-q", "-m", "base");
+  fs.writeFileSync(path.join(sub, "s.txt"), "two\n");
+  const dir = path.join(home, ".claude", "projects", projectDirName(ws));
+  fs.mkdirSync(dir, { recursive: true });
+  const row = { sessionId: G, cwd: ws, type: "user", uuid: "3b4c5d6e-0000-4000-8000-000000000002", parentUuid: null, timestamp: new Date(Date.now() - 60_000).toISOString() };
+  fs.writeFileSync(path.join(dir, `${G}.jsonl`), JSON.stringify({ ...row, message: { role: "user", content: "change s.txt" } }) + "\n");
+
+  const { manager, connect } = await setup();
+  assert.equal(((await manager.call(G, "git_changes", {})) as { state: string }).state, "none", "the session's folder is in no repository");
+  const read = async () => (await manager.call(G, "git_changes", { repo: "libs/sub" })) as { via: string; root: string; files: { path: string; hunks?: unknown[] }[] };
+  const stopped = await read();
+  assert.deepEqual([stopped.via, stopped.root, stopped.files.map((f) => [f.path, Boolean(f.hunks?.length)])], ["broker", sub, [["s.txt", true]]]);
+  for (const bad of ["libs", "../", sub, "libs/sub/.."]) await assert.rejects(manager.call(G, "git_changes", { repo: bad }), /unknown_repo/, bad);
+  const w = await connect({ sessionId: G, cwd: ws, caps: ["fast_mode", "thinking", "workspace_diff", "side_question"] });
+  await until(() => manager.isControlled(G), "attached");
+  assert.equal((await read()).via, "broker");
+  await new Promise((r) => setTimeout(r, 100));
+  assert.ok(!w.frames.some((f) => f.t === "to_cli" && ((f.m as Msg).request as Msg | undefined)?.subtype === "get_workspace_diff"), "Claude Code is not asked: its diff is of the session's folder");
+  w.sock.destroy();
+});
+
 test("a side question asked with an id is waited for again while it runs, and how it ended is kept for a while", async () => {
   const Q = "4c5d6e7f-8091-4a2b-9c3d-4e5f6a7b8c9d";
   const { manager, connect } = await setup();
