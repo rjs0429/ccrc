@@ -103,7 +103,7 @@ function Entry({ close }: { close: () => void }) {
 
 const refocus = (el: Element | null | undefined) => setTimeout(() => el instanceof HTMLElement && el.isConnected && el.focus({ preventScroll: true }));
 
-const detached = (sha: string) => t("HEAD 분리됨 · {sha}", { sha: short(sha) });
+const detached = (sha: string) => t("분리된 HEAD · {sha}", { sha: short(sha) });
 
 const about = (r: GitRepo) =>
   [r.session ? t("이 세션의 저장소") : plain(r.path), r.kind === "submodule" ? t("서브모듈") : r.kind === "worktree" ? "worktree" : "", r.branch ? plain(r.branch) : r.head ? detached(r.head) : ""]
@@ -312,7 +312,7 @@ export default function GitTab({ place, shown, beside }: ToolBodyProps) {
                 className={`relative shrink-0 rounded-full border px-2.5 py-1 text-xs after:absolute after:inset-x-0 after:-inset-y-2 disabled:opacity-60 ${g.remote ? "border-accent bg-accent-soft text-accent" : "border-line text-muted"}`}
                 data-git-remote
               >
-                {t("원격 브랜치도")}
+                {t("원격 브랜치")}
               </button>
             ) : null}
           </ToolBar>
@@ -377,7 +377,7 @@ export default function GitTab({ place, shown, beside }: ToolBodyProps) {
                   data-git-uncommitted={log.uncommitted}
                 >
                   <span className="size-[18px] shrink-0 rounded-full border-2 border-dashed border-muted" aria-hidden />
-                  <span className="min-w-0 flex-1 truncate text-[14px]">{t("커밋하지 않은 변경")}</span>
+                  <span className="min-w-0 flex-1 truncate text-[14px]">{t("커밋하지 않은 변경 사항")}</span>
                   <span className="shrink-0 rounded-full bg-surface-2 px-2 text-xs leading-5 font-semibold">{log.uncommitted}</span>
                   <Icon.chevronRight className="size-4 shrink-0 text-muted" />
                 </button>

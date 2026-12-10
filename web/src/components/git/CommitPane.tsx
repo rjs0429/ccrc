@@ -61,7 +61,7 @@ function useRead<T>(cached: () => T | undefined, read: () => Promise<T>, key: st
     setError(undefined);
     read().then(
       (v) => live && setGot(v),
-      (e: Error) => live && setError(e.message === "not_found" ? t("이 저장소에 그런 커밋이 없습니다.") : gitError(e)),
+      (e: Error) => live && setError(e.message === "not_found" ? t("이 저장소에 해당 커밋이 없습니다.") : gitError(e)),
     );
     return () => {
       live = false;
@@ -105,7 +105,7 @@ export function CommitView({ id, repo, sha, onParent, onFile }: { id: string; re
         {plain(subject) || t("(메시지 없음)")}
       </h2>
       {body && <p className="selectable mt-2 text-[14px] break-words whitespace-pre-wrap">{plainBody(body)}</p>}
-      {view.cut && <p className="mt-1 text-xs text-muted">{t("메시지가 길어 앞부분만 보여 줍니다.")}</p>}
+      {view.cut && <p className="mt-1 text-xs text-muted">{t("메시지가 길어 앞부분만 표시합니다.")}</p>}
       {view.refs && (
         <div className="mt-3 flex flex-wrap gap-1">
           <Chips refs={view.refs} />
@@ -118,7 +118,7 @@ export function CommitView({ id, repo, sha, onParent, onFile }: { id: string; re
         </dd>
         {view.committer !== undefined && (
           <>
-            <dt className="text-muted">{t("커밋한 사람")}</dt>
+            <dt className="text-muted">{t("커미터")}</dt>
             <dd className="selectable break-words">
               {plain(view.committer)} · {fullTime(new Date(view.committedAt ?? view.at))}
             </dd>
@@ -133,7 +133,7 @@ export function CommitView({ id, repo, sha, onParent, onFile }: { id: string; re
             <CopyButton text={view.sha} label={t("커밋 SHA 복사")} done={t("커밋 SHA를 복사했습니다")} />
           </span>
         </dd>
-        <dt className="self-center text-muted">{t("부모")}</dt>
+        <dt className="self-center text-muted">{t("부모 커밋")}</dt>
         <dd className="flex flex-wrap gap-1.5">
           {view.parents.length
             ? view.parents.map((p) => (
@@ -152,10 +152,10 @@ export function CommitView({ id, repo, sha, onParent, onFile }: { id: string; re
       </dl>
       <p className="mt-3 text-xs text-muted" data-git-base={merge ? "merge" : view.parents.length ? "parent" : "root"}>
         {merge
-          ? t("병합 커밋입니다. 첫 부모 {sha}와 비교한 변경입니다.", { sha: short(view.parents[0]!) })
+          ? t("병합 커밋입니다. 첫 부모 {sha}와 비교한 변경 사항입니다.", { sha: short(view.parents[0]!) })
           : view.parents.length
-            ? t("부모 커밋과 비교한 변경입니다.")
-            : t("첫 커밋입니다. 빈 저장소와 비교한 변경입니다.")}
+            ? t("부모 커밋과 비교한 변경 사항입니다.")
+            : t("첫 커밋입니다. 빈 저장소와 비교한 변경 사항입니다.")}
         {view.stats && (
           <span className="block">
             {t("파일 {n}개", { n: view.stats.files })} · <span className="text-ok">+{view.stats.added}</span> <span className="text-danger">−{view.stats.removed}</span>
@@ -183,13 +183,13 @@ export function CommitView({ id, repo, sha, onParent, onFile }: { id: string; re
           );
         })}
       </div>
-      {!view.files.length && !view.more && <p className="py-2 text-sm text-muted">{t("바뀐 파일이 없습니다")}</p>}
-      {view.secret ? <p className="py-1 text-xs text-muted">{t("키·토큰이 든 파일 {n}개는 목록에서 뺐습니다.", { n: view.secret })}</p> : null}
+      {!view.files.length && !view.more && <p className="py-2 text-sm text-muted">{t("변경된 파일이 없습니다")}</p>}
+      {view.secret ? <p className="py-1 text-xs text-muted">{t("키·토큰 파일 {n}개는 목록에서 제외했습니다.", { n: view.secret })}</p> : null}
       {view.more ? (
         <p className="py-1 text-xs text-muted">
           {view.files.length
-            ? t("파일이 많아 {n}개는 목록에서 뺐습니다.", { n: view.more })
-            : t("바뀐 파일이 너무 많아({n}개) 목록은 보여 주지 않습니다.", { n: view.more })}
+            ? t("파일이 많아 {n}개는 목록에서 제외했습니다.", { n: view.more })
+            : t("변경된 파일이 너무 많아({n}개) 목록은 표시하지 않습니다.", { n: view.more })}
         </p>
       ) : null}
     </ToolScroll>
