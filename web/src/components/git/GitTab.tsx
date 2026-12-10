@@ -233,7 +233,8 @@ export default function GitTab({ place, shown, beside }: ToolBodyProps) {
   const opened = sha && file !== null ? (cachedFile(id, r, sha, file) ?? listed?.files[file]) : undefined;
   const where = !log || log.state !== "ok" ? "" : log.branch ? plain(log.branch) : log.head ? detached(log.head) : t("아직 커밋이 없습니다");
   const apart = log?.ahead || log?.behind ? t("앞선 커밋 {ahead}개, 뒤처진 커밋 {behind}개", { ahead: log.ahead ?? 0, behind: log.behind ?? 0 }) : "";
-  const choosing = Boolean(found && found.length > 1);
+  const more = Boolean(repos.list?.more);
+  const choosing = Boolean(found && (found.length > 1 || more));
   const refreshing = repo === null ? Boolean(repos.busy) : g.busy === "load";
   const refresh = () => {
     void loadRepos(id, true);
@@ -332,9 +333,18 @@ export default function GitTab({ place, shown, beside }: ToolBodyProps) {
                 {found.map((x) => (
                   <RepoRow key={x.path} r={x} onOpen={() => chooseRepo(id, x.path)} />
                 ))}
+                {more && (
+                  <p className="px-safe-4 pt-3 pb-2 text-xs text-muted" data-git-repos-more>
+                    {t("저장소나 폴더가 많아 일부만 표시합니다.")}
+                  </p>
+                )}
               </div>
             ) : (
-              <EmptyState icon={<Icon.branch className="size-6" />} title={t("git 저장소가 아닙니다.")} detail={t("세션 폴더와 그 아래 4단계까지 git 저장소가 없습니다.")} />
+              <EmptyState
+                icon={<Icon.branch className="size-6" />}
+                title={t("git 저장소가 아닙니다.")}
+                detail={more ? t("저장소나 폴더가 많아 일부만 표시합니다.") : t("세션 폴더와 그 아래 4단계까지 git 저장소가 없습니다.")}
+              />
             )
           ) : !log ? (
             g.error ? (
@@ -427,7 +437,7 @@ export default function GitTab({ place, shown, beside }: ToolBodyProps) {
               }}
             />
           ))}
-          {repos.list?.more && (
+          {more && (
             <p className="px-3 pt-2 text-xs text-muted" data-git-repos-more>
               {t("저장소나 폴더가 많아 일부만 표시합니다.")}
             </p>

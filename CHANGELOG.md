@@ -25,6 +25,9 @@ your version and the new one, and the lines under "Breaking" separately.
 - The Git tab could leave out the repositories under a session's folder that came after a folder holding thousands of
   subfolders (logs, build output, data sets): the look for repositories spent its limit there. Each level of the look
   now takes the subfolders of its folders in turns.
+- When that look stopped at its limit, the Git tab said so only in the sheet for choosing a repository, which cannot
+  open with one repository found or none, and with none found it said there was no repository four folders down. The
+  list and the empty state now say that only some show, and the repository button stays.
 
 ## [0.11.2] - 2026-12-10
 
