@@ -121,7 +121,7 @@ export function gitError(e: unknown): string {
   if (m === "unknown_session") return t("세션을 찾을 수 없습니다.");
   if (m === "unknown_repo") return t("이 세션 폴더에서 찾은 저장소가 아닙니다.");
   if (m === "git_slow") return t("커밋이 많아 시간 안에 읽지 못했습니다. 노트북의 저장소에서 git commit-graph write --reachable을 실행하면 빨라집니다.");
-  if (m === "git_failed") return t("git이 읽지 못했습니다.");
+  if (m === "git_failed") return t("git 명령이 실패했습니다.");
   return errorText(m);
 }
 

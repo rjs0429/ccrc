@@ -127,7 +127,7 @@ export const g4: Record<string, string> = {
   "이 세션": "This session",
   "git 전체": "All in git",
   "세션 폴더가 없습니다.": "The session folder is gone.",
-  "git이 읽지 못했습니다.": "git couldn't read it.",
+  "git 명령이 실패했습니다.": "git couldn't read it.",
   "이 세션 폴더에서 찾은 저장소가 아닙니다.": "Not a repository found in the session folder.",
   "커밋이 많아 시간 안에 읽지 못했습니다. 노트북의 저장소에서 git commit-graph write --reachable을 실행하면 빨라집니다.":
     "Too many commits to read in time. Running git commit-graph write --reachable in the repository on the laptop makes it faster.",
