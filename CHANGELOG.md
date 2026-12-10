@@ -8,6 +8,12 @@ your version and the new one, and the lines under "Breaking" separately.
 
 ## [Unreleased]
 
+### Fixed
+
+- A notification could arrive several seconds to tens of seconds late, or not at all once its retries ran out, when
+  the push service was slow to accept connections: the broker gave up on each of the service's addresses after a
+  quarter of a second. Each address now gets 2 seconds.
+
 ## [0.11.2] - 2026-12-10
 
 ### Added

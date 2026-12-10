@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import net from "node:net";
 import path from "node:path";
 import readline from "node:readline/promises";
 import { readApiKey, writeApiKey } from "./api-key.ts";
@@ -455,6 +456,9 @@ if (major < 22 || (major === 22 && minor < 18)) {
   console.error(`ccrc needs Node.js 22.18 or newer (found ${process.versions.node})`);
   process.exit(1);
 }
+// Node drops a connection to an address that has not answered in 250 ms and goes to the next; a push service can be
+// slower than that on all of its addresses, so each one gets 2 s.
+net.setDefaultAutoSelectFamilyAttemptTimeout(2000);
 
 const command = process.argv[2] ?? "serve";
 const commands: Record<string, () => unknown> = { serve, passwd, status, logout, version, "--version": version, config, migrate, update: updateCommand, rollback: rollbackCommand, passkey };

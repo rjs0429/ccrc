@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import http from "node:http";
@@ -378,4 +379,14 @@ test("a new token the push service refuses is not sent again", async () => {
   assert.equal(service.received.length, 1);
   await push.test(endpoint);
   assert.notEqual(String(service.received[1].headers.authorization), String(service.received[0].headers.authorization), "the refused token is not kept");
+});
+
+test("ccrc gives each address of a push service 2 s to connect, not Node's 250 ms", () => {
+  const dir = tempDir();
+  const main = new URL("../src/main.ts", import.meta.url).pathname;
+  const hook = 'data:text/javascript,import net from "node:net"; process.on("exit", () => process.stdout.write(`\\nattempt ${net.getDefaultAutoSelectFamilyAttemptTimeout()}`));';
+  const env = { ...process.env, HOME: dir, CCRC_CONFIG_DIR: path.join(dir, "config"), CCRC_STATE_DIR: path.join(dir, "state"), CCRC_DATA_DIR: path.join(dir, "data") };
+  const r = spawnSync(process.execPath, ["--import", hook, main, "version"], { env, encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /\nattempt 2000$/);
 });
