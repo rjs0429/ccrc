@@ -94,8 +94,10 @@ function StepUpSheet({ what, onDone, onClose }: { what?: ReactNode; onDone: () =
           )}
           <p className="text-[15px]">
             {enrollOnly
-              ? t("이 일은 최근에 패스키로 확인한 기기에서만 합니다. 이 기기에는 패스키가 없으니 비밀번호와 Face ID로 등록하세요. 등록하면 바로 이어집니다.")
-              : t("이 일은 최근에 패스키로 확인한 기기에서만 합니다. Face ID(또는 이 기기의 암호)로 확인하세요.")}
+              ? t(
+                  "이 작업은 최근에 패스키로 확인한 기기에서만 가능합니다. 이 기기에는 패스키가 없으니 비밀번호와 Face ID로 등록하세요. 등록하면 즉시 계속됩니다.",
+                )
+              : t("이 작업은 최근에 패스키로 확인한 기기에서만 가능합니다. Face ID(또는 이 기기의 암호)로 확인하세요.")}
           </p>
           {!supported && <p className="rounded-xl bg-surface-2 px-3 py-2.5 text-sm">{t("이 브라우저는 패스키를 지원하지 않습니다.")}</p>}
           {error && (

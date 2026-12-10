@@ -33,13 +33,13 @@ export function cacheLabel(s: CacheNow): string {
 export function cacheText(s: CacheNow, tokens: (n: number) => string): { head: string; hint: string } {
   if (s.kind === "warm") {
     return {
-      head: t("캐시가 살아 있습니다 · 약 {n}분 남음", { n: s.minutes }),
+      head: t("캐시가 유효합니다 · 약 {n}분 남음", { n: s.minutes }),
       hint: t(WARM_HINT[s.ttl], { time: clock(new Date(s.at)) }),
     };
   }
   if (s.reason === "compacted") return { head: t("대화를 요약해 캐시가 없습니다"), hint: t("다음 메시지가 요약한 대화를 다시 캐시합니다.") };
   return {
-    head: t("캐시가 만료되었을 수 있습니다 · 쉰 지 {idle}", { idle: idleText(s.idleMs) }),
+    head: t("캐시가 만료되었을 수 있습니다 · {idle} 경과", { idle: idleText(s.idleMs) }),
     hint: s.tokens ? t("다음 메시지가 약 {tokens} 토큰을 다시 캐시합니다.", { tokens: tokens(s.tokens) }) : t("다음 메시지가 대화 전체를 다시 캐시합니다."),
   };
 }

@@ -37,9 +37,9 @@ const KO: PushText = {
     fable_overage_consent_prompt: "사용 크레딧 동의",
     peer_message_hold: "다른 세션에서 온 메시지를 보류했습니다",
   },
-  localOnly: "VS Code에서 답변하기",
-  ended: { done: "작업을 마쳤습니다", error: "오류로 끝났습니다", limit: "사용 한도에 걸렸습니다", crashed: "Claude Code가 비정상 종료되었습니다" },
-  reason: { context: "문맥 한도", login: "로그인 필요", model: "모델 없음", unchecked: "Auto 모드가 확인하지 못한 작업" },
+  localOnly: "VS Code에서 답변",
+  ended: { done: "작업을 완료했습니다", error: "오류로 종료되었습니다", limit: "사용 한도에 도달했습니다", crashed: "Claude Code가 비정상 종료되었습니다" },
+  reason: { context: "Context 한도", login: "로그인 필요", model: "모델 없음", unchecked: "Auto 모드가 확인하지 못한 작업" },
   resets: (at, now) => {
     const d = new Date(at);
     const time = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
@@ -53,7 +53,7 @@ const KO: PushText = {
   update: (tag) => `새 버전 ${tag}: 노트북에서 ccrc update 로 적용합니다`,
   copied: "복사본에서 대화를 시작했습니다",
   original: (holder) => `원본은 ${holder}에 그대로 있습니다`,
-  answerIn: { terminal: "터미널에서 답변하기", background: "claude agents에서 답변하기", vscode: "VS Code에서 답변하기", other: "열린 곳에서 답변하기" },
+  answerIn: { terminal: "터미널에서 답변", background: "claude agents에서 답변", vscode: "VS Code에서 답변", other: "열린 곳에서 답변" },
   waiting: "답을 기다립니다",
 };
 

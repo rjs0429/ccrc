@@ -43,10 +43,10 @@ export type ReattachFailure = "gone" | "unreadable" | "too_large" | "too_many" |
 
 const NOT_ATTACHED: Record<ReattachFailure, string> = {
   gone: k("기록에 없음"),
-  unreadable: k("붙일 수 없는 형식"),
-  too_large: k("너무 큼"),
-  too_many: k("{n}개 넘음"),
-  over_total: k("{max} 넘음"),
+  unreadable: k("첨부할 수 없는 형식"),
+  too_large: k("크기 초과"),
+  too_many: k("{n}개 초과"),
+  over_total: k("{max} 초과"),
   failed: k("가져오지 못함"),
 };
 
@@ -57,5 +57,5 @@ export function reattachNote(failed: ReattachFailure[]): string | undefined {
   for (const f of failed) counts.set(f, (counts.get(f) ?? 0) + 1);
   const reason = (f: ReattachFailure) => t(NOT_ATTACHED[f], { n: MAX_ATTACHMENTS, max: `${MAX_MESSAGE_BYTES / 1024 / 1024}MB` });
   const why = [...counts].map(([f, n]) => (counts.size > 1 ? t("{reason} {n}개", { reason: reason(f), n }) : reason(f))).join(", ");
-  return t("첨부 {n}개는 다시 붙이지 못했습니다 ({why})", { n: failed.length, why });
+  return t("첨부 {n}개는 다시 첨부하지 못했습니다 ({why})", { n: failed.length, why });
 }

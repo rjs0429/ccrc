@@ -51,12 +51,12 @@ const ERROR_TEXT: Record<string, string> = {
   too_large: k("파일이 너무 커서(10MB 초과) 열 수 없습니다."),
   invalid: k("파일 링크가 아닙니다."),
   unknown_session: k("세션을 찾을 수 없습니다."),
-  offline: k("노트북에 연결되어 있어야 보입니다."),
+  offline: k("노트북에 연결되어 있어야 표시됩니다."),
   step_up_required: k("홈 폴더의 파일은 패스키로 다시 확인해야 열립니다."),
 };
 
 const FALLBACK_TEXT: Record<string, string> = {
-  parent: k("링크 경로에서 앞쪽 ../ 를 빼고 찾은 파일입니다."),
+  parent: k("링크 경로에서 앞쪽 ../ 를 제거하고 찾은 파일입니다."),
   suffix: k("링크 경로에 파일이 없어, 끝부분 경로가 같은 파일을 찾아 열었습니다."),
 };
 
@@ -85,12 +85,12 @@ export function LoadError({ error, sent = false, where, folder, onRetry }: { err
     <div className="selectable m-4 rounded-xl bg-surface-2 px-3 py-3 text-sm" data-load-error={error}>
       <div className="text-danger">{loadErrorText(error, sent)}</div>
       {error === "denied" && !sent && (
-        <div className="mt-1 text-xs text-muted">{t("세션 폴더 밖의 폴더는 설정 > 계정과 보안의 \"파일을 열 수 있는 폴더\"에 넣으면 열립니다. 비밀 파일은 열지 않습니다.")}</div>
+        <div className="mt-1 text-xs text-muted">{t("세션 폴더 밖의 폴더는 설정 > 계정과 보안의 \"파일을 열 수 있는 폴더\"에 추가하면 열립니다. 비밀 파일은 열지 않습니다.")}</div>
       )}
       <div className="mt-1 font-mono text-xs break-all text-muted">{where}</div>
       {error === "denied" && !sent && folder && (
         <button onClick={() => proposeFileRoot(folder)} className="-mx-1 mt-1 min-h-11 rounded-lg px-1 text-sm font-medium text-accent" data-propose-root={folder}>
-          {t("이 폴더 넣기…")}
+          {t("이 폴더 추가…")}
         </button>
       )}
       {onRetry && retryable(error) && (
@@ -386,7 +386,7 @@ function Table({ text, sep }: { text: string; sep: string }) {
           ))}
         </tbody>
       </table>
-      {more && <div className="mt-2 text-xs text-muted">{t("처음 1000행만 표로 보입니다. 나머지는 원문에서 보세요.")}</div>}
+      {more && <div className="mt-2 text-xs text-muted">{t("처음 1000행만 표로 표시됩니다. 나머지는 원문에서 보세요.")}</div>}
     </div>
   );
 }
@@ -706,7 +706,7 @@ export function FileView({
       {blocked.n > 0 && !external && (
         <div className="flex items-start gap-3 border-b border-line bg-surface-2 px-safe-3 py-1.5 text-xs" data-blocked>
           <span className="min-w-0 flex-1 text-muted short:truncate">
-            <span className="text-fg">{t("외부 자료 {n}개를 막았습니다", { n: blocked.n })}</span>
+            <span className="text-fg">{t("외부 자료 {n}개를 차단했습니다", { n: blocked.n })}</span>
             {blocked.hosts.length > 0 && ` · ${blocked.hosts.join(", ")}`}
             <span className="block short:hidden">{t("불러오면 그 사이트의 스크립트도 이 페이지처럼 페이지 폴더의 파일을 읽습니다.")}</span>
           </span>
@@ -832,17 +832,17 @@ export function FileView({
         {view?.fallback && <div className="border-t border-line bg-surface-2 px-safe-3 py-1.5 text-xs text-warn">{t(FALLBACK_TEXT[view.fallback])}</div>}
         {view?.sent?.changed && (
           <div className="border-t border-line bg-surface-2 px-safe-3 py-1.5 text-xs text-warn" data-sent-changed>
-            {t("보낸 뒤 바뀐 파일입니다. 지금의 내용이 보입니다.")}
+            {t("보낸 후 변경된 파일입니다. 현재 내용이 표시됩니다.")}
           </div>
         )}
         {view?.truncated && !framed && (
-          <div className="border-t border-line bg-surface-2 px-safe-3 py-1.5 text-xs text-warn">{t("파일이 커서 앞 1MB만 보입니다. 전체는 내려받아 보세요.")}</div>
+          <div className="border-t border-line bg-surface-2 px-safe-3 py-1.5 text-xs text-warn">{t("파일이 커서 앞 1MB만 표시됩니다. 전체는 내려받아 확인하세요.")}</div>
         )}
         {view && unsaved && onEdit && (
           <div className="flex items-center gap-3 border-t border-line bg-surface-2 px-safe-3 py-1.5 text-xs" data-file-unsaved>
             <span className="min-w-0 flex-1 text-warn">{t("저장하지 않은 편집이 있습니다. 아래는 노트북의 파일입니다.")}</span>
             <button onClick={() => onEdit(view)} className="shrink-0 py-0.5 font-medium text-accent">
-              {t("이어서 편집")}
+              {t("계속 편집")}
             </button>
           </div>
         )}

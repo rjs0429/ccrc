@@ -79,7 +79,7 @@ export function CopySection() {
               <span className="min-w-0 flex-1">
                 <span className="block text-[15px]">{t("자동 저장 개수")}</span>
                 <span className="block text-xs break-keep text-muted" data-copy-count-note>
-                  {count ? t("최근에 연 대화 {n}개를 남깁니다", { n: count }) : t("고정한 대화만 남깁니다")}
+                  {count ? t("최근에 연 대화 {n}개를 보존합니다", { n: count }) : t("고정한 대화만 보존합니다")}
                 </span>
               </span>
               <Stepper value={count} max={COPY_SESSIONS_MAX} label={t("자동 저장 개수")} onChange={setCount} />
@@ -87,7 +87,7 @@ export function CopySection() {
           )}
         </div>
         <p className="px-1 text-xs break-keep text-muted">
-          {t("로그아웃하거나 비밀번호를 바꾸면 지웁니다. 노트북에 연결하지 못한 채 {time}이 지나면(로그인이 끝나는 때) 보이지 않고 지워집니다.", { time: minutesText(idle) })}
+          {t("로그아웃하거나 비밀번호를 변경하면 삭제합니다. 노트북에 연결하지 못한 채 {time}이 지나면(로그인 만료 시점) 표시되지 않고 삭제됩니다.", { time: minutesText(idle) })}
         </p>
       </section>
       {prefs.keepCopies && (
@@ -106,12 +106,12 @@ export function CopySection() {
                     }
                     title={sessionTitle(r)}
                     detail={rowDetail(r)}
-                    action={r.pinned ? t("고정 풀기") : t("지우기")}
+                    action={r.pinned ? t("고정 해제") : t("삭제")}
                     onAction={() => {
                       if (r.pinned) {
                         setCopyPinned({ id: r.sessionId }, false);
-                        toast(t("고정을 풀었습니다"));
-                      } else void forgetCopy(r.sessionId).then(() => toast(t("저장한 사본을 지웠습니다")));
+                        toast(t("고정을 해제했습니다"));
+                      } else void forgetCopy(r.sessionId).then(() => toast(t("저장한 사본을 삭제했습니다")));
                     }}
                   />
                 ))}
@@ -127,14 +127,14 @@ export function CopySection() {
                 <span className="min-w-0 flex-1 text-muted" data-copy-held>
                   {t("저장한 대화 {n}개 · {size}", { n: saved.length, size: sizeText(bytes) })}
                 </span>
-                <button onClick={() => forget(t("휴대폰에 저장한 대화를 지웠습니다"))} className="min-h-11 shrink-0 px-2 font-medium text-danger" data-copy-forget>
-                  {t("모두 지우기")}
+                <button onClick={() => forget(t("휴대폰에 저장한 대화를 삭제했습니다"))} className="min-h-11 shrink-0 px-2 font-medium text-danger" data-copy-forget>
+                  {t("모두 삭제")}
                 </button>
               </div>
             )}
           </div>
           <p className="px-1 text-xs break-keep text-pretty text-muted">
-            {t("목록에서 세션을 길게 눌러 오프라인 저장을 켜면 자동 저장 개수와 따로 늘 남기고 열 때마다 새로 저장합니다. {n}개까지 켤 수 있습니다.", { n: PIN_MAX })}
+            {t("목록에서 세션을 길게 눌러 오프라인 저장을 켜면 자동 저장 개수와 따로 늘 보존하고 열 때마다 새로 저장합니다. {n}개까지 켤 수 있습니다.", { n: PIN_MAX })}
           </p>
         </section>
       )}

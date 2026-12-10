@@ -126,6 +126,6 @@ test("the held message card names the sender, the cause, and what can still be d
   assert.match(text, /uds:\/tmp\/peer\.sock \(자칭 @builder\)/);
   assert.match(text, /Claude는 아직 보지 못했습니다/);
   assert.match(peerHoldText({ from: "", canDeliver: true }), /알 수 없는 세션/);
-  assert.match(peerHoldText({ from: "x", cause: "explicit-setting", canDeliver: false }), /버리기만 할 수 있습니다/);
+  assert.match(peerHoldText({ from: "x", cause: "explicit-setting", canDeliver: false }), /폐기만 할 수 있습니다/);
   assert.match(peerHoldText({ from: "x", canDeliver: false }), /대기열에 자리가 나면/);
 });

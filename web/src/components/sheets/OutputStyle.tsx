@@ -10,10 +10,10 @@ import type { SheetProps } from "./types.ts";
 // Claude Code's built-in styles; custom styles show by name only, as in VS Code.
 const BUILT_IN_HINT: Record<string, string> = {
   default: k("Claude Code의 기본 응답 방식"),
-  Proactive: k("바로 실행하고, 묻는 일을 줄이며, 계획보다 실행을 앞세웁니다"),
-  Concise: k("결과부터 짧게 답하고 서두와 진행 설명을 뺍니다"),
+  Proactive: k("즉시 실행하고, 질문을 줄이며, 계획보다 실행을 우선합니다"),
+  Concise: k("결과부터 짧게 답하고 서두와 진행 설명을 생략합니다"),
   Explanatory: k("구현 선택과 코드베이스의 패턴을 설명합니다"),
-  Learning: k("중간에 멈추고 작은 코드 조각을 직접 써 보게 합니다"),
+  Learning: k("중간중간 작은 코드 조각을 직접 작성하게 합니다"),
 };
 
 export function outputStyleLabel(name: string): string {
@@ -60,13 +60,13 @@ export function OutputStyleSheet({ sessionId, onClose }: SheetProps) {
           onClick={() => pick(s)}
         />
       ))}
-      {info && <div className="mt-2 px-3 text-xs text-muted">{t("고른 스타일은 이 프로젝트의 .claude/settings.local.json에 저장되어 다음 세션에도 쓰입니다")}</div>}
+      {info && <div className="mt-2 px-3 text-xs text-muted">{t("선택한 스타일은 이 프로젝트의 .claude/settings.local.json에 저장되어 다음 세션에도 적용됩니다")}</div>}
       {!info && !error && (
         <Skeleton label={t("출력 스타일을 불러오는 중입니다")}>
           <SkeletonRows count={3} row="flex min-h-11 items-center px-3 py-2.5" />
         </Skeleton>
       )}
-      {saving && <Waiting text={t("바꾸는 중입니다")} />}
+      {saving && <Waiting text={t("변경하는 중입니다")} />}
       {error && <Failed text={error} onRetry={info ? undefined : () => setRound((r) => r + 1)} />}
     </Sheet>
   );

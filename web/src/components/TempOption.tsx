@@ -18,7 +18,7 @@ export function TempSwitch({ draft, available, disabled, onChange }: { draft: Te
         <span className="min-w-0 flex-1">
           <span className="block text-[15px] group-disabled:text-muted">{tc("new session", "임시 세션")}</span>
           <span className="block text-xs break-keep text-pretty text-muted" data-temp-switch-note>
-            {sandbox ? t("쓸 수 없음 · {why}", { why: sandbox.text }) : t("빈 임시 폴더에서 시작하고, 끝내면 대화 기록까지 사라집니다")}
+            {sandbox ? t("사용할 수 없음 · {why}", { why: sandbox.text }) : t("빈 임시 폴더에서 시작하고, 종료하면 대화 기록까지 삭제됩니다")}
           </span>
         </span>
         <span className="flex group-disabled:opacity-50">
@@ -27,7 +27,7 @@ export function TempSwitch({ draft, available, disabled, onChange }: { draft: Te
       </button>
       {sandbox && (
         <p className="-mt-1.5 px-3.5 pb-3 text-xs break-keep text-pretty text-muted">
-          {t("노트북에서 ccrc setup을 다시 돌리면 sandbox 단계가 설치하는 법을 알려 줍니다.")}
+          {t("노트북에서 ccrc setup을 다시 실행하면 sandbox 단계에서 설치 방법을 표시합니다.")}
           {sandbox.english && <span className="mt-0.5 block font-mono break-all">{sandbox.english}</span>}
         </p>
       )}
@@ -35,7 +35,7 @@ export function TempSwitch({ draft, available, disabled, onChange }: { draft: Te
   );
 }
 
-const CHIP_SUB: Record<TempChip, string> = { isolated: k("끝내면 지움"), memory: k("재부팅 때 지움"), tryout: k("재부팅 때 지움"), custom: k("규칙을 고름") };
+const CHIP_SUB: Record<TempChip, string> = { isolated: k("종료 시 삭제"), memory: k("재부팅 시 삭제"), tryout: k("재부팅 시 삭제"), custom: k("선택한 규칙") };
 
 function Section({ title, children, ...marks }: { title: string; children: ReactNode; [mark: `data-${string}`]: string | undefined }) {
   return (
@@ -113,10 +113,10 @@ export function TempOptions({
   };
   const folderNote =
     draft.chip === "tryout"
-      ? t("고친 것은 이 세션의 층에만 남고 원본은 그대로입니다. 끝낼 때 바뀐 파일을 골라 원본에 적용합니다.")
+      ? t("수정한 내용은 이 세션의 층에만 저장되고 원본은 그대로입니다. 종료할 때 변경된 파일을 선택해 원본에 적용합니다.")
       : draft.chip === "memory"
-        ? t("고른 폴더는 제자리에서 읽기만 하고, 그 폴더의 지침과 기억은 복사본으로 읽습니다. 고르지 않으면 내 지침만 읽습니다.")
-        : t("고른 폴더는 읽기만 합니다. 고쳐 보기로 고른 폴더는 이 세션의 층에서 고칩니다.");
+        ? t("선택한 폴더는 제자리에서 읽기만 하고, 그 폴더의 지침과 기억은 복사본으로 읽습니다. 선택하지 않으면 내 지침만 읽습니다.")
+        : t("선택한 폴더는 읽기만 합니다. 격리 수정으로 선택한 폴더는 이 세션의 층에서 수정합니다.");
 
   return (
     <div data-temp-options={draft.chip}>
@@ -134,7 +134,7 @@ export function TempOptions({
               data-temp-chip={c}
             >
               <span className={`block text-[15px] ${draft.chip === c ? "font-semibold" : "font-medium"}`}>{chipName(c)}</span>
-              <span className="block text-xs text-muted">{off ? t("쓸 수 없음") : t(CHIP_SUB[c])}</span>
+              <span className="block text-xs text-muted">{off ? t("사용할 수 없음") : t(CHIP_SUB[c])}</span>
             </button>
           );
         })}
@@ -144,7 +144,7 @@ export function TempOptions({
       </p>
       {tryout && (
         <p className="mt-1 px-1 text-xs break-keep text-pretty text-muted" data-temp-off="tryout">
-          {t("고쳐 보기를 쓸 수 없습니다 · {why}", { why: tryout.text })}
+          {t("격리 수정을 사용할 수 없습니다 · {why}", { why: tryout.text })}
           {tryout.english && <span className="mt-0.5 block font-mono break-all">{tryout.english}</span>}
         </p>
       )}
@@ -157,15 +157,15 @@ export function TempOptions({
               name={t("읽을 수 있는 곳")}
               value={draft.read}
               options={[
-                ["temp", t("임시 폴더만")],
-                ["allow", t("고른 폴더도")],
+                ["temp", t("임시 폴더 전용")],
+                ["allow", t("선택한 폴더 포함")],
               ]}
               onChange={(read) => set({ read })}
             />
             <Rule
               rule="memory"
               name={t("기억·지침")}
-              note={draft.memory === "copy" ? t("내 지침과 고른 폴더의 지침·기억을 복사본으로 읽습니다") : undefined}
+              note={draft.memory === "copy" ? t("내 지침과 선택한 폴더의 지침·기억을 복사본으로 읽습니다") : undefined}
               value={draft.memory}
               options={[
                 ["none", t("안 읽음")],
@@ -176,7 +176,7 @@ export function TempOptions({
             <Rule
               rule="mcp"
               name={t("MCP 서버")}
-              note={draft.mcp ? t("내 MCP 서버는 샌드박스 밖에서 돌고 이 규칙을 따르지 않습니다") : undefined}
+              note={draft.mcp ? t("내 MCP 서버는 샌드박스 밖에서 실행되며 이 규칙을 따르지 않습니다") : undefined}
               value={draft.mcp ? "on" : "off"}
               options={[
                 ["off", t("끔")],
@@ -187,28 +187,28 @@ export function TempOptions({
             <Rule
               rule="net"
               name={t("명령의 인터넷")}
-              note={draft.net ? t("명령이 접속하는 호스트마다 휴대폰에 묻습니다") : t("명령의 접속과 웹 검색·가져오기를 막습니다")}
+              note={draft.net ? t("명령이 접속하는 호스트마다 휴대폰에 묻습니다") : t("명령의 접속과 웹 검색·가져오기를 차단합니다")}
               value={draft.net ? "on" : "off"}
               options={[
                 ["on", t("허용")],
-                ["off", t("막음")],
+                ["off", t("차단")],
               ]}
               onChange={(v) => set({ net: v === "on" })}
             />
             <Rule
               rule="erase"
-              name={t("지우는 때")}
+              name={t("삭제 시점")}
               value={draft.erase}
               options={[
-                ["end", t("끝내면 바로")],
-                ["reboot", t("재부팅 때")],
+                ["end", t("종료 시 즉시")],
+                ["reboot", t("재부팅 시")],
               ]}
               onChange={(erase) => set({ erase })}
             />
             <Rule
               rule="place"
-              name={t("둘 곳")}
-              note={draft.place === "disk" ? t("디스크의 /tmp에 둡니다. 큰 빌드처럼 많이 쓰는 일에 씁니다") : t("메모리에 두고 디스크에 쓰지 않습니다")}
+              name={t("저장 위치")}
+              note={draft.place === "disk" ? t("디스크의 /tmp에 둡니다. 큰 빌드처럼 용량이 큰 작업에 사용합니다") : t("메모리에 두고 디스크에 기록하지 않습니다")}
               value={draft.place}
               options={[
                 ["memory", t("메모리")],
@@ -221,7 +221,7 @@ export function TempOptions({
       )}
 
       {gives && (
-        <Section title={draft.chip === "tryout" ? t("고쳐 볼 폴더") : t("읽을 폴더 {n}/{max}", { n: draft.folders.length, max: FOLDERS_MAX })} data-temp-folders>
+        <Section title={draft.chip === "tryout" ? t("격리 수정할 폴더") : t("읽을 폴더 {n}/{max}", { n: draft.folders.length, max: FOLDERS_MAX })} data-temp-folders>
           <div className="mb-2 flex items-center gap-2 rounded-xl border border-line bg-surface px-3">
             <Icon.search className="size-4 text-muted" />
             <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t("폴더 찾기")} className="w-full bg-transparent py-2.5 text-[16px] outline-none" />
@@ -249,15 +249,15 @@ export function TempOptions({
                   </button>
                   {on && custom && (
                     <div className="flex flex-wrap items-center justify-between gap-2 bg-accent-soft/40 py-2 pr-3 pl-10" data-temp-folder-mode={f}>
-                      <span className="text-xs text-muted">{tried ? t("바뀐 것은 이 세션의 층에만") : t("제자리에서 읽기만")}</span>
+                      <span className="text-xs text-muted">{tried ? t("변경 사항은 이 세션 층에 저장") : t("제자리에서 읽기 전용")}</span>
                       {tryout && !tried ? (
-                        <span className="text-xs text-muted">{t("읽기만")}</span>
+                        <span className="text-xs text-muted">{t("읽기 전용")}</span>
                       ) : (
                         <Segmented
                           value={tried ? "tryout" : "read"}
                           options={[
-                            ["read", t("읽기만")],
-                            ["tryout", t("고쳐 보기")],
+                            ["read", t("읽기 전용")],
+                            ["tryout", t("격리 수정")],
                           ]}
                           onChange={(v) => set({ tried: v === "tryout" ? [...draft.tried, f] : draft.tried.filter((x) => x !== f) })}
                         />
@@ -267,20 +267,20 @@ export function TempOptions({
                 </div>
               );
             })}
-            {listed.length === 0 && <ListEmpty>{t("고를 수 있는 폴더가 없습니다")}</ListEmpty>}
+            {listed.length === 0 && <ListEmpty>{t("선택할 수 있는 폴더가 없습니다")}</ListEmpty>}
           </div>
           <p className="mt-1.5 px-1 text-xs break-keep text-pretty text-muted">
-            {folderNote} {t("큰 폴더를 주면 명령마다 늦게 시작하니 필요한 폴더만 고르세요.")}
+            {folderNote} {t("큰 폴더를 추가하면 명령마다 늦게 시작하므로 필요한 폴더만 선택하세요.")}
           </p>
         </Section>
       )}
 
       {custom && (
-        <Section title={t("막는 것")} data-temp-blocks>
+        <Section title={t("차단 대상")} data-temp-blocks>
           <div className="rounded-xl bg-surface">
             <div className="border-b border-line px-3.5 py-2.5">
               <span className="block text-[15px]">{t("비밀 파일 · 로그인 정보 · Claude Code 폴더 · ccrc 폴더")}</span>
-              <span className="block text-xs text-muted">{t("늘 막습니다")}</span>
+              <span className="block text-xs text-muted">{t("늘 차단합니다")}</span>
             </div>
             {(
               [
@@ -299,13 +299,13 @@ export function TempOptions({
               >
                 <span className="min-w-0 flex-1">
                   <span className="block font-mono text-[14px]">{name}</span>
-                  <span className="block text-xs text-muted">{draft[key] ? t("{what} · 막음", { what }) : t("{what} · 막지 않음", { what })}</span>
+                  <span className="block text-xs text-muted">{draft[key] ? t("{what} · 차단", { what }) : t("{what} · 차단 안 함", { what })}</span>
                 </span>
                 <Switch on={draft[key]} />
               </button>
             ))}
             {draft.block.map((b) => (
-              <ListRow key={b} data-temp-block={b} title={<span className="font-mono text-[14px]">{b}</span>} detail={b.startsWith("/") ? t("경로") : t("모든 폴더의 이 이름")} action={t("빼기")} onAction={() => set({ block: draft.block.filter((x) => x !== b) })} />
+              <ListRow key={b} data-temp-block={b} title={<span className="font-mono text-[14px]">{b}</span>} detail={b.startsWith("/") ? t("경로") : t("모든 폴더의 이 이름")} action={t("제거")} onAction={() => set({ block: draft.block.filter((x) => x !== b) })} />
             ))}
           </div>
           <form
@@ -326,14 +326,14 @@ export function TempOptions({
               autoCorrect="off"
               spellCheck={false}
               enterKeyHint="done"
-              aria-label={t("막을 경로나 파일 이름")}
+              aria-label={t("차단할 경로나 파일 이름")}
               aria-invalid={Boolean(refused)}
               aria-describedby={refused ? `${id}-refused` : undefined}
               className={`min-w-0 flex-1 rounded-xl border bg-surface px-3 py-2.5 font-mono text-[16px] outline-none ${refused ? "border-danger" : "border-line focus:border-accent"}`}
               data-temp-block-entry
             />
             <Button kind="primary" disabled={disabled || !entry.trim() || draft.block.length >= BLOCK_MAX}>
-              {t("더하기")}
+              {t("추가")}
             </Button>
           </form>
           {refused && (
@@ -347,8 +347,8 @@ export function TempOptions({
       <div className="mt-4 rounded-xl bg-surface">
         <button role="switch" aria-checked={again} onClick={() => onAgain(!again)} className="flex w-full items-center gap-3 p-3.5 text-left" data-temp-again>
           <span className="min-w-0 flex-1">
-            <span className="block text-[15px]">{t("다음에도 이 설정으로")}</span>
-            <span className="block text-xs break-keep text-pretty text-muted">{t("규칙만 이 기기에 남깁니다. 대화 내용은 남기지 않습니다")}</span>
+            <span className="block text-[15px]">{t("다음에도 이 설정 사용")}</span>
+            <span className="block text-xs break-keep text-pretty text-muted">{t("규칙만 이 기기에 저장합니다. 대화 내용은 저장하지 않습니다")}</span>
           </span>
           <Switch on={again} />
         </button>

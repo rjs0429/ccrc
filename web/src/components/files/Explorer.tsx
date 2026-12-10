@@ -52,7 +52,7 @@ export function HeadButton({ label, onClick, children, ...marks }: { label: stri
   );
 }
 
-const GIT_TEXT: Record<NonNullable<ListEntry["git"]>, string> = { M: k("바뀜"), A: k("추가됨"), U: k("git 이 아직 모름") };
+const GIT_TEXT: Record<NonNullable<ListEntry["git"]>, string> = { M: k("변경됨"), A: k("추가됨"), U: k("git 추적 안 함") };
 
 // A row of a folder, of the same height everywhere the explorer lists: its name, size and time, git's mark, and
 // whether .gitignore leaves it out. A change made on it here (line) takes the place of its second line; a row deleted
@@ -78,7 +78,7 @@ export function EntryRow({
   const detail = [
     entry.away ? t("열 수 없는 곳을 가리키는 링크") : entry.dir ? tc("folder entry", "폴더") : sizeText(entry.size),
     entry.mtime ? shortDateTime(new Date(entry.mtime)) : "",
-    entry.ignored ? t("git 이 무시함") : "",
+    entry.ignored ? t("git 무시됨") : "",
   ].filter(Boolean);
   return (
     <button
@@ -251,11 +251,13 @@ export function Places(props: {
         {places && places.more.length > 0 && (
           <Group title={t("그 밖의 폴더")}>
             {places.more.map((f) => (
-              <PlaceRow key={f.path} path={f.path} label={t(KIND_TEXT[f.kind])} detail={f.due ? t("패스키 확인 뒤 열림") : undefined} onOpen={() => props.onFolder(f.path)} />
+              <PlaceRow key={f.path} path={f.path} label={t(KIND_TEXT[f.kind])} detail={f.due ? t("패스키 확인 후 열림") : undefined} onOpen={() => props.onFolder(f.path)} />
             ))}
           </Group>
         )}
-        {none && <EmptyState icon={<Icon.folder className="size-6" />} title={t("열 수 있는 폴더가 없습니다")} detail={t("설정 > 계정과 보안의 \"파일을 열 수 있는 폴더\"에 넣으면 여기 보입니다.")} />}
+        {none && (
+          <EmptyState icon={<Icon.folder className="size-6" />} title={t("열 수 있는 폴더가 없습니다")} detail={t('설정 > 계정과 보안의 "파일을 열 수 있는 폴더"에 추가하면 여기에 표시됩니다.')} />
+        )}
       </ToolScroll>
     </>
   );
@@ -303,7 +305,7 @@ export function Folder(props: {
   const stepUp = useStepUp();
   const list = (from: number) =>
     stepUp.run(() => request<FolderListing>("GET", `${api}/files/list?${new URLSearchParams({ path, ...(from ? { from: String(from) } : {}) })}`), t("홈 폴더 열기"));
-  const run = <T,>(fn: () => Promise<T>) => stepUp.run(fn, t("홈 폴더의 파일 바꾸기"));
+  const run = <T,>(fn: () => Promise<T>) => stepUp.run(fn, t("홈 폴더의 파일 변경"));
   useEffect(() => {
     let live = true;
     list(0).then(
@@ -354,7 +356,7 @@ export function Folder(props: {
       setNaming(undefined);
       relist((l) => placed(l, { name: r.name, dir: kind === "folder", size: 0, mtime: Date.now() }));
       if (kind === "file") return void props.onNewFile(r.path, r.name);
-      change(r.name, { line: { state: "done", what: t("만듦"), undo: () => void remove({ name: r.name, dir: true, size: 0, mtime: 0 }) } });
+      change(r.name, { line: { state: "done", what: t("생성됨"), undo: () => void remove({ name: r.name, dir: true, size: 0, mtime: 0 }) } });
     } catch (e) {
       return failureOf(e);
     }
@@ -373,7 +375,7 @@ export function Folder(props: {
       setNaming(undefined);
       renamed(e.name, r.name);
       change(e.name);
-      change(r.name, { line: { state: "done", what: t("이름 바꿈"), undo: () => void renameBack(r.name, e.name) } });
+      change(r.name, { line: { state: "done", what: t("이름 변경됨"), undo: () => void renameBack(r.name, e.name) } });
     } catch (err) {
       return failureOf(err);
     }
@@ -383,7 +385,7 @@ export function Folder(props: {
     change(now, { line: { state: "busy", what: t("되돌리는 중") } });
     try {
       const r = await run(() => manage.rename(api, at(path, now), was));
-      if (!r) return change(now, { line: { state: "done", what: t("이름 바꿈"), undo: () => void renameBack(now, was) } });
+      if (!r) return change(now, { line: { state: "done", what: t("이름 변경됨"), undo: () => void renameBack(now, was) } });
       renamed(now, r.name);
       change(now);
       change(r.name, { line: { state: "done", what: t("되돌림") } });
@@ -395,34 +397,34 @@ export function Folder(props: {
   const remove = async (e: ListEntry) => {
     const p = at(path, e.name);
     setDeleting(undefined);
-    change(e.name, { line: { state: "busy", what: t("지우는 중") } });
+    change(e.name, { line: { state: "busy", what: t("삭제 중") } });
     try {
       const r = await run(() => manage.remove(api, p));
       if (!r?.id) return change(e.name);
       const id = r.id;
       relist((l) => l, e.name);
       closeUnder(key, p, (f) => dirty(bufferOf(bufferKey(key, f))));
-      change(e.name, { gone: true, line: { state: "done", what: t("지움"), undo: () => void putBack(e.name, id) } });
+      change(e.name, { gone: true, line: { state: "done", what: t("삭제됨"), undo: () => void putBack(e.name, id) } });
     } catch (err) {
       change(e.name, { line: { state: "failed", error: failureText(failureOf(err)) } });
     }
   };
 
   const putBack = async (name: string, id: string) => {
-    change(name, { gone: true, line: { state: "busy", what: t("되살리는 중") } });
+    change(name, { gone: true, line: { state: "busy", what: t("복원 중") } });
     try {
       const r = await run(() => manage.restore(api, id));
-      if (!r) return change(name, { gone: true, line: { state: "done", what: t("지움"), undo: () => void putBack(name, id) } });
+      if (!r) return change(name, { gone: true, line: { state: "done", what: t("삭제됨"), undo: () => void putBack(name, id) } });
       change(name);
       if (r.name !== name) {
         relist((l) => {
           const e = l.entries.find((x) => x.name === name);
           return e ? placed(l, { ...e, name: r.name }) : l;
         });
-        return change(r.name, { line: { state: "done", what: t("이름이 있어 '{name}'(으)로 되살림", { name: r.name }) } });
+        return change(r.name, { line: { state: "done", what: t("이름이 있어 '{name}'(으)로 복원됨", { name: r.name }) } });
       }
       relist((l) => l);
-      change(r.name, { line: { state: "done", what: t("되살림") } });
+      change(r.name, { line: { state: "done", what: t("복원됨") } });
     } catch (err) {
       change(name, { gone: true, line: { state: "failed", error: failureText(failureOf(err)) } });
     }
@@ -450,7 +452,7 @@ export function Folder(props: {
             data-files-new
           >
             <Icon.plus className="size-4" />
-            {t("새로")}
+            {t("새 항목")}
           </button>
         )}
         <HeadButton label={t("폴더 메뉴")} onClick={() => setHeadMenu(true)} data-files-menu="">
@@ -541,9 +543,9 @@ export function Folder(props: {
       )}
       {naming?.kind === "rename" && (
         <NameSheet
-          title={t("이름 바꾸기")}
+          title={t("이름 변경")}
           initial={naming.entry.name}
-          action={t("바꾸기")}
+          action={t("변경")}
           onSubmit={(name) => rename(naming.entry, name)}
           onClose={() => setNaming(undefined)}
         />

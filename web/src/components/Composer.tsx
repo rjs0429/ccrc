@@ -38,7 +38,7 @@ const DRAFT_HIDDEN = new Set(["clear", "compact", "rename", "recap", "heapdump"]
 const ROUND_TAP = "relative after:absolute after:-inset-x-1.5 after:-top-0.5 after:-bottom-2.5";
 const STOP_SETTLE_MS = 500;
 const FAST_ASKED_KEY = "ccrc.fastAsked";
-const OLD_WRAPPER = k("VS Code에서 Claude Code를 다시 띄우면 바꿀 수 있습니다.");
+const OLD_WRAPPER = k("VS Code에서 Claude Code를 다시 실행하면 변경할 수 있습니다.");
 
 // Each composerInsert request is applied once, by the composer that is mounted when it arrives.
 let appliedInsert = 0;
@@ -98,11 +98,11 @@ function rememberFastAsked(sessionId: string): void {
 function fastStatus(state?: LiveState): { text: string; tone: string } | undefined {
   if (!state) return undefined;
   if (state.fastWanted !== undefined) return { text: state.fastWanted ? t("다음 턴부터 켜집니다") : t("다음 턴부터 꺼집니다"), tone: "text-muted" };
-  if (state.fastCredits) return { text: t("사용 크레딧이 다 떨어져 표준 속도로 보냅니다"), tone: "text-danger" };
+  if (state.fastCredits) return { text: t("사용 크레딧이 소진되어 표준 속도로 보냅니다"), tone: "text-danger" };
   if (state.fastMode === "cooldown") return { text: t("속도 제한으로 잠시 표준 속도로 보냅니다"), tone: "text-muted" };
   const reason = state.fastMode === "off" ? fastReasonText(state.fastReason) : undefined;
   if (!reason) return undefined;
-  return state.fastReason === "pending" ? { text: reason, tone: "text-muted" } : { text: t("쓸 수 없음: {reason}", { reason }), tone: "text-warn" };
+  return state.fastReason === "pending" ? { text: reason, tone: "text-muted" } : { text: t("사용할 수 없음: {reason}", { reason }), tone: "text-warn" };
 }
 
 function SwitchRow({
@@ -560,14 +560,14 @@ export function Composer({
       return setSheet("fast");
     }
     onFast?.(on);
-    if (told) toast(choosing ? t("시작 설정을 바꿨습니다") : on ? t("Fast 모드를 켰습니다 (이번 세션만)") : t("Fast 모드를 껐습니다"));
+    if (told) toast(choosing ? t("시작 설정을 변경했습니다") : on ? t("Fast 모드를 켰습니다 (이번 세션만)") : t("Fast 모드를 껐습니다"));
   };
 
   // "/fast", "/fast on" and "/fast off" act as the switch does, for this session only; a draft's bare "/fast" opens it.
   const fastCommand = (args: string): boolean | "kept" => {
     const v = args.toLowerCase();
     if (v && v !== "on" && v !== "off") {
-      toast(t("/fast 다음에는 on이나 off만 쓸 수 있습니다"));
+      toast(t("/fast 다음에는 on이나 off만 입력할 수 있습니다"));
       return "kept";
     }
     if (draft && !v) {
@@ -580,7 +580,7 @@ export function Composer({
     }
     const on = v ? v === "on" : !fastOn;
     if (on && !fastRow) {
-      toast(t("이 모델에서는 Fast 모드를 쓸 수 없습니다"));
+      toast(t("이 모델에서는 Fast 모드를 사용할 수 없습니다"));
       return true;
     }
     turnFast(on, true);
@@ -765,7 +765,7 @@ export function Composer({
               className={`pointer-events-none absolute -top-[7px] right-4 z-10 flex h-3 items-center gap-1 px-1 before:absolute before:inset-x-0 before:top-[4px] before:z-[-1] before:h-[3px] before:bg-bg ${choosing ? "opacity-60" : ""}`}
               data-legend
             >
-              {thinkingMark && <span className="text-[11px] leading-none text-muted">{t("Thinking 끔")}</span>}
+              {thinkingMark && <span className="text-[11px] leading-none text-muted">{t("Thinking 꺼짐")}</span>}
               {fastMark && (
                 <span
                   title={fastMark === "cooldown" ? t("Fast 모드 쿨다운") : fastMark === "credits" ? t("Fast 모드: 사용 크레딧 소진") : t("Fast 모드")}
@@ -784,14 +784,14 @@ export function Composer({
               <span className="min-w-0 flex-1">{conn === "ready" ? t("보내는 중…") : t("연결되면 보냅니다")}</span>
               {conn !== "ready" && (
                 <button onClick={() => cancelSend(waiting.id)} className="relative shrink-0 font-medium text-accent after:absolute after:-inset-x-2 after:-inset-y-3">
-                  {t("보내지 않기")}
+                  {t("전송 취소")}
                 </button>
               )}
             </div>
           )}
           {chosen && (
             <div className="mt-1 text-[11px] text-muted" data-start-hint>
-              {t("고른 값은 여기서 시작할 때 적용됩니다")}
+              {t("선택한 값은 여기서 시작할 때 적용됩니다")}
             </div>
           )}
           <div ref={rowsRef} className="mt-1 short:mt-0.5" data-chip-rows={layout.lines}>
@@ -901,7 +901,7 @@ export function Composer({
       {sheet === "effort" && (
         <Sheet title="Effort" onClose={() => setSheet(null)}>
           {choosing && <StartHint draft={Boolean(draft)} />}
-          {!efforts && <div className="px-3 py-2 text-sm text-muted">{t("이 모델은 Effort를 고를 수 없습니다")}</div>}
+          {!efforts && <div className="px-3 py-2 text-sm text-muted">{t("이 모델은 Effort를 선택할 수 없습니다")}</div>}
           {onReset && efforts && <Choice label="Auto" hint={t("모델 기본값")} selected={!effort} onClick={() => (onReset("effort"), setSheet(null))} />}
           {(efforts ?? []).map((e) => (
             <Choice key={e} label={effortLabel(e)} selected={effort === e} onClick={() => (onEffort(e), setSheet(null))} />
@@ -916,7 +916,7 @@ export function Composer({
               <span>
                 <span className="block text-[15px]">Ultracode</span>
                 <span className="block text-xs text-muted">
-                  {deferred && offered === undefined ? t("모델이 지원하면 시작할 때 켭니다 (이번 세션만)") : t("모든 작업에 동적 워크플로를 씁니다 (이번 세션만)")}
+                  {deferred && offered === undefined ? t("모델이 지원하면 시작할 때 켭니다 (이번 세션만)") : t("모든 작업에 동적 워크플로를 사용합니다 (이번 세션만)")}
                 </span>
               </span>
               <Switch on={ultracode} />
@@ -924,11 +924,11 @@ export function Composer({
           )}
           {choosing && !ultracodeShown && (
             <div className="mt-2 border-t border-line px-3 pt-2.5 text-xs text-muted" data-ultracode-note>
-              {offered === false ? t("이 모델에서는 Ultracode를 쓸 수 없습니다.") : t("이 모델이 Ultracode를 지원하는지는 세션을 시작한 뒤에 알 수 있습니다.")}
+              {offered === false ? t("이 모델에서는 Ultracode를 사용할 수 없습니다.") : t("이 모델이 Ultracode를 지원하는지는 세션을 시작한 후에 알 수 있습니다.")}
             </div>
           )}
           {!deferred && state?.appliedUnknown && (
-            <div className="mt-2 border-t border-line px-3 pt-2.5 text-xs text-muted">{t("VS Code가 Claude Code를 다시 시작하면 Ultracode와 지금 값이 보입니다.")}</div>
+            <div className="mt-2 border-t border-line px-3 pt-2.5 text-xs text-muted">{t("VS Code가 Claude Code를 다시 시작하면 Ultracode와 현재 값이 표시됩니다.")}</div>
           )}
           {fastRow && (
             <SwitchRow
@@ -940,7 +940,7 @@ export function Composer({
               }
               hint={
                 !choosing
-                  ? t("Opus를 최대 2.5배 빠르게 돌리고, 사용 크레딧으로 더 비싸게 냅니다 (이번 세션만)")
+                  ? t("Opus를 최대 2.5배 빠르게 실행하고, 사용 크레딧으로 더 비싸게 과금됩니다 (이번 세션만)")
                   : fastUnknown
                     ? t("모델이 지원하면 시작할 때 켭니다 (이번 세션만)")
                     : t("시작할 때 켭니다 (이번 세션만)")
@@ -955,7 +955,7 @@ export function Composer({
             <SwitchRow
               name="thinking"
               label="Thinking"
-              hint={choosing ? t("꺼 두면 Thinking 없이 시작합니다") : t("끄면 생각하지 않고 바로 답합니다 (이번 세션만)")}
+              hint={choosing ? t("꺼 두면 Thinking 없이 시작합니다") : t("끄면 생각하지 않고 즉시 답합니다 (이번 세션만)")}
               on={thinkingOn}
               disabled={optionsUnknown}
               onClick={() => onThinking?.(!thinkingOn)}
@@ -965,15 +965,15 @@ export function Composer({
             <div className="space-y-1 px-3 pt-1 text-xs text-muted" data-toggle-notes>
               {optionsUnknown && <p>{t(OLD_WRAPPER)}</p>}
               {thinkingRow && capped && <p>{t("Thinking을 끄면 이 모델은 Effort High로 실행됩니다.")}</p>}
-              {thinkingRow && !optionsUnknown && !choosing && state?.host === "VS Code" && <p>{t("VS Code 메뉴의 Thinking 표시는 바뀌지 않습니다.")}</p>}
+              {thinkingRow && !optionsUnknown && !choosing && state?.host === "VS Code" && <p>{t("VS Code 메뉴의 Thinking 표시는 변경되지 않습니다.")}</p>}
             </div>
           )}
           {(onFast || onThinking) && (!fastRow || (!thinkingRow && offers.thinkingOff === false)) && (
             <div className="mt-2 border-t border-line px-3 pt-2.5 text-xs text-muted" data-model-note>
               {!fastRow && !thinkingRow && offers.thinkingOff === false
-                ? t("이 모델에서는 Fast 모드를 쓸 수 없고 Thinking을 끌 수 없습니다.")
+                ? t("이 모델에서는 Fast 모드를 사용할 수 없고 Thinking을 끌 수 없습니다.")
                 : !fastRow
-                  ? t("이 모델에서는 Fast 모드를 쓸 수 없습니다.")
+                  ? t("이 모델에서는 Fast 모드를 사용할 수 없습니다.")
                   : t("이 모델은 늘 생각하므로 Thinking을 끌 수 없습니다.")}
             </div>
           )}
@@ -981,7 +981,7 @@ export function Composer({
       )}
       {sheet === "fast" && (
         <Sheet title={t("Fast 모드")} onClose={() => setSheet(null)}>
-          <p className="px-1 text-[15px] leading-relaxed">{t("대화 중간에 켜면 지금까지의 대화를 다음 요청에서 한 번 Fast 모드 요금으로 다시 읽습니다. 계속할까요?")}</p>
+          <p className="px-1 text-[15px] leading-relaxed">{t("대화 중간에 켜면 지금까지의 대화를 다음 요청에서 한 번 Fast 모드 요금으로 다시 읽습니다. 계속하시겠습니까?")}</p>
           <p className="mt-1 px-1 text-xs text-muted">{t("이 세션에서는 다시 묻지 않습니다.")}</p>
           <div className="mt-4 flex gap-2">
             <Button className="flex-1" onClick={() => setSheet(null)}>

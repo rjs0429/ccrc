@@ -83,7 +83,7 @@ function changeTitle(c: Change): string {
 // The picked line and its comment, at the bottom of a file's diff, which go into the composer together.
 function PickBar({ name, pick, onClear, onInsert }: { name: string; pick: Picked | null; onClear: () => void; onInsert: (comment: string) => void }) {
   const [comment, setComment] = useState("");
-  if (!pick) return <div className="mt-3 px-1 text-xs text-muted">{t("줄을 누르면 코멘트를 달아 입력창에 넣을 수 있습니다.")}</div>;
+  if (!pick) return <div className="mt-3 px-1 text-xs text-muted">{t("줄을 누르면 코멘트를 달아 입력창에 추가할 수 있습니다.")}</div>;
   return (
     <div className="sticky bottom-0 -mx-4 mt-3 border-t border-line bg-surface px-4 pt-2.5">
       <div className="mb-1.5 flex items-center gap-2 text-xs text-muted">
@@ -102,7 +102,7 @@ function PickBar({ name, pick, onClear, onInsert }: { name: string; pick: Picked
         className="block w-full resize-none rounded-xl border border-line bg-bg px-3 py-2 text-[16px] leading-snug outline-none placeholder:text-muted focus:border-accent"
       />
       <Button kind="primary" className="mt-2 w-full" onClick={() => onInsert(comment)}>
-        {t("입력창에 넣기")}
+        {t("입력창에 추가")}
       </Button>
     </div>
   );
@@ -160,19 +160,19 @@ function SessionChanges({ sessionId, cwd, onClose }: { sessionId: string; cwd: s
       <>
         {waiting ? (
           files.length ? (
-            <Waiting text={t("이전 대화의 변경을 불러오는 중입니다")} />
+            <Waiting text={t("이전 대화의 변경 사항을 불러오는 중입니다")} />
           ) : (
-            <FileBones label={t("이전 대화의 변경을 불러오는 중입니다")} note />
+            <FileBones label={t("이전 대화의 변경 사항을 불러오는 중입니다")} note />
           )
         ) : (
           <div className="mb-2 px-1 text-xs text-muted">
             {partial && found === null
-              ? t("화면에 불러온 대화와 이 세션의 에이전트 기록에서 바뀐 파일을 보여 줍니다.")
-              : t("대화와 이 세션의 에이전트 기록에서 바뀐 파일을 보여 줍니다.")}
+              ? t("화면에 불러온 대화와 이 세션의 에이전트 기록에서 변경된 파일을 표시합니다.")
+              : t("대화와 이 세션의 에이전트 기록에서 변경된 파일을 표시합니다.")}
           </div>
         )}
         {agentsFailed && <div className="selectable mb-2 px-1 text-xs text-danger">{t("에이전트 기록을 읽지 못했습니다: {error}", { error: agentsFailed })}</div>}
-        {files.length === 0 && !waiting && <div className="px-1 py-2 text-sm text-muted">{t("바뀐 파일이 없습니다")}</div>}
+        {files.length === 0 && !waiting && <div className="px-1 py-2 text-sm text-muted">{t("변경된 파일이 없습니다")}</div>}
         {files.map((f) => (
           <button
             key={f.file}
@@ -225,7 +225,7 @@ function SessionChanges({ sessionId, cwd, onClose }: { sessionId: string; cwd: s
   );
 }
 
-export const STATUS_LABEL: Record<GitFileChange["status"], string> = { added: k("새 파일"), removed: k("지움"), renamed: k("이름 바뀜"), copied: k("복사"), modified: "" };
+export const STATUS_LABEL: Record<GitFileChange["status"], string> = { added: k("새 파일"), removed: k("삭제됨"), renamed: k("이름 변경됨"), copied: k("복사"), modified: "" };
 
 function FileBones({ label, note }: { label: string; note?: boolean }) {
   return (
@@ -263,12 +263,12 @@ export const NO_LINE_CHANGES = k("줄 변경 없음");
 export function noLines(f: GitFileChange): string | undefined {
   if (f.hidden) return k("내용 숨김");
   if (f.binary) return k("바이너리");
-  if (f.untracked) return k("git이 아직 모르는 새 파일");
+  if (f.untracked) return k("git이 추적하지 않는 새 파일");
   if (f.large) return k("너무 커서 생략");
   return f.hunks?.length ? undefined : NO_LINE_CHANGES;
 }
 
-export const HIDDEN_WHY = k("키·토큰이 든 파일이거나 세션 폴더 밖의 파일이라 내용은 보여 주지 않습니다.");
+export const HIDDEN_WHY = k("키·토큰 파일이거나 세션 폴더 밖의 파일이라 내용은 표시하지 않습니다.");
 
 // The folder's git changes, the way the official diff panel shows them; repo: those of a repository the Git tab found
 // under the folder instead.
@@ -340,8 +340,8 @@ function GitChangesTab({ sessionId, repo, cwd, onClose }: { sessionId: string; r
             <>
               <span className="block">
                 {data.base
-                  ? t("{branch}에서 갈라진 뒤의 변경입니다. 커밋한 것과 안 한 것을 함께 보여 줍니다.", { branch: data.base.branch })
-                  : t("마지막 커밋 뒤에 바뀐 것입니다.")}
+                  ? t("{branch}에서 분기한 후의 변경 사항입니다. 커밋한 것과 커밋하지 않은 것을 함께 표시합니다.", { branch: data.base.branch })
+                  : t("마지막 커밋 후의 변경 사항입니다.")}
               </span>
               {data.stats && (
                 <span className="block">
@@ -353,15 +353,15 @@ function GitChangesTab({ sessionId, repo, cwd, onClose }: { sessionId: string; r
             </>
           )}
           {data?.state === "none" && <span className="block">{t("git 저장소가 아닙니다.")}</span>}
-          {data?.state === "busy" && <span className="block">{t("병합이나 리베이스가 진행 중이라 지금은 보여 줄 수 없습니다.")}</span>}
+          {data?.state === "busy" && <span className="block">{t("병합이나 리베이스가 진행 중이라 지금은 표시할 수 없습니다.")}</span>}
         </div>
         <SmallButton tall onClick={load} disabled={loading}>
           {t("새로고침")}
         </SmallButton>
       </div>
-      {loading && !data && <FileBones label={t("git에서 변경을 읽는 중입니다")} />}
+      {loading && !data && <FileBones label={t("git에서 변경 사항을 읽는 중입니다")} />}
       {error && <Failed text={error} onRetry={load} />}
-      {data?.state === "ok" && data.files.length === 0 && !data.more && <div className="px-1 py-2 text-sm text-muted">{t("바뀐 파일이 없습니다")}</div>}
+      {data?.state === "ok" && data.files.length === 0 && !data.more && <div className="px-1 py-2 text-sm text-muted">{t("변경된 파일이 없습니다")}</div>}
       {data?.files.map((f) => {
         const why = noLines(f);
         return (
@@ -385,8 +385,8 @@ function GitChangesTab({ sessionId, repo, cwd, onClose }: { sessionId: string; r
       {data?.more ? (
         <div className="px-1 py-2 text-xs text-muted">
           {data.files.length
-            ? t("파일이 많아 {n}개는 목록에서 뺐습니다.", { n: data.more })
-            : t("바뀐 파일이 너무 많아({n}개) 목록은 보여 주지 않습니다.", { n: data.more })}
+            ? t("파일이 많아 {n}개는 목록에서 제외했습니다.", { n: data.more })
+            : t("변경된 파일이 너무 많아({n}개) 목록은 표시하지 않습니다.", { n: data.more })}
         </div>
       ) : null}
     </>

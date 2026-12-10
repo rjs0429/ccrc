@@ -26,7 +26,7 @@ const STATUS_LABEL: Record<NodeStatus, string> = {
   completed: k("완료"),
   failed: k("실패"),
   stopped: k("중지됨"),
-  unknown: k("결과 모름"),
+  unknown: k("결과 미확인"),
 };
 const AGENT_STATE_LABEL: Record<WorkflowAgentState, string> = { queued: k("대기"), running: k("실행 중"), done: k("완료"), failed: k("실패") };
 const agentMark = (a: WorkflowAgent, ended?: boolean): NodeStatus | "queued" =>
@@ -89,7 +89,7 @@ function workflowLine(n: AgentNode, clock: Clock): string {
   const p = n.progress;
   const parts = [
     p?.phases.length ? t("단계 {n}/{total}", { n: (p.phase ?? 0) + 1, total: p.phases.length }) : "",
-    p?.total ? t("에이전트 {done}/{total} 끝남", { done: p.done, total: p.total }) : n.ended?.agents ? t("에이전트 {n}", { n: n.ended.agents }) : "",
+    p?.total ? t("에이전트 {done}/{total} 완료", { done: p.done, total: p.total }) : n.ended?.agents ? t("에이전트 {n}", { n: n.ended.agents }) : "",
     timeOf(n, live(n), clock),
     n.tokens !== undefined ? t("{n} 토큰", { n: tokens(n.tokens) }) : "",
   ];
@@ -275,7 +275,7 @@ function useMoveButton(sessionId: string, task: TaskInfo | undefined): { button?
   return {
     button: (
       <SmallButton tall disabled={moving} onClick={() => move(task.toolUseId!)}>
-        {moving ? t("보내는 중…") : t("백그라운드로")}
+        {moving ? t("보내는 중…") : t("백그라운드 실행")}
       </SmallButton>
     ),
   };
@@ -355,7 +355,7 @@ function WorkflowAgents({ p, ended, onRead }: { p: WorkflowInfo; ended?: boolean
               <span className="block truncate">{a.label}</span>
               <span className="block text-xs text-muted">
                 {[
-                  ended && a.state === "running" ? t("끝나지 않음") : t(AGENT_STATE_LABEL[a.state]),
+                  ended && a.state === "running" ? t("완료되지 않음") : t(AGENT_STATE_LABEL[a.state]),
                   ended && p.phases.length > 1 && a.phase !== undefined ? p.phases[a.phase] : "",
                   a.tokens ? t("{n} 토큰", { n: tokens(a.tokens) }) : "",
                   a.tools ? t("도구 {n}회", { n: a.tools }) : "",
@@ -438,8 +438,8 @@ function AgentDetail({ sessionId, node, gone, parent, clock, canStop, stopping, 
         <div className="min-w-0 flex-1 text-[16px] font-semibold break-words">{node.workflow ? t("워크플로 · {name}", { name: node.name ?? node.title }) : node.title}</div>
       </div>
       <div className="mt-1 text-xs text-muted">{head.join(" · ")}</div>
-      {gone && <div className="mt-1 text-xs text-muted">{t("목록에서 빠졌습니다. 마지막 내용입니다.")}</div>}
-      {!node.workflow && <div className="mt-2 text-sm text-muted">{t("띄운 곳: {parent}", { parent })}</div>}
+      {gone && <div className="mt-1 text-xs text-muted">{t("목록에서 제외되었습니다. 마지막 내용입니다.")}</div>}
+      {!node.workflow && <div className="mt-2 text-sm text-muted">{t("실행한 곳: {parent}", { parent })}</div>}
       {numbers.length > 0 && <div className="mt-1 text-sm tabular-nums">{numbers.join(" · ")}</div>}
       {node.status === "waiting" && node.pending ? (
         <div className="mt-3 rounded-xl bg-warn/10 px-3 py-2.5 text-sm">
@@ -449,7 +449,7 @@ function AgentDetail({ sessionId, node, gone, parent, clock, canStop, stopping, 
           </button>
         </div>
       ) : (
-        running && node.activity && <Field label={t("지금 하는 일")}>{node.activity}</Field>
+        running && node.activity && <Field label={t("현재 작업")}>{node.activity}</Field>
       )}
       {ended && (node.error || node.summary) && <div className="selectable mt-3 text-sm text-danger">{node.error ?? node.summary}</div>}
       {node.status === "completed" && node.summary && !node.workflow && !node.result && <Field label={t("요약")}>{node.summary}</Field>}
@@ -461,7 +461,7 @@ function AgentDetail({ sessionId, node, gone, parent, clock, canStop, stopping, 
       {p && p.phases.length > 0 && <Phases p={p} />}
       {p && p.agents.length > 0 && <WorkflowAgents p={p} onRead={onRead} />}
       {node.workflow && !p?.agents.length && node.runId && <PastWorkflowAgents key={node.runId} sessionId={sessionId} runId={node.runId} ended={!running} onRead={onRead} />}
-      {node.workflow && <div className="mt-3 text-xs text-muted">{t("워크플로 안의 에이전트는 하나씩 멈출 수 없습니다. 워크플로 전체만 멈춥니다.")}</div>}
+      {node.workflow && <div className="mt-3 text-xs text-muted">{t("워크플로 안의 에이전트는 하나씩 중지할 수 없습니다. 워크플로 전체만 중지합니다.")}</div>}
       {node.recent && (
         <Field label={t("최근 도구")}>
           {node.recent.map((r, n) => (
@@ -523,9 +523,9 @@ function TaskDetail({
         <div className="min-w-0 flex-1 text-[16px] font-semibold break-words">{task.description || t("(설명 없음)")}</div>
       </div>
       <div className="mt-1 text-xs text-muted">{[t(STATUS_LABEL[TASK_STATUS[task.status]]), taskKindLabel(task.kind ?? task.type)].filter(Boolean).join(" · ")}</div>
-      {parent && <div className="mt-2 text-sm text-muted">{t("띄운 곳: {parent}", { parent })}</div>}
+      {parent && <div className="mt-2 text-sm text-muted">{t("실행한 곳: {parent}", { parent })}</div>}
       <div className="mt-1 text-sm tabular-nums">{t("경과 {time}", { time: timeOf(task, running, clock) })}</div>
-      {running && task.activity && <Field label={t("지금 하는 일")}>{task.activity}</Field>}
+      {running && task.activity && <Field label={t("현재 작업")}>{task.activity}</Field>}
       {(task.error || (task.status !== "completed" && task.summary)) && <div className="mt-3 text-sm text-danger">{task.error ?? task.summary}</div>}
       {SHELL_KINDS.has(task.kind ?? "") && (canRead || task.background === false) && (
         <ShellOutput key={task.id} sessionId={sessionId} task={task} onAgent={task.parentId ? () => onRead({ agentId: task.parentId, title: parent || t("서브에이전트") }) : undefined} />
@@ -549,7 +549,7 @@ function summaryLine(map: AgentMap): string {
   return [
     c.running ? t("실행 중 {n}", { n: c.running }) : "",
     c.waiting ? t("권한 대기 {n}", { n: c.waiting }) : "",
-    c.completed ? t("끝남 {n}", { n: c.completed }) : "",
+    c.completed ? t("완료 {n}", { n: c.completed }) : "",
     c.failed ? t("실패 {n}", { n: c.failed }) : "",
     c.stopped ? t("중지 {n}", { n: c.stopped }) : "",
   ]
@@ -678,7 +678,7 @@ export function AgentMapSheet({ sessionId, title, controllable, onClose, onJump,
     if (detailRef.current) detailRef.current.scrollTop = 0;
     if (p) p.scrollTop = selectedKey ? 0 : listScroll.current;
   }, [selectedKey]);
-  const mainStatus = (chat?.pending ?? []).some((p) => !p.agentId) ? t("권한 대기") : busy ? t("작업 중") : st?.state === "inactive" ? t("꺼져 있음") : t("쉬는 중");
+  const mainStatus = (chat?.pending ?? []).some((p) => !p.agentId) ? t("권한 대기") : busy ? t("작업 중") : st?.state === "inactive" ? t("꺼져 있음") : t("유휴");
   const past = map.past.slice(0, pastLimit);
   const detailProps = {
     clock,
@@ -718,7 +718,7 @@ export function AgentMapSheet({ sessionId, title, controllable, onClose, onJump,
             {map.tree.length ? (
               map.tree.map((n) => <NodeRow key={n.key} node={n} level={1} clock={clock} onOpen={open} onRead={read} />)
             ) : (
-              <div className="px-2 py-3 text-sm text-muted">{map.past.length ? t("실행 중인 에이전트가 없습니다") : t("이 대화에서 쓴 에이전트가 없습니다")}</div>
+              <div className="px-2 py-3 text-sm text-muted">{map.past.length ? t("실행 중인 에이전트가 없습니다") : t("이 대화에서 사용한 에이전트가 없습니다")}</div>
             )}
           </div>
           <Section title={map.background.length ? t("백그라운드 작업 {n}", { n: map.background.length }) : t("백그라운드 작업")}>
@@ -761,7 +761,7 @@ export function AgentMapSheet({ sessionId, title, controllable, onClose, onJump,
               )}
             </section>
           )}
-          {controllable && <div className="mt-4 px-1 text-xs text-muted">{t("입력창의 중지는 지금 턴만 멈춥니다. 백그라운드 에이전트는 여기서 하나씩 멈춥니다.")}</div>}
+          {controllable && <div className="mt-4 px-1 text-xs text-muted">{t("입력창의 중지는 현재 턴만 중지합니다. 백그라운드 에이전트는 여기서 하나씩 중지합니다.")}</div>}
         </div>
         <div className={`${selected || top ? "" : "hidden sm:block"} sm:col-span-7 sm:max-h-[calc(var(--vv-height,100dvh)-7rem)] sm:overflow-y-auto sm:overscroll-contain sm:border-l sm:border-line sm:pl-4`} data-map-detail ref={detailRef}>
           {top ? (
@@ -804,10 +804,10 @@ export function AgentMapSheet({ sessionId, title, controllable, onClose, onJump,
                 stopping={stopping.has(task.id)}
                 error={failed?.id === task.id ? failed.text : undefined}
               />
-              {gone && <div className="mt-2 text-xs text-muted">{t("목록에서 빠졌습니다. 마지막 내용입니다.")}</div>}
+              {gone && <div className="mt-2 text-xs text-muted">{t("목록에서 제외되었습니다. 마지막 내용입니다.")}</div>}
             </>
           ) : (
-            <div className="hidden py-6 text-center text-sm text-muted sm:block">{t("에이전트를 누르면 자세히 보입니다")}</div>
+            <div className="hidden py-6 text-center text-sm text-muted sm:block">{t("에이전트를 누르면 자세히 표시됩니다")}</div>
           )}
         </div>
       </div>

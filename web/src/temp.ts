@@ -6,29 +6,29 @@ export const CHIPS: TempChip[] = ["isolated", "memory", "tryout", "custom"];
 
 export const CHIP_NAME: Record<TempChip, string> = {
   isolated: k("완전 격리"),
-  memory: k("기억 읽기만"),
-  tryout: k("고쳐 보기"),
-  custom: k("직접 고르기"),
+  memory: k("기억 읽기 전용"),
+  tryout: k("격리 수정"),
+  custom: k("직접 선택"),
 };
 
 export const CHIP_LINE: Record<TempChip, string> = {
-  isolated: k("나를 모르는 Claude, 아무것도 남기지 않습니다"),
-  memory: k("내 지침과 고른 폴더를 읽기만 합니다. 바꿔도 원본은 그대로입니다"),
-  tryout: k("폴더를 마음껏 고쳐 보되 원본은 그대로 둡니다. 끝낼 때 바뀐 파일을 골라 적용합니다"),
-  custom: k("읽을 곳, 기억, 인터넷, 지우는 때를 직접 고릅니다"),
+  isolated: k("나를 모르는 Claude, 아무것도 보존하지 않습니다"),
+  memory: k("내 지침과 선택한 폴더를 읽기만 합니다. 변경해도 원본은 그대로입니다"),
+  tryout: k("폴더를 수정해도 원본은 그대로 둡니다. 종료할 때 변경된 파일을 선택해 적용합니다"),
+  custom: k("읽을 곳, 기억, 인터넷, 삭제 시점을 직접 선택합니다"),
 };
 
-const ERASED: Record<TempMark["erase"], string> = { end: k("끝내면 지움"), reboot: k("재부팅 때 지움") };
+const ERASED: Record<TempMark["erase"], string> = { end: k("종료 시 삭제"), reboot: k("재부팅 시 삭제") };
 
 // Why temporary sessions, or trying out folders, do not work on the laptop, by the broker's code; its English line
 // stays beside it for what the code does not say.
 const WHY: Record<TempWhy, string> = {
   missing: k("필요한 프로그램(bwrap·socat·unshare)이 노트북에 없습니다"),
   old_unshare: k("노트북의 unshare(util-linux)가 2.38보다 오래되었습니다"),
-  apparmor: k("AppArmor가 사용자 네임스페이스를 막고 있습니다"),
-  no_userns: k("노트북에서 사용자 네임스페이스를 쓸 수 없습니다"),
-  no_overlay: k("사용자 네임스페이스 안에서 overlay를 쓸 수 없습니다"),
-  not_linux: k("Linux 노트북에서만 됩니다"),
+  apparmor: k("AppArmor가 사용자 네임스페이스를 차단하고 있습니다"),
+  no_userns: k("노트북에서 사용자 네임스페이스를 사용할 수 없습니다"),
+  no_overlay: k("사용자 네임스페이스 안에서 overlay를 사용할 수 없습니다"),
+  not_linux: k("Linux 노트북에서만 가능합니다"),
   failed: k("노트북에서 확인하지 못했습니다"),
 };
 
@@ -38,7 +38,7 @@ export const eraseName = (erase: TempMark["erase"]): string => t(ERASED[erase]);
 // The chip and when the session is erased, as the list and the chat header show them, with a note when it outgrew its
 // space.
 export function markText(mark: TempMark): string {
-  return [chipName(mark.chip), eraseName(mark.erase), mark.full ? t("공간 가득 참") : ""].filter(Boolean).join(" · ");
+  return [chipName(mark.chip), eraseName(mark.erase), mark.full ? t("공간 부족") : ""].filter(Boolean).join(" · ");
 }
 
 // Why the laptop cannot do it, or undefined when it can; `english`: the broker's line, for a code it does not word.
@@ -126,19 +126,19 @@ export function draftProblem(d: TempDraft, av: TempAvailability | undefined): st
   if (!d.on) return undefined;
   const sandbox = whyNot(av, "sandbox");
   if (sandbox) return t("임시 세션을 시작할 수 없습니다: {why}", { why: sandbox.text });
-  if (d.chip === "tryout" && !d.folders.length) return t("고쳐 볼 폴더를 고르세요");
+  if (d.chip === "tryout" && !d.folders.length) return t("격리 수정할 폴더를 선택하세요");
   const tried = draftFolders(d).some((f) => f.tryout);
   const tryout = tried ? whyNot(av, "tryout") : undefined;
-  if (tryout) return t("폴더를 고쳐 볼 수 없습니다: {why}", { why: tryout.text });
+  if (tryout) return t("폴더를 격리 수정할 수 없습니다: {why}", { why: tryout.text });
   return undefined;
 }
 
 // A block entry the broker takes: an absolute path, or a file name of letters, digits and . _ - * (with a letter or
 // digit), within 256 characters.
 export function blockProblem(v: string): string | undefined {
-  if (!v || v.length > 256) return t("256자 안의 절대 경로나 파일 이름을 적으세요");
-  if (v.startsWith("/")) return v === "/" || v.split("/").includes("..") ? t("/ 전체나 ..가 든 경로는 막을 수 없습니다") : undefined;
-  return /^[A-Za-z0-9._*-]+$/.test(v) && /[A-Za-z0-9]/.test(v) ? undefined : t("파일 이름은 영문·숫자와 . _ - *만 씁니다. 경로는 /로 시작하세요");
+  if (!v || v.length > 256) return t("256자 이내의 절대 경로나 파일 이름을 입력하세요");
+  if (v.startsWith("/")) return v === "/" || v.split("/").includes("..") ? t("/ 전체나 ..가 포함된 경로는 차단할 수 없습니다") : undefined;
+  return /^[A-Za-z0-9._*-]+$/.test(v) && /[A-Za-z0-9]/.test(v) ? undefined : t("파일 이름은 영문·숫자와 . _ - *만 사용합니다. 경로는 /로 시작하세요");
 }
 
 // What blocked a tool call in a temporary session, as Claude Code words it: a file tool reaching outside the working
@@ -157,11 +157,11 @@ export function blockedBy(text: string): Blocked | undefined {
 }
 
 const BLOCKED: Record<Blocked, string> = {
-  outside: k("막음 · 임시 세션 규칙 · 작업 폴더 밖"),
-  rule: k("막음 · 임시 세션 규칙 · 막은 파일"),
-  net: k("막음 · 임시 세션 규칙 · 인터넷 막음"),
-  refused: k("막음 · 인터넷 접속을 거부함"),
-  readonly: k("막음 · 임시 세션 규칙 · 읽기만 하는 폴더"),
+  outside: k("차단 · 임시 세션 규칙 · 작업 폴더 밖"),
+  rule: k("차단 · 임시 세션 규칙 · 차단한 파일"),
+  net: k("차단 · 임시 세션 규칙 · 인터넷 차단"),
+  refused: k("차단 · 인터넷 접속 거부"),
+  readonly: k("차단 · 임시 세션 규칙 · 읽기 전용 폴더"),
 };
 
 export const blockedText = (b: Blocked): string => t(BLOCKED[b]);

@@ -76,7 +76,7 @@ export function OfflineHome({ reason }: { reason: "unreachable" | "denied" }) {
   const forget = () =>
     void forgetCopies().then(() => {
       setChats([]);
-      toast(t("휴대폰에 저장한 대화를 지웠습니다"));
+      toast(t("휴대폰에 저장한 대화를 삭제했습니다"));
     });
 
   return (
@@ -98,8 +98,8 @@ export function OfflineHome({ reason }: { reason: "unreachable" | "denied" }) {
               <span className="block font-semibold">{reason === "denied" ? t("이 기기는 노트북에 접속할 수 없습니다") : t("노트북에 연결할 수 없습니다")}</span>
               <span className="mt-1 block text-muted">
                 {reason === "denied"
-                  ? t("노트북의 ccrc가 이 기기를 허용하지 않습니다(allowedDevices). 휴대폰에 저장한 대화는 지웠습니다.")
-                  : t("노트북이 꺼져 있거나 잠자기 중이거나, 휴대폰의 Tailscale 연결이 끊겼을 수 있습니다. 연결되면 바로 돌아갑니다.")}
+                  ? t("노트북의 ccrc가 이 기기를 허용하지 않습니다(allowedDevices). 휴대폰에 저장한 대화는 삭제했습니다.")
+                  : t("노트북이 꺼져 있거나 잠자기 중이거나, 휴대폰의 Tailscale 연결이 끊겼을 수 있습니다. 연결되면 즉시 돌아갑니다.")}
               </span>
             </p>
             <Retry />
@@ -117,16 +117,16 @@ export function OfflineHome({ reason }: { reason: "unreachable" | "denied" }) {
                   {!getPrefs().keepCopies
                     ? t("대화를 휴대폰에 저장하지 않게 설정되어 있습니다.")
                     : copyEnded()
-                      ? t("볼 수 있는 기한이 지나 휴대폰에 저장한 대화를 지웠습니다.")
-                      : t("저장한 대화가 없습니다. 노트북에 연결되어 있을 때 연 대화가 여기에 남습니다.")}
+                      ? t("볼 수 있는 기한이 지나 휴대폰에 저장한 대화를 삭제했습니다.")
+                      : t("저장한 대화가 없습니다. 노트북에 연결되어 있을 때 연 대화가 여기에 저장됩니다.")}
                 </p>
               )}
               {pinned.length > 0 && <CopyRows chats={pinned} label={t("고정한 대화")} pinned />}
               {recent.length > 0 && <CopyRows chats={recent} label={pinned.length ? t("최근에 연 대화") : undefined} />}
-              {end && <p className="px-1 text-xs text-muted">{t("{when}까지 볼 수 있습니다. 그때 로그인이 끝나 휴대폰에서도 지웁니다.", { when: dayClock(end) })}</p>}
+              {end && <p className="px-1 text-xs text-muted">{t("{when}까지 볼 수 있습니다. 그때 로그인이 만료되어 휴대폰에서도 삭제합니다.", { when: dayClock(end) })}</p>}
               {chats && chats.length > 0 && (
                 <Button kind="ghost" className="w-full" onClick={forget}>
-                  {t("저장한 대화 지우기")}
+                  {t("저장한 대화 삭제")}
                 </Button>
               )}
             </section>
@@ -185,7 +185,7 @@ export function OfflineChat({ sessionId }: { sessionId: string }) {
                   {chat === null && (
                     <p className="py-10 text-center text-sm break-keep text-muted" data-copy-missing data-copy-ended={copyEnded() || undefined}>
                       {copyEnded()
-                        ? t("볼 수 있는 기한이 지나 휴대폰에서 지웠습니다. 노트북에 연결되면 볼 수 있습니다.")
+                        ? t("볼 수 있는 기한이 지나 휴대폰에서 삭제했습니다. 노트북에 연결되면 볼 수 있습니다.")
                         : t("이 대화는 휴대폰에 저장하지 않았습니다. 노트북에 연결되면 볼 수 있습니다.")}
                     </p>
                   )}
@@ -213,7 +213,7 @@ export function OfflineChat({ sessionId }: { sessionId: string }) {
       <div className="pb-safe flex items-center gap-3 border-t border-line bg-bg px-safe-4 pt-2.5 short:pt-1.5" data-read-only>
         <p className="min-w-0 flex-1 text-sm break-keep text-muted">
           <span className="block font-medium text-fg">{t("읽기 전용")}</span>
-          <span className="block text-xs">{chat ? t("노트북에 연결할 수 없어 {when} 저장한 사본을 보여 줍니다.", { when: relTime(chat.savedAt) }) : t("노트북에 연결할 수 없습니다.")}</span>
+          <span className="block text-xs">{chat ? t("노트북에 연결할 수 없어 {when} 저장한 사본을 표시합니다.", { when: relTime(chat.savedAt) }) : t("노트북에 연결할 수 없습니다.")}</span>
         </p>
         <Retry />
       </div>

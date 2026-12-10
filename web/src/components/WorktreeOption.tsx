@@ -31,23 +31,23 @@ export function worktreeChoice(info: GitFolderInfo, draft: WorktreeDraft, fork?:
   const name = draft.name ?? info.suggested;
   const problem = worktreeNameProblem(name);
   if (problem) return { problem: t(NAME_PROBLEM[problem]) };
-  if (!info.hook && info.blocked.includes(name)) return { problem: t("이미 있는 브랜치({branch})라 이 이름은 쓸 수 없습니다", { branch: worktreeBranch(name) }) };
+  if (!info.hook && info.blocked.includes(name)) return { problem: t("이미 있는 브랜치({branch})라 이 이름은 사용할 수 없습니다", { branch: worktreeBranch(name) }) };
   if (fork && !info.hook && info.existing.includes(name)) return { problem: forkWorktreeText("exists") };
   return { choice: { name, base: draft.base } };
 }
 
 const BASES: [WorktreeChoice["base"], string][] = [
   ["fresh", k("원격 기본 브랜치")],
-  ["head", k("지금 커밋")],
+  ["head", k("현재 커밋")],
 ];
 
 function baseNote(info: GitFolderInfo, base: WorktreeChoice["base"]): string {
   const at = [info.branch, info.head].filter(Boolean).join(" · ");
-  const left = info.changed ? t("커밋하지 않은 변경(파일 {n}개)은 가져가지 않습니다.", { n: info.changed }) : t("커밋하지 않은 변경은 가져가지 않습니다.");
-  if (base === "head") return `${t("지금 커밋({at})에서 시작합니다.", { at })} ${left}`;
-  if (!info.origin) return `${t("원격이 없어 지금 커밋({at})에서 시작합니다.", { at })} ${left}`;
-  const from = info.origin === "origin" ? t("origin의 기본 브랜치에서 시작합니다(받아오지 못하면 지금 커밋).") : t("{origin}에서 시작합니다.", { origin: info.origin });
-  return `${from} ${t("푸시하지 않은 커밋과 커밋하지 않은 변경은 가져가지 않습니다.")}`;
+  const left = info.changed ? t("커밋하지 않은 변경 사항(파일 {n}개)은 가져가지 않습니다.", { n: info.changed }) : t("커밋하지 않은 변경 사항은 가져가지 않습니다.");
+  if (base === "head") return `${t("현재 커밋({at})에서 시작합니다.", { at })} ${left}`;
+  if (!info.origin) return `${t("원격이 없어 현재 커밋({at})에서 시작합니다.", { at })} ${left}`;
+  const from = info.origin === "origin" ? t("origin의 기본 브랜치에서 시작합니다(가져오지 못하면 현재 커밋).") : t("{origin}에서 시작합니다.", { origin: info.origin });
+  return `${from} ${t("푸시하지 않은 커밋과 커밋하지 않은 변경 사항은 가져가지 않습니다.")}`;
 }
 
 // Sits under the chosen folder in the new-session screen's list: a switch for the session's own worktree, its name and

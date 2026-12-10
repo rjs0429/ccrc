@@ -85,7 +85,7 @@ export function ContextUsageSheet({ sessionId, state, kind, starting, cannotStar
   const busy = Boolean(state?.busy);
   const stopped = kind === "inactive";
   const blocked =
-    kind === "live" ? t("{host}에서 열려 있어 여기서는 할 수 없습니다", { host: hostLabel(state?.host) }) : busy ? t("작업이 끝난 뒤에 할 수 있습니다") : stopped ? cannotStart : undefined;
+    kind === "live" ? t("{host}에서 열려 있어 여기서는 할 수 없습니다", { host: hostLabel(state?.host) }) : busy ? t("작업이 완료된 후에 할 수 있습니다") : stopped ? cannotStart : undefined;
   const compact = () => {
     if (blocked) return;
     const text = keep.trim().replace(/\s+/g, " ");
@@ -173,16 +173,16 @@ export function ContextUsageSheet({ sessionId, state, kind, starting, cannotStar
       </Section>
 
       <Section name="compact" title="Compact">
-        <p className="px-1 text-xs text-muted">{t("대화를 요약해 Context를 비웁니다. 요약에 꼭 남길 내용을 적을 수 있습니다.")}</p>
+        <p className="px-1 text-xs text-muted">{t("대화를 요약해 Context를 비웁니다. 요약에 꼭 포함할 내용을 입력할 수 있습니다.")}</p>
         <input
           value={keep}
           onChange={(e) => setKeep(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.nativeEvent.isComposing) compact();
           }}
-          placeholder={t("남길 내용(선택)")}
+          placeholder={t("포함할 내용(선택)")}
           enterKeyHint="send"
-          aria-label={t("남길 내용(선택)")}
+          aria-label={t("포함할 내용(선택)")}
           className="mt-2 w-full rounded-xl border border-line bg-bg px-3 py-2.5 text-[16px] outline-none focus:border-accent"
         />
         {blocked && <div className="mt-2 px-1 text-xs text-muted">{blocked}</div>}

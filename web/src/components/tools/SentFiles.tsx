@@ -332,7 +332,7 @@ export function SentFiles({ item, running }: { item: ToolItem; running: boolean 
             : asked.map((p, n) => <AskedRow key={n} path={p} pending={pending} />)}
         </div>
       )}
-      {files && asked.length > files.length && <div className="border-t border-line px-3 py-2 text-xs text-muted">{t("나머지 {n}개는 여기 보이지 않습니다", { n: asked.length - files.length })}</div>}
+      {files && asked.length > files.length && <div className="border-t border-line px-3 py-2 text-xs text-muted">{t("나머지 {n}개는 여기 표시되지 않습니다", { n: asked.length - files.length })}</div>}
       {target &&
         sessionId &&
         createPortal(

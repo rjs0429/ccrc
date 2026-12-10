@@ -59,7 +59,7 @@ export function ChangeLine({ line, text }: { line: Line; text?: ReactNode }) {
   if (line.state === "conflict") {
     return (
       <span className="mt-0.5 block text-xs text-warn" data-change-line="conflict">
-        {line.error ?? t("그사이 다른 곳에서 바뀌어 되돌리지 않았습니다")}
+        {line.error ?? t("그동안 다른 곳에서 변경되어 되돌리지 않았습니다")}
       </span>
     );
   }

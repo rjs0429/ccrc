@@ -20,6 +20,12 @@ your version and the new one, and the lines under "Breaking" separately.
 - In the Git tab, a commit's full SHA has a copy button, and the branch line shows how many commits the branch is
   ahead of and behind its upstream.
 
+### Changed
+
+- The phone's Korean text follows one standard UI style: labels end in a noun, sentences use the formal style, and one
+  idea takes one word throughout the app (for example 변경, 선택, 삭제). The temporary session rule 고쳐 보기 is now
+  격리 수정. The English text is unchanged.
+
 ### Fixed
 
 - A file, folder, search, file history, trash, folder count or terminal output history that could not be read for a
@@ -46,6 +52,7 @@ your version and the new one, and the lines under "Breaking" separately.
 - Below a fork, the line of HEAD's branch could take the colour and lane of another branch.
 - Two worktrees with folders of the same name could mix up the names on a commit as the graph redrew.
 - In a submodule, the Git tab marked HEAD's commit with a worktree named after the submodule.
+- In landscape, the English search hint on the home screen ran past its field. It now reads "Search conversations".
 
 ## [0.11.1] - 2026-12-10
 

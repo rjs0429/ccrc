@@ -20,7 +20,7 @@ type Way = "both" | "conversation" | "code";
 const RESUME_WAIT_MS = 60_000;
 // A rewind that cannot happen in place starts a copy of the conversation first.
 const REWIND_WAIT_MS = 100_000;
-const FILES_NOTE = k("Claude가 편집 도구로 바꾼 파일만 되돌립니다. 명령(Bash)이나 직접 고친 파일, 백그라운드 에이전트가 고친 파일은 그대로입니다.");
+const FILES_NOTE = k("Claude가 편집 도구로 변경한 파일만 되돌립니다. 명령(Bash)이나 직접 수정한 파일, 백그라운드 에이전트가 수정한 파일은 그대로입니다.");
 
 function when(ts?: string): string {
   const d = ts ? new Date(ts) : undefined;
@@ -48,7 +48,7 @@ function Preview({ outcome, cwd, outside }: { outcome: Outcome; cwd?: string; ou
   if (outcome.error) return <Trouble text={outcome.error} />;
   if (!r) return null;
   if (!r.canRewind) return <div className="px-1 text-sm text-muted">{errorText(r.error ?? t("이 시점으로는 코드를 되돌릴 수 없습니다"))}</div>;
-  if (!r.filesChanged?.length) return <div className="px-1 text-sm text-muted">{t("이 시점 이후 바뀐 파일이 없습니다")}</div>;
+  if (!r.filesChanged?.length) return <div className="px-1 text-sm text-muted">{t("이 시점 이후 변경된 파일이 없습니다")}</div>;
   return (
     <div>
       <div className="px-1 text-sm">
@@ -230,7 +230,7 @@ export function RewindSheet({ sessionId, initial, onClose }: SheetProps & { init
                 {
                   way: "both" as const,
                   label: inPlace ? t("대화와 코드 되돌리기") : t("대화와 코드 되돌리기 (새 세션)"),
-                  hint: inPlace ? t("대화와 그 뒤에 바뀐 파일을 이 메시지 앞으로 되돌립니다") : t("새 세션으로 열고 그 뒤에 바뀐 파일도 되돌립니다"),
+                  hint: inPlace ? t("대화와 그 후에 변경된 파일을 이 메시지 앞으로 되돌립니다") : t("새 세션으로 열고 그 후에 변경된 파일도 되돌립니다"),
                   disabled: busy,
                 },
               ]
@@ -250,8 +250,8 @@ export function RewindSheet({ sessionId, initial, onClose }: SheetProps & { init
         {kind === "live"
           ? t("{host}에서 열려 있어 대화만 새 세션으로 되돌릴 수 있습니다. 파일은 되돌릴 수 없습니다.", { host: elsewhere })
           : kind === "attached"
-            ? t("VS Code 대화는 그대로 두고, 고른 메시지 앞까지를 새 세션으로 엽니다. 코드는 VS Code 세션에서 되돌립니다.")
-            : t("고른 메시지를 보내기 전으로 대화와 코드를 되돌립니다.")}
+            ? t("VS Code 대화는 그대로 두고, 선택한 메시지 앞까지를 새 세션으로 엽니다. 코드는 VS Code 세션에서 되돌립니다.")
+            : t("선택한 메시지를 보내기 전으로 대화와 코드를 되돌립니다.")}
       </p>
       {folderMissing && (
         <div className="mt-3">
@@ -260,9 +260,9 @@ export function RewindSheet({ sessionId, initial, onClose }: SheetProps & { init
       )}
       {kind === "inactive" && !folderMissing && (
         <div className="mt-3 rounded-xl bg-surface-2 px-3 py-2.5" data-rewind-resume>
-          <p className="text-sm text-muted">{t("되돌리려면 이 세션을 원격에서 이어서 실행합니다. 대화에는 아무것도 보내지 않습니다.")}</p>
+          <p className="text-sm text-muted">{t("되돌리려면 이 세션을 원격에서 계속 실행합니다. 대화에는 아무것도 보내지 않습니다.")}</p>
           <Button kind="primary" className="mt-2.5 w-full" disabled={starting} onClick={resume}>
-            {starting ? t("세션을 여는 중…") : t("이어서 실행")}
+            {starting ? t("세션을 여는 중…") : t("계속 실행")}
           </Button>
         </div>
       )}
@@ -282,7 +282,7 @@ export function RewindSheet({ sessionId, initial, onClose }: SheetProps & { init
             {selected === m.id && (kind !== "inactive" || error) && (
               <div className="space-y-2.5 border-t border-line px-3 py-2.5">
                 {controllable && !preview && (
-                  <Skeleton label={t("바뀔 파일을 확인하는 중입니다")}>
+                  <Skeleton label={t("변경될 파일을 확인하는 중입니다")}>
                     <SkeletonLine className="px-1 text-sm" width="30%" />
                     <div className="mt-1.5 rounded-lg bg-code px-2.5 py-2">
                       <SkeletonText lines={3} className="font-mono text-[12.5px] leading-relaxed" last="48%" />
@@ -294,10 +294,10 @@ export function RewindSheet({ sessionId, initial, onClose }: SheetProps & { init
                 {applied?.result && !applied.result.canRewind && <Trouble text={t("파일을 되돌리지 못했습니다: {error}", { error: filesError(applied.result) })} />}
                 {applied?.error && <Trouble text={applied.error} />}
                 {error && <Trouble text={error} />}
-                {busy && !applied && kind !== "live" && <div className="px-1 text-xs text-muted">{inPlace ? t("Claude가 작업 중입니다. 작업이 끝난 뒤 되돌릴 수 있습니다") : t("Claude가 작업 중입니다. 코드는 작업이 끝난 뒤 되돌릴 수 있습니다")}</div>}
+                {busy && !applied && kind !== "live" && <div className="px-1 text-xs text-muted">{inPlace ? t("Claude가 작업 중입니다. 작업이 완료된 후 되돌릴 수 있습니다") : t("Claude가 작업 중입니다. 코드는 작업이 완료된 후 되돌릴 수 있습니다")}</div>}
                 {draft && !applied && (
                   <div className="px-1 text-xs text-muted">
-                    {composerFiles.length ? t("대화를 되돌리면 입력창의 글과 첨부가 이 메시지 것으로 바뀝니다") : t("대화를 되돌리면 입력창의 글이 이 메시지 글로 바뀝니다")}
+                    {composerFiles.length ? t("대화를 되돌리면 입력창의 글과 첨부가 이 메시지의 내용으로 변경됩니다") : t("대화를 되돌리면 입력창의 글이 이 메시지 글로 변경됩니다")}
                   </div>
                 )}
                 {!applied && (preview || !controllable) && kind !== "inactive" && (

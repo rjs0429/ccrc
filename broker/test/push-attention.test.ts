@@ -136,7 +136,7 @@ function worker(lifetime = 30_000) {
 
 const payload = (tag: string, at: number, unseen: string[], waiting: string[] = []) => ({
   title: "Fix the invoice export",
-  body: "작업을 마쳤습니다",
+  body: "작업을 완료했습니다",
   tag,
   data: { url: `/#/s/${tag.split(":")[0]}`, at },
   badge: new Set([...unseen, ...waiting]).size,

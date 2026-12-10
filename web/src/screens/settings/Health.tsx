@@ -43,14 +43,14 @@ const DETAIL: Record<string, string> = {
   "no answer": k("응답 없음"),
   "no version": k("버전을 알 수 없음"),
   "timed out": k("시간 초과"),
-  [REMOTE_SSH_DETAIL]: k('Remote-SSH 창에도 이 래퍼 경로가 들어갈 수 있습니다. 원격마다 원격 설정에 "claudeCode.claudeProcessWrapper": "" 를 넣으세요'),
-  [TEMP_READY]: k("샌드박스와 고쳐 보기 준비됨"),
-  [LOCAL_NAMED_DETAIL]: k("allowedDevices 나 terminalDevices 에 local 이 있습니다. ccrc 에서 local 은 노트북 자신이라, 그 이름의 tailnet 기기는 받지 않습니다"),
+  [REMOTE_SSH_DETAIL]: k('Remote-SSH 창에도 이 래퍼 경로가 적용될 수 있습니다. 원격마다 원격 설정에 "claudeCode.claudeProcessWrapper": "" 를 추가하세요'),
+  [TEMP_READY]: k("샌드박스와 격리 수정 준비됨"),
+  [LOCAL_NAMED_DETAIL]: k("allowedDevices 나 terminalDevices 에 local 이 있습니다. ccrc 에서 local 은 노트북 자신이라, 그 이름의 tailnet 기기는 허용하지 않습니다"),
 };
 
 const TEMP_WARN: Record<string, string> = {
   [TEMP_NO_SANDBOX]: k("임시 세션을 시작할 수 없음"),
-  [TEMP_NO_TRYOUT]: k("폴더를 고쳐 볼 수 없음"),
+  [TEMP_NO_TRYOUT]: k("폴더를 격리 수정할 수 없음"),
 };
 
 function detailText(c: DoctorCheck): string {
@@ -90,7 +90,7 @@ function brokerSessionsText(b: HealthInfo["brokerSessions"]): string {
 
 // The `terminal` setting, which only the laptop changes, and the terminals open now.
 function terminalText(x: NonNullable<HealthInfo["terminal"]>): string {
-  if (!x.on) return t("꺼짐 · 노트북에서 켬");
+  if (!x.on) return t("꺼짐 · 노트북에서 켜기");
   if (!x.pty) return t("켜짐 · 노트북에 맞는 PTY 없음");
   return x.host ? t("켜짐 · {n}개 열림", { n: x.host.count ?? 0 }) : t("켜짐");
 }
@@ -111,13 +111,13 @@ function newVersion(u: UpdateInfo): ReactNode {
     const text = t("{version} 있음", { version: u.latest });
     return u.url ? (
       <a href={u.url} target="_blank" rel="noopener noreferrer" className="text-accent underline" data-update-link>
-        {text} · {t("변경 내용")}
+        {text} · {t("릴리스 노트")}
       </a>
     ) : (
       <span className="text-accent">{text}</span>
     );
   }
-  if (!u.enabled) return t("확인 끔");
+  if (!u.enabled) return t("확인 꺼짐");
   if (u.error && !u.latest) return t("확인 실패");
   if (u.latest) return u.kind === "installed" ? t("없음 (최신)") : t("최신 릴리스 {version}", { version: u.latest });
   return u.checkedAt ? t("릴리스 없음") : t("아직 확인 전");
@@ -234,18 +234,18 @@ export function HealthSection({ round = 0 }: { round?: number }) {
       </Button>
       <p className="px-1 text-xs leading-relaxed text-muted">
         {t(
-          "VS Code 확장에 든 Claude Code를 래퍼로 띄워, 모델을 부르지 않고 첫 응답과 종료까지 확인합니다. 6시간마다 확장 버전을 보고, 바뀌었거나 지난 점검이 실패했으면 다시 점검합니다.",
+          "VS Code 확장에 포함된 Claude Code를 래퍼로 실행해, 모델을 호출하지 않고 첫 응답과 종료까지 확인합니다. 6시간마다 확장 버전을 확인하고, 변경되었거나 지난 점검이 실패했으면 다시 점검합니다.",
         )}
       </p>
       {info?.update && (
         <p className="px-1 text-xs leading-relaxed text-muted" data-update-note>
           {info.update.kind === "installed"
             ? `${t("새 버전은 노트북에서 ccrc update 로 적용하고, 문제가 있으면 ccrc rollback 으로 되돌립니다.")}${info.update.enabled ? ` ${t("새 버전은 하루 한 번 확인합니다.")}` : ""}`
-            : t("개발 사본은 git 으로 갱신합니다. 설치본으로 쓰려면 노트북에서 ccrc update --from <저장소 경로> 를 실행합니다.")}
+            : t("개발 사본은 git 으로 갱신합니다. 설치본으로 사용하려면 노트북에서 ccrc update --from <저장소 경로> 를 실행합니다.")}
         </p>
       )}
       <p className="px-1 text-xs leading-relaxed text-muted" data-broker-sessions-note>
-        {t("원격 세션 인증은 여기서 새로 시작하는 Claude Code가 로그인하는 방식입니다. 노트북에서 ccrc config set brokerSessions off · apiKey · subscription 으로 바꿉니다.")}
+        {t("원격 세션 인증은 여기서 새로 시작하는 Claude Code가 로그인하는 방식입니다. 노트북에서 ccrc config set brokerSessions off · apiKey · subscription 으로 변경합니다.")}
       </p>
     </section>
   );
@@ -259,7 +259,7 @@ export function ReloadSection() {
       <Button className="w-full" onClick={reloadApp}>
         {t("앱 다시 불러오기")}
       </Button>
-      <p className="px-1 text-xs leading-relaxed text-muted">{t("화면이 이상하게 보이거나 움직이지 않으면 앱을 처음부터 다시 불러옵니다. 목록은 맨 위에서 아래로 당겨 새로고침합니다.")}</p>
+      <p className="px-1 text-xs leading-relaxed text-muted">{t("화면이 이상하게 표시되거나 반응하지 않으면 앱을 처음부터 다시 불러옵니다. 목록은 맨 위에서 아래로 당겨 새로고침합니다.")}</p>
     </section>
   );
 }

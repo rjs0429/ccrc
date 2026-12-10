@@ -13,11 +13,11 @@ const DOT: Record<Exclude<ChipDot, "idle">, string> = {
 };
 
 function label(chip?: Chip): string {
-  if (!chip) return t("이 대화에서 쓴 에이전트가 없습니다. 에이전트 지도 열기");
+  if (!chip) return t("이 대화에서 사용한 에이전트가 없습니다. 에이전트 지도 열기");
   if (chip.dot === "waiting") return t("권한을 기다리는 에이전트가 있습니다. 에이전트 지도 열기");
   if (chip.running) return t("에이전트 {n}개 실행 중. 에이전트 지도 열기", { n: chip.running });
   if (chip.dot === "failed") return t("실패한 에이전트가 있습니다. 에이전트 지도 열기");
-  if (chip.dot === "done") return t("에이전트가 모두 끝났습니다. 에이전트 지도 열기");
+  if (chip.dot === "done") return t("에이전트가 모두 완료되었습니다. 에이전트 지도 열기");
   return t("이 대화의 에이전트 {n}개. 에이전트 지도 열기", { n: chip.total });
 }
 

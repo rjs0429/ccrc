@@ -28,7 +28,7 @@ export function ThreadSheet({ thread, onClose }: { thread: ShownThread; onClose:
         {thread.earlier
           ? t("요약하기 전의 대화라 대화 화면에는 없습니다. 읽기만 할 수 있습니다.")
           : thread.rewound
-            ? t("되감기로 지금 대화에서 빠진 가지입니다. 읽기만 할 수 있습니다.")
+            ? t("되감기로 현재 대화에서 제외된 가지입니다. 읽기만 할 수 있습니다.")
             : t("읽기만 할 수 있습니다.")}
       </div>
       <div className="space-y-3" data-thread>

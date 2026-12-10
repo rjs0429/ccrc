@@ -643,7 +643,7 @@ export function Chat({ sessionId }: { sessionId: string }) {
     follow(pinned.current);
     takeAnchor();
     dropPlace();
-    toast(t("대화가 바뀌었습니다"));
+    toast(t("대화가 변경되었습니다"));
   };
 
   const browserAnchors = () => {
@@ -1165,10 +1165,10 @@ export function Chat({ sessionId }: { sessionId: string }) {
   // Why the menu's greyed actions cannot be used; they point to this line.
   const unable = temp
     ? deferred
-      ? t("멈춘 임시 세션은 보관하거나 갈래로 떼거나 되돌릴 수 없습니다")
-      : t("임시 세션은 보관하거나 갈래로 뗄 수 없습니다")
+      ? t("중지된 임시 세션은 보관하거나 갈래를 만들거나 되돌릴 수 없습니다")
+      : t("임시 세션은 보관하거나 갈래를 만들 수 없습니다")
     : renameRefused
-      ? t("{host}에서 열려 있어 여기서는 이름을 바꿀 수 없습니다", { host })
+      ? t("{host}에서 열려 있어 여기서는 이름을 변경할 수 없습니다", { host })
       : folderMissing
         ? t("작업 폴더가 없어 갈래를 만들거나 되돌릴 수 없습니다")
         : brokerOff
@@ -1244,7 +1244,7 @@ export function Chat({ sessionId }: { sessionId: string }) {
       .then(() => {
         if (q.text) composerInsert(q.text);
         const lost = reattach(sessionId, q.attachments ?? [], takeSent(q.id));
-        if (lost) toast(t("첨부 {n}개는 다시 골라 주세요", { n: lost }));
+        if (lost) toast(t("첨부 {n}개는 다시 선택하세요", { n: lost }));
       })
       .catch((e: Error) => toast(errorText(e.message)))
       .finally(() => setTaking(null));
@@ -1736,7 +1736,7 @@ export function Chat({ sessionId }: { sessionId: string }) {
           <button
             onClick={rename}
             aria-haspopup="dialog"
-            title={t("이름 바꾸기")}
+            title={t("이름 변경")}
             className="-my-2 flex min-w-0 flex-1 items-center self-stretch py-2 text-left short:-my-1 short:py-1"
           >
             <span className="min-w-0 flex-1 short:flex short:items-baseline short:gap-2">
@@ -1850,14 +1850,14 @@ export function Chat({ sessionId }: { sessionId: string }) {
                     onTakeBack={q.from === "remote" && controllable ? () => takeBack(q) : undefined}
                   />
                 ))}
-                {peer && peerWaiting.map((q) => <QueuedItem key={q.id} message={q} host={host} note={t("다른 세션 메시지로 보냄 · 받으면 대화에 나타납니다")} />)}
+                {peer && peerWaiting.map((q) => <QueuedItem key={q.id} message={q} host={host} note={t("다른 세션 메시지로 전송됨 · 받으면 대화에 표시됩니다")} />)}
                 {chat?.pending.map((p) => (
                   <div key={p.id} data-pending={p.id} className={`rounded-2xl transition-shadow duration-700 ${flash === p.id ? "ring-2 ring-accent/70 ring-offset-4 ring-offset-bg" : ""}`}>
                     <PendingCard
                       request={p}
                       agent={askingAgent(p.agentId)}
                       reply={(answer) => {
-                        if (!send({ t: "answer", sessionId, requestId: p.id, answer })) return toast(t("연결되어 있지 않습니다. 다시 연결된 뒤 답하세요"));
+                        if (!send({ t: "answer", sessionId, requestId: p.id, answer })) return toast(t("연결되어 있지 않습니다. 다시 연결된 후 답하세요"));
                         // Editing the refused message starts from it, as VS Code puts it back in its input.
                         if (answer.kind === "dialog" && answer.choice === "edit_prompt") {
                           const last = chat?.items.findLast((i) => i.kind === "user");
@@ -1872,7 +1872,7 @@ export function Chat({ sessionId }: { sessionId: string }) {
                   <div className="flex items-center gap-3 rounded-xl bg-surface-2 px-3 py-2.5 text-sm text-muted" data-archived-note>
                     <p className="min-w-0 flex-1 break-keep text-balance">
                       <span className="block">{vscodeArchived ? t("VS Code에서 보관한 세션입니다.") : t("보관된 세션입니다.")}</span>
-                      {(kind !== "live" || peer) && !folderMissing && <span className="block">{t("메시지를 보내면 보관이 풀립니다.")}</span>}
+                      {(kind !== "live" || peer) && !folderMissing && <span className="block">{t("메시지를 보내면 보관이 해제됩니다.")}</span>}
                     </p>
                     <button onClick={() => setArchived(sessionId, false, vscodeArchived)} className="min-h-11 shrink-0 rounded-lg bg-surface px-4 font-medium text-accent">
                       {t("보관 해제")}
@@ -1881,22 +1881,22 @@ export function Chat({ sessionId }: { sessionId: string }) {
                 )}
                 {chat?.loaded && temp?.full && (
                   <p className="rounded-xl bg-surface-2 px-3 py-2.5 text-sm break-keep text-warn" data-temp-full>
-                    {t("임시 폴더가 쓸 수 있는 공간을 넘어 턴을 멈췄습니다. Claude에게 파일을 지우게 하거나, 멈춘 뒤 파일을 꺼내세요.")}
+                    {t("임시 폴더가 사용할 수 있는 공간을 넘어 턴을 중지했습니다. Claude에게 파일을 삭제하게 하거나, 중지한 후 파일을 꺼내세요.")}
                   </p>
                 )}
                 {chat?.loaded && temp && deferred && (
                   <div className="space-y-2 rounded-xl bg-surface-2 px-3 py-2.5 text-sm text-muted" data-stopped-note="temp">
                     <p className="break-keep text-balance">
-                      <span className="block">{t("멈춘 임시 세션입니다. 메시지를 보내면 같은 규칙으로 이어 갑니다.")}</span>
-                      <span className="block">{t("모델과 모드는 이어 간 뒤 바꿀 수 있습니다.")}</span>
-                      <span className="block">{t("지우지 않으면 재부팅 때 사라집니다.")}</span>
+                      <span className="block">{t("중지된 임시 세션입니다. 메시지를 보내면 같은 규칙으로 계속합니다.")}</span>
+                      <span className="block">{t("모델과 모드는 세션을 계속한 후 변경할 수 있습니다.")}</span>
+                      <span className="block">{t("삭제하지 않으면 재부팅 시 사라집니다.")}</span>
                     </p>
                     <div className="flex gap-2">
                       <button onClick={() => setSheet("tempOut")} className="min-h-11 flex-1 rounded-lg bg-surface px-4 font-medium text-accent">
                         {t("파일 꺼내기")}
                       </button>
                       <button onClick={() => setSheet("tempEnd")} className="min-h-11 flex-1 rounded-lg bg-surface px-4 font-medium text-danger">
-                        {t("지금 지우기")}
+                        {t("지금 삭제")}
                       </button>
                     </div>
                   </div>
@@ -1912,13 +1912,13 @@ export function Chat({ sessionId }: { sessionId: string }) {
                       <>
                         {st?.resumeIn ? (
                           <p className="min-w-0 flex-1 break-keep text-balance" data-resume-in>
-                            <span className="block">{t("worktree가 지워져 원래\u00a0폴더에서 이어서 실행합니다.")}</span>
+                            <span className="block">{t("worktree가 삭제되어 원래 폴더에서 계속 실행합니다.")}</span>
                             <span className="mt-0.5 block text-xs break-all">{shortPath(st.resumeIn)}</span>
                           </p>
                         ) : (
                           <p className="min-w-0 flex-1 break-keep text-balance" data-broker-off={brokerOff ? "" : undefined}>
                             <span className="block">{closedText(st?.closedReason) || t("꺼져 있는 세션입니다.")}</span>
-                            <span className="block">{brokerOff ? t("원격 세션이 꺼져 있어 기록만 볼 수 있습니다.") : t("메시지를 보내면 이어서 실행합니다.")}</span>
+                            <span className="block">{brokerOff ? t("원격 세션이 꺼져 있어 기록만 볼 수 있습니다.") : t("메시지를 보내면 계속 실행합니다.")}</span>
                           </p>
                         )}
                         {!brokerOff && (
@@ -1999,7 +1999,7 @@ export function Chat({ sessionId }: { sessionId: string }) {
                   <Choice label={t("알림 끄기")} disabled describedBy={moreUnableId} onClick={() => {}} />
                   <Choice label={t("오프라인 저장 켜기")} disabled describedBy={moreUnableId} onClick={() => {}} />
                   <p id={moreUnableId} className="mt-1 px-3 text-xs break-keep text-muted" data-temp-unable>
-                    {t("임시 세션은 내보내기·알림 끄기·오프라인 저장을 하지 않습니다. 끝내면 흔적 없이 지웁니다.")}
+                    {t("임시 세션은 내보내기·알림 끄기·오프라인 저장을 하지 않습니다. 종료하면 흔적 없이 삭제합니다.")}
                   </p>
                 </>
               ) : (
@@ -2012,8 +2012,8 @@ export function Chat({ sessionId }: { sessionId: string }) {
               {worktree && <Choice label={t("worktree 정리")} onClick={() => (setCleaning(true), setMenu(false))} />}
               {kind === "owned" && !temp && (
                 <Choice
-                  label={t("원격 실행 끝내기")}
-                  hint={t("Claude Code 프로세스를 닫습니다. 대화 기록은 남습니다.")}
+                  label={t("원격 실행 종료")}
+                  hint={t("Claude Code 프로세스를 닫습니다. 대화 기록은 유지됩니다.")}
                   onClick={() => (send({ t: "release", sessionId }), setMenu(false))}
                 />
               )}
@@ -2031,8 +2031,8 @@ export function Chat({ sessionId }: { sessionId: string }) {
                   label={t("이번 턴 중지")}
                   hint={
                     <>
-                      <span className="block">{t("입력창에 쓴 글은 그대로 둡니다.")}</span>
-                      <span className="block">{t("백그라운드 에이전트는 에이전트 지도에서 멈춥니다.")}</span>
+                      <span className="block">{t("입력창의 글은 그대로 둡니다.")}</span>
+                      <span className="block">{t("백그라운드 에이전트는 에이전트 지도에서 중지합니다.")}</span>
                     </>
                   }
                   disabled={!busy || !controllable}
@@ -2042,17 +2042,17 @@ export function Chat({ sessionId }: { sessionId: string }) {
               <div className="mt-1 mb-2">
                 <Tiles>
                   <Tile icon={<Icon.refresh />} label={t("새로고침")} onClick={() => (refreshChat(), setMenu(false))} />
-                  <Tile icon={<Icon.pencil />} label={t("이름 바꾸기")} disabled={Boolean(renameRefused)} describedBy={renameRefused ? unableId : undefined} onClick={rename} />
+                  <Tile icon={<Icon.pencil />} label={t("이름 변경")} disabled={Boolean(renameRefused)} describedBy={renameRefused ? unableId : undefined} onClick={rename} />
                   <Tile
                     icon={archived ? <Icon.unarchive /> : <Icon.archive />}
-                    label={archived ? t("보관 해제") : t("보관하기")}
+                    label={archived ? t("보관 해제") : t("보관")}
                     disabled={Boolean(temp)}
                     describedBy={temp ? unableId : undefined}
                     onClick={() => (!archived && worktree ? setArchiving(true) : setArchived(sessionId, !archived, vscodeArchived), setMenu(false))}
                   />
                   <Tile
                     icon={<Icon.branch />}
-                    label={t("갈래로 떼기")}
+                    label={tc("session menu", "갈래 만들기")}
                     disabled={folderMissing || Boolean(brokerOff) || Boolean(temp)}
                     describedBy={folderMissing || brokerOff || temp ? unableId : undefined}
                     onClick={() => (setFork({}), setMenu(false))}
@@ -2069,7 +2069,7 @@ export function Chat({ sessionId }: { sessionId: string }) {
                   <Choice label={t("규칙 보기")} next onClick={() => (setSheet("tempRules"), setMenu(false))} />
                   <Choice label={t("파일 꺼내기")} next onClick={() => (setSheet("tempOut"), setMenu(false))} />
                   <Choice
-                    label={temp.erase === "end" || deferred ? t("끝내고 지우기") : t("끝내기")}
+                    label={temp.erase === "end" || deferred ? t("종료 후 삭제") : t("종료")}
                     next
                     onClick={() => (setSheet("tempEnd"), setMenu(false))}
                   />

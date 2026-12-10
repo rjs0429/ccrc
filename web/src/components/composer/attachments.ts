@@ -385,7 +385,7 @@ function uploadError(e: unknown, name: string, kind: Kind): string {
   const status = e instanceof ApiError ? e.status : 0;
   if (status === 413) return t("파일이 너무 큽니다 ({name}, 최대 {limit})", { name, limit: LIMIT_LABEL[kind] });
   if (status === 415) return t("보낼 수 없는 파일 형식입니다 ({name})", { name });
-  return t("파일을 올리지 못했습니다 ({name})", { name });
+  return t("파일을 업로드하지 못했습니다 ({name})", { name });
 }
 
 function upload(scope: string, a: Attachment, blob: Blob): void {
@@ -486,17 +486,17 @@ function settle(scope: string): void {
     return;
   }
   const reasons: [number, string][] = [
-    [b.over, t("{n}개 넘음", { n: MAX_ATTACHMENTS })],
-    [b.dropped, t("{max} 넘음", { max: `${MAX_MESSAGE_BYTES / MB}MB` })],
-    [b.large.length, t("너무 큼")],
-    [b.formats.length, t("붙일 수 없는 형식")],
+    [b.over, t("{n}개 초과", { n: MAX_ATTACHMENTS })],
+    [b.dropped, t("{max} 초과", { max: `${MAX_MESSAGE_BYTES / MB}MB` })],
+    [b.large.length, t("크기 초과")],
+    [b.formats.length, t("첨부할 수 없는 형식")],
   ];
   const why = reasons
     .filter(([n]) => n > 0)
     .map(([n, reason], _, all) => (all.length > 1 ? t("{reason} {n}개", { reason, n }) : reason))
     .join(", ");
   const room = sizeText(Math.max(0, MAX_MESSAGE_BYTES - list.reduce((n, a) => n + (a.uploaded?.size ?? a.size ?? 0), 0)));
-  const said = t("{picked}개 중 {added}개를 넣었습니다. {left}개는 뺐습니다 ({why}) · 남은 용량 {room}", { picked: b.picked, added: b.picked - left, left, why, room });
+  const said = t("{picked}개 중 {added}개를 추가했습니다. {left}개는 제외했습니다 ({why}) · 남은 용량 {room}", { picked: b.picked, added: b.picked - left, left, why, room });
   toast(lowered ? `${lowered}. ${said}` : said);
 }
 

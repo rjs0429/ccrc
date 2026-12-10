@@ -50,7 +50,7 @@ export function LanguageRow() {
           <div className="space-y-0.5" data-language-sheet>
             <Choice
               label={t("자동 (기기 언어)")}
-              hint={t("기기 언어가 한국어면 한국어, 아니면 영어로 보입니다. 지금 {lang}", { lang: autoLang() === "ko" ? t("한국어") : t("영어") })}
+              hint={t("기기 언어가 한국어면 한국어, 아니면 영어로 표시됩니다. 지금 {lang}", { lang: autoLang() === "ko" ? t("한국어") : t("영어") })}
               selected={pref === "auto"}
               onClick={() => pick("auto")}
             />

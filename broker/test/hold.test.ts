@@ -38,7 +38,7 @@ test("the notices name the kind of process that keeps the original, in both lang
   const ko = HOLD_TEXT.ko;
   assert.equal(
     ko.copy(ko.holder.terminal, false),
-    "이 대화는 터미널에서 열려 있어 복사본으로 열었습니다. 여기서 보내는 메시지는 원본에 들어가지 않습니다. 원본을 이으려면 이 탭을 닫고 터미널에서 이어 가세요.",
+    "이 대화는 터미널에서 열려 있어 복사본으로 열었습니다. 여기서 보내는 메시지는 원본에 전달되지 않습니다. 원본을 계속하려면 이 탭을 닫고 터미널에서 계속하세요.",
   );
   assert.ok(ko.copy(ko.holder.vscode, true).startsWith("이 대화는 VS Code의 다른 탭에서 답하는 중이라 복사본으로 열었습니다."));
   const en = HOLD_TEXT.en;
@@ -56,7 +56,7 @@ test("the notices name the kind of process that keeps the original, in both lang
 });
 
 test("the phone says a session moved to another VS Code tab, in its language", () => {
-  assert.equal(closedText("moved"), "VS Code의 다른 탭으로 옮겼습니다.");
+  assert.equal(closedText("moved"), "VS Code의 다른 탭으로 이동했습니다.");
   setLang("en", ["en-US"]);
   try {
     assert.equal(closedText("moved"), "Moved to another VS Code tab.");

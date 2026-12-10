@@ -13,21 +13,21 @@ import { onOffText } from "./common.tsx";
 const BLOCKED: Record<PushBlock, string> = {
   insecure: k("HTTPS 주소로 접속해야 알림을 받을 수 있습니다."),
   ios_install:
-    k("iPhone에서는 홈 화면에 추가한 앱에서만 알림을 받을 수 있습니다(iOS 16.4 이상). Safari 공유 버튼의 '홈 화면에 추가'로 앱을 만든 뒤 그 앱에서 켜세요."),
+    k("iPhone에서는 홈 화면에 추가한 앱에서만 알림을 받을 수 있습니다(iOS 16.4 이상). Safari 공유 버튼의 '홈 화면에 추가'로 앱을 만든 후 그 앱에서 켜세요."),
   ios_update: k("알림을 받으려면 iOS 16.4 이상이 필요합니다."),
   unsupported: k("이 브라우저는 푸시 알림을 지원하지 않습니다."),
 };
 
 const DELAYS: [number, string][] = [
-  [0, k("바로")],
-  [30, k("30초 뒤")],
-  [120, k("2분 뒤")],
+  [0, k("즉시")],
+  [30, k("30초 후")],
+  [120, k("2분 후")],
 ];
 
 const TURN_ENDS: [TurnEndMode, string, string][] = [
   ["remote", k("휴대폰에서 보낸 세션"), k("최근 2시간 안에 휴대폰에서 보내거나 답한 세션만 알립니다")],
-  ["all", k("모든 세션"), k("VS Code에서 시킨 작업도 알립니다. 그 작업은 위에서 고른 시간만큼 기다렸다가 알립니다")],
-  ["off", k("끔"), k("작업이 끝나도 알리지 않습니다. 권한 요청과 질문은 그대로 알립니다")],
+  ["all", k("모든 세션"), k("VS Code에서 요청한 작업도 알립니다. 해당 작업은 위에서 선택한 시간만큼 기다렸다가 알립니다")],
+  ["off", k("끔"), k("작업이 완료되어도 알리지 않습니다. 권한 요청과 질문은 그대로 알립니다")],
 ];
 
 function Note({ children }: { children: ReactNode }) {
@@ -58,7 +58,7 @@ function TurnEndChoice({ value, line, onChange }: { value: TurnEndMode; line?: R
     <div className="space-y-2 px-3.5 py-3" data-line-for="push-turn-end" data-changed={line ? "fresh" : undefined}>
       <div>
         <div className="text-[15px]">{t("작업 완료 알림")}</div>
-        {line ?? <div className="text-xs text-muted">{t("작업을 마치거나 오류로 멈추면 알립니다")}</div>}
+        {line ?? <div className="text-xs text-muted">{t("작업을 완료하거나 오류로 중지되면 알립니다")}</div>}
       </div>
       <div role="radiogroup" aria-label={t("작업 완료 알림")} className="space-y-0.5">
         {TURN_ENDS.map(([mode, label, hint]) => (
@@ -163,7 +163,7 @@ export function NotificationsSection({ round = 0 }: { round?: number }) {
   else if (!device.status.subscribed || !device.status.prefs)
     body = (
       <>
-        <Note>{t("권한 요청이나 질문이 오거나, 보낸 작업이 끝나거나 멈추면 이 기기로 알립니다.")}</Note>
+        <Note>{t("권한 요청이나 질문이 오거나, 보낸 작업이 완료되거나 중지되면 이 기기로 알립니다.")}</Note>
         <Button kind="primary" className="w-full" disabled={busy} onClick={() => void run(async () => setDevice(await turnOn(device)))}>
           {t("알림 켜기")}
         </Button>
@@ -228,7 +228,7 @@ export function NotificationsSection({ round = 0 }: { round?: number }) {
           <div className="space-y-2 px-3.5 py-3" data-line-for="push-delay" data-changed={changedMark(lines.get("vscodeDelaySec"))}>
             <div>
               <div className="text-[15px]">{t("VS Code 세션 알림")}</div>
-              {lineOf("vscodeDelaySec", delayText) ?? <div className="text-xs text-muted">{t("노트북에서 먼저 답하거나 이어 할 수 있게 기다렸다가 알립니다")}</div>}
+              {lineOf("vscodeDelaySec", delayText) ?? <div className="text-xs text-muted">{t("노트북에서 먼저 답하거나 계속할 수 있게 기다렸다가 알립니다")}</div>}
             </div>
             <div role="radiogroup" aria-label={t("VS Code 세션 알림")} className="flex gap-1 rounded-xl bg-surface-2 p-1">
               {DELAYS.map(([sec, label]) => (
@@ -247,14 +247,14 @@ export function NotificationsSection({ round = 0 }: { round?: number }) {
           <TurnEndChoice value={prefs.turnEnd} line={lineOf("turnEnd", turnEndText)} onChange={(turnEnd) => update({ turnEnd })} />
           <Toggle
             label={t("Claude가 보내는 알림")}
-            hint={t("'끝나면 알려줘'처럼 Claude가 알릴 일이라고 판단하면 바로 알립니다. 그 작업의 완료 알림은 생략합니다")}
+            hint={t("'끝나면 알려줘'처럼 Claude가 알릴 일이라고 판단하면 즉시 알립니다. 해당 작업의 완료 알림은 생략합니다")}
             on={prefs.claude}
             line={lineOf("claude", onOffText)}
             onChange={(on) => update({ claude: on })}
           />
           <Toggle
             label={t("도구 이름 표시")}
-            hint={t("권한 요청 알림에 도구 이름을, 입력 요청 알림에 MCP 서버 이름을, 파일 알림에 보낸 파일 이름을, Claude가 보낸 알림에 그 내용을 함께 보여 줍니다. 잠금 화면에도 보입니다")}
+            hint={t("권한 요청 알림에 도구 이름을, 입력 요청 알림에 MCP 서버 이름을, 파일 알림에 보낸 파일 이름을, Claude가 보낸 알림에 그 내용을 함께 표시합니다. 잠금 화면에도 표시됩니다")}
             on={prefs.details}
             line={lineOf("details", onOffText)}
             onChange={(on) => update({ details: on })}

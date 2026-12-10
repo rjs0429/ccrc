@@ -166,7 +166,7 @@ function status(s: SessionSummary): { text: string; dot: string } {
     return { text: s.state === "attached" ? t("{host} 연결됨", { host }) : t("원격 실행 중"), dot: "bg-ok" };
   }
   if (s.state === "live") {
-    const only = s.inbox ? "" : ` · ${t("보기만")}`;
+    const only = s.inbox ? "" : ` · ${t("보기 전용")}`;
     if (outsideWait(s)) return { text: `${t("입력 필요 · {host}", { host })}${only}`, dot: "bg-warn" };
     return s.busy ? { text: `${t("{host}에서 작업 중", { host })}${only}`, dot: "bg-info animate-pulse" } : { text: `${t("{host}에서 열림", { host })}${only}`, dot: "bg-info" };
   }
@@ -217,7 +217,7 @@ function SessionRow({ s, view, line, onActions }: { s: SessionSummary; view: Fil
   );
   if (line) return <Changed row={row} line={line} />;
   if (restore) return <Undo row={row} label={t("보관 해제")} onClick={() => setArchived(s.id, false, s.vscodeArchived)} />;
-  if (unhide) return <Undo row={row} label={t("보이기")} onClick={() => setHidden(s.id, false)} />;
+  if (unhide) return <Undo row={row} label={t("숨김 해제")} onClick={() => setHidden(s.id, false)} />;
   return row;
 }
 
@@ -308,7 +308,7 @@ function FolderRow({ g, line, onOpen, onActions }: { g: FolderGroup; line?: Line
     </button>
   );
   if (line) return <Changed row={row} line={line} />;
-  return g.hidden ? <Undo row={row} label={t("보이기")} onClick={() => setFolderHidden(g.cwd, false)} /> : row;
+  return g.hidden ? <Undo row={row} label={t("숨김 해제")} onClick={() => setFolderHidden(g.cwd, false)} /> : row;
 }
 
 // The foot of the list, where what is hidden is kept; a dot tells of an unread session among them. The view it opens
@@ -581,7 +581,7 @@ export function Home() {
             {found && !found.results.length && !found.pending && <div className="px-4 py-10 text-center text-sm text-muted">{t("일치하는 세션이 없습니다")}</div>}
             {found && found.total > found.results.length && (
               <div className="px-4 py-4 text-center text-xs text-muted">
-                {t("일치한 세션 {total}개 중 {shown}개를 보여 줍니다. 검색어를 더 넣어 좁혀 보세요.", { total: found.total, shown: found.results.length })}
+                {t("일치한 세션 {total}개 중 {shown}개를 표시합니다. 검색어를 추가해 좁히세요.", { total: found.total, shown: found.results.length })}
               </div>
             )}
           </>

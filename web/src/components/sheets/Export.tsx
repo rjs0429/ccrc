@@ -99,7 +99,7 @@ export function ExportSheet({ sessionId, onClose }: { sessionId: string; onClose
       >
         <span>
           <span className="block text-[15px]">{t("도구 실행 포함")}</span>
-          <span className="block text-xs text-muted">{t("도구 호출과 백그라운드 작업을 한 줄씩 넣습니다")}</span>
+          <span className="block text-xs text-muted">{t("도구 호출과 백그라운드 작업을 한 줄씩 추가합니다")}</span>
         </span>
         <Switch on={tools} />
       </button>
@@ -111,7 +111,7 @@ export function ExportSheet({ sessionId, onClose }: { sessionId: string; onClose
           <div className="text-xs text-muted">
             {t("메시지 {n}개", { n: num(info.messages) })} · {sizeText(new Blob([info.text]).size)}
           </div>
-          {info.cut ? <div className="mt-0.5 text-xs text-warn">{t("파일이 너무 커서 마지막 항목 {n}개는 뺐습니다", { n: info.cut })}</div> : null}
+          {info.cut ? <div className="mt-0.5 text-xs text-warn">{t("파일이 너무 커서 마지막 항목 {n}개는 제외했습니다", { n: info.cut })}</div> : null}
         </div>
       )}
       <div className="mt-3 grid grid-cols-2 gap-2">

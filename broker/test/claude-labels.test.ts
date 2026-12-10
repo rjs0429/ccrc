@@ -36,11 +36,11 @@ test("a model setting of \"default\" shows as written, not as Claude Code's defa
 });
 
 test("why a save failed is told in Korean, a file that keeps changing included", () => {
-  assert.equal(failureText("changed", 409), "설정 파일이 계속 바뀌고 있습니다");
+  assert.equal(failureText("changed", 409), "설정 파일이 계속 변경되고 있습니다");
   assert.equal(failureText("invalid", 400), "값이 올바르지 않습니다");
   assert.equal(failureText("not_json", 422), PROBLEM.not_json);
   assert.equal(failureText("not_object"), PROBLEM.not_object);
-  assert.equal(failureText("Internal Server Error", 500), "노트북에서 설정 파일을 쓰지 못했습니다");
+  assert.equal(failureText("Internal Server Error", 500), "노트북에서 설정 파일을 저장하지 못했습니다");
   assert.equal(failureText("", 403), "노트북이 요청을 받지 않았습니다 (HTTP 403)");
   assert.equal(failureText("bad_origin", 403), "노트북이 요청을 받지 않았습니다 (bad_origin)");
   assert.equal(failureText("", 0), "노트북에 연결하지 못했습니다");
@@ -48,7 +48,7 @@ test("why a save failed is told in Korean, a file that keeps changing included",
 });
 
 test("the settings' values and failures read in English once English is chosen", () => {
-  assert.equal(valueText("theme", "dark-daltonized", MODELS), "어둡게 (색각 보정)");
+  assert.equal(valueText("theme", "dark-daltonized", MODELS), "다크 (색각 보정)");
   setLang("en", ["en-US"]);
   try {
     assert.equal(valueText("model", undefined, MODELS), "Default");
@@ -64,5 +64,5 @@ test("the settings' values and failures read in English once English is chosen",
   } finally {
     setLang("ko");
   }
-  assert.equal(failureText("changed", 409), "설정 파일이 계속 바뀌고 있습니다");
+  assert.equal(failureText("changed", 409), "설정 파일이 계속 변경되고 있습니다");
 });

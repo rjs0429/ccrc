@@ -66,7 +66,7 @@ function failText(e: unknown): string {
     case "too_many":
       return t("터미널 {n}개가 모두 실행 중입니다", { n: termState().max });
     case "host_unavailable":
-      return t("터미널 프로그램이 아직 준비되지 않았습니다. 잠시 뒤 다시 시도하세요.");
+      return t("터미널 프로그램이 아직 준비되지 않았습니다. 잠시 후 다시 시도하세요.");
     case "bad_cwd":
       return t("이 폴더에서 열 수 없습니다");
     case "spawn_failed":
@@ -74,11 +74,11 @@ function failText(e: unknown): string {
     case "terminal_off":
       return t("터미널이 꺼져 있습니다");
     case "terminal_device":
-      return t("이 기기는 터미널을 쓸 수 없습니다");
+      return t("이 기기는 터미널을 사용할 수 없습니다");
     case "not_window":
-      return t("다른 창에서 쓰고 있습니다");
+      return t("다른 창에서 사용하고 있습니다");
     case "not_found":
-      return t("그 터미널은 이제 없습니다");
+      return t("해당 터미널은 더 이상 없습니다");
     default:
       return t("하지 못했습니다");
   }
@@ -92,7 +92,7 @@ function termFolder(x: TermInfo): string {
   const parts = p.split("/");
   return shownName(parts.length > 3 ? `…/${parts.slice(-2).join("/")}` : p);
 }
-const endedText = (x: TermInfo): string => (x.exit?.signal ? t("끝남(신호 {n})", { n: x.exit.signal }) : t("끝남(코드 {n})", { n: x.exit?.code ?? 0 }));
+const endedText = (x: TermInfo): string => (x.exit?.signal ? t("종료됨(신호 {n})", { n: x.exit.signal }) : t("종료됨(코드 {n})", { n: x.exit?.code ?? 0 }));
 
 export default function TerminalTab({ place, shown, beside }: ToolBodyProps) {
   const phase = useTerm((s) => s.phase);
@@ -161,9 +161,9 @@ export default function TerminalTab({ place, shown, beside }: ToolBodyProps) {
     phase === "off" ? (
       <EmptyState icon={<Icon.terminal className="size-6" />} title={t("터미널이 꺼져 있습니다")} detail={t("노트북에서 ccrc config set terminal on 으로 켭니다.")} />
     ) : phase === "device" ? (
-      <EmptyState icon={<Icon.terminal className="size-6" />} title={t("이 기기는 터미널을 쓸 수 없습니다")} detail={t("노트북의 terminalDevices 설정이 이 기기를 넣지 않았습니다.")} />
+      <EmptyState icon={<Icon.terminal className="size-6" />} title={t("이 기기는 터미널을 사용할 수 없습니다")} detail={t("노트북의 terminalDevices 설정에 이 기기가 없습니다.")} />
     ) : phase === "elsewhere" ? (
-      <EmptyState icon={<Icon.terminal className="size-6" />} title={t("다른 창에서 쓰고 있습니다")} detail={t("이 창이 다시 쓰는 창이 되면 이어집니다.")} />
+      <EmptyState icon={<Icon.terminal className="size-6" />} title={t("다른 창에서 사용하고 있습니다")} detail={t("이 창이 다시 사용 중인 창이 되면 계속됩니다.")} />
     ) : phase === "step_up" ? (
       <EmptyState
         icon={<Icon.shield className="size-6" />}
@@ -187,7 +187,7 @@ export default function TerminalTab({ place, shown, beside }: ToolBodyProps) {
     ) : !sel ? (
       <EmptyState
         icon={<Icon.terminal className="size-6" />}
-        title={hostGone ? t("터미널 프로그램이 끝났습니다") : place.kind === "chat" ? t("이 세션 폴더의 터미널이 없습니다") : t("열린 터미널이 없습니다")}
+        title={hostGone ? t("터미널 프로그램이 종료되었습니다") : place.kind === "chat" ? t("이 세션 폴더의 터미널이 없습니다") : t("열린 터미널이 없습니다")}
         detail={place.kind === "chat" ? t("세션 폴더에서 새 터미널을 엽니다.") : t("홈 폴더에서 새 터미널을 엽니다.")}
         action={
           <div className="flex flex-col items-center gap-2">
@@ -224,7 +224,7 @@ export default function TerminalTab({ place, shown, beside }: ToolBodyProps) {
             {listed && (phase === "again" || phase === "down") && <Band text={t("다시 연결하는 중…")} />}
             {clip !== undefined && (
               <Band
-                text={t("복사할 글이 왔습니다")}
+                text={t("복사할 글을 받았습니다")}
                 action={t("복사")}
                 onAction={() => {
                   copyText(clip, t("복사했습니다"));
@@ -423,7 +423,7 @@ function InputLine({ id, inputRef }: { id: string; inputRef: RefObject<HTMLInput
         autoComplete="off"
         spellCheck={false}
         aria-label={secret ? t("암호") : t("터미널에 보낼 줄")}
-        placeholder={secret ? t("암호 · 기록에 남지 않음") : t("명령")}
+        placeholder={secret ? t("암호 · 기록되지 않음") : t("명령")}
         className="min-w-0 flex-1 rounded-xl bg-surface-2 px-3 py-2 font-mono text-base outline-none short:keyboard:py-1"
         data-term-input
         data-secret={secret || undefined}
@@ -641,7 +641,7 @@ function ListSheet({
             )}
             {closing === x.id ? (
               <Button kind="danger" onClick={() => void act(() => closeTerminal(x.id)).then(() => setClosing(undefined))}>
-                {x.exit ? t("닫기") : t("끝내고 닫기")}
+                {x.exit ? t("닫기") : t("종료 후 닫기")}
               </Button>
             ) : (
               <button type="button" onClick={() => (x.exit ? void act(() => closeTerminal(x.id)) : setClosing(x.id))} aria-label={t("닫기")} className="shrink-0 rounded-lg p-2.5 text-muted" data-term-close={x.id}>
@@ -699,7 +699,7 @@ function MoreSheet({
         {!pc && <Choice label={t("터미널 목록")} next onClick={then(onList)} />}
         {sel && <Choice label={t("출력 기록 보기")} onClick={then(onHistory)} />}
         {sel && <Choice label={t("마지막 출력 복사")} onClick={then(() => copyText(lastOutput(), t("마지막 출력을 복사했습니다")))} />}
-        {sel && !pc && <Choice label={t("직접 입력")} hint={t("글자를 바로 터미널에 보냅니다. vim·less 를 열면 저절로 켜집니다.")} selected={direct} onClick={then(() => setDirect(!direct))} />}
+        {sel && !pc && <Choice label={t("직접 입력")} hint={t("글자를 즉시 터미널에 보냅니다. vim·less 를 열면 자동으로 켜집니다.")} selected={direct} onClick={then(() => setDirect(!direct))} />}
         <div className="flex min-h-11 items-center justify-between gap-3 px-3 py-1.5">
           <span className="text-[15px]">{t("글자 크기")}</span>
           <span className="flex items-center gap-1">
@@ -714,11 +714,11 @@ function MoreSheet({
             </Button>
           </span>
         </div>
-        <Choice label={t("터미널 늘 어둡게")} selected={prefs.dark} onClick={() => setPrefs({ dark: !prefs.dark })} />
+        <Choice label={t("터미널 다크 고정")} selected={prefs.dark} onClick={() => setPrefs({ dark: !prefs.dark })} />
         {sel &&
           (closing ? (
             <Button kind="danger" className="mt-2" onClick={() => void act(() => closeTerminal(sel.id)).then(onClose)}>
-              {sel.exit ? t("이 터미널 닫기") : t("실행 중인 프로그램을 끝내고 닫기")}
+              {sel.exit ? t("이 터미널 닫기") : t("실행 중인 프로그램을 종료하고 닫기")}
             </Button>
           ) : (
             <Choice label={t("이 터미널 닫기")} onClick={() => setClosing(true)} />

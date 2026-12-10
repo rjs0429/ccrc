@@ -8,8 +8,8 @@ import { Choice, Sheet } from "../ui.tsx";
 // Where the session runs decides how a message's conversation is taken back: in place where ccrc runs it (after starting
 // a stopped one), else in a new session that leaves the other program's conversation as it is.
 function redoHint(kind: SessionState, busy: boolean, host?: string): string {
-  if (kind === "owned") return busy ? t("작업이 끝난 뒤 다시 할 수 있습니다") : t("이 메시지 앞으로 대화를 되돌리고 글을 입력창에 넣습니다");
-  if (kind === "inactive") return t("세션을 이어서 실행한 뒤 이 메시지 앞으로 되돌립니다");
+  if (kind === "owned") return busy ? t("작업이 완료된 후 다시 할 수 있습니다") : t("이 메시지 앞으로 대화를 되돌리고 글을 입력창에 추가합니다");
+  if (kind === "inactive") return t("세션을 계속 실행한 후 이 메시지 앞으로 되돌립니다");
   return t("{host} 대화는 그대로 두고, 이 메시지 앞까지를 새 세션으로 엽니다", { host: kind === "attached" ? "VS Code" : hostLabel(host) });
 }
 
@@ -48,7 +48,7 @@ export function MessageActionsSheet({
         {message.text || excerpt(message)}
       </p>
       <Choice label={t("여기서 갈래 만들기")} hint={cannot ?? t("이 메시지 앞까지의 대화를 새 세션으로 복사합니다")} disabled={Boolean(cannot)} onClick={onFork} />
-      <Choice label={t("여기서 다시 하기")} hint={cannot ?? redoHint(kind, busy, host)} disabled={Boolean(cannot) || (kind === "owned" && busy)} onClick={onRedo} />
+      <Choice label={t("여기서 다시 시도")} hint={cannot ?? redoHint(kind, busy, host)} disabled={Boolean(cannot) || (kind === "owned" && busy)} onClick={onRedo} />
       {message.text && <Choice label={t("글 복사")} onClick={copy} />}
     </Sheet>
   );

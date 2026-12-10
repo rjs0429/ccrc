@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import type { ToolReply } from "../../../../broker/src/protocol.ts";
 import { workflowMeta } from "../../../../broker/src/tools.ts";
-import { k, t } from "../../i18n/index.ts";
+import { k, kc, t, type Placed } from "../../i18n/index.ts";
 import { Icon } from "../ui.tsx";
 import { Chip, Code, Field, FileCard, FileLink, Fields, Folded, PathValue, Pre, Rest, record, str, Value, type Input } from "./parts.tsx";
 
@@ -43,7 +43,7 @@ function duration(ms: number): string {
   return m ? t("{h}시간 {m}분", { h, m }) : t("{h}시간", { h });
 }
 
-const TASK_STATUS: Record<string, string> = { pending: k("대기"), in_progress: k("진행 중"), completed: k("완료"), deleted: k("삭제") };
+const TASK_STATUS: Record<string, string | Placed> = { pending: k("대기"), in_progress: k("진행 중"), completed: k("완료"), deleted: kc("task status", "삭제") };
 
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
 
@@ -105,8 +105,8 @@ export function SpecificView({ name, i }: { name: string; i: Input }): ReactNode
       return (
         <Fields>
           <Field label={t("검색어")}>{str(i.query)}</Field>
-          {Array.isArray(i.allowed_domains) && i.allowed_domains.length > 0 && <Field label={t("이 사이트에서만")}>{i.allowed_domains.join(", ")}</Field>}
-          {Array.isArray(i.blocked_domains) && i.blocked_domains.length > 0 && <Field label={t("뺄 사이트")}>{i.blocked_domains.join(", ")}</Field>}
+          {Array.isArray(i.allowed_domains) && i.allowed_domains.length > 0 && <Field label={t("검색할 사이트")}>{i.allowed_domains.join(", ")}</Field>}
+          {Array.isArray(i.blocked_domains) && i.blocked_domains.length > 0 && <Field label={t("제외할 사이트")}>{i.blocked_domains.join(", ")}</Field>}
           <Rest input={i} skip={["query", "allowed_domains", "blocked_domains"]} />
         </Fields>
       );
@@ -170,7 +170,7 @@ export function SpecificView({ name, i }: { name: string; i: Input }): ReactNode
     case "TaskStop":
       return (
         <Fields>
-          <Field label={t("멈출 작업")}>
+          <Field label={t("중지할 작업")}>
             <Mono>{str(i.task_id) || str(i.shell_id)}</Mono>
           </Field>
           <Rest input={i} skip={["task_id", "shell_id"]} />
@@ -226,7 +226,7 @@ export function SpecificView({ name, i }: { name: string; i: Input }): ReactNode
       const delay = num(i.delaySeconds);
       return (
         <Fields>
-          <Title>{i.stop === true ? t("반복 멈춤") : delay !== undefined ? t("{time} 뒤 다시 실행", { time: duration(delay * 1000) }) : t("다시 실행")}</Title>
+          <Title>{i.stop === true ? t("반복 중지") : delay !== undefined ? t("{time} 후 다시 실행", { time: duration(delay * 1000) }) : t("다시 실행")}</Title>
           {str(i.reason) && <div className="text-sm text-muted">{str(i.reason)}</div>}
           {str(i.prompt) && (
             <Field label={t("실행할 입력")}>
@@ -243,7 +243,7 @@ export function SpecificView({ name, i }: { name: string; i: Input }): ReactNode
           <Field label={t("일정")}>
             <Mono>{str(i.cron)}</Mono>
           </Field>
-          <Chips items={[i.recurring === false ? t("한 번") : t("반복"), i.durable === true && t("재시작 뒤에도 유지")]} />
+          <Chips items={[i.recurring === false ? t("한 번") : t("반복"), i.durable === true && t("재시작 후에도 유지")]} />
           <Plain label={t("실행할 입력")} text={str(i.prompt)} />
           <Rest input={i} skip={["cron", "prompt", "recurring", "durable"]} />
         </Fields>
@@ -260,7 +260,7 @@ export function SpecificView({ name, i }: { name: string; i: Input }): ReactNode
               <WebLink url={str(ws.url)} />
             </Field>
           )}
-          <Chips items={[timeout !== undefined && t("제한 {time}", { time: duration(timeout) }), i.persistent === true && t("계속 지켜봄")]} />
+          <Chips items={[timeout !== undefined && t("제한 {time}", { time: duration(timeout) }), i.persistent === true && t("계속 감시")]} />
           <Rest input={i} skip={["description", "command", "ws", "timeout_ms", "persistent"]} />
         </Fields>
       );
@@ -286,7 +286,7 @@ function PlanOutcome({ reply }: { reply: ToolReply }) {
     return (
       <div className="flex items-center gap-1.5 text-sm" data-status>
         <Icon.check className="size-4 text-ok" />
-        {reply.plan ? t("승인됨 · 고친 계획으로") : t("승인됨")}
+        {reply.plan ? t("승인됨 · 수정한 계획") : t("승인됨")}
       </div>
     );
   }
@@ -294,7 +294,7 @@ function PlanOutcome({ reply }: { reply: ToolReply }) {
     return (
       <div className="rounded-lg bg-surface-2 px-2.5 py-1.5 text-sm" data-status>
         <div className="text-muted">{t("계속 계획하기")}</div>
-        {reply.feedback && <div className="mt-0.5 whitespace-pre-wrap">{t("고칠 점: {feedback}", { feedback: reply.feedback })}</div>}
+        {reply.feedback && <div className="mt-0.5 whitespace-pre-wrap">{t("수정할 점: {feedback}", { feedback: reply.feedback })}</div>}
       </div>
     );
   }
@@ -323,7 +323,7 @@ export function PlanView({ i, reply }: { i: Input; reply?: ToolReply }) {
         <div className="text-sm text-muted">{t("계획 내용 없음")}</div>
       )}
       {prompts.length > 0 && (
-        <Field label={t("허용을 청한 명령")}>
+        <Field label={t("허용을 요청한 명령")}>
           <ul className="space-y-0.5">
             {prompts.map((p, n) => (
               <li key={n} className="font-mono text-[12.5px]">

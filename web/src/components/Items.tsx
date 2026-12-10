@@ -127,7 +127,7 @@ export function QueuedItem({ message, host, onTakeBack, taking, note }: { messag
     <div className="flex flex-col items-end" data-queued={message.id}>
       <div className="flex max-w-[88%] items-end gap-1">
         {onTakeBack && (
-          <button onClick={onTakeBack} disabled={taking} aria-label={t("보내지 않기")} className="flex size-11 shrink-0 items-center justify-center rounded-full text-muted disabled:opacity-40">
+          <button onClick={onTakeBack} disabled={taking} aria-label={t("전송 취소")} className="flex size-11 shrink-0 items-center justify-center rounded-full text-muted disabled:opacity-40">
             <Icon.x className="size-4" />
           </button>
         )}
@@ -141,7 +141,7 @@ export function QueuedItem({ message, host, onTakeBack, taking, note }: { messag
         </div>
       </div>
       <div className="mt-1 text-[11px] text-muted">
-        {taking ? tc("queued message", "되돌리는 중…") : note ? note : message.from === "host" && host ? t("대기 중 · {host}에서 보냄", { host }) : t("대기 중")}
+        {taking ? tc("queued message", "되돌리는 중…") : note ? note : message.from === "host" && host ? t("대기 중 · {host}에서 전송", { host }) : t("대기 중")}
       </div>
     </div>
   );
@@ -276,7 +276,7 @@ function BackgroundLine({ item, task }: { item: Extract<DisplayItem, { kind: "to
   if (!movable && !moving) return null;
   return (
     <button onClick={() => move(item.id)} disabled={moving} className="flex min-h-11 w-full items-center border-t border-line px-3 text-left text-sm font-medium text-accent disabled:opacity-50" data-background={item.id}>
-      {moving ? t("보내는 중…") : t("백그라운드로")}
+      {moving ? t("보내는 중…") : t("백그라운드 실행")}
     </button>
   );
 }
@@ -397,7 +397,7 @@ function CommandCard({ item }: { item: CommandResult }) {
         <span className="min-w-0 flex-1 truncate font-mono text-[12.5px] text-muted">{head}</span>
         {(item.context || (item.usage && item.text)) && (
           <button onClick={() => setMore(!more)} className="shrink-0 text-xs font-medium text-accent">
-            {more ? t("접기") : item.context ? t("자세히") : t("원문")}
+            {more ? t("접기") : item.context ? t("상세 정보") : t("원문")}
           </button>
         )}
       </div>
