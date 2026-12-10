@@ -144,6 +144,11 @@ export async function loadRepos(id: string, fresh = false): Promise<void> {
   }
 }
 
+// A listed repository the broker no longer finds sends for the list afresh, which no longer offers it.
+function gone(id: string, repo: string, e: unknown): void {
+  if (repo && e instanceof Error && e.message === "unknown_repo" && reposOf(id).list?.repos.some((r) => !r.session && r.path === repo)) void loadRepos(id, true);
+}
+
 // The graph from its top, as many commits as are on show or want (a page at least), keeping what shows until it comes.
 export async function loadGraph(id: string, repo: string, want?: number): Promise<void> {
   const g = graphOf(id, repo);
@@ -156,7 +161,9 @@ export async function loadGraph(id: string, repo: string, want?: number): Promis
     forget(id, repo);
     put(id, repo, { log, error: undefined, busy: undefined });
   } catch (e) {
-    if (last()) put(id, repo, { error: gitError(e), busy: undefined });
+    if (!last()) return;
+    put(id, repo, { error: gitError(e), busy: undefined });
+    gone(id, repo, e);
   }
 }
 
@@ -187,7 +194,9 @@ export async function checkGraph(id: string, repo: string): Promise<void> {
     if (now.busy || now.log !== g.log) return;
     if (s.state !== g.log.state || s.key !== g.log.key) return loadGraph(id, repo);
     if (s.uncommitted !== g.log.uncommitted) put(id, repo, { log: { ...g.log, uncommitted: s.uncommitted } });
-  } catch {}
+  } catch (e) {
+    gone(id, repo, e);
+  }
 }
 
 export function setRemote(id: string, repo: string, remote: boolean): Promise<void> {
