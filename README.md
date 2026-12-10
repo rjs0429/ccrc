@@ -286,14 +286,19 @@ for 30 days, with what each came before and how many lines differ from now, and 
 one (HEAD). A version opens read only, with Restore this version. What the phone may change is under "Managing files"
 in [Security model](#security-model).
 
-A conversation whose folder is in a git repository has a Git tab among its tools: that repository's commit graph,
-read only (changes are made in a terminal). It shows the local branches, every worktree's HEAD and each local
-branch's upstream, with the tags on the commits shown, 200 commits at a time; "Remote branches" adds the branches only
-a remote has. A
-commit opens its whole message, author, parents and names, and the files it changed against its first parent (a
-merge) or against nothing (the first commit); a file opens its diff. Key and token files are left out, and only
-files in the session's folders show their lines. Uncommitted changes, at the top, open the changes sheet's git view.
-The graph is read again when the tab shows and when a turn ends while it shows, if a branch, tag or HEAD moved.
+A conversation has a Git tab among its tools: the commit graph of the git repository its folder is in, or of one
+found under that folder, read only (changes are made in a terminal). The tab looks four folders down for
+submodules, repositories inside others and linked worktrees (not in dot folders, `node_modules`, secret folders or
+links); with more than one repository, the name above the graph opens the list to choose from, and a folder in no
+repository starts from that list. The choice is kept for each session. The graph shows the local branches, every
+worktree's HEAD and each local branch's upstream, with the tags on the commits shown, 200 commits at a time; "Remote
+branches" adds the branches only a remote has, and ↑ and ↓ count the commits the branch is ahead of and behind its
+upstream. A commit opens its whole message, author, full SHA (with a copy button), parents and names, and the files
+it changed against its first parent (a merge) or against nothing (the first commit); a file opens its diff. Key and
+token files are left out, and only files in the session's folders show their lines. Uncommitted changes, at the top,
+open the changes sheet's git view of that repository. The graph is read again when the tab shows and when a turn
+ends while it shows, if a branch, tag or HEAD moved. When a very large repository takes too long to read, the tab
+suggests running `git commit-graph write --reachable` in it.
 
 Android with Chrome should work the same way, but has not been tested.
 
@@ -721,7 +726,8 @@ elsewhere: it says so and leaves it.
   is secret too, for a link right in the home folder, in a folder that holds the secrets above (`~/.config/gh`,
   Claude Code's folder, say) or right in a secret folder (`~/.ssh`), within a second of a change; where a link deeper
   down or elsewhere (a project's `.env`, say) leads is not. The Git tab reads the repository the session's folder
-  belongs to, never one the request names, with no write command.
+  belongs to and those the broker finds under that folder (by a path with no link in it), never one the request names
+  otherwise, with no write command.
 - **Editing files.** The phone writes a file only where the file rule above opens it (the whole home folder under the
   same conditions, a recent passkey included), and only a regular file of 1,000,000 bytes at most, UTF-8 text, that
   you may write in a folder you may write. A link writes the file it leads to when that file may be written too, and
@@ -851,11 +857,13 @@ elsewhere: it says so and leaves it.
   - Commands share System V shared memory and message queues with your other programs, unless the session tries out a
     folder, and can use the kernel keys the broker's session keyring holds or links (your user keyring under systemd).
 - **Audit log.** Logins, failed logins, denied devices, messages sent, answers, mode and model changes, file reads and
-  saves, git changes and commit diffs read, side questions, conversation exports, new sessions, forks, hand-overs to VS Code and turns the
-  broker ran on after VS Code closed, the phone's changes to `vscodeArchive` and `continueAfterVscode`, MCP sign-ins (by server, never the address they end on), passkeys registered, confirmed,
-  refused and removed, `fileRoots` folders the phone added, removed or was refused (with the reason), and terminals
-  opened (and the folder they opened in), attached to, closed (by whom or why, how long they ran, bytes in and out)
-  and refused are recorded in `audit.jsonl`, without message contents or anything typed into or shown in a terminal.
+  saves, git changes and commit diffs read (with the repository, when it is one under the session's folder), side
+  questions, conversation exports, new sessions, forks, hand-overs to VS Code and turns the broker ran on after VS
+  Code closed, the phone's changes to `vscodeArchive` and `continueAfterVscode`, MCP sign-ins (by server, never the
+  address they end on), passkeys registered, confirmed, refused and removed, `fileRoots` folders the phone added,
+  removed or was refused (with the reason), and terminals opened (and the folder they opened in), attached to, closed
+  (by whom or why, how long they ran, bytes in and out) and refused are recorded in `audit.jsonl`, without message
+  contents or anything typed into or shown in a terminal.
 - **Local socket.** The wrapper socket and the terminal host's socket are 0600 in a 0700 folder owned by you; both
   sides check this, and neither falls back to a shared folder such as `/tmp`.
 - **Secrets.** The API key is passed only to broker sessions' Claude Code as `ANTHROPIC_API_KEY`, and never written to
