@@ -9,6 +9,7 @@ import { tempDir } from "./helpers.ts";
 
 // A session the broker runs, on the fake CLI: the dialogs it declares, and their answers.
 const home = tempDir();
+process.env.CCRC_STATE_DIR = path.join(home, "state");
 const cwd = path.join(home, "work");
 fs.mkdirSync(cwd, { recursive: true });
 const FAKE = new URL("./fixtures/fake-claude.mjs", import.meta.url).pathname;
