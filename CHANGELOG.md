@@ -16,6 +16,10 @@ your version and the new one, and the lines under "Breaking" separately.
 - A photo or file whose upload was stopped (its chip removed, or a smaller photo size chosen) just as the laptop had
   received it stayed in the laptop's upload folder until the daily cleanup. An upload whose window left before the
   answer is now removed at once.
+- A page that had once shown the terminal asked to connect it again each time the app came back; once the passkey
+  confirmation was due, each try was refused and added "Terminal request refused" lines to the activity log. It now
+  waits for the terminal tab to open, which asks for the confirmation. Coming back with the terminal shown, it could
+  also say "Another window is using it" until the app's connection came back; it now connects again as after a drop.
 
 ## [0.11.2] - 2026-12-10
 

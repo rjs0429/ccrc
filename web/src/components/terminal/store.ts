@@ -363,8 +363,8 @@ export function lastOutput(): string {
 }
 
 // The connection: open while the app shows once a terminal tab showed, so a connection made stays usable past the
-// passkey confirmation's age; ready again after the window is the one in use. Nothing goes on it before its ready, and
-// the waits before connecting again grow until one has stayed up STEADY_MS.
+// passkey confirmation's age; made again once the window is in use and no confirmation is due (the tab asks for it).
+// Nothing goes on it before its ready, and the waits before connecting again grow until one has stayed up STEADY_MS.
 let ws: WebSocket | undefined;
 let live = false;
 let wanted = false;
@@ -393,7 +393,7 @@ async function start(): Promise<void> {
     const code = e instanceof ApiError ? e.body.error : undefined;
     if (code === "terminal_off") return set({ phase: "off" });
     if (code === "terminal_device") return set({ phase: "device" });
-    if (code === "not_window") return set({ phase: "elsewhere" });
+    if (code === "not_window") return notWindow();
     return later();
   }
   if (ws || !wanted) return;
@@ -427,14 +427,23 @@ function closed(code: number): void {
       return set({ phase: "off" });
     case TERM_CLOSE.device:
       return set({ phase: "device" });
-    case TERM_CLOSE.windowTaken:
     case TERM_CLOSE.notWindow:
+      return notWindow();
+    case TERM_CLOSE.windowTaken:
     case TERM_CLOSE.login:
     case TERM_CLOSE.passkey:
       return set({ phase: "elsewhere" });
     default:
       return later();
   }
+}
+
+// Not the window in use: another window has it while the app's own connection says so; else that connection has not
+// come back yet, and the terminal tries again as after a drop.
+function notWindow(): void {
+  const conn = getState().conn;
+  if (conn === "conflict" || conn === "taken") set({ phase: "elsewhere" });
+  else later();
 }
 
 // Asks the passkey's confirmation where it is due (useStepUp), then connects.
@@ -446,7 +455,7 @@ export async function readyAgain(): Promise<void> {
 }
 
 onConnected(() => {
-  if (wanted && !ws) {
+  if (wanted && !ws && state.phase !== "step_up") {
     tries = 0;
     void start();
   }
@@ -454,10 +463,11 @@ onConnected(() => {
 
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState !== "visible" || !wanted) return;
-  if (!ws) {
+  if (ws) ping();
+  else if (state.phase !== "step_up") {
     tries = 0;
     void start();
-  } else ping();
+  }
 });
 
 // A connection that does not answer a ping soon after the app comes back is dropped and made again.
