@@ -162,6 +162,7 @@ export const g4: Record<string, string> = {
   "이 세션의 저장소": "This session's repository",
   서브모듈: "Submodule",
   "저장소나 폴더가 많아 일부만 표시합니다.": "Too many repositories or folders, so only some are shown.",
+  "세션 폴더 아래 폴더가 많아 일부만 확인했습니다.": "Too many folders under the session folder, so only some were looked through.",
   "세션 폴더는 git 저장소가 아닙니다. 하위 저장소를 선택하세요.": "The session folder isn't a git repository. Choose a repository inside it.",
   "저장소를 찾는 중입니다": "Looking for repositories",
   연결됨: "Connected",

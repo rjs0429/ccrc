@@ -27,7 +27,8 @@ your version and the new one, and the lines under "Breaking" separately.
   now takes the subfolders of its folders in turns.
 - When that look stopped at its limit, the Git tab said so only in the sheet for choosing a repository, which cannot
   open with one repository found or none, and with none found it said there was no repository four folders down. The
-  list and the empty state now say that only some show, and the repository button stays.
+  list now ends with that note, the empty state says that only some folders were looked through, and the repository
+  button stays.
 - A session folder on a network or FUSE mount (sshfs, NFS, SMB, autofs) that stopped answering froze the whole broker
   until the mount answered: the session list, notifications and VS Code all waited. Such a folder is now checked in the
   background, one check per mount at a time, and a mount that does not answer within 1.5 seconds counts as not

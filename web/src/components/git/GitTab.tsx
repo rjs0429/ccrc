@@ -343,7 +343,7 @@ export default function GitTab({ place, shown, beside }: ToolBodyProps) {
               <EmptyState
                 icon={<Icon.branch className="size-6" />}
                 title={t("git 저장소가 아닙니다.")}
-                detail={more ? t("저장소나 폴더가 많아 일부만 표시합니다.") : t("세션 폴더와 그 아래 4단계까지 git 저장소가 없습니다.")}
+                detail={more ? t("세션 폴더 아래 폴더가 많아 일부만 확인했습니다.") : t("세션 폴더와 그 아래 4단계까지 git 저장소가 없습니다.")}
               />
             )
           ) : !log ? (
