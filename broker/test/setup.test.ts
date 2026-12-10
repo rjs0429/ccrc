@@ -1118,8 +1118,9 @@ test("uninstall takes VS Code's setting out first, then the service, serve and t
 test("uninstall ends the terminal host before the version it runs from goes, and does not run in one of its terminals", async (t) => {
   const m = machine(readyWorld());
   installed(m);
-  const host = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60_000)", "term-host"], { stdio: "ignore" });
+  const host = spawn(process.execPath, ["-e", "console.log('up'); setTimeout(() => {}, 60_000)", "term-host"], { stdio: ["ignore", "pipe", "ignore"] });
   t.after(() => host.kill());
+  await once(host.stdout, "data");
   const state = { pid: host.pid, proto: 1, caps: [], codeRoot: path.join(m.at.dataDir, "versions", VERSION), socket: path.join(tempDir(), "gone.sock"), unit: "ccrc-term-a1b2c3.scope", startedAt: 0 };
   fs.writeFileSync(path.join(m.at.stateDir, "term-host.json"), JSON.stringify(state));
   const inTerminal = uninstallCtx(m);

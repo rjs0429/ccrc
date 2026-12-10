@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import fs from "node:fs";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
@@ -267,8 +268,9 @@ test("an update keeps the version a terminal host runs from while it runs, and l
   const repo = makeRepo();
   const w = installed(repo);
   fs.mkdirSync(path.join(w.dataDir, "versions", "v0.6.0"));
-  const host = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60_000)", "term-host"], { stdio: "ignore" });
+  const host = spawn(process.execPath, ["-e", "console.log('up'); setTimeout(() => {}, 60_000)", "term-host"], { stdio: ["ignore", "pipe", "ignore"] });
   t.after(() => host.kill());
+  await once(host.stdout, "data");
   const state = { pid: host.pid, proto: 1, caps: [], codeRoot: path.join(w.dataDir, "versions", "v0.6.0"), version: "v0.6.0", socket: "/run/user/0/ccrc/term.sock", startedAt: 0 };
   fs.writeFileSync(path.join(w.stateDir, "term-host.json"), JSON.stringify(state));
   assert.equal(await update({ yes: true }, w.deps), 0, output(w));
