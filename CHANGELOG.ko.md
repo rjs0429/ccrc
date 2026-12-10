@@ -6,6 +6,8 @@ ccrc 의 주요 변경을 여기에 적는다. 형식은 [Keep a Changelog](http
 
 ## [Unreleased]
 
+## [0.11.2] - 2026-12-10
+
 ### 추가
 
 - Git 탭이 세션 폴더 아래의 저장소도 보인다. 폴더 아래 4단계까지 서브모듈, 저장소 안의 저장소, linked worktree 를 찾는다(점 폴더, `node_modules`, 비밀 폴더, 링크, 마운트 지점에는 들어가지 않는다). 저장소가 둘 이상이면 그래프 위의 저장소 이름을 눌러 목록에서 고른다. 폴더가 어느 저장소에도 속하지 않는 대화도 이제 Git 탭이 있고 그 목록에서 시작한다. 고른 저장소는 세션마다 기억하고, 그래프·커밋·커밋하지 않은 변경 사항·원격 브랜치·스크롤은 저장소마다 따로다. 브로커 쪽은 `GET /api/sessions/:id/git/repos` 와 다른 Git 경로·`git_changes` 호출의 `repo` 질의다. 브로커가 그 세션 폴더 아래에서 찾은 저장소만 읽고, 감사 로그에 그 저장소를 남긴다.
@@ -565,7 +567,8 @@ ccrc 의 주요 변경을 여기에 적는다. 형식은 [Keep a Changelog](http
 - 쉬는 브로커 세션 프로세스는 15분 뒤 닫는다. 메시지 내용 없는 감사 로그. 라이트·다크 테마.
 - `ccrc serve | passwd | status | logout` 과 `deploy/install-service.sh`.
 
-[Unreleased]: https://github.com/rjs0429/ccrc/compare/v0.11.1...HEAD
+[Unreleased]: https://github.com/rjs0429/ccrc/compare/v0.11.2...HEAD
+[0.11.2]: https://github.com/rjs0429/ccrc/compare/v0.11.1...v0.11.2
 [0.11.1]: https://github.com/rjs0429/ccrc/compare/v0.11.0...v0.11.1
 [0.11.0]: https://github.com/rjs0429/ccrc/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/rjs0429/ccrc/compare/v0.9.1...v0.10.0
