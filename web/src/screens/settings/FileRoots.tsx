@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { api, ApiError, type FileRootList, type FileRootView, type HistoryEntry } from "../../api.ts";
 import { setLine, showBand, useLines } from "../../components/frame/changes.ts";
+import { Failed } from "../../components/sheets/parts.tsx";
 import { useStepUp } from "../../components/StepUp.tsx";
 import { Button, Icon, Skeleton, SkeletonRows, Spinner } from "../../components/ui.tsx";
 import { k, t } from "../../i18n/index.ts";
 import { baseName, shortPath } from "../../labels.ts";
 import { nav } from "../../nav.ts";
 import { toast, useApp } from "../../state.ts";
-import { ListEmpty, ListRow, SectionTitle, showError } from "./common.tsx";
+import { ListEmpty, ListRow, SectionTitle, readError, showError } from "./common.tsx";
 
 // Why the broker refuses a folder, said under the entry line.
 const REFUSED: Record<string, string> = {
@@ -62,6 +63,8 @@ export function proposeFileRoot(folder: string): void {
 // a remote device asks for a recent passkey (useStepUp); removing never does.
 export function FileRootsSection({ again = 0 }: { again?: number }) {
   const [list, setList] = useState<FileRootList>();
+  const [failed, setFailed] = useState<string>();
+  const [tries, setTries] = useState(0);
   // A folder goes into the line as the laptop names it: ~ is the laptop's home, which shortPath only guesses at.
   const [offered] = useState(() => {
     const p = proposed;
@@ -78,16 +81,19 @@ export function FileRootsSection({ again = 0 }: { again?: number }) {
   const reason = useRef<HTMLDivElement>(null);
   const roots = useApp((s) => s.options?.fileRoots);
 
+  // A read that fails while nothing is shown says so in the list's place, with a retry.
   useEffect(() => {
     let live = true;
+    const shown = Boolean(list);
+    setFailed(undefined);
     api.fileRoots().then(
       (r) => live && setList(r),
-      (e: unknown) => live && showError(e),
+      (e: unknown) => live && (shown ? showError(e) : setFailed(readError(e))),
     );
     return () => {
       live = false;
     };
-  }, [again, roots]);
+  }, [again, roots, tries]);
 
   useEffect(() => {
     if (text) section.current?.scrollIntoView({ block: "center" });
@@ -189,29 +195,33 @@ export function FileRootsSection({ again = 0 }: { again?: number }) {
   return (
     <section ref={section} className="space-y-2" data-file-roots>
       <SectionTitle>{t("파일을 열 수 있는 폴더")}</SectionTitle>
-      <div className="rounded-xl bg-surface">
-        {!list ? (
-          <Skeleton>
-            <SkeletonRows count={1} row="flex items-center gap-3 px-3.5 py-2.5" />
-          </Skeleton>
-        ) : rows.length ? (
-          rows.map((r) => (
-            <ListRow
-              key={r.entry}
-              data-file-root={r.path ?? r.entry}
-              lead={<Icon.folder className="size-5 shrink-0 text-muted" />}
-              title={baseName(r.path ?? r.entry)}
-              detail={detail(r)}
-              wrap={Boolean(r.unused || r.missing)}
-              line={lines.get(r.entry)}
-              action={t("빼기")}
-              onAction={() => void remove(r)}
-            />
-          ))
-        ) : (
-          <ListEmpty>{t("더한 폴더가 없습니다")}</ListEmpty>
-        )}
-      </div>
+      {!list && failed ? (
+        <Failed text={failed} onRetry={() => setTries((n) => n + 1)} />
+      ) : (
+        <div className="rounded-xl bg-surface">
+          {!list ? (
+            <Skeleton>
+              <SkeletonRows count={1} row="flex items-center gap-3 px-3.5 py-2.5" />
+            </Skeleton>
+          ) : rows.length ? (
+            rows.map((r) => (
+              <ListRow
+                key={r.entry}
+                data-file-root={r.path ?? r.entry}
+                lead={<Icon.folder className="size-5 shrink-0 text-muted" />}
+                title={baseName(r.path ?? r.entry)}
+                detail={detail(r)}
+                wrap={Boolean(r.unused || r.missing)}
+                line={lines.get(r.entry)}
+                action={t("빼기")}
+                onAction={() => void remove(r)}
+              />
+            ))
+          ) : (
+            <ListEmpty>{t("더한 폴더가 없습니다")}</ListEmpty>
+          )}
+        </div>
+      )}
       <form
         className="flex gap-2"
         data-file-root-add

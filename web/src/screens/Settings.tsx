@@ -79,7 +79,7 @@ export function Settings({ page, part }: { page?: SettingsPage; part?: SettingsP
               </Button>
             </>
           )}
-          {page === "claude" && <ClaudeSettingsSection part={part} />}
+          {page === "claude" && <ClaudeSettingsSection part={part} round={round} />}
           {page === "alerts" && (
             <>
               <NotificationsSection round={round} />

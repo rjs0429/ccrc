@@ -529,6 +529,7 @@ export const g1: Record<string, string> = {
   "이 기기에는 이미 이 주소의 패스키가 있습니다": "This device already has a passkey for this address",
   "이 브라우저는 패스키 등록에 필요한 기능이 없습니다": "This browser can't register passkeys",
   "노트북에 연결하지 못했습니다. 다시 시도하세요": "Couldn't reach the laptop. Try again",
+  "노트북에서 요청을 처리하지 못했습니다": "The laptop couldn't complete the request",
   "패스키로 확인": "Confirm with passkey",
   "로그인을 이어 가려면 이 기기의 패스키를 등록하세요.": "To continue logging in, register a passkey for this device.",
   "로그인을 이어 가려면 이 기기의 패스키(Face ID)로 확인하세요.": "To continue logging in, confirm with this device's passkey (Face ID).",

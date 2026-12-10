@@ -8,6 +8,12 @@ your version and the new one, and the lines under "Breaking" separately.
 
 ## [Unreleased]
 
+### Fixed
+
+- When the settings could not be read the first time, pulling down now reads Claude Code's settings again too, the
+  file folders and the change history say so with Try again instead of an empty list or a toast, and a server error
+  reads as the app's own words instead of the server's English text.
+
 ## [0.11.1] - 2026-12-10
 
 ### Fixed

@@ -59,19 +59,28 @@ export function ListEmpty({ children }: { children: ReactNode }) {
   return <div className="px-3.5 py-3 text-[15px] text-muted">{children}</div>;
 }
 
+// A failure in the app's words: a lost connection, an error code it knows, and the laptop's own failure (5xx, or an
+// answer that is not the broker's, such as a proxy's error page) in place of the server's text.
+function failureText(e: unknown): string {
+  if (e instanceof TypeError || (e instanceof ApiError && e.status === 0)) return t("노트북에 연결하지 못했습니다");
+  const message = e instanceof Error ? e.message : String(e);
+  const said = errorText(message);
+  if (said !== message || !(e instanceof ApiError)) return said;
+  return e.status >= 500 || /^HTTP \d+$/.test(message) ? t("노트북에서 요청을 처리하지 못했습니다") : message;
+}
+
 // Shows why a request failed; error codes listed in `known` get their own text.
 export function showError(e: unknown, known: Record<string, string> = {}): void {
   if (e instanceof ApiError && e.status === 401) return loggedOut("expired");
   const code = e instanceof ApiError && typeof e.body.error === "string" ? e.body.error : "";
-  toast(known[code] ?? (e instanceof Error ? e.message : String(e)));
+  toast(Object.hasOwn(known, code) ? known[code] : failureText(e));
 }
 
 // Why a section's first read failed, for the Failed box in its place, worded alike in every section; undefined when the
 // login was lost, which logs out.
 export function readError(e: unknown): string | undefined {
   if (e instanceof ApiError && e.status === 401) return void loggedOut("expired");
-  if (e instanceof TypeError) return t("노트북에 연결하지 못했습니다");
-  return errorText(e instanceof Error ? e.message : String(e));
+  return failureText(e);
 }
 
 export function dateTime(ts: string): string {
