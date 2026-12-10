@@ -22,6 +22,9 @@ your version and the new one, and the lines under "Breaking" separately.
   also say "Another window is using it" until the app's connection came back; it now connects again as after a drop.
 - The Git tab's list of the repositories under a session's folder stopped at 50, leaving the rest out; it now takes
   up to 100.
+- The Git tab could leave out the repositories under a session's folder that came after a folder holding thousands of
+  subfolders (logs, build output, data sets): the look for repositories spent its limit there. Each level of the look
+  now takes the subfolders of its folders in turns.
 
 ## [0.11.2] - 2026-12-10
 

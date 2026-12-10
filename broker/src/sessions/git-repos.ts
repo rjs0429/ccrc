@@ -5,8 +5,8 @@ import { topOf } from "./git-graph.ts";
 import { isSecretPath } from "./secret-paths.ts";
 
 // A session's folder is looked through breadth first for the repositories under it, DEPTH folders down, never into a
-// folder whose name starts with a dot, node_modules, a secret folder, a link or a mount point, and only within
-// FOLDERS_MAX folders read, LOOK_MS and REPOS_MAX repositories. A look serves its folder for KEEP_MS.
+// dot folder, node_modules, a secret folder, a link or a mount point, each level taking its parents' subfolders in
+// turns, within FOLDERS_MAX folders read, LOOK_MS and REPOS_MAX repositories. A look serves its folder for KEEP_MS.
 const DEPTH = 4;
 const FOLDERS_MAX = 4000;
 const LOOK_MS = 1500;
@@ -139,7 +139,7 @@ async function look(cwd: string): Promise<GitRepos> {
     }
     read += level.length;
     const got = await pool(level, (f) => (Date.now() < until ? readFolder(f, depth, mounted) : Promise.resolve(undefined)));
-    const next: Folder[] = [];
+    let lists: Folder[][] = [];
     for (const [i, f] of level.entries()) {
       const r = got[i];
       if (!r) {
@@ -150,9 +150,14 @@ async function look(cwd: string): Promise<GitRepos> {
         if (repos.length >= REPOS_MAX) more = true;
         else repos.push({ path: f.rel, name: path.basename(f.rel).slice(0, NAME_MAX), ...r.found });
       }
-      for (const d of r.dirs) {
+      if (r.dirs.length) lists.push(r.dirs);
+    }
+    const next: Folder[] = [];
+    for (let j = 0; lists.length && next.length <= FOLDERS_MAX - read; j++) {
+      lists = lists.filter((l) => j < l.length);
+      for (const l of lists) {
         if (next.length > FOLDERS_MAX - read) break;
-        next.push(d);
+        next.push(l[j]!);
       }
     }
     level = next;

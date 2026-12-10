@@ -115,6 +115,15 @@ test("the look keeps to 4,000 folders read and 100 repositories, and says when i
   assert.equal(m.more, true);
 });
 
+test("a wide folder does not use up the look before its siblings' repositories", async () => {
+  const ws = fs.realpathSync(tempDir("ccrc-repos-fair-"));
+  for (let i = 0; i < 4100; i++) fs.mkdirSync(path.join(ws, "data", `r${String(i).padStart(4, "0")}`), { recursive: true });
+  write(path.join(ws, "src", "lib", ".git", "HEAD"), "ref: refs/heads/main\n");
+  const r = await gitRepos(ws);
+  assert.deepEqual(r.repos.map((x) => x.path), ["src/lib"]);
+  assert.equal(r.more, true);
+});
+
 test("a look serves its folder for 30 seconds and a fresh one sees again; a repository goes only by a path the look listed", async (t) => {
   const ws = fs.realpathSync(tempDir("ccrc-repos-keep-"));
   const out = fs.realpathSync(tempDir("ccrc-repos-keep-out-"));
