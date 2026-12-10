@@ -453,4 +453,5 @@ export const g4: Record<string, string> = {
   "이름이 이미 있음": "Name taken",
   "휴지통으로 이동할 수 없음": "Couldn't move to trash",
   "포함된 항목이 너무 많음": "Holds too much",
+  "이전 버전": "From history",
 };

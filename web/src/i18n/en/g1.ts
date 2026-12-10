@@ -565,7 +565,7 @@ export const g1: Record<string, string> = {
   "audit|원격 실행 종료": "Remote run ended",
   "VS Code 세션 연결": "VS Code session connected",
   "VS Code로 넘김": "Handed off to VS Code",
-  "첨부 다시 첨부": "Attachments reattached",
+  "파일 다시 첨부": "Attachments reattached",
   "첨부 파일 삭제": "Attached file removed",
   "파일 열람": "File viewed",
   "에이전트 기록 열람": "Agent transcript viewed",
