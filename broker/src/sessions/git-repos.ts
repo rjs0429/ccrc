@@ -10,7 +10,7 @@ import { isSecretPath } from "./secret-paths.ts";
 const DEPTH = 4;
 const FOLDERS_MAX = 4000;
 const LOOK_MS = 1500;
-const REPOS_MAX = 50;
+const REPOS_MAX = 100;
 const PARALLEL = 8;
 const KEEP_MS = 30_000;
 const KEPT_MAX = 50;

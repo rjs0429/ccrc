@@ -626,7 +626,7 @@ export interface GitRepo {
 }
 
 // GET /api/sessions/:id/git/repos: the session's repository first, then those under its folder, 4 folders deep at most,
-// by depth and path. more: the look stopped at a bound (folders read, time, or 50 repositories) with more to see.
+// by depth and path. more: the look stopped at a bound (folders read, time, or 100 repositories) with more to see.
 export interface GitRepos {
   repos: GitRepo[];
   more?: boolean;

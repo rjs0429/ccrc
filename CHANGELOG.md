@@ -20,6 +20,8 @@ your version and the new one, and the lines under "Breaking" separately.
   confirmation was due, each try was refused and added "Terminal request refused" lines to the activity log. It now
   waits for the terminal tab to open, which asks for the confirmation. Coming back with the terminal shown, it could
   also say "Another window is using it" until the app's connection came back; it now connects again as after a drop.
+- The Git tab's list of the repositories under a session's folder stopped at 50, leaving the rest out; it now takes
+  up to 100.
 
 ## [0.11.2] - 2026-12-10
 

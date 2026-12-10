@@ -97,7 +97,7 @@ test("kinds: a submodule, a linked worktree and a repository of its own; the ses
   assert.deepEqual(worktrees(await gitLog(path.join(top, "mods", "sub"), { exact: true })), [], "a submodule's git folder is no worktree");
 });
 
-test("the look keeps to 4,000 folders read and 50 repositories, and says when it stopped short", async () => {
+test("the look keeps to 4,000 folders read and 100 repositories, and says when it stopped short", async () => {
   const wide = fs.realpathSync(tempDir("ccrc-repos-wide-"));
   for (let i = 0; i < 4100; i++) fs.mkdirSync(path.join(wide, `d${String(i).padStart(4, "0")}`));
   write(path.join(wide, "d0000", ".git", "HEAD"), "ref: refs/heads/first\n");
@@ -107,10 +107,10 @@ test("the look keeps to 4,000 folders read and 50 repositories, and says when it
   assert.equal(w.more, true);
 
   const many = fs.realpathSync(tempDir("ccrc-repos-many-"));
-  for (let i = 0; i < 55; i++) write(path.join(many, `r${String(i).padStart(2, "0")}`, ".git", "HEAD"), `${"0123456789abcdef".repeat(2)}01234567\n`);
+  for (let i = 0; i < 105; i++) write(path.join(many, `r${String(i).padStart(3, "0")}`, ".git", "HEAD"), `${"0123456789abcdef".repeat(2)}01234567\n`);
   const m = await gitRepos(many);
-  assert.equal(m.repos.length, 50);
-  assert.equal(m.repos[49]!.path, "r49");
+  assert.equal(m.repos.length, 100);
+  assert.equal(m.repos[99]!.path, "r099");
   assert.equal(m.repos[0]!.head, "0123456");
   assert.equal(m.more, true);
 });
