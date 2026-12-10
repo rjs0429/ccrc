@@ -336,7 +336,7 @@ test("a terminal session's wait is told after the device's delay, with the badge
     {
       endpoint: ENDPOINT,
       urgency: "high",
-      payload: { title: "Fix the invoice export", body: "터미널에서 답변하기 · 권한 요청", tag: `${A}:outside`, data: { url: `/#/s/${A}`, at: NOW }, badge: 1, attention: { at: NOW, unseen: [], waiting: [A] } },
+      payload: { title: "Fix the invoice export", body: "터미널에서 답변 · 권한 요청", tag: `${A}:outside`, data: { url: `/#/s/${A}`, at: NOW }, badge: 1, attention: { at: NOW, unseen: [], waiting: [A] } },
     },
   ]);
   manager.stop(A);
@@ -346,7 +346,7 @@ test("a terminal session's wait is told after the device's delay, with the badge
   assert.equal(settled(shown, [shown], now), true, "the phone closes it once the session stops waiting");
   assert.equal(settled(shown, [shown], { ...now, waiting: [A] }), false, "and keeps it while it waits");
   await sleep(100);
-  assert.deepEqual(bodies(), ["터미널에서 답변하기 · 권한 요청"], "told once");
+  assert.deepEqual(bodies(), ["터미널에서 답변 · 권한 요청"], "told once");
   notifier.close();
 });
 
@@ -355,7 +355,7 @@ test("a background session's wait goes almost at once, a muted session's too", a
   manager.muted.add(A);
   manager.wait(A, { host: "Background", background: true, what: "input" });
   await sleep(40);
-  assert.deepEqual(bodies(), ["claude agents에서 답변하기 · 입력 요청"]);
+  assert.deepEqual(bodies(), ["claude agents에서 답변 · 입력 요청"]);
   assert.equal(sent[0].urgency, "high");
   notifier.close();
 });
@@ -368,7 +368,7 @@ test("a wait the user is looking at is told once they look away; a new wait take
   assert.equal(sent.length, 0, "the phone shows the session");
   hub.watching = false;
   await sleep(40);
-  assert.deepEqual(bodies(), ["터미널에서 답변하기 · 권한 요청"]);
+  assert.deepEqual(bodies(), ["터미널에서 답변 · 권한 요청"]);
   const s = pushSetup({ vscodeDelaySec: 30 });
   s.manager.wait(A);
   await sleep(30);
@@ -376,7 +376,7 @@ test("a wait the user is looking at is told once they look away; a new wait take
   await sleep(40);
   assert.equal(s.sent.length, 0, "the delay starts again with the new wait");
   await sleep(50);
-  assert.deepEqual(s.bodies(), ["터미널에서 답변하기 · 확인 요청"]);
+  assert.deepEqual(s.bodies(), ["터미널에서 답변 · 확인 요청"]);
   s.manager.waits.set(A, { ...s.manager.waits.get(A)!, key: "gone by" });
   s.manager.emit("outside_wait", A, { what: "permission", host: "Terminal", background: false, key: "an old look" });
   await sleep(100);
@@ -394,10 +394,10 @@ test("the text names where to answer and what waits in each device's language, o
     manager.stop(A);
     return sent.map((s) => s.payload.body);
   };
-  assert.deepEqual(await told({}), ["터미널에서 답변하기 · 권한 요청", "Answer in the terminal · Waiting for your permission"]);
-  assert.deepEqual(await told({ host: "VS Code", what: "input" }), ["VS Code에서 답변하기 · 입력 요청", "Answer in VS Code · Waiting for your input"]);
-  assert.deepEqual(await told({ host: "SDK", what: "dialog" }), ["열린 곳에서 답변하기 · 확인 요청", "Answer where it's open · Waiting for your confirmation"]);
-  assert.deepEqual(await told({ host: "Background", background: true, what: "other" }), ["claude agents에서 답변하기 · 답을 기다립니다", "Answer in claude agents · Waiting for your answer"]);
+  assert.deepEqual(await told({}), ["터미널에서 답변 · 권한 요청", "Answer in the terminal · Waiting for your permission"]);
+  assert.deepEqual(await told({ host: "VS Code", what: "input" }), ["VS Code에서 답변 · 입력 요청", "Answer in VS Code · Waiting for your input"]);
+  assert.deepEqual(await told({ host: "SDK", what: "dialog" }), ["열린 곳에서 답변 · 확인 요청", "Answer where it's open · Waiting for your confirmation"]);
+  assert.deepEqual(await told({ host: "Background", background: true, what: "other" }), ["claude agents에서 답변 · 답을 기다립니다", "Answer in claude agents · Waiting for your answer"]);
   notifier.close();
 });
 

@@ -245,9 +245,9 @@ test("a request only VS Code can answer says so; one the auto-mode classifier ha
   detailed.manager.state({ state: "attached", busy: true });
   detailed.manager.ask("r1", "permission", "Bash", { localOnly: true });
   await sleep(50);
-  assert.deepEqual(plain.bodies().sort(), ["VS Code에서 답변하기 · 권한 요청", "VS Code에서 답변하기 · 다른 모델로 계속할지 확인", "권한 요청"].sort());
+  assert.deepEqual(plain.bodies().sort(), ["VS Code에서 답변 · 권한 요청", "VS Code에서 답변 · 다른 모델로 계속할지 확인", "권한 요청"].sort());
   assert.ok(plain.sent.every((s) => s.urgency === "high"));
-  assert.deepEqual(detailed.bodies(), ["VS Code에서 답변하기 · 권한 요청 · Bash"]);
+  assert.deepEqual(detailed.bodies(), ["VS Code에서 답변 · 권한 요청 · Bash"]);
   plain.notifier.close();
   detailed.notifier.close();
 });
@@ -281,7 +281,7 @@ test("by default a turn the remote user sent to, started or answered in up to tw
 
   await sleep(50);
   assert.deepEqual(long.sent, [
-    { endpoint: ENDPOINT, urgency: "normal", payload: { title: "Fix the invoice export", body: "작업을 마쳤습니다", tag: `${A}:end`, data: { url: `/#/s/${A}`, at: NOW }, badge: 1, attention: { at: NOW, unseen: [A], waiting: [] } } },
+    { endpoint: ENDPOINT, urgency: "normal", payload: { title: "Fix the invoice export", body: "작업을 완료했습니다", tag: `${A}:end`, data: { url: `/#/s/${A}`, at: NOW }, badge: 1, attention: { at: NOW, unseen: [A], waiting: [] } } },
   ]);
   assert.equal(answered.sent.length, 1, "an answer during the turn counts");
   assert.equal(stale.sent.length, 0, "sent three hours before the turn started");
@@ -371,21 +371,21 @@ test("an error or a limit is told with high urgency and the kind of stop", async
   await sleep(30);
   assert.deepEqual(
     sent.map((s) => [s.payload.body, s.urgency]),
-    [["오류로 끝났습니다 · API 529", "high"]],
+    [["오류로 종료되었습니다 · API 529", "high"]],
   );
   notifier.close();
   const now = new Date(2026, 9, 16, 1, 0).getTime();
   const end = (e: Partial<TurnEnd>): TurnEnd => ({ outcome: "error", startedAt: now, attached: false, ...e });
-  assert.equal(endText(end({}), now), "오류로 끝났습니다");
-  assert.equal(endText(end({ reason: "context" }), now), "오류로 끝났습니다 · 문맥 한도");
-  assert.equal(endText(end({ reason: "login", status: 401 }), now), "오류로 끝났습니다 · 로그인 필요");
-  assert.equal(endText(end({ reason: "model", status: 404 }), now), "오류로 끝났습니다 · 모델 없음");
-  assert.equal(endText(end({ reason: "unchecked" }), now), "오류로 끝났습니다 · Auto 모드가 확인하지 못한 작업");
+  assert.equal(endText(end({}), now), "오류로 종료되었습니다");
+  assert.equal(endText(end({ reason: "context" }), now), "오류로 종료되었습니다 · Context 한도");
+  assert.equal(endText(end({ reason: "login", status: 401 }), now), "오류로 종료되었습니다 · 로그인 필요");
+  assert.equal(endText(end({ reason: "model", status: 404 }), now), "오류로 종료되었습니다 · 모델 없음");
+  assert.equal(endText(end({ reason: "unchecked" }), now), "오류로 종료되었습니다 · Auto 모드가 확인하지 못한 작업");
   assert.equal(endText(end({ reason: "unchecked" }), now, "en"), "Stopped with an error · actions auto mode couldn't check");
-  assert.equal(endText(end({ outcome: "limit" }), now), "사용 한도에 걸렸습니다");
-  assert.equal(endText(end({ outcome: "limit", resetsAt: new Date(2026, 9, 16, 5, 20).getTime() }), now), "사용 한도에 걸렸습니다 · 05:20 초기화");
-  assert.equal(endText(end({ outcome: "limit", resetsAt: new Date(2026, 9, 17, 22, 0).getTime() }), now), "사용 한도에 걸렸습니다 · 10/17 22:00 초기화");
-  assert.equal(endText(end({ outcome: "done" }), now), "작업을 마쳤습니다");
+  assert.equal(endText(end({ outcome: "limit" }), now), "사용 한도에 도달했습니다");
+  assert.equal(endText(end({ outcome: "limit", resetsAt: new Date(2026, 9, 16, 5, 20).getTime() }), now), "사용 한도에 도달했습니다 · 05:20 초기화");
+  assert.equal(endText(end({ outcome: "limit", resetsAt: new Date(2026, 9, 17, 22, 0).getTime() }), now), "사용 한도에 도달했습니다 · 10/17 22:00 초기화");
+  assert.equal(endText(end({ outcome: "done" }), now), "작업을 완료했습니다");
 });
 
 test("each device is written to in its own language", async () => {
@@ -413,7 +413,7 @@ test("each device is written to in its own language", async () => {
   manager.end({ outcome: "error", reason: "context" });
   await sleep(40);
   assert.deepEqual(body(ENDPOINT, "end"), ["Stopped with an error · context limit · 2 files"]);
-  assert.deepEqual(body(OTHER, "end"), ["오류로 끝났습니다 · 문맥 한도 · 파일 2개"]);
+  assert.deepEqual(body(OTHER, "end"), ["오류로 종료되었습니다 · Context 한도 · 파일 2개"]);
   notifier.close();
   const now = new Date(2026, 9, 16, 1, 0).getTime();
   const end = (e: Partial<TurnEnd>): TurnEnd => ({ outcome: "limit", startedAt: now, attached: false, ...e });
@@ -581,15 +581,15 @@ test("other files sent in a turn are counted on its end's notice", async () => {
   manager.end({ queued: true });
   manager.end();
   await sleep(40);
-  assert.deepEqual(bodies().sort(), ["파일을 보냈습니다", "작업을 마쳤습니다 · 파일 3개"].sort(), "a turn that queued the next one hands its files on");
+  assert.deepEqual(bodies().sort(), ["파일을 보냈습니다", "작업을 완료했습니다 · 파일 3개"].sort(), "a turn that queued the next one hands its files on");
   manager.end();
   await sleep(40);
-  assert.equal(bodies().at(-1), "작업을 마쳤습니다", "counted once");
+  assert.equal(bodies().at(-1), "작업을 완료했습니다", "counted once");
   sendFiles(manager, "toolu_n3", "normal", [{}]);
   manager.end({ outcome: "interrupted" });
   manager.end({ outcome: "error", status: 529, reason: "api" });
   await sleep(40);
-  assert.equal(bodies().at(-1), "오류로 끝났습니다 · API 529", "a turn the user stopped takes its files with it");
+  assert.equal(bodies().at(-1), "오류로 종료되었습니다 · API 529", "a turn the user stopped takes its files with it");
   notifier.close();
 });
 
@@ -607,7 +607,7 @@ test("files a long call's item leaves out still count", async () => {
   counted.manager.state({ busy: false });
   counted.manager.end();
   await sleep(40);
-  assert.deepEqual(counted.bodies(), ["작업을 마쳤습니다 · 파일 5개"]);
+  assert.deepEqual(counted.bodies(), ["작업을 완료했습니다 · 파일 5개"]);
   counted.notifier.close();
 });
 
@@ -693,7 +693,7 @@ test("a PushNotification call Claude Code refused or that failed sends nothing, 
   manager.state({ busy: false });
   manager.end();
   await sleep(40);
-  assert.deepEqual(bodies(), ["Claude의 알림", "작업을 마쳤습니다"], "a turn whose only call failed is told as it ends");
+  assert.deepEqual(bodies(), ["Claude의 알림", "작업을 완료했습니다"], "a turn whose only call failed is told as it ends");
   notifier.close();
 });
 
@@ -725,7 +725,7 @@ test("the turn Claude told the user about does not also say it finished; a stop 
     sent.map((s) => [s.endpoint, s.payload.body]),
     [
       [ENDPOINT, "Claude의 알림"],
-      [OTHER, "작업을 마쳤습니다"],
+      [OTHER, "작업을 완료했습니다"],
     ],
   );
 
@@ -736,8 +736,8 @@ test("the turn Claude told the user about does not also say it finished; a stop 
   assert.deepEqual(
     sent.slice(2).map((s) => [s.endpoint, s.payload.body]),
     [
-      [ENDPOINT, "작업을 마쳤습니다"],
-      [OTHER, "작업을 마쳤습니다"],
+      [ENDPOINT, "작업을 완료했습니다"],
+      [OTHER, "작업을 완료했습니다"],
     ],
     "the next turn is told again",
   );
@@ -750,7 +750,7 @@ test("the turn Claude told the user about does not also say it finished; a stop 
   await sleep(40);
   assert.deepEqual(
     sent.slice(4).map((s) => s.payload.body),
-    ["Claude의 알림", "오류로 끝났습니다 · API 529", "오류로 끝났습니다 · API 529"],
+    ["Claude의 알림", "오류로 종료되었습니다 · API 529", "오류로 종료되었습니다 · API 529"],
   );
 
   manager.state({ busy: true });
@@ -764,8 +764,8 @@ test("the turn Claude told the user about does not also say it finished; a stop 
     sent.slice(7).map((s) => [s.endpoint, s.payload.body]),
     [
       [ENDPOINT, "Claude의 알림"],
-      [ENDPOINT, "작업을 마쳤습니다 · 파일 1개"],
-      [OTHER, "작업을 마쳤습니다 · 파일 1개"],
+      [ENDPOINT, "작업을 완료했습니다 · 파일 1개"],
+      [OTHER, "작업을 완료했습니다 · 파일 1개"],
     ],
   );
   notifier.close();
@@ -850,7 +850,7 @@ test("a dialog is named by what it asks, and the credits consent says to answer 
   t.manager.ask("d2", "dialog", "auto_mode_server_fallback");
   t.manager.ask("d3", "dialog", "some_new_dialog", { localOnly: true });
   await sleep(50);
-  assert.deepEqual(t.bodies().sort(), ["Auto 모드 분류기 과금 확인", "VS Code에서 답변하기 · 사용 크레딧 동의", "VS Code에서 답변하기 · 확인 요청"].sort());
+  assert.deepEqual(t.bodies().sort(), ["Auto 모드 분류기 과금 확인", "VS Code에서 답변 · 사용 크레딧 동의", "VS Code에서 답변 · 확인 요청"].sort());
   t.notifier.close();
 });
 

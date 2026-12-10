@@ -28,7 +28,7 @@ const items: DisplayItem[] = [
 test("a conversation becomes Markdown: turns under headings with their local time, Claude's text as written, tools one per line", () => {
   const x = exportMarkdown(items, base);
   const t = x.text;
-  assert.ok(t.startsWith("# 파서 고치기\n\n- 작업 폴더: `/home/user/app`\n- 세션 ID: `9a1b2c3d-1111-4111-8111-111111111111`\n- 내보낸 때: 2026-10-18 10:40 (Asia/Seoul)\n\n---\n"), t.slice(0, 200));
+  assert.ok(t.startsWith("# 파서 고치기\n\n- 작업 폴더: `/home/user/app`\n- 세션 ID: `9a1b2c3d-1111-4111-8111-111111111111`\n- 내보낸 시각: 2026-10-18 10:40 (Asia/Seoul)\n\n---\n"), t.slice(0, 200));
   assert.ok(t.includes("### 사용자 · 2026-10-17 23:59\n\n파서를 고쳐 줘\n\n*첨부: 이미지 1개, spec.pdf*"), "the user's message, in the phone's time zone, with its attachments");
   assert.ok(t.includes("### Claude · 2026-10-18 00:01\n\n먼저 읽겠습니다.\n\n```ts\nconst a = 1;\n```\n\n- 도구 `Read` · src/parse.ts\n- 도구 `Bash` · npm test (오류)\n\n고쳤습니다."), "a new day's first heading names the day; tool lines stay one list");
   assert.ok(!t.includes("secret thoughts"), "thinking is left out");
@@ -107,7 +107,7 @@ test("a file over the limit leaves out the last items and says how many", () => 
   assert.equal(x.cut, 2);
   assert.equal(x.messages, 1);
   assert.ok(x.text.length <= EXPORT_MAX + 200);
-  assert.ok(x.text.trimEnd().endsWith("*파일이 너무 커서 마지막 항목 2개는 뺐습니다*"));
+  assert.ok(x.text.trimEnd().endsWith("*파일이 너무 커서 마지막 항목 2개는 제외했습니다*"));
 });
 
 test("file names keep the title's words without characters files cannot have, and the time zone falls back", () => {
