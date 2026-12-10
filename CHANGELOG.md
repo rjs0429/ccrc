@@ -8,6 +8,12 @@ your version and the new one, and the lines under "Breaking" separately.
 
 ## [Unreleased]
 
+### Changed
+
+- The phone's Korean text follows one standard UI style: labels end in a noun, sentences use the formal style, and one
+  idea takes one word throughout the app (for example 변경, 선택, 삭제). The temporary session rule 고쳐 보기 is now
+  격리 수정. The English text is unchanged.
+
 ### Fixed
 
 - In landscape, the English search hint on the home screen ran past its field. It now reads "Search conversations".
