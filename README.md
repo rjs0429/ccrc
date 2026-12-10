@@ -287,9 +287,9 @@ one (HEAD). A version opens read only, with Restore this version. What the phone
 in [Security model](#security-model).
 
 A conversation has a Git tab among its tools: the commit graph of the git repository its folder is in, or of one
-found under that folder, read only (changes are made in a terminal). The tab looks four folders down for
-submodules, repositories inside others and linked worktrees (not in dot folders, `node_modules`, secret folders or
-links); with more than one repository, the name above the graph opens the list to choose from, and a folder in no
+found under that folder, read only (changes are made in a terminal). The tab looks four folders down for submodules,
+repositories inside others and linked worktrees (not in dot folders, `node_modules`, secret folders, links or mount
+points); with more than one repository, the name above the graph opens the list to choose from, and a folder in no
 repository starts from that list. The choice is kept for each session. The graph shows the local branches, every
 worktree's HEAD and each local branch's upstream, with the tags on the commits shown, 200 commits at a time; "Remote
 branches" adds the branches only a remote has, and ↑ and ↓ count the commits the branch is ahead of and behind its

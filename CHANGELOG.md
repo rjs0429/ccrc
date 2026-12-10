@@ -11,11 +11,11 @@ your version and the new one, and the lines under "Breaking" separately.
 ### Added
 
 - The Git tab shows the repositories under the session's folder too: submodules, repositories inside others and
-  linked worktrees, four folders down (not in dot folders, `node_modules`, secret folders or links). With more than
-  one, the repository's name above the graph opens the list to choose from; a conversation whose folder is in no
-  repository now has the Git tab as well and starts from that list. The choice is kept for each session, and the
-  graph, commits, uncommitted changes, remote branches and scroll go by repository. The broker side is
-  `GET /api/sessions/:id/git/repos` and a `repo` query on the other Git routes and the `git_changes` call; only a
+  linked worktrees, four folders down (not in dot folders, `node_modules`, secret folders, links or mount points).
+  With more than one, the repository's name above the graph opens the list to choose from; a conversation whose
+  folder is in no repository now has the Git tab as well and starts from that list. The choice is kept for each
+  session, and the graph, commits, uncommitted changes, remote branches and scroll go by repository. The broker side
+  is `GET /api/sessions/:id/git/repos` and a `repo` query on the other Git routes and the `git_changes` call; only a
   repository the broker found under that session's folder is read, and the audit log names it.
 - In the Git tab, a commit's full SHA has a copy button, and the branch line shows how many commits the branch is
   ahead of and behind its upstream.

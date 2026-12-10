@@ -5,8 +5,8 @@ import { topOf } from "./git-graph.ts";
 import { isSecretPath } from "./secret-paths.ts";
 
 // A session's folder is looked through breadth first for the repositories under it, DEPTH folders down, never into a
-// folder whose name starts with a dot, node_modules, a secret folder or a link, and only within FOLDERS_MAX folders read,
-// LOOK_MS and REPOS_MAX repositories. A look serves its folder for KEEP_MS.
+// folder whose name starts with a dot, node_modules, a secret folder, a link or a mount point, and only within
+// FOLDERS_MAX folders read, LOOK_MS and REPOS_MAX repositories. A look serves its folder for KEEP_MS.
 const DEPTH = 4;
 const FOLDERS_MAX = 4000;
 const LOOK_MS = 1500;
@@ -76,9 +76,17 @@ async function checkout(dir: string, dotGit: "dir" | "file"): Promise<Found | un
 
 const dotGitOf = (e: { isDirectory(): boolean; isFile(): boolean }) => (e.isDirectory() ? "dir" : e.isFile() ? "file" : undefined);
 
+// The folders file systems are mounted on. A read of a network mount that does not answer never ends and holds one of
+// the few threads all of the broker's file reads share.
+async function mountPoints(): Promise<Set<string>> {
+  const text = await fs.promises.readFile("/proc/self/mountinfo", "utf8").catch(() => "");
+  const at = text.split("\n").map((line) => line.split(" ")[4] ?? "");
+  return new Set(at.filter(Boolean).map((p) => p.replace(/\\([0-7]{3})/g, (_, o: string) => String.fromCharCode(parseInt(o, 8)))));
+}
+
 // A folder of the look: the checkout its .git makes (below the session's folder only) and, above the last depth, the
 // folders to go into.
-async function readFolder(f: Folder, depth: number): Promise<{ found?: Found; dirs: Folder[] }> {
+async function readFolder(f: Folder, depth: number, mounted: (rel: string) => boolean): Promise<{ found?: Found; dirs: Folder[] }> {
   if (depth === DEPTH) {
     const st = await fs.promises.lstat(path.join(f.abs, ".git")).catch(() => undefined);
     const dotGit = st && dotGitOf(st);
@@ -91,7 +99,8 @@ async function readFolder(f: Folder, depth: number): Promise<{ found?: Found; di
     .filter((e) => e.isDirectory() && !e.name.startsWith(".") && e.name !== "node_modules" && !isSecretPath(path.join(f.abs, e.name)))
     .map((e) => e.name)
     .sort()
-    .map((name) => ({ abs: path.join(f.abs, name), rel: f.rel ? `${f.rel}/${name}` : name }));
+    .map((name) => ({ abs: path.join(f.abs, name), rel: f.rel ? `${f.rel}/${name}` : name }))
+    .filter((d) => !mounted(d.rel));
   return { ...(dotGit ? { found: await checkout(f.abs, dotGit) } : {}), dirs };
 }
 
@@ -113,7 +122,8 @@ async function look(cwd: string): Promise<GitRepos> {
   const until = Date.now() + LOOK_MS;
   const repos: GitRepo[] = [];
   let more = false;
-  const top = await topOf(cwd).catch(() => undefined);
+  const [top, mounts, real] = await Promise.all([topOf(cwd).catch(() => undefined), mountPoints(), fs.promises.realpath(cwd).catch(() => cwd)]);
+  const mounted = (rel: string) => mounts.has(path.join(real, rel));
   if (top) {
     const st = await fs.promises.lstat(path.join(top, ".git")).catch(() => undefined);
     const dotGit = st && dotGitOf(st);
@@ -128,7 +138,7 @@ async function look(cwd: string): Promise<GitRepos> {
       more = true;
     }
     read += level.length;
-    const got = await pool(level, (f) => (Date.now() < until ? readFolder(f, depth) : Promise.resolve(undefined)));
+    const got = await pool(level, (f) => (Date.now() < until ? readFolder(f, depth, mounted) : Promise.resolve(undefined)));
     const next: Folder[] = [];
     for (const [i, f] of level.entries()) {
       const r = got[i];
@@ -140,7 +150,10 @@ async function look(cwd: string): Promise<GitRepos> {
         if (repos.length >= REPOS_MAX) more = true;
         else repos.push({ path: f.rel, name: path.basename(f.rel).slice(0, NAME_MAX), ...r.found });
       }
-      next.push(...r.dirs);
+      for (const d of r.dirs) {
+        if (next.length > FOLDERS_MAX - read) break;
+        next.push(d);
+      }
     }
     level = next;
   }
