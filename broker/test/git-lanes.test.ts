@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { lanes, type Row } from "../../web/src/components/git/lanes.ts";
-import { plain, short } from "../../web/src/components/git/text.ts";
+import { plain, plainBody, short } from "../../web/src/components/git/text.ts";
 
 const graph = (spec: string) =>
   spec
@@ -145,6 +145,33 @@ test("a freed column is taken again by the next tip before a new one opens", () 
   );
 });
 
+test("when lanes wait for the same commit, it takes the one begun first, and the rows still follow from those above", () => {
+  // p frees column 0, which the later tip t3 takes, so q's lanes are t3's in column 0 and t2's (begun first) in 1.
+  const all = graph("t1:p t2:q p t3:q q:r r");
+  const rows = lanes(all);
+  assert.deepEqual(
+    rows.map((r) => [r.col, r.color]),
+    [
+      [0, 0],
+      [1, 1],
+      [0, 0],
+      [0, 2],
+      [1, 1],
+      [1, 1],
+    ],
+  );
+  assert.deepEqual(
+    rows[4]!.lines.filter((l) => l.part === "top"),
+    [
+      { part: "top", from: 0, to: 1, color: 2 },
+      { part: "top", from: 1, to: 1, color: 1 },
+    ],
+    "t3's lane ends in q, which goes on in t2's",
+  );
+  for (let k = 1; k < all.length; k++) assert.deepEqual(lanes(all.slice(0, k)), rows.slice(0, k), `the first ${k} rows`);
+  joined(rows);
+});
+
 test("text from the repository shows its reordering and control characters as codes, nothing else", () => {
   const rlo = String.fromCodePoint(0x202e);
   const isolate = String.fromCodePoint(0x2066);
@@ -152,8 +179,10 @@ test("text from the repository shows its reordering and control characters as co
   const vs16 = String.fromCodePoint(0xfe0f);
   assert.equal(plain(`fix${rlo}cod.exe${isolate}`), "fix⟨U+202E⟩cod.exe⟨U+2066⟩");
   assert.equal(plain(`a\x07b\x1bc\x7f`), "a⟨U+0007⟩b⟨U+001B⟩c⟨U+007F⟩");
-  assert.equal(plain(`line\nnext\tcol${String.fromCodePoint(0x2028)}`), "line\nnext\tcol⟨U+2028⟩");
+  assert.equal(plain(`line\nbreak\tname.txt`), "line⟨U+000A⟩break⟨U+0009⟩name.txt", "a name shows its line break and tab");
+  assert.equal(plainBody(`line\nnext\tcol${String.fromCodePoint(0x2028)}\r`), "line\nnext\tcol⟨U+2028⟩⟨U+000D⟩", "a message's body keeps them");
   const emoji = `♻${vs16} 👩${zwj}💻 한글`;
   assert.equal(plain(emoji), emoji);
+  assert.equal(plainBody(emoji), emoji);
   assert.equal(short("0123456789abcdef"), "0123456");
 });

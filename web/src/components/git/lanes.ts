@@ -21,16 +21,19 @@ export interface Row {
 type Lane = { sha: string; color: number } | null;
 
 // The columns of a graph in topological order, newest first. A lane waits for the commit its line leads to: a commit
-// takes the first lane waiting for it, the others waiting end in it, and its first parent goes on in its lane; another
-// parent joins the lane waiting for it, or starts one in the first free column right of the commit. A commit nobody
-// waits for (a tip) takes the first free column. Each row follows from those above it only, so a page added below
-// leaves the rows before it as they were.
+// takes the lane begun first (the lowest colour) of those waiting for it, the others waiting end in it, and its first
+// parent goes on in its lane; another parent joins the lane waiting for it, or starts one in the first free column right
+// of the commit. A commit nobody waits for (a tip) takes the first free column. Each row follows from those above it
+// only, so a page added below leaves the rows before it as they were.
 export function lanes(commits: readonly Pick<GitCommit, "sha" | "parents">[]): Row[] {
   let open: Lane[] = [];
   let next = 0;
   const rows: Row[] = [];
   for (const c of commits) {
-    let col = open.findIndex((l) => l?.sha === c.sha);
+    let col = -1;
+    open.forEach((l, i) => {
+      if (l?.sha === c.sha && (col < 0 || l.color < open[col]!.color)) col = i;
+    });
     let color: number;
     if (col < 0) {
       col = open.indexOf(null);

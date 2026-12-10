@@ -8,7 +8,7 @@ import { Counts, HIDDEN_WHY, STATUS_LABEL, noLines } from "../sheets/Changes.tsx
 import { Failed } from "../sheets/parts.tsx";
 import { Icon, Skeleton, SkeletonLine, SkeletonRows, SkeletonText } from "../ui.tsx";
 import { cachedCommit, cachedFile, gitError, readCommit, readFile } from "./store.ts";
-import { plain, short } from "./text.ts";
+import { plain, plainBody, short } from "./text.ts";
 
 const CHIP: Record<GitRef["kind"], string> = {
   head: "bg-surface-2",
@@ -24,9 +24,9 @@ export function Chips({ refs, max }: { refs?: GitRef[]; max?: number }) {
   const shown = max ? refs.slice(0, max) : refs;
   return (
     <>
-      {shown.map((r) => (
+      {shown.map((r, i) => (
         <span
-          key={`${r.kind}:${r.name}`}
+          key={`${i}:${r.kind}:${r.name}`}
           className={`flex max-w-36 shrink-0 items-center gap-0.5 rounded-md px-1.5 text-[11px] leading-[18px] font-medium ${r.current ? "bg-accent-soft text-accent" : CHIP[r.kind]}`}
           data-git-ref={r.kind}
         >
@@ -103,7 +103,7 @@ export function CommitView({ id, sha, onParent, onFile }: { id: string; sha: str
       <h2 className="selectable text-[16px] leading-snug font-semibold break-words" data-git-subject>
         {plain(subject) || t("(메시지 없음)")}
       </h2>
-      {body && <p className="selectable mt-2 text-[14px] break-words whitespace-pre-wrap">{plain(body)}</p>}
+      {body && <p className="selectable mt-2 text-[14px] break-words whitespace-pre-wrap">{plainBody(body)}</p>}
       {view.cut && <p className="mt-1 text-xs text-muted">{t("메시지가 길어 앞부분만 보여 줍니다.")}</p>}
       {view.refs && (
         <div className="mt-3 flex flex-wrap gap-1">
