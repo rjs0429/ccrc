@@ -84,7 +84,12 @@ function walk(p: string): { real: string } | { mount: string; rest: string } | u
       continue;
     }
     if (++links > LINKS_MAX) return undefined;
-    const to = fs.readlinkSync(step);
+    let to: string;
+    try {
+      to = fs.readlinkSync(step);
+    } catch {
+      return undefined;
+    }
     if (path.isAbsolute(to)) at = "/";
     todo.unshift(...to.split("/").filter(Boolean));
   }
