@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { HISTORY_DAYS, HISTORY_MAX, type FileBase, type FileVersions, type VersionText, type VersionWhy } from "../../../../broker/src/protocol.ts";
 import { ApiError, request } from "../../api.ts";
 import { shortDateTime } from "../../i18n/format.ts";
@@ -52,12 +52,15 @@ export function VersionsSheet({ api, path, name, onRestored, onClose }: { api: s
     void load();
   }, [api, path]);
 
+  // Only the latest read of a version fills its panel.
+  const asked = useRef(0);
   const show = (id: string, title: string, size: number) => {
+    const n = ++asked.current;
     setFailed(undefined);
     setShown({ id, title, size, loading: true });
     stepUp.run(() => request<VersionText>("GET", `${api}/file/history/version?${q}&id=${encodeURIComponent(id)}`), what).then(
-      (v) => setShown((s) => (s?.id !== id ? s : v ? { id, title, size: v.size, text: v.text } : { id, title, size, failed: { error: "step_up_required" } })),
-      (e: unknown) => setShown((s) => (s?.id === id ? { id, title, size, failed: failureOf(e) } : s)),
+      (v) => n === asked.current && setShown((s) => (s?.id !== id ? s : v ? { id, title, size: v.size, text: v.text } : { id, title, size, failed: { error: "step_up_required" } })),
+      (e: unknown) => n === asked.current && setShown((s) => (s?.id === id ? { id, title, size, failed: failureOf(e) } : s)),
     );
   };
 
