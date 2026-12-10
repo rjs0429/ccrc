@@ -548,9 +548,7 @@ export class SessionManager extends EventEmitter {
   // A folder qualifies when it already has sessions or lies under a configured root.
   async resolveFolder(cwd: string): Promise<string> {
     const f = await folderReal(cwd);
-    if (f.state === "missing") throw Error("folder does not exist");
-    if (f.state === "slow") throw Error("folder is not responding");
-    if (f.state === "file") throw Error("not a folder");
+    if (f.state !== "ok") throw Error(f.state === "missing" ? "folder does not exist" : f.state === "slow" ? "folder is not responding" : "not a folder");
     const dir = f.real;
     const known = new Set((await this.infos()).map((i) => i.cwd).filter((c): c is string => Boolean(c)));
     if (known.has(dir) || this.cfg.roots.some((root) => within(dir, root))) return dir;
@@ -2084,7 +2082,9 @@ export class SessionManager extends EventEmitter {
       this.sent.add(s.id, s.builder.items);
       this.catalog = undefined;
       this.emit("event", s.id, { t: "state", sessionId: s.id, state: s.state() });
-      void folderState(s.cwd).then((state) => state === "missing" && this.restate(s.id).catch(() => {}));
+      void folderState(s.cwd).then(async (state) => {
+        if (state === "missing") await this.restate(s.id).catch(() => {});
+      });
       this.emit("changed");
       this.emit("detached", s.id);
       this.outside.soon();
