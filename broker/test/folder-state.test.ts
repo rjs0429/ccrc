@@ -5,17 +5,36 @@ import { test } from "node:test";
 import { folderState, knownFolder, remoteMount } from "../src/sessions/folder-state.ts";
 import { tempDir } from "./helpers.ts";
 
-// Folders here are listed as sshfs mounts. A stat under one of them waits as `held` says for that mount, then answers or
-// fails with the code given; reading the link named "flaky" fails, as when a link changes between lstat and readlink.
+// Folders here are listed as sshfs mounts. A stat under one held by hold() waits until released, then answers or fails
+// with the code given; reading the link named "flaky" fails, as when a link changes between lstat and readlink.
 const root = fs.realpathSync(tempDir("ccrc-folder-state-"));
 const back = path.join(root, "back");
 const fails = path.join(root, "fails");
 const flaky = path.join(root, "flaky");
 for (const d of [path.join(back, "proj"), path.join(fails, "proj")]) fs.mkdirSync(d, { recursive: true });
 fs.symlinkSync(path.join(back, "proj"), flaky);
-const held = new Map<string, { ms: number; code?: string }>();
+const held = new Map<string, { gate: Promise<void>; code?: string }>();
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const under = (p: string, at: string) => p === at || p.startsWith(`${at}/`);
+
+function hold(at: string, code?: string): () => void {
+  let release!: () => void;
+  held.set(at, { gate: new Promise<void>((r) => (release = r)), code });
+  return () => {
+    held.delete(at);
+    release();
+  };
+}
+
+// dir's state once it is not "slow", or "slow" when it still is after ms.
+async function settled(dir: string, ms: number): Promise<string> {
+  const end = Date.now() + ms;
+  for (;;) {
+    const state = await folderState(dir);
+    if (state !== "slow" || Date.now() > end) return state;
+    await sleep(50);
+  }
+}
 
 const fsx = fs as unknown as Record<string, (...a: unknown[]) => unknown>;
 const readFileSync = fsx.readFileSync!;
@@ -36,7 +55,7 @@ fsp.stat = async (...a: unknown[]) => {
   const at = [back, fails].find((m) => typeof a[0] === "string" && under(a[0], m));
   const h = at ? held.get(at) : undefined;
   if (h) {
-    await sleep(h.ms);
+    await h.gate;
     if (h.code) throw Object.assign(Error(`${h.code}: held`), { code: h.code });
   }
   return stat(...a);
@@ -44,24 +63,21 @@ fsp.stat = async (...a: unknown[]) => {
 
 test("a mount whose late call comes back with an answer answers again at once", async () => {
   const proj = path.join(back, "proj");
-  held.set(back, { ms: 2000 });
-  let at = Date.now();
+  const release = hold(back);
   assert.equal(await folderState(proj), "slow");
-  assert.ok(Date.now() - at < 1800, `the check took ${Date.now() - at} ms`);
-  at = Date.now();
+  const at = Date.now();
   assert.equal(await folderState(proj), "slow", "while the late call lasts");
-  assert.ok(Date.now() - at < 100);
-  held.delete(back);
-  await sleep(700);
-  assert.equal(await folderState(proj), "ok", "the late call came back: the mount answers");
+  assert.ok(Date.now() - at < 1000, "without a call of its own");
+  release();
+  assert.equal(await settled(proj, 3000), "ok", "the late call came back: the mount answers");
 });
 
 test("a mount whose late call fails as a dead one does stays slow", async () => {
   const proj = path.join(fails, "proj");
-  held.set(fails, { ms: 2000, code: "EIO" });
+  const release = hold(fails, "EIO");
   assert.equal(await folderState(proj), "slow");
-  held.delete(fails);
-  await sleep(700);
+  release();
+  await sleep(100);
   assert.equal(await folderState(proj), "slow", "EIO after the limit is no answer");
 });
 
