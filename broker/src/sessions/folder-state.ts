@@ -3,7 +3,8 @@ import path from "node:path";
 
 // A folder on a network, FUSE or automounted file system can stop answering; a call on it then holds its thread (the
 // broker's own when synchronous) until the mount answers. Such a folder is looked at off the main thread, one call per
-// mount at a time, each given CHECK_MS; a mount whose call ran past that is slow while it lasts and for SLOW_MS.
+// mount at a time, each given CHECK_MS; a mount whose call ran past that is slow until the call comes back with an
+// answer (a result, or an error of ANSWERS), and for SLOW_MS when it fails otherwise (EIO of a soft mount).
 
 export type FolderState = "ok" | "missing" | "slow";
 
@@ -14,6 +15,7 @@ const KNOWN_MS = 10_000;
 const KNOWN_MAX = 2000;
 const LINKS_MAX = 40;
 const REMOTE = /^(?:nfs4?|cifs|smb3?|smbfs|9p|ceph|glusterfs|afs|lustre|gpfs|beegfs|virtiofs|davfs|coda|ncpfs|fuse|fuseblk|autofs)$|^fuse\./;
+const ANSWERS = new Set(["ENOENT", "ENOTDIR", "EACCES", "EPERM", "ELOOP", "ENAMETOOLONG"]);
 
 let table: { read: number; all: string[]; remote: string[] } | undefined;
 
@@ -129,6 +131,7 @@ function next(lane: Lane): void {
     if (job.over) continue;
     lane.busy = job.started = true;
     const end = (v: unknown) => {
+      if (lane.stuck && (!(v instanceof Error) || ANSWERS.has((v as NodeJS.ErrnoException).code ?? ""))) lane.slowUntil = 0;
       lane.busy = lane.stuck = false;
       clearTimeout(job.timer);
       if (!job.over) {
