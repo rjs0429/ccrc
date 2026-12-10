@@ -13,6 +13,9 @@ your version and the new one, and the lines under "Breaking" separately.
 - A notification could arrive several seconds to tens of seconds late, or not at all once its retries ran out, when
   the push service was slow to accept connections: the broker gave up on each of the service's addresses after a
   quarter of a second. Each address now gets 2 seconds.
+- A photo or file whose upload was stopped (its chip removed, or a smaller photo size chosen) just as the laptop had
+  received it stayed in the laptop's upload folder until the daily cleanup. An upload whose window left before the
+  answer is now removed at once.
 
 ## [0.11.2] - 2026-12-10
 

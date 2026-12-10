@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { once } from "node:events";
 import fs from "node:fs";
+import net, { type AddressInfo } from "node:net";
 import path from "node:path";
 import Fastify, { type FastifyReply, type FastifyRequest } from "fastify";
 import type { Audit } from "../src/audit.ts";
@@ -12,6 +14,7 @@ import { tempDir } from "./helpers.ts";
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(32, 1)]);
 const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(32, 2)]);
 const PDF = Buffer.from("%PDF-1.7\n1 0 obj\n<<>>\nendobj\n%%EOF\n");
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 test("uploads become the content blocks the VS Code extension sends", async () => {
   const u = new Uploads(tempDir());
@@ -191,6 +194,40 @@ test("an upload a message is being made from is removed only once the message ha
   assert.ok(fs.existsSync(path.join(u.dir, id)));
   assert.equal((await u.forget(id))?.size, PNG.length);
   assert.deepEqual(fs.readdirSync(u.dir), []);
+});
+
+test("an upload whose window left before the answer is not kept, nor recorded; one whose window stays is", async (t) => {
+  const { app, events, uploads } = await serve();
+  const save = uploads.save.bind(uploads);
+  let saving: Promise<unknown> | undefined;
+  uploads.save = (...args: Parameters<typeof save>) => {
+    const p = sleep(200).then(() => save(...args));
+    saving = p;
+    return p;
+  };
+  await app.listen({ port: 0, host: "127.0.0.1" });
+  t.after(() => app.close());
+  const port = (app.server.address() as AddressInfo).port;
+  const files = () => fs.readdirSync(uploads.dir).sort();
+
+  const sock = net.connect(port, "127.0.0.1");
+  sock.on("error", () => {});
+  await once(sock, "connect");
+  sock.write(`POST /api/upload HTTP/1.1\r\nHost: laptop\r\nCookie: ccrc=ok\r\nContent-Type: image/png\r\nX-File-Name: a.png\r\nContent-Length: ${PNG.length}\r\n\r\n`);
+  sock.write(PNG);
+  for (const end = Date.now() + 3000; !saving; await sleep(5)) if (Date.now() > end) throw Error("the upload did not reach save");
+  await sleep(50);
+  sock.destroy();
+  await saving;
+  for (const end = Date.now() + 1000; files().length && Date.now() < end; ) await sleep(20);
+  assert.deepEqual(files(), [], "the body was whole, but the window was gone before the answer");
+  assert.equal(events.filter(([e]) => e === "upload").length, 0);
+
+  const r = await fetch(`http://127.0.0.1:${port}/api/upload`, { method: "POST", headers: { cookie: "ccrc=ok", "content-type": "image/png", "x-file-name": "b.png" }, body: PNG });
+  assert.equal(r.status, 200);
+  const { id } = (await r.json()) as { id: string };
+  assert.deepEqual(files(), [id, `${id}.json`].sort());
+  assert.deepEqual(events, [["upload", { device: "local", kind: "image", size: PNG.length }]]);
 });
 
 test("other routes keep the small JSON body limit", async () => {
