@@ -22,6 +22,10 @@ your version and the new one, and the lines under "Breaking" separately.
 - When the settings could not be read the first time, pulling down now reads Claude Code's settings again too, the
   file folders and the change history say so with Try again instead of an empty list or a toast, and a server error
   reads as the app's own words instead of the server's English text.
+- On a phone held sideways with the keyboard up, the editor and the terminal show more of their text: the bar with the
+  tools' tabs folds away until the keyboard goes down, the editor's header takes a single row with undo and redo beside
+  the file name, and the terminal's input line is slimmer. As the keyboard comes up, the editor keeps the line with the
+  cursor in view, whichever way the phone is held.
 
 ## [0.11.1] - 2026-12-10
 

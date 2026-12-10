@@ -356,7 +356,8 @@ function Bodies({ tools, ids, bar, actions }: { tools: Tools; ids: string; bar: 
 
 // On a phone: a layer over the screen, a screen of its own in the history, closed by the back and the edge swipe. Its
 // back button steps back as the swipe does, so a layer a tab opened over it (a folder) closes first. A tap on the
-// status bar takes the tab on show to its top.
+// status bar takes the tab on show to its top. On a low screen the header folds away while the keyboard is up, leaving
+// the room to the tab.
 function ToolLayer({ tools }: { tools: Tools }) {
   const dismiss = useLayer(tools.closed);
   const ids = useId();
@@ -377,7 +378,7 @@ function ToolLayer({ tools }: { tools: Tools }) {
       data-tool-layer
       data-to-top
     >
-      <header className="screen-header pt-safe border-b border-line bg-bg">
+      <header className="screen-header pt-safe border-b border-line bg-bg short:keyboard:hidden">
         <div className="flex items-center gap-1 px-safe-2 py-2 short:py-0.5">
           <button type="button" onClick={dismissTop} aria-label={t("뒤로")} className="-m-1 shrink-0 rounded-lg p-3" data-tool-back>
             <Icon.back />

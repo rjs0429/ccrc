@@ -51,6 +51,7 @@ function tab(view: EditorView): boolean {
 
 // CodeMirror over `parent`, with the file's language once its part has come. The selection is the browser's own, which
 // keeps a phone's selection handles and menu. Escape does nothing here: it never leaves the editor or the conversation.
+// The caret stays in view as the tab's scroll box shrinks under the focused editor, the keyboard coming up.
 export function codeEditor(parent: HTMLElement, p: Omit<EditorProps, "handle">): EditorHandle & { destroy(): void } {
   const language = new Compartment();
   let support: Extension = [];
@@ -93,6 +94,13 @@ export function codeEditor(parent: HTMLElement, p: Omit<EditorProps, "handle">):
     });
 
   const view = new EditorView({ parent, state: stateOf(p.text) });
+  const scroller = parent.closest("[data-tool-scroll]");
+  let height = 0;
+  const sized = new ResizeObserver(([e]) => {
+    if (e.contentRect.height < height && view.hasFocus) view.dispatch({ effects: EditorView.scrollIntoView(view.state.selection.main.head) });
+    height = e.contentRect.height;
+  });
+  if (scroller) sized.observe(scroller);
   LanguageDescription.matchFilename(languages, p.name)
     ?.load()
     .then((s) => {
@@ -116,6 +124,7 @@ export function codeEditor(parent: HTMLElement, p: Omit<EditorProps, "handle">):
     focus: () => view.focus(),
     destroy: () => {
       gone = true;
+      sized.disconnect();
       window.clearTimeout(timer);
       view.destroy();
     },

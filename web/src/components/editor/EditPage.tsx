@@ -344,8 +344,9 @@ export default function EditPage({ api, place, sessionId, cwd, path, name, onBac
       data-files-edit
     >
       <div className="absolute inset-0 -z-10 bg-bg" aria-hidden />
-      <header className="border-b border-line bg-surface">
-        <div className="flex items-center gap-1 px-safe-2 py-1">
+      {/* On a low screen with the keyboard up, the header's two rows make one: undo, redo and the status sit before 저장. */}
+      <header className="border-b border-line bg-surface short:keyboard:flex short:keyboard:items-center short:keyboard:gap-1 short:keyboard:px-safe-2 short:keyboard:py-1">
+        <div className="flex items-center gap-1 px-safe-2 py-1 short:keyboard:contents">
           <button type="button" onClick={onBack} aria-label={t("뒤로")} className="rounded-lg p-2" data-edit-back>
             <Icon.back />
           </button>
@@ -362,16 +363,16 @@ export default function EditPage({ api, place, sessionId, cwd, path, name, onBac
             type="button"
             onClick={() => void save()}
             disabled={!ready || !!merging || !unsaved}
-            className="rounded-lg px-3 py-2 text-[15px] font-semibold text-accent disabled:opacity-40"
+            className="rounded-lg px-3 py-2 text-[15px] font-semibold text-accent disabled:opacity-40 short:keyboard:order-1"
             data-edit-save
           >
             {t("저장")}
           </button>
-          <button type="button" onClick={() => setMenu(true)} aria-label={t("편집 메뉴")} className="rounded-lg p-2" data-edit-menu>
+          <button type="button" onClick={() => setMenu(true)} aria-label={t("편집 메뉴")} className="rounded-lg p-2 short:keyboard:order-1" data-edit-menu>
             <Icon.dots />
           </button>
         </div>
-        <div className="flex min-h-10 items-center gap-1 px-safe-2 pb-1 text-xs">
+        <div className="flex min-h-10 items-center gap-1 px-safe-2 pb-1 text-xs short:keyboard:min-h-0 short:keyboard:p-0">
           <button
             type="button"
             onMouseDown={(e) => e.preventDefault()}
@@ -394,7 +395,7 @@ export default function EditPage({ api, place, sessionId, cwd, path, name, onBac
           >
             <Icon.undo className="size-4 -scale-x-100" />
           </button>
-          <div className="min-w-0 flex-1 pl-1" data-edit-status>
+          <div className="min-w-0 flex-1 pl-1 short:keyboard:flex-none" data-edit-status>
             {line ? <ChangeLine line={line} /> : unsaved ? <span className="text-muted">{t("저장 안 함")}</span> : null}
           </div>
         </div>

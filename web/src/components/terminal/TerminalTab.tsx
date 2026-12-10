@@ -381,7 +381,7 @@ function InputLine({ id, inputRef }: { id: string; inputRef: RefObject<HTMLInput
         at.current = sentLines.length;
         change("");
       }}
-      className="flex shrink-0 items-center gap-2 border-t border-line bg-bg px-safe-3 pt-2 pb-1"
+      className="flex shrink-0 items-center gap-2 border-t border-line bg-bg px-safe-3 pt-2 pb-1 short:keyboard:pt-1"
       data-term-line
     >
       <input
@@ -424,7 +424,7 @@ function InputLine({ id, inputRef }: { id: string; inputRef: RefObject<HTMLInput
         spellCheck={false}
         aria-label={secret ? t("암호") : t("터미널에 보낼 줄")}
         placeholder={secret ? t("암호 · 기록에 남지 않음") : t("명령")}
-        className="min-w-0 flex-1 rounded-xl bg-surface-2 px-3 py-2 font-mono text-base outline-none"
+        className="min-w-0 flex-1 rounded-xl bg-surface-2 px-3 py-2 font-mono text-base outline-none short:keyboard:py-1"
         data-term-input
         data-secret={secret || undefined}
       />
