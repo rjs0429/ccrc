@@ -402,6 +402,11 @@ export default function EditPage({ api, place, sessionId, cwd, path, name, onBac
       {change && (
         <div className="flex shrink-0 items-center gap-2 bg-surface-2 px-safe-3 py-1.5 text-[13px]" role="status" data-edit-band={change.gone ? "gone" : (change.by ?? "other")}>
           <span className="min-w-0 flex-1 break-keep">{bandText(change)}</span>
+          {change.gone && unsaved && (
+            <button type="button" onClick={copyEdits} className="shrink-0 rounded-lg px-2 py-1 font-semibold text-accent" data-edit-band-copy>
+              {t("편집한 내용 복사")}
+            </button>
+          )}
           {!change.gone && (
             <button type="button" onClick={() => void (unsaved ? mergeNow() : reload())} className="shrink-0 rounded-lg px-2 py-1 font-semibold text-accent" data-edit-band-action>
               {unsaved ? t("합치기") : t("다시 불러오기")}
@@ -483,6 +488,15 @@ export default function EditPage({ api, place, sessionId, cwd, path, name, onBac
               turn();
             }}
           />
+          {unsaved && (
+            <Row
+              label={t("편집한 내용 복사")}
+              onClick={() => {
+                setMenu(false);
+                copyEdits();
+              }}
+            />
+          )}
           {unsaved && (
             <Row
               label={t("변경 버리기")}
