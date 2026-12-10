@@ -113,15 +113,15 @@ function refusedFolder(failed: Failed, href: string): string | undefined {
   return p.startsWith("/") || p.startsWith("~/") ? dirName(p) : undefined;
 }
 
-// Scrolls the box to y, again as its content grows (pictures coming in), until it gets there, the user takes the box or
-// it is late; gives the stop.
+// Scrolls the box to y, and there again as its content grows, until the user takes the box or it is late; gives the
+// stop. Pictures still coming in above y move its text, which y shows again only once they are all in, so reaching y
+// does not end it (a browser's scroll anchoring would hold the other text in view).
 function scrollBack(el: HTMLElement, y: number): () => void {
-  const reached = () => {
+  const put = () => {
     el.scrollTop = y;
-    return Math.abs(el.scrollTop - y) < 1;
   };
-  if (reached()) return () => {};
-  const watch = new ResizeObserver(() => reached() && stop());
+  put();
+  const watch = new ResizeObserver(put);
   const timer = window.setTimeout(() => stop(), RESTORE_MS);
   const stop = () => {
     watch.disconnect();
@@ -514,9 +514,10 @@ export interface FileViewProps {
   unsaved?: boolean;
   // Over everything, as a dialog of its own, not inside the files tab.
   dialog?: boolean;
-  // Where the file was scrolled when it was left for another, and where it is scrolled as it is left.
+  // Where the file was scrolled when it was left for another, and where it is scrolled as it is left (none: no place to
+  // come back to).
   scrollTo?: number;
-  onKeepScroll?: (y: number) => void;
+  onKeepScroll?: (y: number | undefined) => void;
 }
 
 // A file, as a link names it: read with the place's rule, drawn by its kind, with a header that names it and what it can
@@ -596,28 +597,25 @@ export function FileView({
   const view = loaded && "view" in loaded ? loaded.view : undefined;
 
   // The first content of a file come back to goes where it was left, but for a page or a picture, which do not scroll
-  // here; any other shows its start, or the line or heading its link names.
-  const back = useRef(scrollTo);
+  // here; any other shows its start, or the line or heading its link names. A place is kept only in the view the file
+  // opens in (its source for a link to a line), and read when the content comes, not when the view is made.
+  const placed = useRef(false);
   const keep = useRef(onKeepScroll);
   keep.current = onKeepScroll;
+  const left = useRef<() => number | undefined>(undefined);
+  left.current = () => (view && raw === (view.line !== undefined) ? scroller.current?.scrollTop : undefined);
   useLayoutEffect(() => {
     const el = scroller.current;
     if (!el || !view) return;
-    const y = back.current;
-    back.current = undefined;
+    const y = placed.current ? undefined : scrollTo;
+    placed.current = true;
     if (y !== undefined && view.kind !== "image" && !(view.kind === "html" && !raw)) return scrollBack(el, y);
     el.scrollTop = 0;
     if (view.line && (view.kind === "text" || raw)) {
       el.querySelector(`[data-line="${view.line}"]`)?.scrollIntoView({ block: "center" });
     } else if (view.heading && view.kind === "markdown" && !raw) scrollToHeading(view.heading);
   }, [view, raw]);
-  useLayoutEffect(
-    () => () => {
-      const el = scroller.current;
-      if (el) keep.current?.(el.scrollTop);
-    },
-    [],
-  );
+  useLayoutEffect(() => () => keep.current?.(left.current?.()), []);
 
   const scrollToHeading = (id: string) => {
     const want = slug(id);

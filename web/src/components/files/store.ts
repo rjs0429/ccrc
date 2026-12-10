@@ -157,7 +157,7 @@ export function updatePage(key: string, id: number, page: Page): void {
   if (s.pages.some((x) => x.id === id)) set(key, { pages: s.pages.map((x) => (x.id === id ? { ...x, page } : x)) });
 }
 
-export function keepScroll(key: string, id: number, top: number): void {
+export function keepScroll(key: string, id: number, top: number | undefined): void {
   const s = get(key);
   const e = s.pages.find((x) => x.id === id);
   if (e && e.scroll !== top) set(key, { pages: s.pages.map((x) => (x.id === id ? { ...x, scroll: top } : x)) });

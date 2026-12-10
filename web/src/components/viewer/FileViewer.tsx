@@ -27,7 +27,7 @@ export default function FileViewer({
 }) {
   const [stack, setStack] = useState<FileTarget[]>([target]);
   // Where each file of the stack was scrolled when a link went over it.
-  const places = useRef<number[]>([]);
+  const places = useRef<(number | undefined)[]>([]);
   const dismiss = useLayer(onClose);
   const linked = stack.length > 1;
   const at = stack.length - 1;
