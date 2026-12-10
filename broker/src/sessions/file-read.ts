@@ -374,20 +374,30 @@ export function looksBinary(text: string): boolean {
   return false;
 }
 
-function dirsFrom(file: string, base: string): string[] {
-  try {
-    const dirs = (JSON.parse(fs.readFileSync(file, "utf8")) as { permissions?: { additionalDirectories?: unknown } }).permissions?.additionalDirectories;
-    if (!Array.isArray(dirs)) return [];
-    return dirs
-      .filter((d): d is string => typeof d === "string" && d.length > 0)
-      .map((d) => (d === "~" || d.startsWith("~/") ? path.join(paths.home, d.slice(1)) : path.resolve(base, d)));
-  } catch {
-    return [];
-  }
+function dirsIn(text: string, base: string): string[] {
+  const dirs = (JSON.parse(text) as { permissions?: { additionalDirectories?: unknown } }).permissions?.additionalDirectories;
+  if (!Array.isArray(dirs)) return [];
+  return dirs
+    .filter((d): d is string => typeof d === "string" && d.length > 0)
+    .map((d) => (d === "~" || d.startsWith("~/") ? path.join(paths.home, d.slice(1)) : path.resolve(base, d)));
 }
+
+const settingsFiles = (userSettings: string, cwd: string) => [userSettings, path.join(cwd, ".claude", "settings.json"), path.join(cwd, ".claude", "settings.local.json")];
 
 // Additional working directories from the user's and the project's Claude Code settings.
 export function additionalDirectories(userSettings: string, cwd: string): string[] {
-  const files = [userSettings, path.join(cwd, ".claude", "settings.json"), path.join(cwd, ".claude", "settings.local.json")];
-  return [...new Set(files.flatMap((f) => dirsFrom(f, cwd)))];
+  const read = (f: string) => {
+    try {
+      return dirsIn(fs.readFileSync(f, "utf8"), cwd);
+    } catch {
+      return [];
+    }
+  };
+  return [...new Set(settingsFiles(userSettings, cwd).flatMap(read))];
+}
+
+// The same, read off the main thread, for a folder that may lie on a mount that stops answering.
+export async function additionalDirectoriesOf(userSettings: string, cwd: string): Promise<string[]> {
+  const read = (f: string) => fs.promises.readFile(f, "utf8").then((text) => dirsIn(text, cwd), () => []);
+  return [...new Set((await Promise.all(settingsFiles(userSettings, cwd).map(read))).flat())];
 }

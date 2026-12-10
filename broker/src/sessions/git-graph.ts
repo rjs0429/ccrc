@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
-import fs from "node:fs";
 import path from "node:path";
 import type { GitCommit, GitCommitView, GitFileChange, GitLog, GitRef, GitState } from "../protocol.ts";
+import { pathExists, realPath } from "./folder-state.ts";
 import { DIFF, DIFF_LINES_MAX, FILE_TEXT_MAX, GIT_MS, LIST_MAX, parseHunks, shortStat, tracked, type Row } from "./git-changes.ts";
 import { inside, isSecretPath } from "./secret-paths.ts";
 import { git, uncommitted, type Run } from "./worktrees.ts";
@@ -22,14 +22,6 @@ const ORDER: Record<GitRef["kind"], number> = { head: 0, branch: 1, worktree: 2,
 
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s);
 
-function real(p: string): string {
-  try {
-    return fs.realpathSync(p);
-  } catch {
-    return path.resolve(p);
-  }
-}
-
 function failed(r: Run, what: string): Error {
   if (r.code === -1) return Error("git did not finish");
   return Error(`${what}: ${r.err.trim().split("\n").pop()?.replace(/^(fatal|error): /, "") || `exit ${r.code}`}`);
@@ -45,7 +37,8 @@ export async function topOf(cwd: string, exact = false): Promise<string | undefi
   if (r.code === -1) throw failed(r, "git rev-parse failed");
   const top = r.out.trim();
   if (r.code !== 0 || !top) return undefined;
-  return !exact || real(top) === real(cwd) ? real(top) : undefined;
+  const real = await realPath(top);
+  return !exact || real === (await realPath(cwd)) ? real : undefined;
 }
 
 interface Named {
@@ -94,16 +87,16 @@ async function places(cwd: string, top: string): Promise<Places> {
   if (head.code === 0 && HEX.test(own)) p.head = own;
   if (sym.code === 0 && sym.out.trim().startsWith("refs/heads/")) p.branch = sym.out.trim().slice(11);
   const entries = trees.code === 0 ? trees.out.split("\n\n").map((e) => e.split("\n")) : [];
-  entries.forEach((lines, i) => {
+  for (const [i, lines] of entries.entries()) {
     const at = lines.find((l) => l.startsWith("worktree "))?.slice(9);
-    if (!at) return;
-    const mine = real(at) === top;
+    if (!at) continue;
+    const mine = (await realPath(at)) === top;
     if (mine && i > 0) p.worktree = path.basename(at);
     const sha = lines.find((l) => l.startsWith("HEAD "))?.slice(5);
-    if (mine || !sha || !HEX.test(sha) || lines.some((l) => l === "bare" || l.startsWith("prunable"))) return;
-    if (i === 0 && fs.existsSync(path.join(at, "HEAD")) && !fs.existsSync(path.join(at, ".git"))) return;
+    if (mine || !sha || !HEX.test(sha) || lines.some((l) => l === "bare" || l.startsWith("prunable"))) continue;
+    if (i === 0 && (await pathExists(path.join(at, "HEAD"))) && !(await pathExists(path.join(at, ".git")))) continue;
     p.others.push({ name: path.basename(at), head: sha });
-  });
+  }
   p.key = createHash("sha256").update([refs.out, trees.out, head.out, sym.out].join("\0")).digest("base64url").slice(0, 22);
   return p;
 }
@@ -228,7 +221,7 @@ async function filesOf(top: string, base: string, sha: string): Promise<{ rows: 
 
 // Whether a file's lines may show: under one of the session's folders, and not a key or token file.
 async function shownIn(roots: string[]): Promise<(abs: string) => boolean> {
-  const at = await Promise.all(roots.map((r) => fs.promises.realpath(r).catch(() => path.resolve(r))));
+  const at = await Promise.all(roots.map((r) => realPath(r)));
   return (abs) => !isSecretPath(abs) && at.some((r) => inside(abs, r));
 }
 

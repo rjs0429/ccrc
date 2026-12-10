@@ -5,6 +5,7 @@ import readline from "node:readline";
 import { claudeSettingsFile } from "../claude-settings.ts";
 import type { GitFolderInfo, WorktreeRemoved, WorktreeStatus } from "../protocol.ts";
 import { suggestWorktreeName, worktreeBranch, worktreeFolder, worktreeOf } from "../worktree-names.ts";
+import { folderState, realPath } from "./folder-state.ts";
 import { startTime } from "./live.ts";
 
 const INFO_MS = 2000;
@@ -56,24 +57,23 @@ function gitError(r: Run, what: string): Error {
   return Error(`${what}: ${line || (r.code === -1 ? "git did not finish" : `exit ${r.code}`)}`);
 }
 
-const isFolder = (dir: string) => fs.statSync(dir, { throwIfNoEntry: false })?.isDirectory() === true;
-
 // The checkout worktrees belong to: the main working tree, also from inside a linked worktree.
 function mainRoot(toplevel: string, common: string): string {
   return common.endsWith("/.git") ? path.dirname(common) : toplevel;
 }
 
 // Claude Code makes worktrees through a WorktreeCreate hook, when the user's or the project's settings name one.
-export function worktreeHook(dirs: string[]): boolean {
+async function worktreeHook(dirs: string[]): Promise<boolean> {
   const files = [claudeSettingsFile(), ...[...new Set(dirs)].flatMap((d) => [path.join(d, ".claude", "settings.json"), path.join(d, ".claude", "settings.local.json")])];
-  return files.some((f) => {
+  const named = async (f: string) => {
     try {
-      const hooks = (JSON.parse(fs.readFileSync(f, "utf8")) as { hooks?: { WorktreeCreate?: unknown } }).hooks?.WorktreeCreate;
+      const hooks = (JSON.parse(await fs.promises.readFile(f, "utf8")) as { hooks?: { WorktreeCreate?: unknown } }).hooks?.WorktreeCreate;
       return Array.isArray(hooks) && hooks.length > 0;
     } catch {
       return false;
     }
-  });
+  };
+  return (await Promise.all(files.map(named))).some(Boolean);
 }
 
 // What starting a new session in a worktree of the folder needs: whether git or a hook can make one, where, from what,
@@ -81,7 +81,7 @@ export function worktreeHook(dirs: string[]): boolean {
 // without its folder, which Claude Code would move to the new base.
 export async function gitFolderInfo(dir: string, now = new Date()): Promise<GitFolderInfo> {
   const top = await git(dir, ["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir"]);
-  if (top.code !== 0) return { repo: false, hook: worktreeHook([dir]), suggested: suggestWorktreeName(now), existing: [], blocked: [] };
+  if (top.code !== 0) return { repo: false, hook: await worktreeHook([dir]), suggested: suggestWorktreeName(now), existing: [], blocked: [] };
   const [toplevel, common] = top.out.trim().split("\n");
   const root = mainRoot(toplevel, common ?? "");
   const [branch, head, origin, remotes, refs] = await Promise.all([
@@ -91,13 +91,7 @@ export async function gitFolderInfo(dir: string, now = new Date()): Promise<GitF
     git(root, ["remote"]),
     git(root, ["for-each-ref", `--count=${NAMES_MAX}`, "--format=%(refname:short)", "refs/heads/worktree-*"]),
   ]);
-  const folders = (() => {
-    try {
-      return fs.readdirSync(path.join(root, ".claude", "worktrees"), { withFileTypes: true }).filter((e) => e.isDirectory());
-    } catch {
-      return [];
-    }
-  })().map((e) => e.name);
+  const folders = (await fs.promises.readdir(path.join(root, ".claude", "worktrees"), { withFileTypes: true }).catch(() => [])).filter((e) => e.isDirectory()).map((e) => e.name);
   const existing = folders.slice(0, NAMES_MAX).map((f) => f.replaceAll("+", "/"));
   const blocked = refs.out
     .split("\n")
@@ -112,7 +106,7 @@ export async function gitFolderInfo(dir: string, now = new Date()): Promise<GitF
     ...(branch.code === 0 && branch.out.trim() ? { branch: branch.out.trim() } : {}),
     ...(head.code === 0 && head.out.trim() ? { head: head.out.trim() } : {}),
     ...(hasOrigin ? { origin: origin.code === 0 && origin.out.trim() ? origin.out.trim() : "origin" } : {}),
-    hook: worktreeHook([dir, root]),
+    hook: await worktreeHook([dir, root]),
     suggested,
     existing,
     blocked,
@@ -214,18 +208,11 @@ interface Registered {
 async function registered(t: WorktreeTarget): Promise<Registered | undefined> {
   const r = await git(t.root, ["worktree", "list", "--porcelain"], STATUS_MS);
   if (r.code !== 0) throw gitError(r, "git worktree list failed");
-  const real = (p: string) => {
-    try {
-      return fs.realpathSync(p);
-    } catch {
-      return p;
-    }
-  };
-  const want = new Set([t.path, real(t.path)]);
+  const want = new Set([t.path, await realPath(t.path)]);
   for (const entry of r.out.split("\n\n")) {
     const lines = entry.split("\n");
     const at = lines.find((l) => l.startsWith("worktree "))?.slice("worktree ".length);
-    if (!at || !(want.has(at) || want.has(real(at)))) continue;
+    if (!at || !(want.has(at) || want.has(await realPath(at)))) continue;
     const head = lines.find((l) => l.startsWith("HEAD "))?.slice(5);
     const branch = lines.find((l) => l.startsWith("branch "))?.slice(7).replace(/^refs\/heads\//, "");
     const locked = lines.find((l) => l === "locked" || l.startsWith("locked "));
@@ -250,7 +237,9 @@ async function branchExists(root: string, branch: string): Promise<boolean> {
 // The status, and the detached HEAD the worktree's own branch is set to before removal so that commits no branch has
 // stay on it. That is done only when the branch holds nothing the HEAD lacks and no other branch or remote has.
 async function inspect(t: WorktreeTarget): Promise<{ st: WorktreeStatus; keep?: string }> {
-  const exists = isFolder(t.path);
+  const state = await folderState(t.path);
+  if (state === "slow") throw Error("folder is not responding");
+  const exists = state === "ok";
   const reg = await registered(t);
   const own = await branchExists(t.root, t.branch);
   let changed = 0;

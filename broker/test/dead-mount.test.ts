@@ -1,0 +1,180 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { monitorEventLoopDelay } from "node:perf_hooks";
+import { after, test } from "node:test";
+import Fastify, { type FastifyReply, type FastifyRequest } from "fastify";
+
+// Two folders here are listed as sshfs mounts. Every file call under "dead" hangs: a synchronous one holds the thread for
+// HOLD_MS and is noted, an asynchronous one never answers. The fake CLI and a git ahead of the real one on PATH note
+// where they were started.
+const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "ccrc-dead-")));
+process.env.HOME = home;
+process.env.CLAUDE_CONFIG_DIR = path.join(home, ".claude");
+process.env.CCRC_STATE_DIR = path.join(home, "state");
+const requests = path.join(home, "requests.jsonl");
+process.env.FAKE_REQUESTS = requests;
+fs.mkdirSync(path.join(home, ".claude", "sessions"), { recursive: true });
+const realGit = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+const gitSeen = path.join(home, "git-seen.txt");
+fs.mkdirSync(path.join(home, "bin"));
+fs.writeFileSync(path.join(home, "bin", "git"), `#!/bin/sh\nprintf '%s\\n' "$*" >> '${gitSeen}'\nexec '${realGit}' "$@"\n`, { mode: 0o755 });
+process.env.PATH = `${path.join(home, "bin")}:${process.env.PATH}`;
+
+const dead = path.join(home, "dead");
+const live = path.join(home, "live");
+const HOLD_MS = 500;
+const DEAD = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d";
+const DEAD2 = "2b3c4d5e-6f70-4b8c-9dae-1f2a3b4c5d6e";
+const LINKED = "3c4d5e6f-7081-4c9d-aebf-2a3b4c5d6e7f";
+const HERE = "4d5e6f70-8192-4dae-bfc0-3b4c5d6e7f80";
+const GONE = "5e6f7081-92a3-4ebf-80d1-4c5d6e7f8091";
+const deadProj = path.join(dead, "proj");
+const deadOther = path.join(dead, "other");
+const linkedProj = path.join(home, "link", "proj");
+const here = path.join(home, "here");
+const liveGone = path.join(live, "gone");
+for (const d of [deadProj, deadOther, here, live]) fs.mkdirSync(d, { recursive: true });
+fs.symlinkSync(dead, path.join(home, "link"));
+
+const { SessionManager } = await import("../src/sessions/manager.ts");
+const { projectDirName } = await import("../src/sessions/history.ts");
+const { registerGit } = await import("../src/routes/git.ts");
+type RouteDeps = import("../src/routes/types.ts").RouteDeps;
+type Audit = import("../src/audit.ts").Audit;
+
+const config = { host: "127.0.0.1", port: 0, allowedDevices: [], allowLocal: true, claudePath: new URL("./fixtures/fake-claude.mjs", import.meta.url).pathname, roots: [home], leaseIdleMinutes: 1, sessionIdleMinutes: 1 };
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const started = () => fs.existsSync(requests) && fs.readFileSync(requests, "utf8").includes('"args"');
+
+function writeTranscript(sessionId: string, cwd: string): void {
+  const dir = path.join(home, ".claude", "projects", projectDirName(cwd));
+  fs.mkdirSync(dir, { recursive: true });
+  const row = { sessionId, cwd, isSidechain: false, userType: "external", version: "2.1.296", type: "user", uuid: `${sessionId.slice(0, 8)}-0000-4000-8000-000000000001`, parentUuid: null };
+  fs.writeFileSync(path.join(dir, `${sessionId}.jsonl`), JSON.stringify({ ...row, timestamp: "2026-10-14T03:00:01.000Z", message: { role: "user", content: "hello" } }) + "\n");
+}
+writeTranscript(DEAD, deadProj);
+writeTranscript(DEAD2, deadOther);
+writeTranscript(LINKED, linkedProj);
+writeTranscript(HERE, here);
+
+const held: string[] = [];
+const hanging: string[] = [];
+const restore: (() => void)[] = [];
+const realpath = fs.realpathSync;
+const under = (p: string, root: string) => p === root || p.startsWith(`${root}/`);
+// Whether a call on p reaches the dead mount, by p's links up to its last part, and by that too when the call follows it.
+function reaches(arg: unknown, follow: boolean): string | undefined {
+  if (typeof arg !== "string" && !(arg instanceof URL)) return undefined;
+  const abs = path.resolve(arg instanceof URL ? arg.pathname : arg);
+  let real = abs;
+  try {
+    real = follow ? realpath(abs) : path.join(realpath(path.dirname(abs)), path.basename(abs));
+  } catch {}
+  return under(abs, dead) || under(real, dead) ? abs : undefined;
+}
+const mounted = [dead, live].map((at, i) => `${9000 + i} 1 0:${90 + i} / ${at} rw,nosuid,nodev,relatime shared:${9000 + i} - fuse.sshfs host-a:/srv rw,user_id=1000,group_id=1000\n`).join("");
+function hook(on: object, name: string, follow: boolean, kind: "sync" | "promise" | "callback"): void {
+  const o = on as Record<string, unknown>;
+  const orig = o[name] as (...a: unknown[]) => unknown;
+  const fn = function (this: unknown, ...args: unknown[]): unknown {
+    const p = reaches(args[0], follow);
+    if (p === undefined) {
+      const out = orig.apply(this, args);
+      if (name !== "readFileSync" || args[0] !== "/proc/self/mountinfo") return out;
+      return typeof out === "string" ? out + mounted : Buffer.concat([out as Buffer, Buffer.from(mounted)]);
+    }
+    if (kind === "sync") {
+      held.push(`${name} ${p}`);
+      const until = Date.now() + HOLD_MS;
+      while (Date.now() < until);
+      return orig.apply(this, args);
+    }
+    hanging.push(`${name} ${p}`);
+    return kind === "promise" ? new Promise(() => {}) : undefined;
+  };
+  o[name] = Object.assign(fn, orig);
+  restore.push(() => (o[name] = orig));
+}
+for (const name of ["readFileSync", "statSync", "existsSync", "readdirSync", "accessSync", "opendirSync", "openSync", "realpathSync"]) hook(fs, name, true, "sync");
+for (const name of ["lstatSync", "readlinkSync"]) hook(fs, name, false, "sync");
+for (const name of ["stat", "realpath", "readdir", "readFile", "access", "open", "opendir"]) hook(fs.promises, name, true, "promise");
+for (const name of ["lstat", "readlink"]) hook(fs.promises, name, false, "promise");
+for (const name of ["stat", "readdir", "readFile", "access", "open", "realpath"]) hook(fs, name, true, "callback");
+hook(fs, "lstat", false, "callback");
+
+after(() => {
+  for (const r of restore.reverse()) r();
+  fs.rmSync(home, { recursive: true, force: true });
+});
+
+async function gitRoutes(manager: InstanceType<typeof SessionManager>) {
+  const app = Fastify({ logger: false });
+  const audit = { log: () => {} } as unknown as Audit;
+  const requireAuth = async (_req: FastifyRequest, _reply: FastifyReply) => {};
+  await registerGit(app, { audit, requireAuth, manager, claudeSettings: { file: path.join(home, ".claude", "settings.json") } } as unknown as RouteDeps);
+  return async (url: string) => {
+    const res = await app.inject({ method: "GET", url });
+    return { status: res.statusCode, body: res.json() as Record<string, unknown> };
+  };
+}
+
+test("sessions on a mount that stops answering are listed, opened, refused and asked about without waiting on it", async () => {
+  const manager = new SessionManager(config);
+  manager.windowProbe = async () => undefined;
+  const get = await gitRoutes(manager);
+  const delay = monitorEventLoopDelay({ resolution: 10 });
+  delay.enable();
+
+  let at = Date.now();
+  const listed = await manager.list();
+  assert.ok(Date.now() - at < 1000, `the list took ${Date.now() - at} ms`);
+  for (const id of [DEAD, DEAD2, LINKED, HERE]) assert.equal(listed.find((s) => s.id === id)?.folderMissing, undefined, `${id} counts as there`);
+
+  at = Date.now();
+  assert.equal((await manager.snapshot(DEAD)).state.folderMissing, undefined);
+  assert.ok(Date.now() - at < 2500, `the session's view took ${Date.now() - at} ms`);
+
+  at = Date.now();
+  await assert.rejects(manager.call(DEAD, "resume", {}), { message: `working folder is not responding: ${deadProj}` });
+  await assert.rejects(manager.call(DEAD2, "resume", {}), { message: `working folder is not responding: ${deadOther}` });
+  await assert.rejects(manager.call(LINKED, "resume", {}), { message: `working folder is not responding: ${linkedProj}` });
+  await assert.rejects(manager.fork(DEAD, { id: randomUUID() }), { message: `working folder is not responding: ${deadProj}` });
+  await assert.rejects(manager.call(DEAD, "git_changes", {}), { message: "folder is not responding" });
+  await assert.rejects(manager.create(deadOther, {}), { message: "folder is not responding" });
+  await assert.rejects(manager.create(path.join(home, "link", "other"), {}), { message: "folder is not responding" });
+  for (const route of ["repos", "log", "state"]) assert.deepEqual(await get(`/api/sessions/${DEAD}/git/${route}`), { status: 503, body: { error: "folder_slow" } });
+  assert.ok(Date.now() - at < 500, `refusals took ${Date.now() - at} ms once the mount was slow`);
+  delay.disable();
+
+  assert.deepEqual(held, [], "no synchronous call reached the mount");
+  assert.ok(delay.max / 1e6 < HOLD_MS / 2, `the event loop was held ${Math.round(delay.max / 1e6)} ms`);
+  assert.equal(hanging.length, 1, `one call waits on the mount: ${hanging.join(", ")}`);
+  await sleep(200);
+  assert.equal(started(), false, "Claude Code was not started");
+  const gits = fs.existsSync(gitSeen) ? fs.readFileSync(gitSeen, "utf8") : "";
+  assert.ok(!gits.includes(dead) && !gits.includes(path.join(home, "link")), `git was not started there: ${gits}`);
+
+  assert.equal((await manager.list()).find((s) => s.id === HERE)?.folderMissing, undefined);
+  assert.equal((await get(`/api/sessions/${HERE}/git/state`)).status, 200);
+  await manager.closeAll();
+});
+
+test("a session's folder gone from a mount that answers is found missing in the background, and the list is told", async () => {
+  writeTranscript(GONE, liveGone);
+  const manager = new SessionManager(config);
+  manager.windowProbe = async () => undefined;
+  let changed = 0;
+  manager.on("changed", () => changed++);
+  assert.equal((await manager.list()).find((s) => s.id === GONE)?.folderMissing, undefined, "not looked at yet: counts as there");
+  for (let i = 0; i < 100 && !changed; i++) await sleep(20);
+  assert.ok(changed > 0, "the list was told");
+  assert.equal((await manager.list()).find((s) => s.id === GONE)?.folderMissing, true);
+  assert.equal((await manager.snapshot(GONE)).state.folderMissing, true);
+  await assert.rejects(manager.call(GONE, "resume", {}), { message: `working folder is missing: ${liveGone}` });
+  assert.equal(started(), false);
+  await manager.closeAll();
+});

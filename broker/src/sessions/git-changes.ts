@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { GitChanges, GitFileChange, Hunk } from "../protocol.ts";
+import { pathExists, realPath } from "./folder-state.ts";
 import { inside, isSecretPath } from "./secret-paths.ts";
 import { git, ownFilters } from "./worktrees.ts";
 
@@ -43,12 +44,12 @@ async function repoOf(cwd: string, exact = false): Promise<{ root: string; gitDi
   return !exact || (await real(root)) === (await real(cwd)) ? { root, gitDir } : undefined;
 }
 
-const busy = (gitDir: string) => BUSY.some((f) => fs.existsSync(path.join(gitDir, f)));
+const busy = async (gitDir: string) => (await Promise.all(BUSY.map((f) => pathExists(path.join(gitDir, f))))).some(Boolean);
 
 // Where the paths of a change may be shown from: under one of the session's folders, never a key or token file, and on
 // disk a regular file with no other name, as Claude Code's own diff demands.
 async function shownIn(roots: string[]): Promise<(abs: string) => Promise<boolean>> {
-  const real = await Promise.all(roots.map((r) => fs.promises.realpath(r).catch(() => path.resolve(r))));
+  const real = await Promise.all(roots.map((r) => realPath(r)));
   const under = (p: string) => real.some((r) => inside(p, r));
   return async (abs) => {
     if (isSecretPath(abs) || !under(abs)) return false;
@@ -213,7 +214,7 @@ export async function brokerChanges(cwd: string, roots: string[], since?: number
   const repo = await repoOf(cwd, exact);
   if (!repo) return { state: "none", files: [], via: "broker" };
   const { root, gitDir } = repo;
-  if (busy(gitDir)) return { state: "busy", root, files: [], via: "broker" };
+  if (await busy(gitDir)) return { state: "busy", root, files: [], via: "broker" };
   const [base, off] = await Promise.all([baseOf(root), ownFilters(root)]);
   if (!off) throw Error("git config failed");
   const diff = [...off, ...DIFF];

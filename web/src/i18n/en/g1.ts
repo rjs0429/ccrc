@@ -90,6 +90,7 @@ export const g1: Record<string, string> = {
   "{host}에서 열려 있어 원격으로 실행할 수 없습니다": "It's open in {host}, so it can't run remotely",
   "이 폴더에서는 새 세션을 시작할 수 없습니다": "New sessions can't start in this folder",
   "폴더가 없습니다": "The folder doesn't exist",
+  "폴더가 응답하지 않습니다": "The folder isn't responding",
   "폴더가 아닙니다": "Not a folder",
   "git 저장소가 아니라 worktree를 만들 수 없습니다": "Not a git repository, so it can't get a worktree",
   "커밋이 없는 저장소라 worktree를 만들 수 없습니다": "The repository has no commits, so it can't get a worktree",
@@ -108,6 +109,7 @@ export const g1: Record<string, string> = {
   "git에 등록된 worktree가 아니라 삭제하지 않았습니다": "Not removed: git doesn't list it as a worktree",
   "git 명령이 실패했습니다: {error}": "A git command failed: {error}",
   "작업 폴더가 없어 세션을 시작할 수 없습니다: {folder}": "The working folder is missing, so the session can't start: {folder}",
+  "작업 폴더가 응답하지 않아 세션을 시작할 수 없습니다: {folder}": "The working folder isn't responding, so the session can't start: {folder}",
   "Claude Code를 실행하지 못했습니다. 작업 폴더가 그대로 있는지, 실행 파일이 이 컴퓨터에 맞는지 확인하세요":
     "Couldn't run Claude Code. Check that the working folder still exists and that the executable fits this computer",
   "Claude Code 실행 파일을 찾을 수 없습니다: {path}": "Can't find the Claude Code executable: {path}",

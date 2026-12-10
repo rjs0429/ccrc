@@ -3,6 +3,7 @@ import { ConfigError, changeConfigKey } from "../config.ts";
 import { LOCAL_DEVICE } from "../devices.ts";
 import { entryStanding, fileRootEntry, fileRootPath, newRootCheck, writtenRefusal, type FolderRefusal } from "../file-roots.ts";
 import { LOGGED_PATH_MAX } from "../sessions/file-read.ts";
+import { folderState, remoteMount } from "../sessions/folder-state.ts";
 import { groupFolder } from "../worktree-names.ts";
 import { stepUpRequired } from "./passkeys.ts";
 import type { RouteDeps } from "./types.ts";
@@ -48,7 +49,8 @@ const folderOf = (entries: string[]) => new Set(entries.map((e) => fileRootPath(
 // as a refusal does.
 export async function registerFileRoots(app: FastifyInstance, d: RouteDeps): Promise<void> {
   const auth = { preHandler: d.requireAuth };
-  // The folders of the latest sessions (a worktree's by its repository) not listed yet that a phone could add.
+  // The folders of the latest sessions (a worktree's by its repository) not listed yet that a phone could add; one on a
+  // remote mount only once it answers.
   const suggested = async (listed: Set<string>): Promise<string[]> => {
     const seen = new Set<string>();
     const out: string[] = [];
@@ -56,6 +58,7 @@ export async function registerFileRoots(app: FastifyInstance, d: RouteDeps): Pro
       const folder = s.cwd ? groupFolder(s.cwd) : "";
       if (!folder || seen.has(folder)) continue;
       seen.add(folder);
+      if (remoteMount(folder) && (await folderState(folder)) !== "ok") continue;
       const checked = newRootCheck(folder);
       if ("path" in checked && !listed.has(checked.path)) out.push(checked.path);
       if (out.length >= SUGGESTED || seen.size >= SCANNED) break;

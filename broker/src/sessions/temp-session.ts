@@ -12,7 +12,7 @@ import { startSettingsOf } from "./start-store.ts";
 import { setTempClaudeDir } from "./temp-dirs.ts";
 import { launchCommand, probeLayers, probeSandbox, readUnder, removeTree, spaceOf, unlayerable, type Layer } from "./temp-layers.ts";
 
-const FOLDERS_MAX = 8;
+export const FOLDERS_MAX = 8;
 const BLOCK_MAX = 32;
 const BLOCK_CHARS = 256;
 const TOOLS_MAX = 16;
@@ -414,7 +414,7 @@ export async function gitHiddenFolders(rules: TempRules): Promise<string[]> {
     );
   const hidden: string[] = [];
   for (const f of rules.folders) {
-    if (!fs.lstatSync(path.join(f.path, ".git"), { throwIfNoEntry: false })?.isDirectory()) continue;
+    if (!(await fs.promises.lstat(path.join(f.path, ".git")).catch(() => undefined))?.isDirectory()) continue;
     const files = await list(f.path);
     if (files.some((rel) => isSecretPath(path.join(f.path, rel)) || blockedBy(path.join(f.path, rel), rules.blocked))) hidden.push(f.path);
   }

@@ -117,6 +117,7 @@ const url = (id: string, rest: string, q: Record<string, string | number | boole
 export function gitError(e: unknown): string {
   const m = e instanceof Error ? e.message : String(e);
   if (m === "folder_missing") return t("세션 폴더가 없습니다.");
+  if (m === "folder_slow") return t("세션 폴더가 응답하지 않습니다.");
   if (m === "temp_session") return t("임시 세션에서는 할 수 없습니다");
   if (m === "unknown_session") return t("세션을 찾을 수 없습니다.");
   if (m === "unknown_repo") return t("이 세션 폴더에서 찾은 저장소가 아닙니다.");

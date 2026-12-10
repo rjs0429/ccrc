@@ -276,6 +276,7 @@ const ERRORS: [RegExp, string | ((m: RegExpMatchArray) => string)][] = [
   [/^session is open in (.+)$/, (m) => t("{host}에서 열려 있어 원격으로 실행할 수 없습니다", { host: hostLabel(m[1]) })],
   [/^folder is not allowed for new sessions$/, k("이 폴더에서는 새 세션을 시작할 수 없습니다")],
   [/^folder does not exist$/, k("폴더가 없습니다")],
+  [/^folder is not responding$/, k("폴더가 응답하지 않습니다")],
   [/^not a folder$/, k("폴더가 아닙니다")],
   [/^not a git repository$/, k("git 저장소가 아니라 worktree를 만들 수 없습니다")],
   [/^repository has no commits$/, k("커밋이 없는 저장소라 worktree를 만들 수 없습니다")],
@@ -298,6 +299,7 @@ const ERRORS: [RegExp, string | ((m: RegExpMatchArray) => string)][] = [
   [/^not a registered worktree: /, k("git에 등록된 worktree가 아니라 삭제하지 않았습니다")],
   [/^git [\w ]+ failed: ([\s\S]+)$/, (m) => t("git 명령이 실패했습니다: {error}", { error: m[1] })],
   [/^working folder is missing: (.+)$/, (m) => t("작업 폴더가 없어 세션을 시작할 수 없습니다: {folder}", { folder: shortPath(m[1]) })],
+  [/^working folder is not responding: (.+)$/, (m) => t("작업 폴더가 응답하지 않아 세션을 시작할 수 없습니다: {folder}", { folder: shortPath(m[1]) })],
   [
     /^Claude Code (?:native binary|executable) at [\s\S]+ exists but failed to launch/,
     k("Claude Code를 실행하지 못했습니다. 작업 폴더가 그대로 있는지, 실행 파일이 이 컴퓨터에 맞는지 확인하세요"),

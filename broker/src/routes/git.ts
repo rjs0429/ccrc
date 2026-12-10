@@ -1,7 +1,7 @@
-import fs from "node:fs";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { claudeSettingsFile } from "../claude-settings.ts";
-import { LOGGED_PATH_MAX, additionalDirectories } from "../sessions/file-read.ts";
+import { LOGGED_PATH_MAX, additionalDirectoriesOf } from "../sessions/file-read.ts";
+import { folderState } from "../sessions/folder-state.ts";
 import { GitSlow, SHA, gitCommit, gitCommitFile, gitLog, gitState } from "../sessions/git-graph.ts";
 import { gitRepos, repoDir } from "../sessions/git-repos.ts";
 import type { RouteDeps } from "./types.ts";
@@ -27,8 +27,10 @@ export async function registerGit(app: FastifyInstance, d: RouteDeps): Promise<v
     if (d.manager.isTemp(id)) return { status: 409, error: "temp_session" };
     const cwd = await d.manager.sessionCwd(id).catch(() => undefined);
     if (!cwd) return { status: 404, error: "unknown_session" };
-    if (!fs.statSync(cwd, { throwIfNoEntry: false })?.isDirectory()) return { status: 404, error: "folder_missing" };
-    const roots = [cwd, ...additionalDirectories(settings(), cwd)];
+    const state = await folderState(cwd);
+    if (state === "slow") return { status: 503, error: "folder_slow" };
+    if (state === "missing") return { status: 404, error: "folder_missing" };
+    const roots = [cwd, ...(await additionalDirectoriesOf(settings(), cwd))];
     if (!repo) return { cwd, dir: cwd, sub: false, roots };
     const dir = await repoDir(cwd, repo);
     return dir ? { cwd, dir, sub: true, roots } : { status: 404, error: "unknown_repo" };

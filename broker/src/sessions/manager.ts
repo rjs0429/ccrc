@@ -60,8 +60,9 @@ import { copyTitle } from "./copies.ts";
 import type { ContentBlock, SessionCore, SideProgress } from "./core.ts";
 import { writeTitle } from "./custom-title.ts";
 import { exportMarkdown, timeZone } from "./export.ts";
-import { additionalDirectories } from "./file-read.ts";
+import { additionalDirectoriesOf } from "./file-read.ts";
 import { searchFiles } from "./files.ts";
+import { folderReal, folderState, knownFolder, remoteMount, type FolderState } from "./folder-state.ts";
 import { brokerChanges, claudeChanges } from "./git-changes.ts";
 import { repoDir } from "./git-repos.ts";
 import { forkPoint, lastCwd, loadHistory, projectDirName, transcriptPath, transcriptTitle, turnPoint } from "./history.ts";
@@ -86,7 +87,7 @@ import { WrappedSession } from "./wrapped.ts";
 import { claudeSignInDir, tempPaths } from "../paths.ts";
 import { isSecretPath } from "./secret-paths.ts";
 import { applyLayer, copyOut, layerChanges, layerDiff, layerPatch, listFiles, safeRelative, type Layer } from "./temp-layers.ts";
-import { TempError, TempSessions, freeBytes, gitHiddenFolders, tempRules, type TempEntry } from "./temp-session.ts";
+import { FOLDERS_MAX as TEMP_FOLDERS_MAX, TempError, TempSessions, freeBytes, gitHiddenFolders, tempRules, type TempEntry } from "./temp-session.ts";
 
 const CATALOG_MS = 3000;
 // The error a start the brokerSessions setting refuses fails with, alone when the setting is "off".
@@ -202,13 +203,19 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 // The inbox socket of a session open elsewhere, when ccrc can use it.
 const inboxOf = (l: LiveProcess): string | undefined => (l.inbox && usableSocket(l.inbox) ? l.inbox : undefined);
 
-// Claude Code starts in the session's working folder, so a session whose folder is gone cannot start.
 function isFolder(dir: string): boolean {
   try {
     return fs.statSync(dir).isDirectory();
   } catch {
     return false;
   }
+}
+
+// Claude Code starts in the session's working folder, so a session whose folder is gone or does not answer cannot start.
+async function usable(dir: string, state?: FolderState): Promise<void> {
+  const s = state ?? (await folderState(dir));
+  if (s === "missing") throw Error(`working folder is missing: ${dir}`);
+  if (s === "slow") throw Error(`working folder is not responding: ${dir}`);
 }
 
 // The project folder a session's transcript was moved to, when it no longer lies under the one of its cwd.
@@ -230,11 +237,24 @@ async function worktreeOrigin(sessionId: string, cwd: string): Promise<string | 
   if (!wt) return undefined;
   const file = transcriptPath(sessionId, cwd);
   const from = (file ? await worktreeState(file) : undefined)?.originalCwd;
-  return [from, wt.root].find((d): d is string => Boolean(d) && isFolder(d!));
+  for (const d of [from, wt.root]) if (d && (await folderState(d)) === "ok") return d;
+  return undefined;
 }
 
-// A probe loads no project settings, so any folder serves when the session's is gone.
-const probeDir = (cwd: string): string => (isFolder(cwd) ? cwd : paths.home);
+// The folders asked for a temporary session, looked at off the main thread before tempFolder holds them to its rules.
+async function tempChecks(asked: unknown[]): Promise<Map<string, string | TempError>> {
+  const list = [...new Set(asked.filter((p): p is string => typeof p === "string" && p.length <= 4096))].slice(0, TEMP_FOLDERS_MAX);
+  const found = await Promise.all(list.map((p) => folderReal(p)));
+  return new Map(
+    list.map((p, i) => {
+      const f = found[i]!;
+      return [p, f.state === "ok" ? f.real : new TempError(f.state === "slow" ? "folder is not responding" : f.state === "file" ? "not a folder" : "folder does not exist")];
+    }),
+  );
+}
+
+// A probe loads no project settings, so any folder serves when the session's is gone or lies on a remote mount.
+const probeDir = (cwd: string): string => (!remoteMount(cwd) && isFolder(cwd) ? cwd : paths.home);
 
 // Owns the broker's Claude Code processes, tracks the VS Code ones reached through wrappers, and
 // answers questions about every session on the machine.
@@ -299,6 +319,7 @@ export class SessionManager extends EventEmitter {
   private sideEnded = new Map<string, { ask: string; answer?: SideAnswer; error?: string }>();
   private sent = new SentIndex();
   private cwds = new SessionCwds();
+  private folderTurned = () => this.emit("changed");
   // The transcripts of VS Code sessions attaching, as after a restart, are read a few at a time, the phone's first.
   private attachReads = new ReadQueue(ATTACH_READS, () => this.viewed);
   // Where plan limits come from when no running process can say: (cwd, Claude Code path).
@@ -483,7 +504,7 @@ export class SessionManager extends EventEmitter {
     });
     const folders = new Map<string, boolean>();
     const exists = (dir: string) => {
-      if (!folders.has(dir)) folders.set(dir, isFolder(dir));
+      if (!folders.has(dir)) folders.set(dir, knownFolder(dir, this.folderTurned));
       return folders.get(dir);
     };
     const missing = (sessionId: string, cwd: string) => {
@@ -526,13 +547,11 @@ export class SessionManager extends EventEmitter {
 
   // A folder qualifies when it already has sessions or lies under a configured root.
   async resolveFolder(cwd: string): Promise<string> {
-    let dir: string;
-    try {
-      dir = fs.realpathSync(cwd);
-    } catch {
-      throw Error("folder does not exist");
-    }
-    if (!fs.statSync(dir).isDirectory()) throw Error("not a folder");
+    const f = await folderReal(cwd);
+    if (f.state === "missing") throw Error("folder does not exist");
+    if (f.state === "slow") throw Error("folder is not responding");
+    if (f.state === "file") throw Error("not a folder");
+    const dir = f.real;
     const known = new Set((await this.infos()).map((i) => i.cwd).filter((c): c is string => Boolean(c)));
     if (known.has(dir) || this.cfg.roots.some((root) => within(dir, root))) return dir;
     throw Error("folder is not allowed for new sessions");
@@ -639,7 +658,8 @@ export class SessionManager extends EventEmitter {
     const cache = file ? await lastCache(file).catch(() => undefined) : undefined;
     const start = l ? undefined : this.starts.get(sessionId);
     const folder = await this.resumeFolder(sessionId, cwd);
-    const origin = l || isFolder(folder) ? undefined : await worktreeOrigin(sessionId, folder);
+    const gone = !l && (await folderState(folder)) === "missing";
+    const origin = gone ? await worktreeOrigin(sessionId, folder) : undefined;
     const inbox = l && inboxOf(l) ? await this.inboxState(l, sessionId, cwd) : undefined;
     return {
       sessionId,
@@ -655,7 +675,7 @@ export class SessionManager extends EventEmitter {
       ...(context ? { context } : {}),
       ...(cache ? { cache } : {}),
       ...(start ? { start } : {}),
-      ...(l || isFolder(folder) ? {} : origin ? { resumeIn: origin } : { folderMissing: true }),
+      ...(!gone ? {} : origin ? { resumeIn: origin } : { folderMissing: true }),
     };
   }
 
@@ -784,8 +804,10 @@ export class SessionManager extends EventEmitter {
       const info = await this.info(sessionId);
       if (!info?.cwd) throw Error("unknown session");
       const folder = await this.resumeFolder(sessionId, info.cwd);
-      const cwd = isFolder(folder) ? folder : ((await worktreeOrigin(sessionId, folder)) ?? folder);
-      if (!isFolder(cwd)) throw Error(`working folder is missing: ${cwd}`);
+      const at = await folderState(folder);
+      const origin = at === "missing" ? await worktreeOrigin(sessionId, folder) : undefined;
+      const cwd = origin ?? folder;
+      await usable(cwd, origin ? "ok" : at);
       const history = await loadHistory(sessionId, cwd);
       const cli = await this.claude();
       const now = this.controlled(sessionId);
@@ -862,7 +884,7 @@ export class SessionManager extends EventEmitter {
       for (const d of ["file-history", "session-env"]) fs.rmSync(path.join(paths.claudeConfigDir, d, s.id), { recursive: true, force: true });
       throw e;
     }
-    if (place && isFolder(place)) s.moveTo(place);
+    if (place && (await folderState(place)) === "ok") s.moveTo(place);
   }
 
   // The folder a fork of the session starts in: where it works now, or where it would resume.
@@ -871,7 +893,7 @@ export class SessionManager extends EventEmitter {
     const info = await this.info(sourceId);
     if (!source && !info?.cwd) throw Error("unknown session");
     const cwd = source ? source.cwd : await this.resumeFolder(sourceId, info!.cwd!);
-    if (!isFolder(cwd)) throw Error(`working folder is missing: ${cwd}`);
+    await usable(cwd);
     return { cwd, source, info };
   }
 
@@ -887,7 +909,9 @@ export class SessionManager extends EventEmitter {
   private async forkWorktree(cwd: string, w: WorktreeChoice): Promise<string | undefined> {
     const at = await this.worktreeFor(cwd, w);
     if (await belowTop(cwd)) throw Error("session works in a subfolder of its repository");
-    if (at && isFolder(at)) throw Error(`worktree ${w.name} already exists`);
+    const there = at ? await folderState(at) : "missing";
+    if (there === "slow") throw Error("folder is not responding");
+    if (there === "ok") throw Error(`worktree ${w.name} already exists`);
     return at;
   }
 
@@ -948,13 +972,13 @@ export class SessionManager extends EventEmitter {
     this.logCli(s.id, cli);
     try {
       await s.started(worktree ? this.timing.worktreeStartMs : FORK_START_MS);
-      if (made && isFolder(made)) s.moveTo(made);
+      if (made && (await folderState(made)) === "ok") s.moveTo(made);
       await s.command(`/rename ${title}`, FORK_NAME_MS);
     } catch (e) {
       await s.close("fork_failed");
       if (!transcriptPath(req.id, s.cwd)) {
         for (const d of ["file-history", "session-env"]) fs.rmSync(path.join(paths.claudeConfigDir, d, req.id), { recursive: true, force: true });
-        const t = made && isFolder(made) ? worktreeTarget(made) : undefined;
+        const t = made && (await folderState(made)) === "ok" ? worktreeTarget(made) : undefined;
         if (t) await removeWorktree(t, false).catch(() => undefined);
       }
       throw Error(`fork failed: ${e instanceof Error ? e.message : String(e)}`);
@@ -1416,8 +1440,10 @@ export class SessionManager extends EventEmitter {
     const s = this.controlled(sessionId);
     const running = s && !s.closed ? s : undefined;
     const cwd = running?.cwd ?? (await this.cwdOf(sessionId));
-    if (!isFolder(cwd)) throw Error("folder does not exist");
-    const roots = [cwd, ...additionalDirectories(claudeSettingsFile(), cwd)];
+    const state = await folderState(cwd);
+    if (state === "slow") throw Error("folder is not responding");
+    if (state === "missing") throw Error("folder does not exist");
+    const roots = [cwd, ...(await additionalDirectoriesOf(claudeSettingsFile(), cwd))];
     const since = async () => (await this.info(sessionId).catch(() => undefined))?.createdAt;
     if (repo) {
       if (this.isTemp(sessionId)) throw Error("temp_session");
@@ -2058,7 +2084,7 @@ export class SessionManager extends EventEmitter {
       this.sent.add(s.id, s.builder.items);
       this.catalog = undefined;
       this.emit("event", s.id, { t: "state", sessionId: s.id, state: s.state() });
-      if (!isFolder(s.cwd)) void this.restate(s.id).catch(() => {});
+      void folderState(s.cwd).then((state) => state === "missing" && this.restate(s.id).catch(() => {}));
       this.emit("changed");
       this.emit("detached", s.id);
       this.outside.soon();
@@ -2095,17 +2121,23 @@ export class SessionManager extends EventEmitter {
   }
 
   // A folder a temporary session may be given, or copy files into: one new sessions may start in or a file root, by its
-  // real path, never the home folder nor one holding or inside Claude Code's, the sign-in's, ccrc's or the temporary
-  // sessions' own folders.
-  private tempFolder(p: string, known: Set<string>): string {
+  // real path (on a remote mount, as tempChecks found it or as a session kept it), never the home folder nor one holding
+  // or inside Claude Code's, the sign-in's, ccrc's or the temporary sessions' own folders.
+  private tempFolder(p: string, known: Set<string>, checked?: Map<string, string | TempError>): string {
+    const seen = checked?.get(p);
+    if (seen instanceof TempError) throw seen;
     let dir: string;
-    try {
-      dir = fs.realpathSync(p);
-    } catch {
-      throw new TempError("folder does not exist");
+    if (seen !== undefined || remoteMount(p)) dir = seen ?? path.resolve(p);
+    else {
+      try {
+        dir = fs.realpathSync(p);
+      } catch {
+        throw new TempError("folder does not exist");
+      }
+      if (!fs.statSync(dir).isDirectory()) throw new TempError("not a folder");
     }
-    if (!fs.statSync(dir).isDirectory()) throw new TempError("not a folder");
     const real = (d: string) => {
+      if (remoteMount(d)) return d;
       try {
         return fs.realpathSync(d);
       } catch {
@@ -2126,7 +2158,9 @@ export class SessionManager extends EventEmitter {
     const av = await this.temps.available();
     if (!av.sandbox) throw Error(`temporary sessions cannot start here: ${av.why?.sandbox ?? ""}`);
     const known = await this.knownFolders();
-    const rules = tempRules(req, (p) => this.tempFolder(p, known));
+    const asked = (req as { folders?: unknown } | null)?.folders;
+    const checked = await tempChecks(Array.isArray(asked) ? asked.map((f) => (f as { path?: unknown } | null)?.path) : []);
+    const rules = tempRules(req, (p) => this.tempFolder(p, known, checked));
     if (rules.folders.some((f) => f.mode === "tryout") && !av.tryout) throw Error(`folders cannot be tried out here: ${av.why?.tryout ?? ""}`);
     const hidden = await gitHiddenFolders(rules);
     const cli = await this.claude();
@@ -2173,6 +2207,8 @@ export class SessionManager extends EventEmitter {
   // A stopped temporary session goes on from its own transcript, by the same rules and with the settings it last had.
   private async resumeTemp(e: TempEntry): Promise<SessionCore> {
     const env = this.launchEnv();
+    const remote = e.rules.folders.filter((f) => remoteMount(f.path));
+    if ((await Promise.all(remote.map((f) => folderState(f.path)))).includes("slow")) throw new TempError("folder is not responding");
     const history = await loadHistory(e.id, e.cwd).catch(() => []);
     const cli = await this.claude();
     const now = this.controlled(e.id);
@@ -2277,7 +2313,7 @@ export class SessionManager extends EventEmitter {
         return listFiles(e.work);
       case "temp_copy": {
         if (typeof args.to !== "string" || args.to.length > 4096 || (args.overwrite !== undefined && typeof args.overwrite !== "boolean")) throw Error("invalid request");
-        return copyOut(e.work, named(args.paths), this.tempFolder(args.to, await this.knownFolders()), args.overwrite === true);
+        return copyOut(e.work, named(args.paths), this.tempFolder(args.to, await this.knownFolders(), await tempChecks([args.to])), args.overwrite === true);
       }
       case "temp_changes": {
         const all = await Promise.all(e.layers.map((l) => layerChanges(l, this.temps.since(e, l.n))));
