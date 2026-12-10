@@ -14,6 +14,7 @@ import {
   apiOf,
   begin,
   closeOpen,
+  keepScroll,
   placeKey,
   popFrom,
   popTo,
@@ -184,6 +185,8 @@ export default function FilesTab({ place, shown, beside }: ToolBodyProps) {
       {p.kind === "search" && (
         <Search
           key={top.id}
+          placeKey={key}
+          entry={top}
           api={api}
           folder={p.folder}
           q={p.q}
@@ -210,6 +213,8 @@ export default function FilesTab({ place, shown, beside }: ToolBodyProps) {
           onShown={(path, name) => shownFile(key, top.id, path, name)}
           onEdit={(view) => push(key, { kind: "edit", path: view.path, name: view.name })}
           unsaved={top.path !== undefined && unsaved.has(top.path)}
+          scrollTo={top.scroll}
+          onKeepScroll={(y) => keepScroll(key, top.id, y)}
           menu={(view) => [
             { label: t("경로 복사"), run: () => copyText(view.path, t("경로를 복사했습니다")) },
             { label: t("탐색기에서 보기"), run: () => push(key, { kind: "folder", path: dirName(view.path) }) },

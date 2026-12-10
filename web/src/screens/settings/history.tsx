@@ -12,7 +12,7 @@ import type { SettingsPage } from "../../nav.ts";
 import { refreshOptions, useApp } from "../../state.ts";
 import { claudeSaver, claudeShift, labelOf, markClaude } from "./ClaudeSettings.tsx";
 import { passkeysChanged } from "./Passkeys.tsx";
-import { showError } from "./common.tsx";
+import { readError, showError } from "./common.tsx";
 
 // The history each settings page lists: Claude Code's keys, the VS Code switches, the file folders and passkeys.
 const PAGES: Partial<Record<SettingsPage, { areas: HistoryArea[]; keep: (e: HistoryView) => boolean }>> = {
@@ -54,20 +54,20 @@ export function SettingsHistory({ page, onChanged, onClose }: { page: SettingsPa
   const models = useApp((s) => s.options?.models) ?? [];
   const { areas, keep } = PAGES[page]!;
   const [list, setList] = useState<HistoryList>();
+  const [failed, setFailed] = useState<string>();
   const [round, setRound] = useState(0);
   const [busy, setBusy] = useState<string>();
   const [plan, setPlan] = useState<FirstBackupPlan | "none">();
   const stepUp = useStepUp();
 
+  // A read that fails while nothing is listed says so in the list's place, with a retry.
   useEffect(() => {
     let live = true;
+    const had = Boolean(list);
+    setFailed(undefined);
     api.history(areas).then(
       (r) => live && setList(r),
-      (e: unknown) => {
-        if (!live) return;
-        setList({ entries: [] });
-        showError(e);
-      },
+      (e: unknown) => live && (had ? showError(e) : setFailed(readError(e))),
     );
     return () => {
       live = false;
@@ -196,7 +196,16 @@ export function SettingsHistory({ page, onChanged, onClose }: { page: SettingsPa
 
   return (
     <>
-      <HistorySheet items={sheetItems} summary={summary} busy={busy} onUndo={(id) => void undo(id)} foot={foot} onClose={onClose} />
+      <HistorySheet
+        items={sheetItems}
+        failed={failed}
+        onRetry={() => setRound((n) => n + 1)}
+        summary={summary}
+        busy={busy}
+        onUndo={(id) => void undo(id)}
+        foot={foot}
+        onClose={onClose}
+      />
       {stepUp.sheet}
     </>
   );

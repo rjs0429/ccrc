@@ -125,7 +125,7 @@ export function RowsOutline() {
 }
 
 // The page's scroll goes back where it was when another page went over it.
-function useKeptScroll(key: string, entry: Entry, ready: boolean) {
+export function useKeptScroll(key: string, entry: Entry, ready: boolean) {
   const box = useRef<HTMLDivElement>(null);
   const put = useRef(false);
   useLayoutEffect(() => {
@@ -193,8 +193,10 @@ export function Places(props: {
   const { placeKey: key, api, entry, open, cwd, home, showOpen } = props;
   const [places, setPlaces] = useState<FilePlaces | undefined>(placesKept.get(key));
   const [error, setError] = useState<string>();
+  const [round, setRound] = useState(0);
   useEffect(() => {
     let live = true;
+    setError(undefined);
     request<FilePlaces>("GET", `${api}/files/places`).then(
       (p) => {
         if (!live) return;
@@ -207,7 +209,7 @@ export function Places(props: {
     return () => {
       live = false;
     };
-  }, [api]);
+  }, [api, round]);
   const box = useKeptScroll(key, entry, Boolean(places));
   const none = places && !places.folders.length && !places.more.length;
   return (
@@ -238,7 +240,7 @@ export function Places(props: {
           </Group>
         )}
         {!places && !error && <RowsOutline />}
-        {error && !places && <LoadError error={error} where={home ? t("홈") : cwd} />}
+        {error && !places && <LoadError error={error} where={home ? t("홈") : cwd} onRetry={() => setRound((r) => r + 1)} />}
         {places && places.folders.length > 0 && (
           <Group title={home ? t("세션 폴더") : t("이 세션의 폴더")}>
             {places.folders.map((f) => (
@@ -457,7 +459,16 @@ export function Folder(props: {
       </PageHead>
       <ToolScroll ref={box} className="pb-safe">
         {!listing && !error && <RowsOutline />}
-        {error && <LoadError error={error} where={shown(path, cwd) || path} />}
+        {error && (
+          <LoadError
+            error={error}
+            where={shown(path, cwd) || path}
+            onRetry={() => {
+              setError(undefined);
+              refresh();
+            }}
+          />
+        )}
         {listing && !error && (
           <div data-folder-page={path} data-total={listing.total}>
             {listing.entries.map((e) => {

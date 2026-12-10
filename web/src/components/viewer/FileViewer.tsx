@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { dismissTop, useLayer } from "../../nav.ts";
 import { FileView, type FileTarget } from "../files/FileView.tsx";
 
@@ -26,8 +26,11 @@ export default function FileViewer({
   onError?: (code: string) => void;
 }) {
   const [stack, setStack] = useState<FileTarget[]>([target]);
+  // Where each file of the stack was scrolled when a link went over it.
+  const places = useRef<(number | undefined)[]>([]);
   const dismiss = useLayer(onClose);
   const linked = stack.length > 1;
+  const at = stack.length - 1;
   return (
     <>
       {stack.slice(1).map((_, i) => (
@@ -38,14 +41,21 @@ export default function FileViewer({
         api={`/api/sessions/${encodeURIComponent(sessionId)}`}
         sessionId={sessionId}
         cwd={cwd}
-        target={stack[stack.length - 1]}
+        target={stack[at]}
         linked={linked}
         onBack={dismissTop}
         onClose={dismiss}
         onDrop={linked ? dismissTop : dismiss}
-        onLink={(next) => setStack((s) => [...s, next])}
+        onLink={(next) => {
+          places.current.length = stack.length;
+          setStack((s) => [...s, next]);
+        }}
         onError={onError}
         dialog
+        scrollTo={places.current[at]}
+        onKeepScroll={(y) => {
+          places.current[at] = y;
+        }}
       />
     </>
   );

@@ -22,6 +22,22 @@ your version and the new one, and the lines under "Breaking" separately.
 
 ### Fixed
 
+- A file, folder, search, file history, trash, folder count or terminal output history that could not be read for a
+  lost connection, no answer or a server error now offers Try again, which reads it again in place; before, it had to
+  be closed and opened again. In the editor, Try again comes before the buttons for unsaved edits. A version opened
+  from a file's history asks for the passkey again when the home folder needs it, as the list does.
+- Unsaved edits can be copied from the editor's ⋯ menu, and from the band when the file being edited is gone from the
+  laptop, so they are not lost when the file can no longer be saved.
+- Coming back from a file opened from a link in a long Markdown or text file, or from a search's hit, shows the file or
+  the hits where they were scrolled, in the files tab and in the viewer a conversation opens, instead of their top.
+  An HTML page still starts at its top.
+- When the settings could not be read the first time, pulling down now reads Claude Code's settings again too, the
+  file folders and the change history say so with Try again instead of an empty list or a toast, and a server error
+  reads as the app's own words instead of the server's English text.
+- On a phone held sideways with the keyboard up, the editor and the terminal show more of their text: the bar with the
+  tools' tabs folds away until the keyboard goes down, the editor's header takes a single row with undo and redo beside
+  the file name, and the terminal's input line is slimmer. As the keyboard comes up, the editor keeps the line with the
+  cursor in view, whichever way the phone is held.
 - A very large repository without a commit-graph file whose first page of the Git tab took too long showed only that
   the history could not be read; the tab now says why and suggests `git commit-graph write --reachable`.
 - A page of the Git tab failed to load when its commit subjects together were very long; git now cuts each subject.

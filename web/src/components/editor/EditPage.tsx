@@ -7,7 +7,7 @@ import { copyText } from "../clipboard.ts";
 import type { Line } from "../frame/changes.ts";
 import { ChangeLine } from "../frame/Frame.tsx";
 import { ToolScroll } from "../frame/ToolFrame.tsx";
-import { shown } from "../files/FileView.tsx";
+import { retryable, shown } from "../files/FileView.tsx";
 import { VersionsSheet } from "../files/History.tsx";
 import { KeyStrip, type StripKey } from "../KeyStrip.tsx";
 import { useStepUp } from "../StepUp.tsx";
@@ -89,6 +89,7 @@ export default function EditPage({ api, place, sessionId, cwd, path, name, onBac
   const url = `${api}/file/edit?path=${encodeURIComponent(path)}`;
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState<Failure>();
+  const [tries, setTries] = useState(0);
   const [unsaved, setUnsaved] = useState(() => dirty(bufferOf(key)));
   const [sha, setSha] = useState<string>();
   const [line, setLineState] = useState<Line>();
@@ -159,7 +160,7 @@ export default function EditPage({ api, place, sessionId, cwd, path, name, onBac
     return () => {
       live = false;
     };
-  }, [key]);
+  }, [key, tries]);
 
   // A buffer left with no edits goes; one with edits stays for the next visit.
   useEffect(() => {
@@ -287,6 +288,8 @@ export default function EditPage({ api, place, sessionId, cwd, path, name, onBac
     setLine({ state: "done", what: t("기록에서 되돌림") });
   };
 
+  const copyEdits = () => copyText(pull()?.text ?? "", t("편집한 내용을 복사했습니다"));
+
   const discard = () => {
     const b = pull();
     if (!b) return;
@@ -341,8 +344,9 @@ export default function EditPage({ api, place, sessionId, cwd, path, name, onBac
       data-files-edit
     >
       <div className="absolute inset-0 -z-10 bg-bg" aria-hidden />
-      <header className="border-b border-line bg-surface">
-        <div className="flex items-center gap-1 px-safe-2 py-1">
+      {/* On a low screen with the keyboard up, the header's two rows make one: undo, redo and the status sit before 저장. */}
+      <header className="border-b border-line bg-surface short:keyboard:flex short:keyboard:items-center short:keyboard:gap-1 short:keyboard:px-safe-2 short:keyboard:py-1">
+        <div className="flex items-center gap-1 px-safe-2 py-1 short:keyboard:contents">
           <button type="button" onClick={onBack} aria-label={t("뒤로")} className="rounded-lg p-2" data-edit-back>
             <Icon.back />
           </button>
@@ -359,16 +363,16 @@ export default function EditPage({ api, place, sessionId, cwd, path, name, onBac
             type="button"
             onClick={() => void save()}
             disabled={!ready || !!merging || !unsaved}
-            className="rounded-lg px-3 py-2 text-[15px] font-semibold text-accent disabled:opacity-40"
+            className="rounded-lg px-3 py-2 text-[15px] font-semibold text-accent disabled:opacity-40 short:keyboard:order-1"
             data-edit-save
           >
             {t("저장")}
           </button>
-          <button type="button" onClick={() => setMenu(true)} aria-label={t("편집 메뉴")} className="rounded-lg p-2" data-edit-menu>
+          <button type="button" onClick={() => setMenu(true)} aria-label={t("편집 메뉴")} className="rounded-lg p-2 short:keyboard:order-1" data-edit-menu>
             <Icon.dots />
           </button>
         </div>
-        <div className="flex min-h-10 items-center gap-1 px-safe-2 pb-1 text-xs">
+        <div className="flex min-h-10 items-center gap-1 px-safe-2 pb-1 text-xs short:keyboard:min-h-0 short:keyboard:p-0">
           <button
             type="button"
             onMouseDown={(e) => e.preventDefault()}
@@ -391,7 +395,7 @@ export default function EditPage({ api, place, sessionId, cwd, path, name, onBac
           >
             <Icon.undo className="size-4 -scale-x-100" />
           </button>
-          <div className="min-w-0 flex-1 pl-1" data-edit-status>
+          <div className="min-w-0 flex-1 pl-1 short:keyboard:flex-none" data-edit-status>
             {line ? <ChangeLine line={line} /> : unsaved ? <span className="text-muted">{t("저장 안 함")}</span> : null}
           </div>
         </div>
@@ -399,6 +403,11 @@ export default function EditPage({ api, place, sessionId, cwd, path, name, onBac
       {change && (
         <div className="flex shrink-0 items-center gap-2 bg-surface-2 px-safe-3 py-1.5 text-[13px]" role="status" data-edit-band={change.gone ? "gone" : (change.by ?? "other")}>
           <span className="min-w-0 flex-1 break-keep">{bandText(change)}</span>
+          {change.gone && unsaved && (
+            <button type="button" onClick={copyEdits} className="shrink-0 rounded-lg px-2 py-1 font-semibold text-accent" data-edit-band-copy>
+              {t("편집한 내용 복사")}
+            </button>
+          )}
           {!change.gone && (
             <button type="button" onClick={() => void (unsaved ? mergeNow() : reload())} className="shrink-0 rounded-lg px-2 py-1 font-semibold text-accent" data-edit-band-action>
               {unsaved ? t("합치기") : t("다시 불러오기")}
@@ -413,18 +422,32 @@ export default function EditPage({ api, place, sessionId, cwd, path, name, onBac
         <div className="selectable m-4 rounded-xl bg-surface-2 px-3 py-3 text-sm" data-edit-error={failed.error}>
           <div className="text-danger">{errorText(failed)}</div>
           <div className="mt-1 font-mono text-xs break-all text-muted">{shown(path, cwd)}</div>
-          {unsaved && (
+          {(retryable(failed.error) || unsaved) && (
             <div className="mt-3 flex flex-wrap gap-2">
-              <Button onClick={() => copyText(bufferOf(key)?.text ?? "", t("편집한 내용을 복사했습니다"))}>{t("편집한 내용 복사")}</Button>
-              <Button
-                kind="danger"
-                onClick={() => {
-                  keepBuffer(key, undefined);
-                  setUnsaved(false);
-                }}
-              >
-                {t("변경 버리기")}
-              </Button>
+              {retryable(failed.error) && (
+                <Button
+                  onClick={() => {
+                    setFailed(undefined);
+                    setTries((n) => n + 1);
+                  }}
+                >
+                  {t("다시 시도")}
+                </Button>
+              )}
+              {unsaved && (
+                <>
+                  <Button onClick={copyEdits}>{t("편집한 내용 복사")}</Button>
+                  <Button
+                    kind="danger"
+                    onClick={() => {
+                      keepBuffer(key, undefined);
+                      setUnsaved(false);
+                    }}
+                  >
+                    {t("변경 버리기")}
+                  </Button>
+                </>
+              )}
             </div>
           )}
         </div>
@@ -466,6 +489,15 @@ export default function EditPage({ api, place, sessionId, cwd, path, name, onBac
               turn();
             }}
           />
+          {unsaved && (
+            <Row
+              label={t("편집한 내용 복사")}
+              onClick={() => {
+                setMenu(false);
+                copyEdits();
+              }}
+            />
+          )}
           {unsaved && (
             <Row
               label={t("변경 버리기")}

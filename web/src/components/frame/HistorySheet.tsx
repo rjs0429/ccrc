@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { t, tc } from "../../i18n/index.ts";
 import { clock, dayLabel } from "../../i18n/format.ts";
+import { Failed } from "../sheets/parts.tsx";
 import { Icon, Sheet, Skeleton, SkeletonRows } from "../ui.tsx";
 import { EmptyState, UndoPill } from "./Frame.tsx";
 
@@ -18,9 +19,11 @@ export interface HistoryItem {
 }
 
 // The change history of a screen, newest first and grouped by day, each change with its undo while nothing changed it
-// since. items undefined: still loading.
+// since. items undefined: still loading, or why it could not be read (failed) with its retry.
 export function HistorySheet({
   items,
+  failed,
+  onRetry,
   summary,
   busy,
   onUndo,
@@ -28,6 +31,8 @@ export function HistorySheet({
   onClose,
 }: {
   items?: HistoryItem[];
+  failed?: string;
+  onRetry?: () => void;
   summary?: string;
   busy?: string;
   onUndo: (id: string) => void;
@@ -49,7 +54,9 @@ export function HistorySheet({
         <div className="text-sm font-semibold text-muted">{t("변경 기록")}</div>
         {summary && <div className="text-xs text-muted">{summary}</div>}
       </div>
-      {!items ? (
+      {!items && failed ? (
+        <Failed text={failed} onRetry={onRetry} />
+      ) : !items ? (
         <Skeleton>
           <SkeletonRows count={4} row="mb-2 flex items-center gap-3 rounded-xl bg-surface-2 px-3.5 py-3" />
         </Skeleton>

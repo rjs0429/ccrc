@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import type { FileView as Viewed, SentRef } from "../../../../broker/src/protocol.ts";
 import { ApiError, request } from "../../api.ts";
 import { k, t } from "../../i18n/index.ts";
@@ -8,6 +8,7 @@ import { useApp } from "../../state.ts";
 import { FileImages, FileLinks } from "../fileLinks.ts";
 import { ToolScroll } from "../frame/ToolFrame.tsx";
 import { Markdown } from "../Markdown.tsx";
+import { RESTORE_MS } from "../ScrollArea.tsx";
 import { useStepUp } from "../StepUp.tsx";
 import { Icon, Row, Sheet, Skeleton, SkeletonBlock, SkeletonDoc, SkeletonLine, SkeletonRows, SkeletonText, Spinner, screenRows } from "../ui.tsx";
 import { FolderList } from "../viewer/FolderList.tsx";
@@ -64,8 +65,22 @@ function loadErrorText(error: string, sent: boolean): string {
   return Object.hasOwn(ERROR_TEXT, error) ? t(ERROR_TEXT[error]) : t("파일을 읽지 못했습니다.");
 }
 
-// folder: the folder of a refused file, which the settings can add.
-export function LoadError({ error, sent = false, where, folder }: { error: string; sent?: boolean; where: string; folder?: string }) {
+// Errors the same request gives again; any other (no connection, no answer, the laptop's own failure, a passkey not
+// confirmed) is offered a retry.
+const FINAL = new Set(["not_found", "denied", "too_large", "invalid", "not_text", "read_only", "unknown_session", "gone", "not_sent", "too_many", "exists", "cross_device"]);
+export const retryable = (error: string): boolean => !FINAL.has(error);
+
+export function RetryButton({ onClick }: { onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} className="-mx-1 mt-1 min-h-11 rounded-lg px-1 text-sm font-medium text-accent" data-retry>
+      {t("다시 시도")}
+    </button>
+  );
+}
+
+// folder: the folder of a refused file, which the settings can add. onRetry: read it again, offered for a failure a
+// retry may mend.
+export function LoadError({ error, sent = false, where, folder, onRetry }: { error: string; sent?: boolean; where: string; folder?: string; onRetry?: () => void }) {
   return (
     <div className="selectable m-4 rounded-xl bg-surface-2 px-3 py-3 text-sm" data-load-error={error}>
       <div className="text-danger">{loadErrorText(error, sent)}</div>
@@ -77,6 +92,11 @@ export function LoadError({ error, sent = false, where, folder }: { error: strin
         <button onClick={() => proposeFileRoot(folder)} className="-mx-1 mt-1 min-h-11 rounded-lg px-1 text-sm font-medium text-accent" data-propose-root={folder}>
           {t("이 폴더 넣기…")}
         </button>
+      )}
+      {onRetry && retryable(error) && (
+        <div>
+          <RetryButton onClick={onRetry} />
+        </div>
       )}
     </div>
   );
@@ -92,6 +112,27 @@ function refusedFolder(failed: Failed, href: string): string | undefined {
   } catch {}
   return p.startsWith("/") || p.startsWith("~/") ? dirName(p) : undefined;
 }
+
+// Scrolls the box to y, and there again as its content grows, until the user takes the box or it is late; gives the
+// stop. Pictures still coming in above y move its text, which y shows again only once they are all in, so reaching y
+// does not end it (a browser's scroll anchoring would hold the other text in view).
+function scrollBack(el: HTMLElement, y: number): () => void {
+  const put = () => {
+    el.scrollTop = y;
+  };
+  put();
+  const watch = new ResizeObserver(put);
+  const timer = window.setTimeout(() => stop(), RESTORE_MS);
+  const stop = () => {
+    watch.disconnect();
+    clearTimeout(timer);
+    for (const type of TAKES) el.removeEventListener(type, stop);
+  };
+  for (const c of el.children) watch.observe(c);
+  for (const type of TAKES) el.addEventListener(type, stop, { passive: true });
+  return stop;
+}
+const TAKES = ["pointerdown", "touchstart", "wheel", "keydown"];
 
 export function dirName(p: string): string {
   const i = p.lastIndexOf("/");
@@ -473,11 +514,34 @@ export interface FileViewProps {
   unsaved?: boolean;
   // Over everything, as a dialog of its own, not inside the files tab.
   dialog?: boolean;
+  // Where the file was scrolled when it was left for another, and where it is scrolled as it is left (none: no place to
+  // come back to).
+  scrollTo?: number;
+  onKeepScroll?: (y: number | undefined) => void;
 }
 
 // A file, as a link names it: read with the place's rule, drawn by its kind, with a header that names it and what it can
 // do. Links inside a Markdown file or a page open through onLink.
-export function FileView({ api, sessionId, cwd, target, linked, onBack, onClose, onDrop, onLink: follow, onFolder, onShown, onError, menu, onEdit, unsaved, dialog }: FileViewProps) {
+export function FileView({
+  api,
+  sessionId,
+  cwd,
+  target,
+  linked,
+  onBack,
+  onClose,
+  onDrop,
+  onLink: follow,
+  onFolder,
+  onShown,
+  onError,
+  menu,
+  onEdit,
+  unsaved,
+  dialog,
+  scrollTo,
+  onKeepScroll,
+}: FileViewProps) {
   const [loaded, setLoaded] = useState<Loaded | undefined>();
   const [raw, setRaw] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -532,14 +596,26 @@ export function FileView({ api, sessionId, cwd, target, linked, onBack, onClose,
 
   const view = loaded && "view" in loaded ? loaded.view : undefined;
 
-  useEffect(() => {
+  // The first content of a file come back to goes where it was left, but for a page or a picture, which do not scroll
+  // here; any other shows its start, or the line or heading its link names. A place is kept only in the view the file
+  // opens in (its source for a link to a line), and read when the content comes, not when the view is made.
+  const placed = useRef(false);
+  const keep = useRef(onKeepScroll);
+  keep.current = onKeepScroll;
+  const left = useRef<() => number | undefined>(undefined);
+  left.current = () => (view && raw === (view.line !== undefined) ? scroller.current?.scrollTop : undefined);
+  useLayoutEffect(() => {
     const el = scroller.current;
     if (!el || !view) return;
+    const y = placed.current ? undefined : scrollTo;
+    placed.current = true;
+    if (y !== undefined && view.kind !== "image" && !(view.kind === "html" && !raw)) return scrollBack(el, y);
     el.scrollTop = 0;
     if (view.line && (view.kind === "text" || raw)) {
       el.querySelector(`[data-line="${view.line}"]`)?.scrollIntoView({ block: "center" });
     } else if (view.heading && view.kind === "markdown" && !raw) scrollToHeading(view.heading);
   }, [view, raw]);
+  useLayoutEffect(() => () => keep.current?.(left.current?.()), []);
 
   const scrollToHeading = (id: string) => {
     const want = slug(id);
@@ -651,7 +727,13 @@ export function FileView({ api, sessionId, cwd, target, linked, onBack, onClose,
     <>
       {outline && <FileOutline shape={outline.shape} />}
       {loaded && "error" in loaded && (
-        <LoadError error={loaded.error} sent={Boolean(target.sent)} where={loaded.path ? shown(loaded.path, cwd) : target.href} folder={refusedFolder(loaded, target.href)} />
+        <LoadError
+          error={loaded.error}
+          sent={Boolean(target.sent)}
+          where={loaded.path ? shown(loaded.path, cwd) : target.href}
+          folder={refusedFolder(loaded, target.href)}
+          onRetry={() => setRound((r) => r + 1)}
+        />
       )}
       {view && (
         <Body

@@ -5,7 +5,7 @@ import { useFits } from "../viewport.ts";
 import { Pull } from "./Pull.tsx";
 
 // How long a screen coming back waits for its content to reach where it was scrolled to.
-const RESTORE_MS = 1500;
+export const RESTORE_MS = 1500;
 
 // A screen's scrolling body. It does not hand its scroll on to the page, and a screen the back returns to comes back
 // scrolled as it was left. A tap on the status bar takes it to its top, and pulled down from there it refreshes.

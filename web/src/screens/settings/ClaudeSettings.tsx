@@ -418,7 +418,9 @@ function thinkingHint(models: ModelOption[]): string {
     : t(HINT.alwaysThinkingEnabled);
 }
 
-export function ClaudeSettingsSection({ part }: { part?: SettingsPart }) {
+// A new `round` (the screen's pull) reads the file again while nothing shows; a shown file reads again through
+// reloadClaudeSettings.
+export function ClaudeSettingsSection({ part, round = 0 }: { part?: SettingsPart; round?: number }) {
   const models = useApp((s) => s.options?.models) ?? NO_MODELS;
   const [saver, setSaver] = useState(shared);
   const [readFailed, setReadFailed] = useState<string>();
@@ -450,6 +452,10 @@ export function ClaudeSettingsSection({ part }: { part?: SettingsPart }) {
       live = false;
     };
   }, [tries]);
+
+  useEffect(() => {
+    if (round && !shared) setTries((n) => n + 1);
+  }, [round]);
 
   useEffect(() => saver?.subscribe(rerender), [saver]);
 
