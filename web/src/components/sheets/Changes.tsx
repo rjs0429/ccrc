@@ -5,6 +5,7 @@ import { clock, errorText, shortPath } from "../../labels.ts";
 import { call, composerInsert, useApp } from "../../state.ts";
 import { DiffView, PatchStats } from "../diff/DiffView.tsx";
 import type { DiffLine } from "../diff/hunks.ts";
+import { plain } from "../git/text.ts";
 import { Button, Icon, Sheet, Skeleton, SkeletonBlock, SkeletonLine, SkeletonRows } from "../ui.tsx";
 import { Failed, SmallButton, Waiting, inOrder, useFound } from "./parts.tsx";
 import type { SheetProps } from "./types.ts";
@@ -269,8 +270,9 @@ export function noLines(f: GitFileChange): string | undefined {
 
 export const HIDDEN_WHY = k("키·토큰이 든 파일이거나 세션 폴더 밖의 파일이라 내용은 보여 주지 않습니다.");
 
-// The folder's git changes, the way the official diff panel shows them.
-function GitChangesTab({ sessionId, cwd, onClose }: { sessionId: string; cwd: string; onClose: () => void }) {
+// The folder's git changes, the way the official diff panel shows them; repo: those of a repository the Git tab found
+// under the folder instead.
+function GitChangesTab({ sessionId, repo, cwd, onClose }: { sessionId: string; repo: string; cwd: string; onClose: () => void }) {
   const [data, setData] = useState<GitChanges>();
   const [error, setError] = useState<string>();
   const [loading, setLoading] = useState(true);
@@ -279,15 +281,15 @@ function GitChangesTab({ sessionId, cwd, onClose }: { sessionId: string; cwd: st
   const load = () => {
     setLoading(true);
     setError(undefined);
-    call(sessionId, "git_changes", {}, GIT_WAIT_MS)
-      .then(setData, (e: Error) => setError(errorText(e.message)))
+    call(sessionId, "git_changes", repo ? { repo } : {}, GIT_WAIT_MS)
+      .then(setData, (e: Error) => setError(e.message === "unknown_repo" ? t("이 세션 폴더에서 찾은 저장소가 아닙니다.") : errorText(e.message)))
       .finally(() => setLoading(false));
   };
-  useEffect(load, [sessionId]);
+  useEffect(load, [sessionId, repo]);
 
   const abs = (p: string) => (data?.root ? `${data.root}/${p}` : p);
   const shown = (p: string) => inside(abs(p), cwd) ?? p;
-  const name = (f: GitFileChange) => (f.previousPath && f.newPath ? `${shown(f.previousPath)} → ${shown(f.newPath)}` : shown(f.newPath ?? f.path));
+  const name = (f: GitFileChange) => plain(f.previousPath && f.newPath ? `${shown(f.previousPath)} → ${shown(f.newPath)}` : shown(f.newPath ?? f.path));
 
   if (open && data) {
     const target = shown(open.newPath ?? open.path);
@@ -329,6 +331,11 @@ function GitChangesTab({ sessionId, cwd, onClose }: { sessionId: string; cwd: st
     <>
       <div className="mb-2 flex items-start gap-2 px-1 text-xs text-muted" data-git-summary={data?.state ?? (error ? "error" : "loading")}>
         <div className="min-w-0 flex-1">
+          {repo && (
+            <span className="block break-all" data-git-summary-repo>
+              {t("저장소 {name}", { name: plain(repo) })}
+            </span>
+          )}
           {data?.state === "ok" && (
             <>
               <span className="block">
@@ -386,8 +393,9 @@ function GitChangesTab({ sessionId, cwd, onClose }: { sessionId: string; cwd: st
   );
 }
 
-// The session's changes in two views: as its tool calls and subagents reported them, and as git sees the whole folder.
-export function ChangesSheet({ sessionId, onClose, start = "session" }: SheetProps & { start?: Tab }) {
+// The session's changes in two views: as its tool calls and subagents reported them, and as git sees the whole folder
+// or repo, a repository found under it.
+export function ChangesSheet({ sessionId, onClose, start = "session", repo = "" }: SheetProps & { start?: Tab; repo?: string }) {
   const cwd = useApp((s) => (s.chat?.sessionId === sessionId ? s.chat.state?.cwd : undefined) ?? s.sessions?.find((x) => x.id === sessionId)?.cwd ?? "");
   const [tab, setTab] = useState<Tab>(start);
   return (
@@ -406,7 +414,7 @@ export function ChangesSheet({ sessionId, onClose, start = "session" }: SheetPro
           </button>
         ))}
       </div>
-      {tab === "session" ? <SessionChanges sessionId={sessionId} cwd={cwd} onClose={onClose} /> : <GitChangesTab sessionId={sessionId} cwd={cwd} onClose={onClose} />}
+      {tab === "session" ? <SessionChanges sessionId={sessionId} cwd={cwd} onClose={onClose} /> : <GitChangesTab sessionId={sessionId} repo={repo} cwd={cwd} onClose={onClose} />}
     </Sheet>
   );
 }

@@ -8,6 +8,29 @@ your version and the new one, and the lines under "Breaking" separately.
 
 ## [Unreleased]
 
+### Added
+
+- The Git tab shows the repositories under the session's folder too: submodules, repositories inside others and
+  linked worktrees, four folders down (not in dot folders, `node_modules`, secret folders, links or mount points).
+  With more than one, the repository's name above the graph opens the list to choose from; a conversation whose
+  folder is in no repository now has the Git tab as well and starts from that list. The choice is kept for each
+  session, and the graph, commits, uncommitted changes, remote branches and scroll go by repository. The broker side
+  is `GET /api/sessions/:id/git/repos` and a `repo` query on the other Git routes and the `git_changes` call; only a
+  repository the broker found under that session's folder is read, and the audit log names it.
+- In the Git tab, a commit's full SHA has a copy button, and the branch line shows how many commits the branch is
+  ahead of and behind its upstream.
+
+### Fixed
+
+- A very large repository without a commit-graph file whose first page of the Git tab took too long showed only that
+  the history could not be read; the tab now says why and suggests `git commit-graph write --reachable`.
+- A page of the Git tab failed to load when its commit subjects together were very long; git now cuts each subject.
+- Line breaks and tabs in file names showed as spaces in the Git tab; they now show as codes (`⟨U+000A⟩`) like other
+  control characters, and the changes sheet's git view codes such characters in file names too.
+- Below a fork, the line of HEAD's branch could take the colour and lane of another branch.
+- Two worktrees with folders of the same name could mix up the names on a commit as the graph redrew.
+- In a submodule, the Git tab marked HEAD's commit with a worktree named after the submodule.
+
 ## [0.11.1] - 2026-12-10
 
 ### Fixed

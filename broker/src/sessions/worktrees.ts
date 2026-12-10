@@ -27,10 +27,12 @@ export const SAFE = [
 // The lock Claude Code puts on a worktree one of its sessions or agents works in.
 const CLAUDE_LOCK = /^claude (?:agent|session) .{1,255} \(pid (\d{1,10})(?: start (.{1,255}))?\)$/;
 
+// code -1: git did not finish; late: it was stopped for running past its time.
 export interface Run {
   code: number;
   out: string;
   err: string;
+  late?: boolean;
 }
 
 export function gitEnv(): NodeJS.ProcessEnv {
@@ -41,8 +43,9 @@ export function gitEnv(): NodeJS.ProcessEnv {
 export function git(dir: string, args: string[], ms = INFO_MS): Promise<Run> {
   return new Promise((resolve) => {
     execFile("git", [...SAFE, "-C", dir, ...args], { timeout: ms, maxBuffer: 16 << 20, env: gitEnv() }, (err, stdout, stderr) => {
-      const code = err ? (typeof (err as { code?: unknown }).code === "number" ? (err as { code: number }).code : -1) : 0;
-      resolve({ code, out: String(stdout), err: String(stderr) });
+      const e = err as { code?: unknown; killed?: boolean } | null;
+      const code = e ? (typeof e.code === "number" ? e.code : -1) : 0;
+      resolve({ code, out: String(stdout), err: String(stderr), ...(e?.killed && e.code === null ? { late: true } : {}) });
     });
   });
 }

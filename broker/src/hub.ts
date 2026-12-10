@@ -53,6 +53,9 @@ CHANGING_CALLS.add("mcp_authenticate").add("mcp_oauth_callback");
 CHANGING_CALLS.add("temp_end").add("temp_copy").add("temp_apply");
 // The longest session name taken as typed; it is then cut to the length Claude Code keeps.
 const TITLE_ARG_MAX = 2000;
+// A repository the Git tab lists, by its path from the session's folder; the log keeps its start.
+const REPO_ARG_MAX = 4096;
+const REPO_LOGGED_MAX = 1024;
 // A folder call refused for a folder is recorded once in this long.
 const DENIED_LOG_MS = 60_000;
 const DENIED_KEEP = 100;
@@ -637,6 +640,7 @@ export class Hub {
       if (msg.op === "hide" && typeof args.hidden !== "boolean") throw Error("invalid request");
       if (msg.op === "export" && ((args.tools !== undefined && typeof args.tools !== "boolean") || (args.tz !== undefined && typeof args.tz !== "string"))) throw Error("invalid request");
       if (msg.op === "export" && args.lang !== undefined && !isLang(args.lang)) throw Error("invalid request");
+      if (msg.op === "git_changes" && args.repo !== undefined && args.repo !== "") str(args.repo, REPO_ARG_MAX);
       if (msg.op === "fork") {
         reply({ ok: true, data: await this.fork(sessionId, args) });
         return;
@@ -706,7 +710,8 @@ export class Hub {
       // Reading the folder's git changes is recorded with who read them and how many files they named.
       if (msg.op === "git_changes") {
         const g = data as GitChanges;
-        this.audit.log("git_changes", { device: this.device, sessionId, via: g.via, state: g.state, files: g.files.length });
+        const repo = typeof args.repo === "string" && args.repo ? { repo: args.repo.slice(0, REPO_LOGGED_MAX) } : {};
+        this.audit.log("git_changes", { device: this.device, sessionId, ...repo, via: g.via, state: g.state, files: g.files.length });
       }
       if (msg.op === "export") {
         const x = data as ExportInfo;

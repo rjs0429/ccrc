@@ -39,6 +39,10 @@ So is a hard link in a folder the file rule opens: it reads as a file of that fo
 Making one takes write access to that folder and the same file system.
 So is where a secret's link leads when the README does not name that link (one deeper in a secret folder, or a
 project's `.env`, say): the file it leads to reads by its own path.
+So is a `.git` under a session's folder that names a git folder elsewhere (a `.git` file, or a git folder's
+`commondir`), or a repository's folder swapped for a link between the broker's check and git's read: the Git tab reads
+that repository's history as it reads the session's own. Making either takes write access to the session's folder,
+which its Claude has.
 The recent passkey guards only the phone's settings API: with the same login, a Claude session told to run
 `ccrc config set` (or to edit `config.json`) changes `fileRoots` without one, as it can change any file you can.
 
