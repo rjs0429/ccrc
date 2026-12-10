@@ -8,6 +8,8 @@ your version and the new one, and the lines under "Breaking" separately.
 
 ## [Unreleased]
 
+## [0.11.3] - 2026-12-11
+
 ### Fixed
 
 - A notification could arrive several seconds to tens of seconds late, or not at all once its retries ran out, when
@@ -1290,7 +1292,8 @@ The first public release: an installer, updates, and the changes needed to run o
 - Idle broker session processes close after 15 minutes; an audit log without message contents; light and dark themes.
 - `ccrc serve | passwd | status | logout` and `deploy/install-service.sh`.
 
-[Unreleased]: https://github.com/rjs0429/ccrc/compare/v0.11.2...HEAD
+[Unreleased]: https://github.com/rjs0429/ccrc/compare/v0.11.3...HEAD
+[0.11.3]: https://github.com/rjs0429/ccrc/compare/v0.11.2...v0.11.3
 [0.11.2]: https://github.com/rjs0429/ccrc/compare/v0.11.1...v0.11.2
 [0.11.1]: https://github.com/rjs0429/ccrc/compare/v0.11.0...v0.11.1
 [0.11.0]: https://github.com/rjs0429/ccrc/compare/v0.10.0...v0.11.0

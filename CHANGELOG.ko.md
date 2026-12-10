@@ -6,6 +6,8 @@ ccrc 의 주요 변경을 여기에 적는다. 형식은 [Keep a Changelog](http
 
 ## [Unreleased]
 
+## [0.11.3] - 2026-12-11
+
 ### 고침
 
 - 푸시 서버가 연결을 늦게 받으면 알림이 몇 초에서 수십 초 늦게 오거나, 재시도가 끝나 오지 않을 수 있었다. 브로커가 서버 주소마다 0.25초 만에 연결을 포기했기 때문이다. 이제 주소마다 2초를 기다린다.
@@ -577,7 +579,8 @@ ccrc 의 주요 변경을 여기에 적는다. 형식은 [Keep a Changelog](http
 - 쉬는 브로커 세션 프로세스는 15분 뒤 닫는다. 메시지 내용 없는 감사 로그. 라이트·다크 테마.
 - `ccrc serve | passwd | status | logout` 과 `deploy/install-service.sh`.
 
-[Unreleased]: https://github.com/rjs0429/ccrc/compare/v0.11.2...HEAD
+[Unreleased]: https://github.com/rjs0429/ccrc/compare/v0.11.3...HEAD
+[0.11.3]: https://github.com/rjs0429/ccrc/compare/v0.11.2...v0.11.3
 [0.11.2]: https://github.com/rjs0429/ccrc/compare/v0.11.1...v0.11.2
 [0.11.1]: https://github.com/rjs0429/ccrc/compare/v0.11.0...v0.11.1
 [0.11.0]: https://github.com/rjs0429/ccrc/compare/v0.10.0...v0.11.0
