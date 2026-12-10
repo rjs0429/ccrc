@@ -11,14 +11,14 @@ import { ListEmpty, ListRow, SectionTitle, showError } from "./common.tsx";
 
 // Why the broker refuses a folder, said under the entry line.
 const REFUSED: Record<string, string> = {
-  relative: k("/로 시작하는 절대 경로나 ~/로 적어 주세요"),
-  root: k("/ 전체는 넣을 수 없습니다"),
-  home: k("홈 폴더 전체는 넣을 수 없습니다"),
-  holds_home: k("홈 폴더를 담은 폴더는 넣을 수 없습니다"),
-  claude: k("Claude Code 폴더와 그 안, 그것을 담은 폴더는 넣을 수 없습니다"),
-  ccrc: k("ccrc의 설정·상태·데이터 폴더와 그 안, 그것을 담은 폴더는 넣을 수 없습니다"),
-  secret: k("비밀 파일을 두는 폴더는 넣을 수 없습니다"),
-  missing: k("노트북에 그런 폴더가 없습니다"),
+  relative: k("/로 시작하는 절대 경로나 ~/로 입력하세요"),
+  root: k("/ 전체는 추가할 수 없습니다"),
+  home: k("홈 폴더 전체는 추가할 수 없습니다"),
+  holds_home: k("홈 폴더를 담은 폴더는 추가할 수 없습니다"),
+  claude: k("Claude Code 폴더와 그 안, 그것을 담은 폴더는 추가할 수 없습니다"),
+  ccrc: k("ccrc의 설정·상태·데이터 폴더와 그 안, 그것을 담은 폴더는 추가할 수 없습니다"),
+  secret: k("비밀 파일을 두는 폴더는 추가할 수 없습니다"),
+  missing: k("노트북에 해당 폴더가 없습니다"),
   not_folder: k("폴더가 아닙니다"),
   already: k("이미 목록에 있습니다"),
 };
@@ -27,9 +27,9 @@ const REFUSED: Record<string, string> = {
 // link in it leads to.
 const UNUSED: Record<string, string> = {
   relative: k("절대 경로가 아님"),
-  root: k("홈 폴더를 담음"),
-  home: k("홈 폴더를 담음"),
-  holds_home: k("홈 폴더를 담음"),
+  root: k("홈 폴더 포함"),
+  home: k("홈 폴더 포함"),
+  holds_home: k("홈 폴더 포함"),
   claude: k("Claude Code 폴더"),
   ccrc: k("ccrc 폴더"),
   secret: k("비밀 폴더"),
@@ -44,8 +44,8 @@ const UNUSED_BY_LINK: Record<string, string> = {
 };
 
 const FAILURE: Record<string, string> = {
-  config_unreadable: k("노트북의 ccrc 설정 파일을 읽지 못해 바꾸지 않았습니다. 노트북에서 config.json을 확인하세요"),
-  config_unwritable: k("노트북의 ccrc 설정 파일에 쓰지 못했습니다"),
+  config_unreadable: k("노트북의 ccrc 설정 파일을 읽지 못해 변경하지 않았습니다. 노트북에서 config.json을 확인하세요"),
+  config_unwritable: k("노트북의 ccrc 설정 파일을 저장하지 못했습니다"),
 };
 
 const typedAbsolute = (s: string) => s === "~" || s.startsWith("/") || s.startsWith("~/");
@@ -111,7 +111,7 @@ export function FileRootsSection({ again = 0 }: { again?: number }) {
       const r = await stepUp.run(
         () => api.changeFileRoots({ add: entry }),
         <>
-          <div className="text-xs text-muted">{t("넣을 폴더")}</div>
+          <div className="text-xs text-muted">{t("추가할 폴더")}</div>
           <div className="font-mono text-sm break-all">{entry}</div>
         </>,
       );
@@ -120,8 +120,8 @@ export function FileRootsSection({ again = 0 }: { again?: number }) {
         setText("");
         const made = r.entries?.[0];
         const at = made?.added?.[0];
-        if (at) setLine(`root:${at}`, { state: "done", what: t("넣음"), undo: () => takeBack(at, made) });
-        if (entry === offered) toast(t("넣었습니다. 대화에서 그 링크를 다시 누르면 열립니다"));
+        if (at) setLine(`root:${at}`, { state: "done", what: t("추가됨"), undo: () => takeBack(at, made) });
+        if (entry === offered) toast(t("추가했습니다. 대화에서 그 링크를 다시 누르면 열립니다"));
       }
     } catch (e) {
       if (e instanceof ApiError && e.body.error === "refused") setRefused(String(e.body.reason));
@@ -135,14 +135,14 @@ export function FileRootsSection({ again = 0 }: { again?: number }) {
   // after a recent passkey on a remote device. The row then shows the list as it is.
   const takeBack = async (at: string, made: HistoryEntry) => {
     const id = `root:${at}`;
-    const what = made.removed?.length ? t("뺌") : t("넣음");
+    const what = made.removed?.length ? t("제거됨") : t("추가됨");
     setLine(id, { state: "busy", what });
     try {
       const done = await stepUp.run(
         () => api.undoChange(made.id),
         made.removed?.length ? (
           <>
-            <div className="text-xs text-muted">{t("되살릴 폴더")}</div>
+            <div className="text-xs text-muted">{t("복원할 폴더")}</div>
             <div className="font-mono text-sm break-all">{made.removed.join(", ")}</div>
           </>
         ) : undefined,
@@ -153,8 +153,8 @@ export function FileRootsSection({ again = 0 }: { again?: number }) {
       setList(await api.fileRoots().catch(() => list));
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) {
-        setLine(id, { state: "conflict", error: t("그사이 다른 곳에서 바뀐 값을 그대로 둡니다") });
-        showBand({ tone: "warn", text: t("그사이 다른 곳에서 바뀌어 되돌리지 않았습니다 · {label}", { label: t("파일을 열 수 있는 폴더") }) });
+        setLine(id, { state: "conflict", error: t("그동안 다른 곳에서 변경된 값을 그대로 둡니다") });
+        showBand({ tone: "warn", text: t("그동안 다른 곳에서 변경되어 되돌리지 않았습니다 · {label}", { label: t("파일을 열 수 있는 폴더") }) });
         setList(await api.fileRoots().catch(() => list));
       } else if (e instanceof ApiError && e.body.error === "refused") {
         setLine(id, { state: "failed", what, error: Object.hasOwn(REFUSED, String(e.body.reason)) ? t(REFUSED[String(e.body.reason)]) : String(e.body.reason) });
@@ -170,7 +170,7 @@ export function FileRootsSection({ again = 0 }: { again?: number }) {
       const next = await api.changeFileRoots({ remove: r.entry });
       const made = next.entries?.[0];
       setGone((g) => [...g.filter((x) => x.entry !== r.entry), r]);
-      setLine(`root:${r.entry}`, { state: "done", what: t("뺌"), undo: made && (() => void takeBack(r.entry, made)) });
+      setLine(`root:${r.entry}`, { state: "done", what: t("제거됨"), undo: made && (() => void takeBack(r.entry, made)) });
       setList(next);
     } catch (e) {
       if (e instanceof ApiError && e.body.error === "not_listed") setList(await api.fileRoots().catch(() => list));
@@ -183,7 +183,7 @@ export function FileRootsSection({ again = 0 }: { again?: number }) {
     if (r.missing) return t("노트북에 없는 폴더 · {where}", { where });
     if (!r.unused) return where;
     const texts = r.byLink ? UNUSED_BY_LINK : UNUSED;
-    return t("쓰지 않음 · {why} · {where}", { why: Object.hasOwn(texts, r.unused) ? t(texts[r.unused]) : r.unused, where });
+    return t("사용하지 않음 · {why} · {where}", { why: Object.hasOwn(texts, r.unused) ? t(texts[r.unused]) : r.unused, where });
   };
 
   return (
@@ -204,12 +204,12 @@ export function FileRootsSection({ again = 0 }: { again?: number }) {
               detail={detail(r)}
               wrap={Boolean(r.unused || r.missing)}
               line={lines.get(r.entry)}
-              action={t("빼기")}
+              action={t("제거")}
               onAction={() => void remove(r)}
             />
           ))
         ) : (
-          <ListEmpty>{t("더한 폴더가 없습니다")}</ListEmpty>
+          <ListEmpty>{t("추가한 폴더가 없습니다")}</ListEmpty>
         )}
       </div>
       <form
@@ -231,13 +231,13 @@ export function FileRootsSection({ again = 0 }: { again?: number }) {
           autoCorrect="off"
           spellCheck={false}
           enterKeyHint="done"
-          aria-label={t("넣을 폴더 경로")}
+          aria-label={t("추가할 폴더 경로")}
           aria-invalid={Boolean(refused)}
           aria-describedby={refused ? "file-root-refused" : undefined}
           className={`min-w-0 flex-1 rounded-xl border bg-surface px-3 py-2.5 font-mono text-[16px] outline-none ${refused ? "border-danger" : "border-line focus:border-accent"}`}
         />
         <Button kind="primary" disabled={busy || !text.trim()}>
-          {busy ? <Spinner className="size-4" /> : t("넣기")}
+          {busy ? <Spinner className="size-4" /> : t("추가")}
         </Button>
       </form>
       {refused && (
@@ -267,8 +267,8 @@ export function FileRootsSection({ again = 0 }: { again?: number }) {
       )}
       <p className="px-1 text-xs break-keep text-pretty text-muted">
         {list?.local || list?.stepUpMinutes === undefined
-          ? t("파일 보기는 세션 폴더와 Claude Code의 추가 폴더에 더해 이 폴더들의 파일도 엽니다. 비밀 파일은 어디서든 열지 않습니다.")
-          : t("파일 보기는 세션 폴더와 Claude Code의 추가 폴더에 더해 이 폴더들의 파일도 엽니다. 비밀 파일은 어디서든 열지 않습니다. 넣을 때는 {minutes}분 안에 패스키로 확인한 적이 없으면 다시 확인합니다.", {
+          ? t("파일 보기는 세션 폴더와 Claude Code의 추가 폴더 외에 이 폴더들의 파일도 엽니다. 비밀 파일은 어디서든 열지 않습니다.")
+          : t("파일 보기는 세션 폴더와 Claude Code의 추가 폴더 외에 이 폴더들의 파일도 엽니다. 비밀 파일은 어디서든 열지 않습니다. 추가할 때는 {minutes}분 안에 패스키로 확인한 적이 없으면 다시 확인합니다.", {
               minutes: list.stepUpMinutes,
             })}
       </p>

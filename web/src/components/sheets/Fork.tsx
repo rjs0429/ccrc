@@ -88,7 +88,7 @@ export function ForkSheet({
   const filled = text.trim() !== "" || attachments.length > 0;
   const worktreeOn = worktree.on && !worktreeBlocked(git);
   const picked = worktreeOn ? worktreeChoice(git as GitFolderInfo, worktree, true) : undefined;
-  const worktreeHold = worktree.on && git === "loading" ? t("worktree를 쓸 수 있는지 확인하는 중입니다") : picked && "problem" in picked ? picked.problem : undefined;
+  const worktreeHold = worktree.on && git === "loading" ? t("worktree를 사용할 수 있는지 확인하는 중입니다") : picked && "problem" in picked ? picked.problem : undefined;
   const blocked = folderMissing || uploading || Boolean(going) || Boolean(worktreeHold);
 
   // The sheet starts from the message's files, and what it holds goes with it unless a fork takes it.
@@ -170,12 +170,12 @@ export function ForkSheet({
       <p className="px-1 text-sm text-muted" data-fork-about>
         <span className="block">
           {before ? t("이 메시지 앞까지의 대화를 새 세션으로 복사합니다.") : t("지금까지의 대화를 새 세션으로 복사합니다.")}
-          {!before && busy && ` ${t("지금 돌고 있는 턴은 빼고 복사합니다.")}`}
+          {!before && busy && ` ${t("현재 실행 중인 턴은 제외하고 복사합니다.")}`}
         </span>
         <span className="block">{t("원래 세션은 그대로입니다.")}</span>
       </p>
       <p className="mt-1 px-1 text-xs text-muted">
-        {t("갈래는 원격 세션으로 돌며 권한 모드, 모델, Effort를 이어받습니다.")}
+        {t("갈래는 원격 세션으로 실행되며 권한 모드, 모델, Effort를 이어받습니다.")}
         {fast && ` ${t("Fast 모드는 끄고 시작합니다.")}`}
       </p>
       {name && (
@@ -254,7 +254,7 @@ export function ForkSheet({
         <Button kind="primary" disabled={blocked || !filled} onClick={() => go(true)} describedBy={`${hints}-start`}>
           {going === "start" ? <Spinner className="mx-auto size-5" /> : t("백그라운드로 시작")}
         </Button>
-        <span id={`${hints}-open`}>{t("보내지 않고 갈래로 갑니다")}</span>
+        <span id={`${hints}-open`}>{t("보내지 않고 갈래로 이동합니다")}</span>
         <span id={`${hints}-start`}>{t("보내고 이 화면에 남습니다")}</span>
       </div>
     </Sheet>

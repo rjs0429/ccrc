@@ -21,9 +21,9 @@ const EFFORTS: EffortName[] = ["low", "medium", "high", "xhigh", "max"];
 const NO_MODELS: ModelOption[] = [];
 // Commands whose screen needs a running session, and what to say about them before it starts.
 const AFTER_START: Record<string, string> = {
-  context: k("Context는 세션이 시작되면 보입니다."),
-  mcp: k("MCP 서버는 세션이 시작된 뒤 보고 켜고 끌 수 있습니다."),
-  outputStyle: k("출력 스타일은 세션이 시작된 뒤 고를 수 있습니다."),
+  context: k("Context는 세션이 시작되면 표시됩니다."),
+  mcp: k("MCP 서버는 세션이 시작된 후 확인하고 켜고 끌 수 있습니다."),
+  outputStyle: k("출력 스타일은 세션이 시작된 후 선택할 수 있습니다."),
 };
 
 // The folder and start settings chosen here last a visit to the settings page and a reload, like the message the
@@ -248,7 +248,7 @@ export function NewSession() {
   }, []);
   const worktreeOn = worktree.on && !worktreeBlocked(git);
   const picked = worktreeOn ? worktreeChoice(git as Exclude<FolderGit, "loading" | { failed: string }>, worktree) : undefined;
-  const worktreeHold = worktree.on && git === "loading" ? t("worktree를 쓸 수 있는지 확인하는 중입니다") : picked && "problem" in picked ? picked.problem : undefined;
+  const worktreeHold = worktree.on && git === "loading" ? t("worktree를 사용할 수 있는지 확인하는 중입니다") : picked && "problem" in picked ? picked.problem : undefined;
 
   const change = (p: StartSettings) => setStart((s) => ({ ...s, ...p }));
   const reset = (key: keyof StartSettings) =>
@@ -283,10 +283,10 @@ export function NewSession() {
           return "kept";
         }
       } else if (target) {
-        toast(t("이 명령은 세션이 시작된 뒤 보내세요"));
+        toast(t("이 명령은 세션이 시작된 후 보내세요"));
         return "kept";
       } else return false;
-      toast(t("시작 설정을 바꿨습니다"));
+      toast(t("시작 설정을 변경했습니다"));
       return true;
     }
     if (!target) return false;
@@ -310,7 +310,7 @@ export function NewSession() {
         setLater({ title: target.title, text: AFTER_START[target.sheet] });
         return true;
       default:
-        toast(t("세션이 시작된 뒤 쓸 수 있습니다"));
+        toast(t("세션이 시작된 후 사용할 수 있습니다"));
         return "kept";
     }
   };
@@ -358,7 +358,7 @@ export function NewSession() {
                 ? t("임시 폴더 · {chip} · {erase}", { chip: chipName(temp.chip), erase: eraseName(draftErase(temp)) })
                 : cwd
                   ? `${placeLabel(cwd)} · ${shortPath(cwd)}`
-                  : t("폴더를 고르세요")}
+                  : t("폴더를 선택하세요")}
             </div>
             {starting && (
               <div className="flex items-center gap-1.5 text-xs text-accent" data-start-note>
@@ -416,8 +416,8 @@ export function NewSession() {
         controllable={false}
         starting={starting}
         temp={tempOn}
-        disabledReason={brokerOff ?? (tempOn ? tempHold : cwd ? undefined : t("폴더를 고르세요"))}
-        placeholder={tempOn ? t("임시 세션에서 무엇을 할까요?") : t("무엇을 할까요?")}
+        disabledReason={brokerOff ?? (tempOn ? tempHold : cwd ? undefined : t("폴더를 선택하세요"))}
+        placeholder={tempOn ? t("임시 세션에서 무엇을 하시겠습니까?") : t("무엇을 하시겠습니까?")}
         onSend={sendOrHold}
         onStop={() => {}}
         onMode={(mode) => change({ mode })}

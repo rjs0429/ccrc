@@ -67,7 +67,7 @@ function PermissionCard({ request, reply, agent }: { request: PendingRequest; re
           <p className="text-xs text-muted">{t("샌드박스 안의 명령이 이 호스트에 접속하려 합니다.")}</p>
           {inner && (
             <p className="rounded-xl bg-surface-2 px-3 py-2.5 text-sm text-warn" data-net-inner>
-              {t("내 네트워크의 기기이거나 숫자로 쓴 주소입니다. 허용하면 명령이 노트북이 닿는 다른 기기에 접속할 수 있습니다.")}
+              {t("내 네트워크의 기기이거나 숫자 주소입니다. 허용하면 명령이 노트북이 닿는 다른 기기에 접속할 수 있습니다.")}
             </p>
           )}
         </div>
@@ -76,7 +76,7 @@ function PermissionCard({ request, reply, agent }: { request: PendingRequest; re
           <ToolInput name={request.toolName} input={request.input} />
         </div>
       )}
-      {request.personOnly && <div className="rounded-xl bg-surface-2 px-3 py-2.5 text-sm text-muted">{t("자동 모드가 막은 동작입니다. 직접 정하세요.")}</div>}
+      {request.personOnly && <div className="rounded-xl bg-surface-2 px-3 py-2.5 text-sm text-muted">{t("자동 모드가 차단한 동작입니다. 직접 정하세요.")}</div>}
       {request.localOnly ? (
         <div className="rounded-xl bg-surface-2 px-3 py-2.5 text-sm text-muted">{t("이 요청은 VS Code에서만 응답할 수 있습니다.")}</div>
       ) : (
@@ -209,7 +209,7 @@ function PlanCard({ request, reply }: { request: PendingRequest; reply: Reply })
           <div className="grid grid-cols-2 gap-2">
             <Button onClick={() => (setPicked(undefined), setDraft(""))}>{t("취소")}</Button>
             <Button kind="primary" disabled={!draft.trim() && !had} onClick={save}>
-              {!draft.trim() && had ? t("코멘트 지우기") : had ? t("코멘트 고치기") : t("코멘트 달기")}
+              {!draft.trim() && had ? t("코멘트 삭제") : had ? t("코멘트 수정") : t("코멘트 추가")}
             </Button>
           </div>
         </div>
@@ -228,7 +228,7 @@ function PlanCard({ request, reply }: { request: PendingRequest; reply: Reply })
               </button>
               <button
                 onClick={() => setComments((cs) => cs.filter((x) => x.line !== c.line))}
-                aria-label={t("{line} 코멘트 지우기", { line: lineSpan(c) })}
+                aria-label={t("{line} 코멘트 삭제", { line: lineSpan(c) })}
                 className="flex size-11 shrink-0 items-center justify-center text-muted"
               >
                 <Icon.x className="size-4" />
@@ -238,14 +238,14 @@ function PlanCard({ request, reply }: { request: PendingRequest; reply: Reply })
         </div>
       )}
       <div className="grid gap-2">
-        {comments.length > 0 && <div className="px-1 text-xs text-warn">{t("승인하면 단 코멘트는 보내지 않습니다")}</div>}
+        {comments.length > 0 && <div className="px-1 text-xs text-warn">{t("승인하면 작성한 코멘트는 보내지 않습니다")}</div>}
         <Button kind={comments.length ? undefined : "primary"} onClick={() => answer({ kind: "plan", decision: "auto" })}>
           {t("예, Auto 모드로 진행")}
         </Button>
         <Button onClick={() => answer({ kind: "plan", decision: "acceptEdits" })}>{t("예, 편집은 자동 허용")}</Button>
         <Button onClick={() => answer({ kind: "plan", decision: "default" })}>{t("예, 편집마다 직접 승인")}</Button>
         <DenyBox
-          placeholder={t("고칠 점 (선택)")}
+          placeholder={t("수정할 점 (선택)")}
           label={comments.length ? t("코멘트 {n}개와 계속 계획하기", { n: comments.length }) : t("아니요, 계속 계획하기")}
           onSend={(feedback) => answer({ kind: "plan", decision: "keep_planning", feedback: planFeedback(feedback, comments) })}
         />
@@ -275,14 +275,14 @@ function RefusalCard({ info, reply }: { info: Dialog<"refusal_fallback_prompt">;
   const fallback = modelLabel(models, info.fallback);
   const choose = (choice: string) => reply({ kind: "dialog", choice });
   return (
-    <Card title={t("확인 요청")} sub={t("답변이 멈췄습니다")} data-dialog={info.kind}>
+    <Card title={t("확인 요청")} sub={t("답변이 중지되었습니다")} data-dialog={info.kind}>
       <div className="text-[15px]">{refusalText(model, fallback, info.category)}</div>
       <div className="grid gap-2">
         <Button kind="primary" disabled={!ready} onClick={() => choose("retry_fallback")}>
           {t("{model} 모델로 계속", { model: fallback })}
         </Button>
         <Button disabled={!ready} onClick={() => choose("edit_prompt")}>
-          {t("메시지 고쳐 {model} 모델로 다시", { model })}
+          {t("메시지 수정 후 {model} 모델로 재시도", { model })}
         </Button>
         <Button kind="ghost" disabled={!ready} onClick={() => choose("cancel")}>
           {t("닫기")}
@@ -298,7 +298,7 @@ function AutoFallbackCard({ info, reply }: { info: Dialog<"auto_mode_server_fall
   return (
     <Card title={t("확인 요청")} sub={t("Auto 모드 분류기 과금")} data-dialog={info.kind}>
       <div className="text-[15px]">
-        {t("이 세션의 Auto 모드가 Claude Code에 들어 있는 분류기를 쓰고, 그 분류기 요청은 과금됩니다. 계속하면 Auto 모드로 이어 가고, 중지하면 이번 턴을 끝냅니다.")}
+        {t("이 세션의 Auto 모드가 Claude Code에 포함된 분류기를 사용하며, 해당 분류기 요청은 과금됩니다. 계속하면 Auto 모드로 진행하고, 중지하면 이번 턴을 종료합니다.")}
       </div>
       {(info.title || info.paragraphs.length > 0) && (
         <div className="space-y-1 rounded-xl bg-surface-2 px-3 py-2.5 text-xs text-muted" data-dialog-text>
@@ -337,11 +337,11 @@ function PeerHoldCard({ info, reply }: { info: Dialog<"peer_message_hold">; repl
       {info.preview && (
         <div className="space-y-1 rounded-xl bg-surface-2 px-3 py-2.5" data-dialog-text>
           <div className="selectable max-h-60 overflow-y-auto whitespace-pre-wrap break-words text-sm">{info.preview.text}</div>
-          {!info.preview.whole && <div className="text-xs text-muted">{t("일부만 보입니다. 전달하면 Claude는 전체를 받습니다.")}</div>}
+          {!info.preview.whole && <div className="text-xs text-muted">{t("일부만 표시됩니다. 전달하면 Claude는 전체를 받습니다.")}</div>}
         </div>
       )}
       {info.always && info.bypass && (
-        <div className="text-xs text-muted">{t("이 세션은 권한 확인 없이 명령을 실행합니다. 항상 전달하면 Claude가 내가 읽기 전에 메시지대로 움직일 수 있습니다.")}</div>
+        <div className="text-xs text-muted">{t("이 세션은 권한 확인 없이 명령을 실행합니다. 항상 전달하면 Claude가 내가 읽기 전에 메시지대로 실행할 수 있습니다.")}</div>
       )}
       <div className="grid gap-2">
         {info.canDeliver && (
@@ -355,7 +355,7 @@ function PeerHoldCard({ info, reply }: { info: Dialog<"peer_message_hold">; repl
           </Button>
         )}
         <Button kind="danger" disabled={!ready} onClick={() => choose("drop")}>
-          {t("버리기")}
+          {t("폐기")}
         </Button>
       </div>
     </Card>
@@ -373,7 +373,7 @@ function DialogCard({ request, reply }: { request: PendingRequest; reply: Reply 
     <Card title={t("확인 요청")} sub={dialogLabel(request.toolName)} data-dialog={request.toolName}>
       {info?.kind === "fable_overage_consent_prompt" && <div className="text-[15px]">{creditsText(info)}</div>}
       <div className="rounded-xl bg-surface-2 px-3 py-2.5 text-sm text-muted">{t("VS Code에 확인 창이 열려 있습니다. VS Code에서 답하세요.")}</div>
-      {info?.kind === "fable_overage_consent_prompt" && <div className="text-xs text-muted">{t("답하지 않으면 정해진 시간이 지나 취소되고 이번 턴은 끝납니다.")}</div>}
+      {info?.kind === "fable_overage_consent_prompt" && <div className="text-xs text-muted">{t("답하지 않으면 정해진 시간이 지나 취소되고 이번 턴은 종료됩니다.")}</div>}
     </Card>
   );
 }
@@ -386,9 +386,9 @@ const PROBLEM: Record<FieldProblem, string> = {
   format: k("형식이 맞지 않습니다"),
   small: k("허용 범위보다 작습니다"),
   large: k("허용 범위보다 큽니다"),
-  choice: k("목록에 있는 값을 고르세요"),
-  few: k("더 골라야 합니다"),
-  many: k("너무 많이 골랐습니다"),
+  choice: k("목록에 있는 값을 선택하세요"),
+  few: k("더 선택해야 합니다"),
+  many: k("너무 많이 선택했습니다"),
 };
 
 const FORMAT_HINT = { email: k("이메일 주소"), uri: "URL", date: k("날짜"), "date-time": k("날짜와 시각") };
@@ -650,7 +650,7 @@ export function OutsideWaitCard({ wait, host, terminal }: { wait: OutsideWait; h
             openTool("terminal");
           }}
         >
-          {t("그 터미널 열기")}
+          {t("해당 터미널 열기")}
         </Button>
       )}
     </Card>

@@ -17,37 +17,37 @@ export const failureOf = (e: unknown): Failure =>
     : { error: typeof e.body.error === "string" ? e.body.error : "failed", ...(typeof e.body.reason === "string" ? { reason: e.body.reason } : {}) };
 
 const REFUSED: Record<string, string> = {
-  secret: k("비밀 파일 이름이거나 비밀 파일이 든 폴더라 바꾸지 않습니다."),
-  git: k("git 이 쓰는 .git 은 휴대폰에서 바꾸지 않습니다."),
-  ccrc: k("ccrc 자신의 폴더는 휴대폰에서 바꾸지 않습니다."),
-  claude: k("Claude Code 설정은 휴대폰에서 바꾸지 않습니다."),
-  vscode: k("VS Code 설정은 휴대폰에서 바꾸지 않습니다."),
+  secret: k("비밀 파일 이름이거나 비밀 파일을 포함한 폴더라 변경하지 않습니다."),
+  git: k("git 이 사용하는 .git 은 휴대폰에서 변경하지 않습니다."),
+  ccrc: k("ccrc 자신의 폴더는 휴대폰에서 변경하지 않습니다."),
+  claude: k("Claude Code 설정은 휴대폰에서 변경하지 않습니다."),
+  vscode: k("VS Code 설정은 휴대폰에서 변경하지 않습니다."),
   temp: k("임시 세션의 파일은 보기만 합니다."),
   permission: k("쓰기 권한이 없습니다."),
-  root: k("파일을 여는 폴더와 그 위 폴더는 휴대폰에서 바꾸지 않습니다."),
-  repo: k("git 저장소 폴더는 휴대폰에서 지우거나 이름을 바꾸지 않습니다."),
+  root: k("파일을 여는 폴더와 그 위 폴더는 휴대폰에서 변경하지 않습니다."),
+  repo: k("git 저장소 폴더는 휴대폰에서 삭제하거나 이름을 변경하지 않습니다."),
 };
 
 const FAILED: Record<string, string> = {
   exists: k("같은 이름이 이미 있습니다."),
-  invalid: k("쓸 수 없는 이름입니다."),
-  not_found: k("찾을 수 없습니다. 그사이 옮겨졌거나 지워졌을 수 있습니다."),
-  denied: k("이 장소에서 열 수 없는 곳이라 바꾸지 않습니다."),
-  too_many: k("안에 든 것이 너무 많아 휴대폰에서 바꾸지 않습니다."),
-  cross_device: k("휴지통으로 옮길 수 없어 지우지 않았습니다."),
+  invalid: k("사용할 수 없는 이름입니다."),
+  not_found: k("찾을 수 없습니다. 그동안 이동되었거나 삭제되었을 수 있습니다."),
+  denied: k("이 장소에서 열 수 없는 곳이라 변경하지 않습니다."),
+  too_many: k("포함된 항목이 너무 많아 휴대폰에서 변경하지 않습니다."),
+  cross_device: k("휴지통으로 이동할 수 없어 삭제하지 않았습니다."),
   offline: k("노트북에 연결되어 있어야 합니다."),
   step_up_required: k("홈 폴더는 패스키로 다시 확인해야 합니다."),
   unknown_session: k("세션을 찾을 수 없습니다."),
 };
 
 export function failureText(f: Failure): string {
-  if (f.error === "read_only") return f.reason && Object.hasOwn(REFUSED, f.reason) ? t(REFUSED[f.reason]) : t("바꿀 수 없습니다.");
+  if (f.error === "read_only") return f.reason && Object.hasOwn(REFUSED, f.reason) ? t(REFUSED[f.reason]) : t("변경할 수 없습니다.");
   return Object.hasOwn(FAILED, f.error) ? t(FAILED[f.error]) : t("하지 못했습니다.");
 }
 
 const PROBLEM: Record<string, string> = {
-  slash: k("이름에 / 는 쓸 수 없습니다."),
-  dots: k(". 이나 .. 는 이름으로 쓸 수 없습니다."),
+  slash: k("이름에 / 는 사용할 수 없습니다."),
+  dots: k(". 이나 .. 는 이름으로 사용할 수 없습니다."),
   long: k("이름이 너무 깁니다."),
 };
 
@@ -109,7 +109,7 @@ export function NameSheet({
   return (
     <Sheet title={title} onClose={onClose}>
       {kinds && (
-        <div className="mb-3 flex overflow-hidden rounded-lg border border-line text-sm" role="radiogroup" aria-label={t("만들 것")} data-new-kind>
+        <div className="mb-3 flex overflow-hidden rounded-lg border border-line text-sm" role="radiogroup" aria-label={t("만들 항목")} data-new-kind>
           {(["file", "folder"] as const).map((x) => (
             <button
               key={x}
@@ -167,11 +167,11 @@ export function ItemMenu({ entry, path, onRename, onDelete, onHistory, onClose }
   return (
     <Sheet title={entry.name} onClose={onClose}>
       <div data-item-menu={entry.name}>
-        {open && <Choice label={t("이름 바꾸기")} hint={t("같은 폴더 안에서 바꿉니다")} onClick={onRename} />}
+        {open && <Choice label={t("이름 변경")} hint={t("같은 폴더 안에서 변경합니다")} onClick={onRename} />}
         {open && (
           <Choice
-            label={t("지우기")}
-            hint={entry.dir && !entry.link ? t("안에 든 것과 함께 휴지통으로 옮깁니다") : t("휴지통으로 옮깁니다. {n}일 동안 되살릴 수 있습니다", { n: TRASH_DAYS })}
+            label={t("삭제")}
+            hint={entry.dir && !entry.link ? t("포함된 항목과 함께 휴지통으로 이동합니다") : t("휴지통으로 이동합니다. {n}일 동안 복원할 수 있습니다", { n: TRASH_DAYS })}
             onClick={onDelete}
           />
         )}
@@ -189,7 +189,7 @@ export function ItemMenu({ entry, path, onRename, onDelete, onHistory, onClose }
 }
 
 const countText = (s: Pick<ItemSurvey, "files" | "folders" | "more">): string =>
-  s.more ? t("항목 {n}개 넘음", { n: ITEM_SHOW.toLocaleString() }) : t("파일 {files}개 · 폴더 {folders}개", { files: s.files ?? 0, folders: s.folders ?? 0 });
+  s.more ? t("항목 {n}개 초과", { n: ITEM_SHOW.toLocaleString() }) : t("파일 {files}개 · 폴더 {folders}개", { files: s.files ?? 0, folders: s.folders ?? 0 });
 
 // Asks before a folder goes to the trash with what it holds, counted as far as a quick look reaches.
 export function DeleteFolderSheet({ api, path, run, onDelete, onClose }: { api: string; path: string; run: <T>(fn: () => Promise<T>) => Promise<T | undefined>; onDelete: () => void; onClose: () => void }) {
@@ -206,18 +206,18 @@ export function DeleteFolderSheet({ api, path, run, onDelete, onClose }: { api: 
     };
   }, [api, path]);
   return (
-    <Sheet title={t("폴더 지우기")} onClose={onClose}>
+    <Sheet title={t("폴더 삭제")} onClose={onClose}>
       <div data-delete-folder={baseName(path)}>
-        <p className="text-[15px] break-words">{t("'{name}' 폴더를 안에 든 것과 함께 휴지통으로 옮깁니다.", { name: baseName(path) })}</p>
+        <p className="text-[15px] break-words">{t("'{name}' 폴더를 포함된 항목과 함께 휴지통으로 이동합니다.", { name: baseName(path) })}</p>
         <p className={`mt-1 text-sm ${error ? "text-danger" : "text-muted"}`} data-delete-count>
           {error ?? (survey ? countText(survey) : <Spinner className="inline size-4" />)}
         </p>
-        <p className="mt-1 text-xs text-muted">{t("휴지통에서 {n}일 동안 되살릴 수 있습니다.", { n: TRASH_DAYS })}</p>
+        <p className="mt-1 text-xs text-muted">{t("휴지통에서 {n}일 동안 복원할 수 있습니다.", { n: TRASH_DAYS })}</p>
       </div>
       <div className="mt-4 grid grid-cols-2 gap-2">
         <Button onClick={onClose}>{t("취소")}</Button>
         <Button kind="danger" disabled={!survey} onClick={onDelete}>
-          {t("지우기")}
+          {t("삭제")}
         </Button>
       </div>
     </Sheet>
@@ -229,7 +229,7 @@ function trashDetail(i: TrashItem): string {
   return [
     shortPath(i.path.slice(0, i.path.lastIndexOf("/")) || "/"),
     i.kind === "folder" ? countText(i) : i.size !== undefined ? sizeText(i.size) : "",
-    t("{when} 지움", { when: relTime(i.at) }),
+    t("{when} 삭제", { when: relTime(i.at) }),
     t("{n}일 남음", { n: left }),
   ]
     .filter(Boolean)
@@ -271,11 +271,11 @@ export function TrashSheet({
       return n;
     });
   const restore = async (i: TrashItem) => {
-    lineOf(i.id, { state: "busy", what: t("되살리는 중") });
+    lineOf(i.id, { state: "busy", what: t("복원 중") });
     try {
       const r = await run(() => manage.restore(api, i.id));
       if (!r) return lineOf(i.id);
-      lineOf(i.id, { state: "done", what: r.name === baseName(i.path) ? t("되살림") : t("이름이 있어 '{name}'(으)로 되살림", { name: r.name }) });
+      lineOf(i.id, { state: "done", what: r.name === baseName(i.path) ? t("복원됨") : t("이름이 있어 '{name}'(으)로 복원됨", { name: r.name }) });
       onRestored(r);
     } catch (e) {
       lineOf(i.id, { state: "failed", error: failureText(failureOf(e)) });
@@ -304,7 +304,7 @@ export function TrashSheet({
                   </span>
                   {(!line || line.state === "failed") && (
                     <button type="button" onClick={() => void restore(i)} className="min-h-11 shrink-0 rounded-lg px-2 text-sm font-medium text-accent" data-trash-restore>
-                      {t("되살리기")}
+                      {t("복원")}
                     </button>
                   )}
                 </div>
@@ -314,14 +314,14 @@ export function TrashSheet({
         )}
         {list?.due && (
           <div className="mt-3 flex items-center gap-3 rounded-xl border border-line px-3.5 py-2.5 text-[13px]" data-trash-due>
-            <span className="min-w-0 flex-1 text-muted">{t("홈 폴더에서 지운 것은 패스키를 확인하면 보입니다.")}</span>
+            <span className="min-w-0 flex-1 text-muted">{t("홈 폴더에서 삭제한 항목은 패스키를 확인하면 표시됩니다.")}</span>
             <button type="button" onClick={() => void load(true)} className="min-h-11 shrink-0 px-1 font-medium text-accent" data-trash-due-check>
               {t("패스키로 다시 확인")}
             </button>
           </div>
         )}
         <p className="mt-3 px-1 text-xs break-keep text-pretty text-muted">
-          {t("지운 것은 {n}일 동안 두었다가 비웁니다. 이 장소에서 열 수 있는 곳에서 지운 것만 보입니다.", { n: TRASH_DAYS })}
+          {t("삭제한 항목은 {n}일 동안 보존한 후 비웁니다. 이 장소에서 열 수 있는 곳에서 삭제한 항목만 표시됩니다.", { n: TRASH_DAYS })}
         </p>
       </div>
     </Sheet>

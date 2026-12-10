@@ -83,17 +83,17 @@ test("a draft waits for a tryout folder, and for a laptop that can sandbox and t
   setLang("ko");
   assert.equal(draftProblem(draft({ chip: "isolated" }), AV), undefined);
   assert.equal(draftProblem({ ...NO_TEMP, on: false }, { ...AV, sandbox: false }), undefined);
-  assert.match(draftProblem(draft({ chip: "tryout" }), AV) ?? "", /고쳐 볼 폴더/);
+  assert.match(draftProblem(draft({ chip: "tryout" }), AV) ?? "", /격리 수정할 폴더/);
   assert.match(draftProblem(draft({ chip: "isolated" }), { ...AV, sandbox: false, code: { sandbox: "missing" } }) ?? "", /시작할 수 없습니다/);
   const tried = draft({ chip: "custom", read: "allow", folders: ["/w/a"], tried: ["/w/a"] });
-  assert.match(draftProblem(tried, { ...AV, tryout: false, code: { tryout: "no_overlay" } }) ?? "", /고쳐 볼 수 없습니다/);
+  assert.match(draftProblem(tried, { ...AV, tryout: false, code: { tryout: "no_overlay" } }) ?? "", /격리 수정할 수 없습니다/);
   assert.equal(draftProblem({ ...tried, tried: [] }, { ...AV, tryout: false }), undefined);
 });
 
 test("the mark reads chip, erase and a full space, in either language", () => {
   setLang("ko");
-  assert.equal(markText({ chip: "isolated", erase: "end" }), "완전 격리 · 끝내면 지움");
-  assert.equal(markText({ chip: "memory", erase: "reboot", full: true }), "기억 읽기만 · 재부팅 때 지움 · 공간 가득 참");
+  assert.equal(markText({ chip: "isolated", erase: "end" }), "완전 격리 · 종료 시 삭제");
+  assert.equal(markText({ chip: "memory", erase: "reboot", full: true }), "기억 읽기 전용 · 재부팅 시 삭제 · 공간 부족");
   setLang("en");
   assert.equal(markText({ chip: "tryout", erase: "reboot" }), "Try out · Erased at reboot");
   setLang("ko");

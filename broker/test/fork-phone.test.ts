@@ -36,13 +36,13 @@ test("the latest turn the phone shows starting is a message or a command with Cl
 });
 
 test("why a rewind or a fork did not happen reads in Korean", () => {
-  assert.equal(errorText("rewind refused: unseen_later_turn"), "그사이 대화가 바뀌었습니다. 새로고침한 뒤 다시 하세요");
-  assert.equal(errorText("rewind refused: turn_running"), "작업 중에는 되돌릴 수 없습니다. 먼저 멈추세요");
+  assert.equal(errorText("rewind refused: unseen_later_turn"), "그동안 대화가 변경되었습니다. 새로고침 후 다시 시도하세요");
+  assert.equal(errorText("rewind refused: turn_running"), "작업 중에는 되돌릴 수 없습니다. 먼저 중지하세요");
   assert.equal(errorText("rewind refused: usage_limited"), "지금은 되돌릴 수 없습니다 (usage_limited)");
   assert.equal(errorText("cannot rewind files while open in Terminal"), "터미널에서 열려 있어 파일은 되돌릴 수 없습니다");
   assert.equal(
     errorText("fork failed: Claude Code process exited with code 1. stderr: No conversation found with session ID: x"),
-    "갈래를 만들지 못했습니다: 대화 기록을 찾지 못해 이 세션을 이어서 실행할 수 없습니다",
+    "갈래를 만들지 못했습니다: 대화 기록을 찾지 못해 이 세션을 계속 실행할 수 없습니다",
   );
   assert.equal(errorText("fork failed: Claude Code did not run /rename"), "갈래를 만들지 못했습니다: 갈래에 이름을 붙이지 못했습니다");
 });

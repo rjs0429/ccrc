@@ -24,7 +24,7 @@ const PAGES: Partial<Record<SettingsPage, { areas: HistoryArea[]; keep: (e: Hist
 export const hasHistory = (page?: SettingsPage): boolean => Boolean(page && PAGES[page]);
 
 const SWITCH: Record<string, string> = {
-  vscodeArchive: k("VS Code 보관 보기"),
+  vscodeArchive: k("VS Code 보관 표시"),
   continueAfterVscode: k("VS Code를 닫아도 턴 계속"),
 };
 
@@ -39,8 +39,8 @@ function titleOf(e: HistoryView): string {
 }
 
 function changeOf(e: HistoryView, models: Parameters<typeof claudeShift>[3]): ReactNode {
-  if (e.big) return t("값이 커서 남기지 않았습니다");
-  if (e.area === "passkey") return e.after ? t("등록") : t("지움");
+  if (e.big) return t("값이 커서 기록하지 않았습니다");
+  if (e.area === "passkey") return e.after ? t("등록") : t("삭제됨");
   if (e.added || e.removed) return items(e);
   if (e.area === "claude") return claudeShift(e.key, e.before, e.after, models);
   return <Shift before={onOff(e.before)} after={onOff(e.after)} />;
@@ -75,7 +75,7 @@ export function SettingsHistory({ page, onChanged, onClose }: { page: SettingsPa
   }, [round]);
 
   const shown = list?.entries.filter(keep);
-  const who = (e: HistoryView) => (e.laptop ? t("노트북에서 바뀜") : e.device === me ? t("이 기기") : e.device === "local" ? t("노트북") : (e.device ?? ""));
+  const who = (e: HistoryView) => (e.laptop ? t("노트북에서 변경됨") : e.device === me ? t("이 기기") : e.device === "local" ? t("노트북") : (e.device ?? ""));
   const sheetItems: HistoryItem[] | undefined = shown?.map((e) => ({
     id: e.id,
     at: e.at,
@@ -85,15 +85,15 @@ export function SettingsHistory({ page, onChanged, onClose }: { page: SettingsPa
     text: (
       <>
         {e.undoes && <span className="text-muted">{t("되돌림")} · </span>}
-        {e.first && <span className="text-muted">{t("처음 백업으로")} · </span>}
+        {e.first && <span className="text-muted">{t("첫 백업으로 복원")} · </span>}
         {changeOf(e, models)}
       </>
     ),
     state: e.state,
-    note: e.area === "claude" && !restorable(e.key, e.before) ? t("이 화면에서 고를 수 없는 값이라 되돌리지 않습니다") : undefined,
+    note: e.area === "claude" && !restorable(e.key, e.before) ? t("이 화면에서 선택할 수 없는 값이라 되돌리지 않습니다") : undefined,
   }));
 
-  const conflict = (e: HistoryView) => showBand({ tone: "warn", text: t("그사이 다른 곳에서 바뀌어 되돌리지 않았습니다 · {label}", { label: titleOf(e) }) });
+  const conflict = (e: HistoryView) => showBand({ tone: "warn", text: t("그동안 다른 곳에서 변경되어 되돌리지 않았습니다 · {label}", { label: titleOf(e) }) });
 
   const undo = async (id: string) => {
     const e = shown?.find((x) => x.id === id);
@@ -107,7 +107,7 @@ export function SettingsHistory({ page, onChanged, onClose }: { page: SettingsPa
       } else {
         const what = e.removed?.length ? (
           <>
-            <div className="text-xs text-muted">{t("되살릴 폴더")}</div>
+            <div className="text-xs text-muted">{t("복원할 폴더")}</div>
             <div className="font-mono text-sm break-all">{e.removed.join(", ")}</div>
           </>
         ) : undefined;
@@ -120,7 +120,7 @@ export function SettingsHistory({ page, onChanged, onClose }: { page: SettingsPa
       }
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) conflict(e);
-      else showError(err, { config_unwritable: t("노트북에서 ccrc 설정 파일을 쓰지 못했습니다"), not_restorable: t("이 로그인에서 10분 안에 지운 패스키만 되살립니다") });
+      else showError(err, { config_unwritable: t("노트북에서 ccrc 설정 파일을 저장하지 못했습니다"), not_restorable: t("이 로그인에서 10분 안에 삭제한 패스키만 복원합니다") });
     } finally {
       setBusy(undefined);
       setRound((n) => n + 1);
@@ -130,7 +130,7 @@ export function SettingsHistory({ page, onChanged, onClose }: { page: SettingsPa
   const askFirst = () =>
     api.firstBackup().then(setPlan, (e: unknown) => {
       if (e instanceof ApiError && e.status === 404) setPlan("none");
-      else showError(e, { not_json: t("처음 백업이 JSON 파일이 아니라 되돌릴 수 없습니다") });
+      else showError(e, { not_json: t("첫 백업이 JSON 파일이 아니라 되돌릴 수 없습니다") });
     });
 
   const restoreFirst = async (p: FirstBackupPlan) => {
@@ -146,7 +146,7 @@ export function SettingsHistory({ page, onChanged, onClose }: { page: SettingsPa
       onClose();
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) {
-        showBand({ tone: "warn", text: t("그사이 설정 파일이 바뀌었습니다. 다시 확인하세요") });
+        showBand({ tone: "warn", text: t("그동안 설정 파일이 변경되었습니다. 다시 확인하세요") });
         setPlan(undefined);
         setRound((n) => n + 1);
       } else showError(e);
@@ -159,7 +159,7 @@ export function SettingsHistory({ page, onChanged, onClose }: { page: SettingsPa
   const foot =
     page !== "claude" || !first ? undefined : plan && plan !== "none" ? (
       <div className="mt-1 space-y-2 rounded-xl border border-line p-3.5" data-first-backup-plan>
-        <div className="text-[15px] font-medium">{t("처음 백업({date})으로 되돌립니다", { date: monthDay(new Date(plan.at)) })}</div>
+        <div className="text-[15px] font-medium">{t("첫 백업({date})으로 되돌립니다", { date: monthDay(new Date(plan.at)) })}</div>
         {plan.changes.length ? (
           <ul className="space-y-1 text-[13px]">
             {plan.changes.map((c) => (
@@ -169,14 +169,14 @@ export function SettingsHistory({ page, onChanged, onClose }: { page: SettingsPa
             ))}
           </ul>
         ) : plan.kept?.length ? null : (
-          <p className="text-[13px] text-muted">{t("화면의 설정이 처음 백업과 같습니다")}</p>
+          <p className="text-[13px] text-muted">{t("화면의 설정이 첫 백업과 같습니다")}</p>
         )}
         {plan.kept?.length ? (
           <p className="text-[13px] break-words text-muted" data-first-backup-kept>
-            {t("이 화면에서 고를 수 없는 값이라 그대로 둡니다 · {labels}", { labels: plan.kept.map(labelOf).join(", ") })}
+            {t("이 화면에서 선택할 수 없는 값이라 그대로 둡니다 · {labels}", { labels: plan.kept.map(labelOf).join(", ") })}
           </p>
         ) : null}
-        <p className="text-xs text-muted">{t("이 화면의 설정만 되돌리고 나머지 설정은 그대로 둡니다. 되돌린 것도 기록에 남습니다.")}</p>
+        <p className="text-xs text-muted">{t("이 화면의 설정만 되돌리고 나머지 설정은 그대로 둡니다. 되돌린 내용도 기록됩니다.")}</p>
         <div className="flex gap-2">
           <Button className="flex-1" onClick={() => setPlan(undefined)}>
             {t("취소")}
@@ -188,7 +188,7 @@ export function SettingsHistory({ page, onChanged, onClose }: { page: SettingsPa
       </div>
     ) : (
       <Button className="mt-1 w-full" onClick={() => void askFirst()}>
-        {t("처음 백업({date})으로 되돌리기…", { date: monthDay(new Date(first)) })}
+        {t("첫 백업({date})으로 되돌리기…", { date: monthDay(new Date(first)) })}
       </Button>
     );
 

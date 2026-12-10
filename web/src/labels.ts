@@ -6,7 +6,7 @@ export { clock };
 
 // Why sessions cannot start from the phone, and how to turn them on at the laptop.
 const BROKER_OFF = k("원격 세션이 꺼져 있어 여기서 Claude Code를 시작할 수 없습니다. 노트북에서 ccrc config set brokerSessions apiKey (또는 subscription) 로 켭니다.");
-const BROKER_NO_KEY = k("원격 세션에 쓸 API 키가 없어 여기서 Claude Code를 시작할 수 없습니다. 노트북에서 ccrc config set-api-key 로 키를 넣습니다.");
+const BROKER_NO_KEY = k("원격 세션에 사용할 API 키가 없어 여기서 Claude Code를 시작할 수 없습니다. 노트북에서 ccrc config set-api-key 로 키를 설정합니다.");
 
 export function brokerSessionsBlocked(b: BrokerSessionsInfo | undefined): string | undefined {
   if (!b || b.ready) return undefined;
@@ -35,7 +35,7 @@ export const MODE_LABEL: Record<string, string> = {
 const MODE_HINT: Record<string, string> = {
   default: k("파일 편집과 명령 실행 전에 묻습니다"),
   acceptEdits: k("파일 편집은 묻지 않고 허용합니다"),
-  plan: k("파일을 바꾸지 않고 계획만 세웁니다"),
+  plan: k("파일을 변경하지 않고 계획만 세웁니다"),
   auto: k("안전 검사를 거쳐 대부분 묻지 않고 실행합니다"),
   dontAsk: k("승인이 필요한 동작은 묻지 않고 거부합니다"),
 };
@@ -117,7 +117,7 @@ export function inboxNotes(host: string | undefined, inbox: InboxInfo | undefine
   const notes: PeerNote[] = [{ text: t("다른 세션 메시지로 전달됩니다. Claude가 중요한 작업은 {where}에서 다시 묻습니다.", { where }) }];
   if (inbox?.gate === "approve" && host === "Background") notes.push({ text: t("claude agents에서 이 세션을 열어 승인해야 전달됩니다."), warn: true });
   else if (inbox?.gate === "approve") notes.push({ text: t("터미널에서 승인해야 전달됩니다."), warn: true });
-  else if (inbox?.gate === "held" && inbox.why === "mode") notes.push({ text: t("권한 확인을 건너뛰는 세션이라 5분 안에 권한 모드를 바꾸지 않으면 전달되지 않습니다."), warn: true });
+  else if (inbox?.gate === "held" && inbox.why === "mode") notes.push({ text: t("권한 확인을 건너뛰는 세션이라 5분 안에 권한 모드를 변경하지 않으면 전달되지 않습니다."), warn: true });
   else if (inbox?.gate === "held") notes.push({ text: t("이 세션의 설정(crossSessionInbound)에 따라 보류되어 전달되지 않습니다."), warn: true });
   else if (inbox?.gate === "refused") notes.push({ text: t("이 세션의 설정(crossSessionInbound)에 따라 다른 세션 메시지를 받지 않습니다."), warn: true });
   return notes;
@@ -136,7 +136,7 @@ export function dialogLabel(kind: string): string {
 
 const PEER_CAUSE: Record<string, string> = {
   "mode-mismatch": k("두 세션 중 한쪽만 권한 확인을 건너뜁니다."),
-  "no-mode-asserted": k("이 세션은 권한 확인을 건너뛰는데, 보낸 세션은 자기 권한 모드를 밝히지 않았습니다."),
+  "no-mode-asserted": k("이 세션은 권한 확인을 건너뛰지만, 보낸 세션은 자기 권한 모드를 밝히지 않았습니다."),
   "bypass-default": k("이 세션은 권한 확인을 건너뛰어 다른 세션 메시지를 기본으로 보류합니다."),
   "explicit-setting": k("설정 crossSessionInbound가 hold입니다."),
   "repo-setting": k("이 프로젝트의 설정이 crossSessionInbound를 hold로 둡니다."),
@@ -153,7 +153,7 @@ export function peerHoldText(info: { from: string; fromName?: string; cause?: st
   const what = info.canDeliver
     ? ""
     : info.cause
-      ? ` ${t("설정이 보류하게 하므로 여기서는 버리기만 할 수 있습니다.")}`
+      ? ` ${t("설정이 보류하게 하므로 여기서는 폐기만 할 수 있습니다.")}`
       : ` ${t("Claude의 대기열에 자리가 나면 전달됩니다.")}`;
   return `${head}${why}${what}`;
 }
@@ -165,7 +165,7 @@ const REFUSAL_FIELD: Record<string, string> = { cyber: k("정상적인 코딩·�
 export function refusalText(model: string, fallback: string, category?: string): string {
   const field = category && Object.hasOwn(REFUSAL_FIELD, category) ? t(REFUSAL_FIELD[category]) : undefined;
   const why = field ? t("안전장치를 넓게 잡아 {field}도 가끔 걸립니다.", { field }) : t("평범한 대화에서도 가끔 일어납니다.");
-  return t("{model}의 안전장치가 이 메시지를 막았습니다. {why} {fallback} 모델로 계속하거나, 메시지를 고쳐 {model} 모델로 다시 보내세요.", { model, why, fallback });
+  return t("{model}의 안전장치가 이 메시지를 차단했습니다. {why} {fallback} 모델로 계속하거나, 메시지를 수정해 {model} 모델로 다시 보내세요.", { model, why, fallback });
 }
 
 const ZERO_DECIMAL = new Set(["JPY", "KRW", "VND"]);
@@ -186,7 +186,7 @@ export function creditsText(info: { model?: string; enabled: boolean; balanceCen
   const base = t("{model} 모델은 요금제와 따로 과금되는 사용 크레딧으로 실행됩니다.", { model });
   if (!info.enabled) return `${base} ${t("이 계정에는 아직 사용 크레딧이 없습니다.")}`;
   const balance = info.balanceCents !== undefined ? ` ${t("남은 크레딧은 {amount}입니다.", { amount: money(info.balanceCents, info.currency) })}` : "";
-  return `${base}${balance} ${t("크레딧을 쓸지는 계정의 과금 결정이라 VS Code에서만 답할 수 있습니다.")}`;
+  return `${base}${balance} ${t("크레딧을 사용할지는 계정의 과금 결정이라 VS Code에서만 답할 수 있습니다.")}`;
 }
 
 // Why a session no longer has a process the broker drives, as a sentence.
@@ -195,17 +195,17 @@ export function closedText(reason?: string): string {
     case "vscode_closed":
       return t("VS Code에서 닫혔습니다.");
     case "vscode_left":
-      return t("VS Code가 하던 턴 도중에 닫혔습니다. VS Code에서 다시 열지 않으면 곧 여기서 이어 갑니다.");
+      return t("VS Code가 하던 턴 도중에 닫혔습니다. VS Code에서 다시 열지 않으면 곧 여기서 계속합니다.");
     case "switched":
-      return t("VS Code에서 다른 대화로 바뀌었습니다.");
+      return t("VS Code에서 다른 대화로 변경되었습니다.");
     case "handed_off":
       return t("VS Code로 넘겼습니다.");
     case "moved":
-      return t("VS Code의 다른 탭으로 옮겼습니다.");
+      return t("VS Code의 다른 탭으로 이동했습니다.");
     case "idle":
-      return t("한동안 쓰지 않아 원격 실행을 끝냈습니다.");
+      return t("오래 사용하지 않아 원격 실행을 종료했습니다.");
     case "released":
-      return t("원격 실행을 끝냈습니다.");
+      return t("원격 실행을 종료했습니다.");
     case "crashed":
       return t("Claude Code가 비정상 종료되었습니다.");
     default:
@@ -222,7 +222,7 @@ export function noteText(code: NoteCode, text?: string, attachments?: number): s
     case "interrupted":
       return t("중단됨");
     case "continued":
-      return t("VS Code가 닫혀 하던 턴을 여기서 이어 갑니다");
+      return t("VS Code가 닫혀 하던 턴을 여기서 계속합니다");
     case "scheduled":
       return text ? t("예약 작업 시작: {prompt}", { prompt: text }) : t("예약 작업 시작");
     case "loop":
@@ -230,9 +230,9 @@ export function noteText(code: NoteCode, text?: string, attachments?: number): s
     case "compacted":
       return t("이전 대화를 요약했습니다");
     case "ultracode":
-      return t("Ultracode를 켜지 못했습니다. 이 모델이나 지금 설정에서는 쓸 수 없습니다");
+      return t("Ultracode를 켜지 못했습니다. 이 모델이나 지금 설정에서는 사용할 수 없습니다");
     case "fast":
-      return text === "credits" ? t("Fast 모드: 사용 크레딧이 다 떨어져 표준 속도로 보냅니다") : t("Fast 모드를 켜지 못했습니다. {reason}", { reason: fastReasonText(text) ?? t(FAST_REASON.unknown) });
+      return text === "credits" ? t("Fast 모드: 사용 크레딧이 소진되어 표준 속도로 보냅니다") : t("Fast 모드를 켜지 못했습니다. {reason}", { reason: fastReasonText(text) ?? t(FAST_REASON.unknown) });
     case "error":
       return t("오류: {error}", { error: errorText(text ?? "") });
     default:
@@ -242,24 +242,24 @@ export function noteText(code: NoteCode, text?: string, attachments?: number): s
 
 // Why Claude Code would not rewind a conversation, which then stays as it was.
 const REWIND_REFUSED: Record<string, string> = {
-  turn_running: k("작업 중에는 되돌릴 수 없습니다. 먼저 멈추세요"),
+  turn_running: k("작업 중에는 되돌릴 수 없습니다. 먼저 중지하세요"),
   commands_queued: k("대기 중인 메시지나 답할 요청이 있습니다"),
   prompt_pending: k("대기 중인 메시지나 답할 요청이 있습니다"),
-  stale_target: k("그사이 대화가 바뀌었습니다. 새로고침한 뒤 다시 하세요"),
-  unseen_later_turn: k("그사이 대화가 바뀌었습니다. 새로고침한 뒤 다시 하세요"),
-  state_changed: k("그사이 대화가 바뀌었습니다. 새로고침한 뒤 다시 하세요"),
-  target_not_found: k("이 메시지로는 되돌릴 수 없습니다 (Compact 앞이거나 이미 지운 메시지)"),
+  stale_target: k("그동안 대화가 변경되었습니다. 새로고침 후 다시 시도하세요"),
+  unseen_later_turn: k("그동안 대화가 변경되었습니다. 새로고침 후 다시 시도하세요"),
+  state_changed: k("그동안 대화가 변경되었습니다. 새로고침 후 다시 시도하세요"),
+  target_not_found: k("이 메시지로는 되돌릴 수 없습니다 (Compact 이전이거나 이미 삭제한 메시지)"),
   target_splits_tool_call: k("도구 실행 도중이라 이 지점으로는 되돌릴 수 없습니다"),
   poll_tool_result_target: k("도구 실행 도중이라 이 지점으로는 되돌릴 수 없습니다"),
   delivered_poll_events_in_range: k("도구 실행 도중이라 이 지점으로는 되돌릴 수 없습니다"),
-  persist_failed: k("기록에 쓰지 못해 되돌리지 않았습니다"),
+  persist_failed: k("기록에 저장하지 못해 되돌리지 않았습니다"),
 };
 
 // Why a fork gets no worktree of its own: it would work at the worktree's top, not in the subfolder the session's paths
 // are relative to; or the name is a worktree's already, which holds other work than the folder's HEAD.
 const FORK_WORKTREE: Record<"subfolder" | "exists", string> = {
-  subfolder: k("저장소 하위 폴더에서 작업한 세션이라 worktree를 만들 수 없습니다. 갈래가 worktree 맨 위에서 돌아 파일 경로가 어긋납니다"),
-  exists: k("이미 있는 worktree라 지금 커밋에서 시작할 수 없습니다"),
+  subfolder: k("저장소 하위 폴더에서 작업한 세션이라 worktree를 만들 수 없습니다. 갈래가 worktree 맨 위에서 실행되어 파일 경로가 어긋납니다"),
+  exists: k("이미 있는 worktree라 현재 커밋에서 시작할 수 없습니다"),
 };
 
 export function forkWorktreeText(why: "subfolder" | "exists"): string {
@@ -270,8 +270,8 @@ export function forkWorktreeText(why: "subfolder" | "exists"): string {
 const ERRORS: [RegExp, string | ((m: RegExpMatchArray) => string)][] = [
   [/^broker_sessions_off$/, BROKER_OFF],
   [/^broker_sessions_off: no API key$/, BROKER_NO_KEY],
-  [/^session is starting$/, k("세션을 시작하는 중입니다. 시작된 뒤 다시 고르세요")],
-  [/^session started meanwhile$/, k("그 사이 세션이 시작되었습니다. 다시 고르세요")],
+  [/^session is starting$/, k("세션을 시작하는 중입니다. 시작된 후 다시 선택하세요")],
+  [/^session started meanwhile$/, k("그동안 세션이 시작되었습니다. 다시 선택하세요")],
   [/^unknown model$/, k("목록에 없는 모델입니다")],
   [/^session is open in (.+)$/, (m) => t("{host}에서 열려 있어 원격으로 실행할 수 없습니다", { host: hostLabel(m[1]) })],
   [/^folder is not allowed for new sessions$/, k("이 폴더에서는 새 세션을 시작할 수 없습니다")],
@@ -280,22 +280,22 @@ const ERRORS: [RegExp, string | ((m: RegExpMatchArray) => string)][] = [
   [/^not a git repository$/, k("git 저장소가 아니라 worktree를 만들 수 없습니다")],
   [/^repository has no commits$/, k("커밋이 없는 저장소라 worktree를 만들 수 없습니다")],
   [/^invalid worktree name: \w+$/, k("worktree 이름이 올바르지 않습니다")],
-  [/^branch (\S+) already exists$/, (m) => t("이미 있는 브랜치({branch})라 이 이름은 쓸 수 없습니다", { branch: m[1] })],
-  [/^worktree (\S+) already exists$/, (m) => t("이미 있는 worktree({name})라 지금 커밋에서 시작할 수 없습니다", { name: m[1] })],
+  [/^branch (\S+) already exists$/, (m) => t("이미 있는 브랜치({branch})라 이 이름은 사용할 수 없습니다", { branch: m[1] })],
+  [/^worktree (\S+) already exists$/, (m) => t("이미 있는 worktree({name})라 현재 커밋에서 시작할 수 없습니다", { name: m[1] })],
   [/^session works in a subfolder of its repository$/, FORK_WORKTREE.subfolder],
-  [/^Claude Code could not start: [\s\S]*No conversation found/, k("대화 기록을 찾지 못해 이 세션을 이어서 실행할 수 없습니다")],
+  [/^Claude Code could not start: [\s\S]*No conversation found/, k("대화 기록을 찾지 못해 이 세션을 계속 실행할 수 없습니다")],
   [/^Claude Code could not start: (?:Error: )?([\s\S]+)$/, (m) => t("Claude Code가 시작하지 못했습니다: {error}", { error: m[1] })],
   [
     /^Claude Code did not start in (\d+)s(?:: ([\s\S]+))?$/,
     (m) => `${t("Claude Code가 {n}초 안에 시작하지 않았습니다", { n: m[1] })}${m[2] ? `: ${m[2]}` : ""}`,
   ],
   [/^not a worktree session$/, k("worktree에서 시작한 세션이 아닙니다")],
-  [/^worktree is in use in (.+)$/, (m) => t("{host}에서 실행 중이라 worktree를 지울 수 없습니다. 먼저 끝내세요", { host: hostLabel(m[1]) })],
-  [/^worktree is in use$/, k("다른 Claude Code가 이 worktree에서 실행 중이라 지울 수 없습니다")],
-  [/^worktree is locked(?:: (.+))?$/, (m) => `${t("직접 건 잠금이 있어 지우지 않았습니다")}${m[1] ? ` (${m[1]})` : ""}`],
-  [/^worktree has work to keep$/, k("바뀐 파일이나 커밋이 생겼습니다. 다시 확인한 뒤 지우세요")],
-  [/^worktree has commits on no branch$/, k("detached HEAD에만 있는 커밋이 있어 지우지 않았습니다. 브랜치를 만든 뒤 다시 하세요")],
-  [/^not a registered worktree: /, k("git에 등록된 worktree가 아니라 지우지 않았습니다")],
+  [/^worktree is in use in (.+)$/, (m) => t("{host}에서 실행 중이라 worktree를 삭제할 수 없습니다. 먼저 종료하세요", { host: hostLabel(m[1]) })],
+  [/^worktree is in use$/, k("다른 Claude Code가 이 worktree에서 실행 중이라 삭제할 수 없습니다")],
+  [/^worktree is locked(?:: (.+))?$/, (m) => `${t("직접 건 잠금이 있어 삭제하지 않았습니다")}${m[1] ? ` (${m[1]})` : ""}`],
+  [/^worktree has work to keep$/, k("변경된 파일이나 커밋이 생겼습니다. 다시 확인한 후 삭제하세요")],
+  [/^worktree has commits on no branch$/, k("분리된 HEAD에만 있는 커밋이 있어 삭제하지 않았습니다. 브랜치를 만든 후 다시 시도하세요")],
+  [/^not a registered worktree: /, k("git에 등록된 worktree가 아니라 삭제하지 않았습니다")],
   [/^git [\w ]+ failed: ([\s\S]+)$/, (m) => t("git 명령이 실패했습니다: {error}", { error: m[1] })],
   [/^working folder is missing: (.+)$/, (m) => t("작업 폴더가 없어 세션을 시작할 수 없습니다: {folder}", { folder: shortPath(m[1]) })],
   [
@@ -304,14 +304,14 @@ const ERRORS: [RegExp, string | ((m: RegExpMatchArray) => string)][] = [
   ],
   [/^Claude Code (?:native binary|executable) not found at ([\s\S]+?)\.(?:\s|$)/, (m) => t("Claude Code 실행 파일을 찾을 수 없습니다: {path}", { path: m[1] })],
   [/^Failed to spawn Claude Code process: ([\s\S]+)$/, (m) => t("Claude Code를 실행하지 못했습니다 ({error})", { error: m[1] })],
-  [/^Claude Code process exited with code \d+[\s\S]*No conversation found/, k("대화 기록을 찾지 못해 이 세션을 이어서 실행할 수 없습니다")],
+  [/^Claude Code process exited with code \d+[\s\S]*No conversation found/, k("대화 기록을 찾지 못해 이 세션을 계속 실행할 수 없습니다")],
   [
     /^Claude Code process exited with code (\d+)(?:\. stderr: ([\s\S]+))?$/,
     (m) => `${t("Claude Code가 종료되었습니다 (코드 {code})", { code: m[1] })}${m[2] ? `: ${m[2]}` : ""}`,
   ],
   [/^Claude Code process terminated by signal (\w+)/, (m) => t("Claude Code가 강제로 종료되었습니다 ({signal})", { signal: m[1] })],
   [/^request is no longer pending$/, k("이미 처리된 요청입니다")],
-  [/^session is not running here$/, k("원격에서 실행 중인 세션이 아닙니다. 메시지를 보내면 이어서 실행합니다")],
+  [/^session is not running here$/, k("원격에서 실행 중인 세션이 아닙니다. 메시지를 보내면 계속 실행합니다")],
   [/^session is not open elsewhere$/, k("다른 곳에서 열려 있지 않아 보내지 않았습니다")],
   [/^session takes no messages$/, k("이 세션은 다른 세션 메시지를 받을 수 없습니다")],
   [/^inbox send failed: (.+)$/, (m) => t("보내지 못했습니다. 그 세션이 방금 닫혔을 수 있습니다 ({error})", { error: m[1] })],
@@ -322,26 +322,26 @@ const ERRORS: [RegExp, string | ((m: RegExpMatchArray) => string)][] = [
   [/^title must be non-empty$/, k("이름을 입력하세요")],
   [
     /^cannot rename while open in (.+)$/,
-    (m) => t("{host}에서 열려 있어 여기서는 이름을 바꿀 수 없습니다. 그곳에서 바꾸거나 닫은 뒤 다시 시도하세요", { host: hostLabel(m[1]) }),
+    (m) => t("{host}에서 열려 있어 여기서는 이름을 변경할 수 없습니다. 그곳에서 변경하거나 닫은 후 다시 시도하세요", { host: hostLabel(m[1]) }),
   ],
-  [/^session_id is not the current session$/, k("VS Code에서 이 세션이 다른 대화로 바뀌었습니다. 새로고침 뒤 다시 시도하세요")],
+  [/^session_id is not the current session$/, k("VS Code에서 이 세션이 다른 대화로 변경되었습니다. 새로고침 후 다시 시도하세요")],
   [/^this request can only be answered where the session is open$/, k("이 요청은 VS Code에서만 응답할 수 있습니다")],
   [/^Claude Code did not answer$/, k("Claude Code가 응답하지 않았습니다")],
-  [/^rejected by the wrapper: request not allowed$/, k("VS Code 쪽 래퍼가 아직 이 요청을 모릅니다. VS Code에서 세션을 다시 연 뒤 시도하세요")],
+  [/^rejected by the wrapper: request not allowed$/, k("VS Code의 래퍼가 아직 이 요청을 지원하지 않습니다. VS Code에서 세션을 다시 연 후 시도하세요")],
   [/^rejected by the wrapper: message not allowed$/, k("Claude Code가 이미 받은 메시지라 되돌릴 수 없습니다")],
   [/^rejected by the wrapper: (.+)$/, (m) => t("VS Code 쪽에서 받지 않았습니다 ({error})", { error: m[1] })],
   [/^attachment expired$/, k("첨부 파일이 만료되었습니다. 다시 첨부하세요")],
   [/^attachments too large$/, k("첨부 파일이 너무 큽니다 (한 번에 10MB까지)")],
   [/^unknown MCP server$/, k("MCP 서버를 찾을 수 없습니다")],
   [/^unknown message$/, k("이 세션에서 찾을 수 없는 메시지입니다")],
-  [/^session is busy$/, k("Claude가 작업 중입니다. 작업이 끝난 뒤 다시 시도하세요")],
-  [/^task is not running$/, k("멈추지 못했습니다. 이미 끝났을 수 있습니다.")],
+  [/^session is busy$/, k("Claude가 작업 중입니다. 작업이 완료된 후 다시 시도하세요")],
+  [/^task is not running$/, k("중지하지 못했습니다. 이미 종료되었을 수 있습니다.")],
   [/^not a shell task$/, k("목록에 있는 셸·모니터 작업만 출력을 볼 수 있습니다")],
   [/^transcript too large$/, k("기록이 너무 커서(64MB 초과) 열 수 없습니다")],
   [/^message is no longer queued$/, k("Claude Code가 이미 받은 메시지라 되돌릴 수 없습니다")],
   [/^only a message sent from here can be taken back$/, k("여기서 보낸 메시지만 되돌릴 수 있습니다")],
   [/^unknown output style$/, k("목록에 없는 출력 스타일입니다")],
-  [/^output styles are not available for this session$/, k("이 세션에서는 출력 스타일을 고를 수 없습니다")],
+  [/^output styles are not available for this session$/, k("이 세션에서는 출력 스타일을 선택할 수 없습니다")],
   [/^File rewinding is not enabled\.?$/, k("이 세션은 파일 되돌리기가 꺼져 있습니다")],
   [/^No file checkpoint found for this message\.?$/, k("이 메시지 시점의 파일 기록이 없습니다")],
   [/^Failed to rewind: (.+)$/, (m) => t("되돌리지 못했습니다: {error}", { error: m[1] })],
@@ -353,7 +353,7 @@ const ERRORS: [RegExp, string | ((m: RegExpMatchArray) => string)][] = [
   [/^side question gone$/, k("연결이 끊겨 답을 받지 못했습니다. 다시 물으세요")],
   [/^side question timed out$/, k("5분 안에 답이 오지 않아 곁질문을 취소했습니다")],
   [/^side question cancelled$/, k("곁질문을 취소했습니다")],
-  [/^git diff failed$/, k("git에서 변경을 읽지 못했습니다")],
+  [/^git diff failed$/, k("git에서 변경 사항을 읽지 못했습니다")],
   [/^Unsupported control request subtype/, k("이 Claude Code 버전은 이 요청을 처리하지 못합니다")],
   [/^no answer$/, k("응답이 없습니다")],
   [/^nothing to export$/, k("내보낼 대화가 아직 없습니다")],
@@ -366,34 +366,34 @@ const ERRORS: [RegExp, string | ((m: RegExpMatchArray) => string)][] = [
 
 ERRORS.push(
   [/^temporary sessions cannot start here\b/, k("이 노트북에서는 임시 세션을 시작할 수 없습니다")],
-  [/^folders cannot be tried out here\b/, k("이 노트북에서는 폴더를 고쳐 볼 수 없습니다")],
-  [/^folder is not allowed for a temporary session$/, k("임시 세션에 줄 수 없는 폴더입니다. 홈 폴더와 Claude Code·로그인·ccrc 폴더, 비밀 파일 폴더는 줄 수 없습니다")],
-  [/^folders overlap$/, k("한 폴더가 다른 폴더 안에 있습니다. 둘 중 하나만 고르세요")],
-  [/^too many folders$/, k("폴더를 너무 많이 골랐습니다")],
-  [/^tryout needs a folder$/, k("고쳐 볼 폴더를 고르세요")],
-  [/^folder path cannot be tried out$/, k("이 폴더는 고쳐 볼 수 없습니다")],
-  [/^folder holds a shell startup file\b/, k("셸 시작 파일(.bashrc 등)이 들어 있거나 그리로 이어지는 폴더는 고쳐 볼 수 없습니다. 읽기만으로 주세요")],
-  [/^invalid block(?: entry)?$/, k("막을 경로나 파일 이름이 올바르지 않습니다")],
-  [/^unsafe temp folder: /, k("임시 폴더를 둘 자리를 다른 사용자도 쓸 수 있어 시작하지 않았습니다")],
-  [/^stop the temporary session first$/, k("임시 세션을 먼저 멈추세요")],
+  [/^folders cannot be tried out here\b/, k("이 노트북에서는 폴더를 격리 수정할 수 없습니다")],
+  [/^folder is not allowed for a temporary session$/, k("임시 세션에 추가할 수 없는 폴더입니다. 홈 폴더와 Claude Code·로그인·ccrc 폴더, 비밀 파일 폴더는 추가할 수 없습니다")],
+  [/^folders overlap$/, k("한 폴더가 다른 폴더 안에 있습니다. 둘 중 하나만 선택하세요")],
+  [/^too many folders$/, k("폴더를 너무 많이 선택했습니다")],
+  [/^tryout needs a folder$/, k("격리 수정할 폴더를 선택하세요")],
+  [/^folder path cannot be tried out$/, k("이 폴더는 격리 수정할 수 없습니다")],
+  [/^folder holds a shell startup file\b/, k("셸 시작 파일(.bashrc 등)을 포함하거나 그곳으로 연결되는 폴더는 격리 수정할 수 없습니다. 읽기 전용으로 추가하세요")],
+  [/^invalid block(?: entry)?$/, k("차단할 경로나 파일 이름이 올바르지 않습니다")],
+  [/^unsafe temp folder: /, k("임시 폴더를 둘 위치를 다른 사용자도 사용할 수 있어 시작하지 않았습니다")],
+  [/^stop the temporary session first$/, k("임시 세션을 먼저 중지하세요")],
   [/^not for a temporary session$/, k("임시 세션에서는 할 수 없습니다")],
-  [/^not for a temporary session that is not running$/, k("멈춘 임시 세션에서는 할 수 없습니다. 파일 꺼내기를 쓰세요")],
-  [/^a stopped temporary session changes these once it goes on$/, k("모델과 모드는 이어 간 뒤 바꿀 수 있습니다.")],
-  [/^not a temporary session$/, k("이미 지운 임시 세션입니다")],
+  [/^not for a temporary session that is not running$/, k("중지된 임시 세션에서는 할 수 없습니다. 파일 꺼내기를 사용하세요")],
+  [/^a stopped temporary session changes these once it goes on$/, k("모델과 모드는 세션을 계속한 후 변경할 수 있습니다.")],
+  [/^not a temporary session$/, k("이미 삭제한 임시 세션입니다")],
   [/^not_found$/, k("찾을 수 없습니다")],
   [/^too_large$/, k("파일이 너무 큽니다")],
-  [/^not running in the foreground$/, k("이미 끝났거나 백그라운드에서 실행 중입니다")],
+  [/^not running in the foreground$/, k("이미 종료되었거나 백그라운드에서 실행 중입니다")],
   [/^(?:Error: )?Background tasks are disabled in this session\.?$/, k("이 세션은 백그라운드 작업이 꺼져 있습니다")],
 );
 
 ERRORS.push(
-  [/^invalid callback URL$/, k("로그인 뒤 넘어간 localhost 주소를 통째로 붙여 넣으세요")],
-  [/^Invalid callback URL: missing authorization code/, k("주소에 인증 코드가 없습니다. 주소를 통째로 붙여 넣으세요")],
-  [/^Callback URL not accepted:/, k("다른 로그인 시도의 주소입니다. 방금 연 로그인 페이지에서 넘어간 주소를 붙여 넣으세요")],
+  [/^invalid callback URL$/, k("로그인 후 이동한 localhost 주소 전체를 붙여 넣으세요")],
+  [/^Invalid callback URL: missing authorization code/, k("주소에 인증 코드가 없습니다. 주소 전체를 붙여 넣으세요")],
+  [/^Callback URL not accepted:/, k("다른 로그인 시도의 주소입니다. 방금 연 로그인 페이지에서 이동한 주소를 붙여 넣으세요")],
   [/^No active OAuth flow for server/, k("진행 중인 인증이 없습니다. '인증'을 다시 누르세요")],
   [/does not support OAuth authentication|does not support authentication/, k("이 서버는 여기서 인증할 수 없습니다")],
   [/^Server not found: /, k("MCP 서버를 찾을 수 없습니다")],
-  [/blocked by enterprise managed policy/, k("관리자 정책으로 막힌 서버입니다")],
+  [/blocked by enterprise managed policy/, k("관리자 정책으로 차단된 서버입니다")],
   [/^Unable to build claude\.ai connector auth URL/, k("claude.ai 커넥터의 인증 주소를 만들지 못했습니다")],
   [/OAuth authentication failed/, k("인증하지 못했습니다. '인증'을 다시 누르세요")],
   [/^invalid answer$/, k("이 요청에 맞지 않는 답입니다")],
@@ -511,26 +511,26 @@ const USAGE_TRAIT: Record<string, { name: string; advice: string }> = {
     advice: k("캐시되어 있어도 긴 세션은 더 비쌉니다. 작업 중간에 /compact, 새 작업으로 넘어갈 때는 /clear 하세요."),
   },
   subagent_heavy: {
-    name: k("서브에이전트를 많이 쓴 세션"),
-    advice: k("서브에이전트는 저마다 요청을 보냅니다. 꼭 필요할 때만 띄우고, 간단한 서브에이전트에는 더 싼 모델을 지정해 보세요."),
+    name: k("서브에이전트를 많이 사용한 세션"),
+    advice: k("서브에이전트는 저마다 요청을 보냅니다. 꼭 필요할 때만 실행하고, 간단한 서브에이전트에는 더 싼 모델을 지정하세요."),
   },
   high_parallel: {
     name: k("세션 4개 이상 동시 실행"),
-    advice: k("모든 세션이 한 한도를 나눠 씁니다. 한꺼번에 돌릴 필요가 없으면 차례로 돌리는 편이 고르게 씁니다."),
+    advice: k("모든 세션이 한 한도를 나눠 사용합니다. 동시에 실행할 필요가 없으면 차례로 실행하세요."),
   },
-  cron: { name: k("8시간 넘게 이어진 세션"), advice: k("대개 백그라운드나 반복 세션입니다. 계속 쓰면 빨리 쌓이니 의도한 것인지 확인하세요.") },
-  max_effort: { name: "Effort Max", advice: k("Max는 단계마다 훨씬 오래 생각합니다. 가장 어려운 작업에만 쓰고 평소에는 낮은 단계를 쓰세요.") },
+  cron: { name: k("8시간 넘게 이어진 세션"), advice: k("대개 백그라운드나 반복 세션입니다. 계속 사용하면 빨리 쌓이므로 의도한 것인지 확인하세요.") },
+  max_effort: { name: "Effort Max", advice: k("Max는 단계마다 훨씬 오래 생각합니다. 가장 어려운 작업에만 사용하고 평소에는 낮은 단계를 사용하세요.") },
   workflow: {
     name: k("워크플로"),
-    advice: k("워크플로는 작업을 여러 에이전트에 나눠 저마다 요청을 보냅니다. 큰 작업에만 쓰세요. Ultracode는 모든 작업에 워크플로를 쓰며 Effort에서 끌 수 있습니다."),
+    advice: k("워크플로는 작업을 여러 에이전트에 나눠 저마다 요청을 보냅니다. 큰 작업에만 사용하세요. Ultracode는 모든 작업에 워크플로를 사용하며 Effort에서 끌 수 있습니다."),
   },
   always_on_context: {
-    name: k("4만 토큰 넘게 늘 붙는 Context"),
-    advice: k("CLAUDE.md, MCP 도구, 스킬, 메모리는 요청마다 함께 갑니다. /context로 무엇이 자리를 차지하는지 보고 필요 없는 것은 줄이거나 끄세요."),
+    name: k("4만 토큰 넘게 늘 포함되는 Context"),
+    advice: k("CLAUDE.md, MCP 도구, 스킬, 메모리는 요청마다 함께 전송됩니다. /context로 무엇이 자리를 차지하는지 보고 필요 없는 것은 줄이거나 끄세요."),
   },
   large_tool_results: {
     name: k("1만 토큰 넘는 도구 결과"),
-    advice: k("큰 결과는 요약하거나 지울 때까지 이후 요청마다 다시 듭니다. 읽기·검색·명령 출력을 좁히거나, 시끄러운 작업은 서브에이전트에 맡기세요."),
+    advice: k("큰 결과는 요약하거나 삭제할 때까지 이후 요청마다 다시 포함됩니다. 읽기·검색·명령 출력을 좁히거나, 출력이 많은 작업은 서브에이전트에 맡기세요."),
   },
 };
 
@@ -544,9 +544,9 @@ export type UsageGroup = "skills" | "agents" | "plugins" | "mcpServers";
 
 const USAGE_GROUP: Record<UsageGroup, { title: string; advice: string; label?: (name: string) => string }> = {
   skills: { title: k("스킬"), label: (n) => `/${n}`, advice: k("무거운 스킬은 범위를 줄이거나, 스킬 머리말(frontmatter)에서 더 싼 모델을 지정할 수 있습니다.") },
-  agents: { title: k("서브에이전트"), advice: k("자주 돈다면 그 서브에이전트에 더 싼 모델을 지정하거나 프롬프트를 줄여 보세요.") },
-  plugins: { title: k("플러그인"), advice: k("이 플러그인이 더하는 에이전트, 스킬, MCP 도구가 모두 한도에 들어갑니다.") },
-  mcpServers: { title: k("MCP 서버"), advice: k("MCP 도구 결과는 세션이 끝날 때까지 Context에 남습니다. /compact로 비우거나 쓰지 않는 서버는 끄세요.") },
+  agents: { title: k("서브에이전트"), advice: k("자주 실행된다면 해당 서브에이전트에 더 싼 모델을 지정하거나 프롬프트를 줄이세요.") },
+  plugins: { title: k("플러그인"), advice: k("이 플러그인이 추가하는 에이전트, 스킬, MCP 도구가 모두 한도에 포함됩니다.") },
+  mcpServers: { title: k("MCP 서버"), advice: k("MCP 도구 결과는 세션이 종료될 때까지 Context에 유지됩니다. /compact로 비우거나 사용하지 않는 서버는 끄세요.") },
 };
 
 export function usageGroup(group: UsageGroup): { title: string; advice: string; label?: (name: string) => string } {
@@ -601,17 +601,17 @@ const FAST_REASON: Record<string, string> = {
   preference: k("조직에서 Fast 모드를 꺼 두었습니다"),
   model_not_allowed: k("조직의 허용 모델에 Fast 모드용 Opus가 없습니다"),
   network_error: k("가능 여부를 확인하지 못했습니다 (네트워크)"),
-  not_first_party: k("Anthropic API에 바로 연결할 때만 쓸 수 있습니다"),
+  not_first_party: k("Anthropic API에 직접 연결할 때만 사용할 수 있습니다"),
   disabled_by_env: k("CLAUDE_CODE_DISABLE_FAST_MODE가 켜져 있습니다"),
-  unknown: k("지금은 쓸 수 없습니다"),
-  pending: k("쓸 수 있는지 확인하는 중입니다"),
+  unknown: k("지금은 사용할 수 없습니다"),
+  pending: k("사용할 수 있는지 확인하는 중입니다"),
 };
 
 // Why Claude Code says Fast mode cannot run. A broker session reports sdk_opt_in_required until Fast mode is first asked
 // for, which says nothing of the account.
 export function fastReasonText(reason?: string): string | undefined {
   if (!reason || reason === "sdk_opt_in_required") return undefined;
-  return Object.hasOwn(FAST_REASON, reason) ? t(FAST_REASON[reason]) : t("지금은 쓸 수 없습니다 ({reason})", { reason });
+  return Object.hasOwn(FAST_REASON, reason) ? t(FAST_REASON[reason]) : t("지금은 사용할 수 없습니다 ({reason})", { reason });
 }
 
 // What a session open in another program waits for there, which only that program answers.

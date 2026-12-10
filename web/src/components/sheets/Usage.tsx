@@ -156,7 +156,7 @@ function WindowCauses({ w }: { w: UsageWindowCauses }) {
       {attributed ? (
         GROUPS.map((g) => <ShareTable key={g} title={usageGroup(g).title} items={w[g]} label={usageGroup(g).label} />)
       ) : (
-        <div className="px-1 text-xs text-muted">{t("스킬·서브에이전트·플러그인·MCP 서버별 기록은 아직 없습니다. 쓰는 동안 쌓입니다.")}</div>
+        <div className="px-1 text-xs text-muted">{t("스킬·서브에이전트·플러그인·MCP 서버별 기록은 아직 없습니다. 사용하는 동안 쌓입니다.")}</div>
       )}
     </div>
   );
@@ -177,7 +177,7 @@ export function UsageCausesView({ causes }: { causes: UsageCauses }) {
         <Segmented value={span} options={[["day", t("24시간")], ["week", t("7일")]]} onChange={setSpan} />
       </div>
       {w ? <WindowCauses w={w} /> : <div className="px-1 text-sm text-muted">{t("이 기간의 기록이 없습니다")}</div>}
-      <p className="px-1 text-xs text-muted">{t("이 컴퓨터의 세션 기록으로 어림한 값이라 다른 기기와 claude.ai 사용은 빠집니다. 서로 겹치는 특징이라 더해도 100%가 되지 않습니다.")}</p>
+      <p className="px-1 text-xs text-muted">{t("이 컴퓨터의 세션 기록으로 추정한 값이라 다른 기기와 claude.ai 사용은 제외됩니다. 서로 겹치는 특징이라 합해도 100%가 되지 않습니다.")}</p>
     </div>
   );
 }
@@ -260,7 +260,7 @@ export function UsageSheet({ sessionId, cwd, onClose, onFail }: { sessionId?: st
       {error && !loading && <Failed text={error} onRetry={() => setRound((r) => r + 1)} />}
       {usage && !loading && (
         <div className="mt-4 flex justify-end">
-          <SmallButton onClick={() => setRound((r) => r + 1)}>{t("새로 고침")}</SmallButton>
+          <SmallButton onClick={() => setRound((r) => r + 1)}>{t("새로고침")}</SmallButton>
         </div>
       )}
       <UsageCausesSection sessionId={sessionId} cwd={cwd} start={Boolean(usage || error)} soon={loading && !usage && !error} />

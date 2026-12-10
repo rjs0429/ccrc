@@ -201,16 +201,16 @@ const NOTICE = { notice: "fallback", text: FALLBACK_TEXT, model: "claude-opus-5-
 
 test("notices read in the app's words with Claude Code's own behind them", () => {
   setLang("ko");
-  assert.deepEqual(noticeText(NOTICE, MODELS), { text: "Opus 5.5 (1M) 모델의 안전장치에 걸려 이 세션은 Opus 4.8 모델로 바뀌었습니다", more: `${FALLBACK_TEXT}\n\n${WHY}` });
+  assert.deepEqual(noticeText(NOTICE, MODELS), { text: "Opus 5.5 (1M) 모델의 안전장치에 걸려 이 세션은 Opus 4.8 모델로 변경되었습니다", more: `${FALLBACK_TEXT}\n\n${WHY}` });
   assert.equal(noticeText({ ...NOTICE, local: true }, MODELS).text, "Opus 5.5 (1M) 모델의 안전장치에 걸려 서브에이전트나 곁질문의 답 하나를 Opus 4.8 모델이 했습니다");
-  assert.deepEqual(noticeText({ notice: "refusal", text: "", model: "claude-opus-5-5" }, MODELS), { text: "Opus 5.5 모델의 안전장치가 응답을 막았습니다", more: undefined });
+  assert.deepEqual(noticeText({ notice: "refusal", text: "", model: "claude-opus-5-5" }, MODELS), { text: "Opus 5.5 모델의 안전장치가 응답을 차단했습니다", more: undefined });
   assert.deepEqual(noticeText({ notice: "line", text: STOPPED, level: "notice" }, []), {
-    text: "Opus 5.5 (1M context) 모델의 안전장치가 위 응답을 멈췄습니다 · 이를 알리고 한 번 이어 갑니다",
+    text: "Opus 5.5 (1M context) 모델의 안전장치가 위 응답을 중지했습니다 · 이를 알리고 한 번 계속합니다",
     more: STOPPED,
   });
-  assert.match(noticeText({ notice: "line", text: IDLE }, []).text, /^자리를 비운 사이/);
+  assert.match(noticeText({ notice: "line", text: IDLE }, []).text, /^자리를 비운 동안/);
   assert.deepEqual(noticeText({ notice: "line", text: "A hook says: hold on", level: "warning" }, []), { text: "A hook says: hold on" }, "a line the app does not know stays as written");
-  assert.equal(noticeText({ notice: "fallback", text: "" }, []).text, "Claude 모델의 안전장치에 걸려 이 세션은 Claude 모델로 바뀌었습니다");
+  assert.equal(noticeText({ notice: "fallback", text: "" }, []).text, "Claude 모델의 안전장치에 걸려 이 세션은 Claude 모델로 변경되었습니다");
   setLang("en");
   assert.deepEqual(noticeText({ notice: "line", text: STOPPED }, []), { text: STOPPED }, "in English the line is Claude Code's own, with nothing behind it");
   assert.equal(noticeText(NOTICE, MODELS).text, "Opus 5.5 (1M)'s safeguards flagged a message, so this session switched to Opus 4.8");
@@ -242,11 +242,11 @@ test("what Claude Code could not save as it exited, and the earlier messages a r
   assert.equal(w1.text, "Claude Code could not save part of this conversation: the disk is full. Opening this session again may miss part of the conversation.");
   assert.equal(w2.text, "Claude Code could not save its changes to ~/.claude.json: the disk quota is used up.");
   setLang("ko");
-  assert.deepEqual(noticeText(w1, []), { text: "Claude Code가 이 대화의 일부를 저장하지 못했습니다(디스크가 가득 참). 다시 열면 대화 일부가 빠질 수 있습니다" });
-  assert.equal(noticeText(w2, []).text, "Claude Code가 설정 변경(~/.claude.json)을 저장하지 못했습니다(디스크 할당량을 다 씀)");
+  assert.deepEqual(noticeText(w1, []), { text: "Claude Code가 이 대화의 일부를 저장하지 못했습니다(디스크 공간 부족). 다시 열면 대화 일부가 빠질 수 있습니다" });
+  assert.equal(noticeText(w2, []).text, "Claude Code가 설정 변경(~/.claude.json)을 저장하지 못했습니다(디스크 할당량 초과)");
   assert.match(noticeText(w3, []).text, /^Claude Code가 이 대화의 일부와 설정 변경/);
   assert.deepEqual(noticeText(c1, []), {
-    text: "이 세션에서 Dec 7, 1:30 PM 이전의 메시지를 불러오지 못했습니다. Claude가 그 메시지를 볼 수 없으니 아직 필요한 내용은 다시 말해 주세요",
+    text: "이 세션에서 Dec 7, 1:30 PM 이전의 메시지를 불러오지 못했습니다. Claude가 그 메시지를 볼 수 없으니 아직 필요한 내용은 다시 보내세요",
     more: CUT,
   });
   const EARLIER = "Earlier messages in this session weren't loaded. Claude won't see them, so repeat anything it still needs.";
@@ -272,11 +272,11 @@ test("the model chip is marked when another model answered or the safeguards mov
   const swapped = { from: "claude-opus-5-5[1m]", to: "claude-opus-4-8" };
   assert.equal(
     modelMark(MODELS, state({ model: "claude-opus-5-5", answered: "claude-opus-4-8", swapped })),
-    "마지막 답은 Opus 4.8 모델이 했습니다. Opus 5.5 (1M) 모델의 안전장치가 메시지를 막아 이 세션을 Opus 4.8 모델로 바꿨습니다.",
+    "마지막 답은 Opus 4.8 모델이 했습니다. Opus 5.5 (1M) 모델의 안전장치가 메시지를 차단해 이 세션을 Opus 4.8 모델로 변경했습니다.",
   );
   assert.equal(
     modelMark(MODELS, state({ model: "claude-opus-4-8", answered: "claude-opus-4-8", swapped })),
-    "Opus 5.5 (1M) 모델의 안전장치가 메시지를 막아 이 세션을 Opus 4.8 모델로 바꿨습니다. 다른 모델을 고르면 다음 답부터 바뀝니다.",
+    "Opus 5.5 (1M) 모델의 안전장치가 메시지를 차단해 이 세션을 Opus 4.8 모델로 변경했습니다. 다른 모델을 선택하면 다음 답부터 변경됩니다.",
     "the chip names the fallback model Claude Code switched to",
   );
   assert.equal(modelMark(MODELS, state({ answered: "claude-opus-4-8", swapped })), modelMark(MODELS, state({ model: "claude-opus-4-8", answered: "claude-opus-4-8", swapped })));

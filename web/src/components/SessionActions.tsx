@@ -25,8 +25,8 @@ type Step = "menu" | "rename" | "archive" | "rules" | "end" | "out";
 
 const RENAME_HOW: Partial<Record<SessionSummary["state"], string>> = {
   owned: k("Claude Code가 이름을 저장합니다."),
-  attached: k("VS Code 탭과 목록 이름도 바로 바뀝니다."),
-  inactive: k("세션을 실행하지 않고 이름만 바꿉니다."),
+  attached: k("VS Code 탭과 목록 이름도 즉시 변경됩니다."),
+  inactive: k("세션을 실행하지 않고 이름만 변경합니다."),
 };
 
 // Where a session's or a folder's change shows: on the screens that list them (home, notifications and input) in its
@@ -67,8 +67,8 @@ export function setArchived(sessionId: string, on: boolean, vscode = false): voi
     on,
     (v) => call(sessionId, "archive", { archived: v }),
     (v) => patchSession(sessionId, { archived: v || undefined }),
-    on ? t("보관함") : vscode ? t("보관 풀림 · VS Code에서는 그대로 보관됩니다") : t("보관 풀림"),
-    on ? t("보관했습니다") : vscode ? t("보관을 풀었습니다 · VS Code에서는 그대로 보관됩니다") : t("보관을 풀었습니다"),
+    on ? t("보관됨") : vscode ? t("보관 해제됨 · VS Code에서는 그대로 보관됩니다") : t("보관 해제됨"),
+    on ? t("보관했습니다") : vscode ? t("보관을 해제했습니다 · VS Code에서는 그대로 보관됩니다") : t("보관을 해제했습니다"),
   );
 }
 
@@ -103,7 +103,7 @@ export function setMuted(sessionId: string, on: boolean): void {
     on,
     (v) => call(sessionId, "mute", { muted: v }),
     (v) => patchSession(sessionId, { muted: v || undefined }),
-    on ? t("알림 끔") : t("알림 켬"),
+    on ? t("알림 꺼짐") : t("알림 켜짐"),
     on ? t("이 세션의 알림을 껐습니다") : t("이 세션의 알림을 켰습니다"),
   );
 }
@@ -115,7 +115,7 @@ export function setFolderMuted(folder: string, on: boolean): void {
     on,
     (v) => callFolder(folder, "mute", { muted: v }),
     refreshSessions,
-    on ? t("알림 끔") : t("알림 켬"),
+    on ? t("알림 꺼짐") : t("알림 켜짐"),
     on ? t("이 폴더의 알림을 껐습니다") : t("이 폴더의 알림을 켰습니다"),
   );
 }
@@ -138,7 +138,7 @@ export function MuteChoice({ session, onClose }: { session: Pick<SessionSummary,
   return (
     <Choice
       label={session.muted ? t("알림 켜기") : t("알림 끄기")}
-      hint={session.muted ? t("턴이 끝나거나 Claude가 알릴 때 다시 알립니다") : t("답을 기다리는 요청은 계속 알립니다")}
+      hint={session.muted ? t("턴이 종료되거나 Claude가 알릴 때 다시 알립니다") : t("답을 기다리는 요청은 계속 알립니다")}
       onClick={() => {
         setMuted(session.id, !session.muted);
         onClose();
@@ -154,8 +154,8 @@ export function setHidden(sessionId: string, on: boolean): void {
     on,
     (v) => call(sessionId, "hide", { hidden: v }),
     (v) => patchSession(sessionId, { hidden: v || undefined }),
-    on ? t("숨김 · 목록 맨 아래 숨김에 모입니다") : t("숨김 풀림"),
-    on ? t("숨겼습니다 · 목록 맨 아래 숨김에 모입니다") : t("숨김을 풀었습니다"),
+    on ? t("숨김 · 목록 맨 아래 숨김에 모입니다") : t("숨김 해제됨"),
+    on ? t("숨겼습니다 · 목록 맨 아래 숨김에 모입니다") : t("숨김을 해제했습니다"),
   );
 }
 
@@ -166,8 +166,8 @@ export function setFolderHidden(folder: string, on: boolean): void {
     on,
     (v) => callFolder(folder, "hide", { hidden: v }),
     refreshSessions,
-    on ? t("숨김 · 목록 맨 아래 숨김에 모입니다") : t("숨김 풀림"),
-    on ? t("폴더를 숨겼습니다 · 목록 맨 아래 숨김에 모입니다") : t("폴더 숨김을 풀었습니다"),
+    on ? t("숨김 · 목록 맨 아래 숨김에 모입니다") : t("숨김 해제됨"),
+    on ? t("폴더를 숨겼습니다 · 목록 맨 아래 숨김에 모입니다") : t("폴더 숨김을 해제했습니다"),
   );
 }
 
@@ -177,7 +177,7 @@ function HideChoice({ session, onClose }: { session: Target; onClose: () => void
     const folder = groupFolder(session.cwd);
     return (
       <Choice
-        label={t("폴더 보이기")}
+        label={t("폴더 표시")}
         hint={t("{name} 폴더가 숨겨져 있습니다", { name: baseName(folder) })}
         onClick={() => {
           setFolderHidden(folder, false);
@@ -188,8 +188,8 @@ function HideChoice({ session, onClose }: { session: Target; onClose: () => void
   }
   return (
     <Choice
-      label={session.hidden ? t("보이기") : t("숨기기")}
-      hint={session.hidden ? t("목록과 검색에 다시 보입니다") : t("목록과 검색에서 빼고 맨 아래 숨김에 모읍니다")}
+      label={session.hidden ? t("숨김 해제") : t("숨기기")}
+      hint={session.hidden ? t("목록과 검색에 다시 표시됩니다") : t("목록과 검색에서 제외하고 맨 아래 숨김에 모읍니다")}
       onClick={() => {
         setHidden(session.id, !session.hidden);
         onClose();
@@ -208,11 +208,11 @@ export function CopyChoice({ session, onClose }: { session: Pick<SessionSummary,
       label={on ? t("오프라인 저장 끄기") : t("오프라인 저장 켜기")}
       hint={
         off
-          ? t("설정 > 계정과 보안에서 대화를 휴대폰에 저장하도록 켜면 쓸 수 있습니다")
+          ? t("설정 > 계정과 보안에서 대화를 휴대폰에 저장하도록 켜면 사용할 수 있습니다")
           : full
-            ? t("{n}개까지 켤 수 있습니다. 설정의 오프라인 저장 목록에서 고정을 푸세요", { n: PIN_MAX })
+            ? t("{n}개까지 켤 수 있습니다. 설정의 오프라인 저장 목록에서 고정을 해제하세요", { n: PIN_MAX })
             : on
-              ? t("최근에 연 대화처럼 자동 저장 개수 안에서만 남깁니다")
+              ? t("최근에 연 대화처럼 자동 저장 개수 안에서만 보존합니다")
               : t("지금과 열 때마다 휴대폰에 저장해, 노트북에 연결할 수 없을 때도 읽습니다")
       }
       disabled={off || full}
@@ -230,15 +230,15 @@ export function FolderActions({ folder, hidden, muted, onClose }: { folder: stri
     <Sheet title={baseName(folder)} onClose={onClose}>
       <Choice
         label={muted ? t("알림 켜기") : t("알림 끄기")}
-        hint={muted ? t("턴이 끝나거나 Claude가 알릴 때 다시 알립니다") : t("앞으로 생길 세션까지 끕니다. 답을 기다리는 요청은 계속 알립니다")}
+        hint={muted ? t("턴이 종료되거나 Claude가 알릴 때 다시 알립니다") : t("앞으로 생길 세션까지 끕니다. 답을 기다리는 요청은 계속 알립니다")}
         onClick={() => {
           setFolderMuted(folder, !muted);
           onClose();
         }}
       />
       <Choice
-        label={hidden ? t("보이기") : t("숨기기")}
-        hint={hidden ? t("이 폴더의 세션이 목록과 검색에 다시 보입니다") : t("앞으로 생길 세션까지 목록과 검색에서 뺍니다")}
+        label={hidden ? t("숨김 해제") : t("숨기기")}
+        hint={hidden ? t("이 폴더의 세션이 목록과 검색에 다시 표시됩니다") : t("앞으로 생길 세션까지 목록과 검색에서 제외합니다")}
         onClick={() => {
           setFolderHidden(folder, !hidden);
           onClose();
@@ -255,7 +255,7 @@ export function ArchivedBadge({ vscode = false }: { vscode?: boolean }) {
 
 // Why the session cannot be renamed from here: a program ccrc cannot drive has it open.
 export function renameBlocked(s: Pick<SessionSummary, "state" | "host">): string | undefined {
-  return s.state === "live" ? t("{host}에서 열려 있어 여기서는 바꿀 수 없습니다", { host: hostLabel(s.host) }) : undefined;
+  return s.state === "live" ? t("{host}에서 열려 있어 여기서는 변경할 수 없습니다", { host: hostLabel(s.host) }) : undefined;
 }
 
 // What a temporary session's menu offers: no archive, hiding, muting or copy on the phone, as it leaves no trace once
@@ -270,30 +270,30 @@ function TempMenu({ session, onStep, onClose }: { session: Target & { temp: NonN
         <Icon.shield className="size-3.5 shrink-0" />
         {markText(session.temp)}
       </p>
-      <Choice label={t("이름 바꾸기")} hint={t("세션을 지우면 이름도 함께 사라집니다")} onClick={() => flushSync(() => onStep("rename"))} />
+      <Choice label={t("이름 변경")} hint={t("세션을 삭제하면 이름도 함께 삭제됩니다")} onClick={() => flushSync(() => onStep("rename"))} />
       <Choice
         label={session.unread ? t("읽음으로 표시") : t("읽지 않음으로 표시")}
-        hint={session.unread ? t("목록의 점을 지웁니다") : t("다시 열 때까지 목록에 점이 남습니다")}
+        hint={session.unread ? t("목록의 점을 제거합니다") : t("다시 열 때까지 목록에 점이 표시됩니다")}
         onClick={() => {
           void setUnread(session.id, !session.unread);
           onClose();
         }}
       />
-      <Choice label={t("규칙 보기")} hint={t("읽을 수 있는 곳, 막은 것, 쓰는 공간")} next onClick={() => onStep("rules")} />
-      <Choice label={t("파일 꺼내기")} hint={t("임시 폴더의 파일과 고쳐 본 폴더의 바뀐 파일")} next onClick={() => onStep("out")} />
+      <Choice label={t("규칙 보기")} hint={t("읽을 수 있는 곳, 차단 대상, 사용 공간")} next onClick={() => onStep("rules")} />
+      <Choice label={t("파일 꺼내기")} hint={t("임시 폴더의 파일과 격리 수정한 폴더의 변경된 파일")} next onClick={() => onStep("out")} />
       <Choice
-        label={ending ? t("끝내고 지우기") : t("끝내기")}
-        hint={ending ? t("대화 기록과 임시 폴더를 지웁니다") : t("멈추거나 지금 지웁니다")}
+        label={ending ? t("종료 후 삭제") : t("종료")}
+        hint={ending ? t("대화 기록과 임시 폴더를 삭제합니다") : t("중지하거나 지금 삭제합니다")}
         next
         onClick={() => onStep("end")}
       />
       <div className="mx-3 my-1.5 h-px bg-line" />
-      <Choice label={t("보관하기")} {...off} onClick={() => {}} />
+      <Choice label={t("보관")} {...off} onClick={() => {}} />
       <Choice label={t("숨기기")} {...off} onClick={() => {}} />
       <Choice label={t("알림 끄기")} {...off} onClick={() => {}} />
       <Choice label={t("오프라인 저장 켜기")} {...off} onClick={() => {}} />
       <p id={unableId} className="mt-1 px-3 text-xs break-keep text-muted" data-temp-unable>
-        {t("임시 세션은 보관·숨김·알림 끄기·오프라인 저장을 하지 않습니다. 끝내면 흔적 없이 지웁니다.")}
+        {t("임시 세션은 보관·숨김·알림 끄기·오프라인 저장을 하지 않습니다. 종료하면 흔적 없이 삭제합니다.")}
       </p>
     </Sheet>
   );
@@ -354,23 +354,23 @@ export function SessionActions({ session, step: first, onClose }: { session: Tar
   if (step === "menu") {
     return (
       <Sheet title={sessionTitle(session)} onClose={onClose}>
-        <Choice label={t("이름 바꾸기")} hint={blocked ?? t("VS Code 목록과 claude --resume에도 보입니다")} disabled={Boolean(blocked)} onClick={() => flushSync(() => setStep("rename"))} />
+        <Choice label={t("이름 변경")} hint={blocked ?? t("VS Code 목록과 claude --resume에도 표시됩니다")} disabled={Boolean(blocked)} onClick={() => flushSync(() => setStep("rename"))} />
         <Choice
-          label={session.archived ? t("보관 해제") : t("보관하기")}
+          label={session.archived ? t("보관 해제") : t("보관")}
           hint={
             session.archived ? (
               session.vscodeArchived ? (
                 <>
-                  <span className="block">{t("목록에 다시 보입니다.")}</span>
+                  <span className="block">{t("목록에 다시 표시됩니다.")}</span>
                   <span className="block">{t("VS Code에서는 그대로 보관됩니다.")}</span>
                 </>
               ) : (
-                t("목록에 다시 보입니다")
+                t("목록에 다시 표시됩니다")
               )
             ) : (
               <>
                 <span className="block">{t("ccrc 목록에서만 숨깁니다.")}</span>
-                <span className="block">{t("VS Code와 claude --resume에는 그대로 보입니다.")}</span>
+                <span className="block">{t("VS Code와 claude --resume에는 그대로 표시됩니다.")}</span>
               </>
             )
           }
@@ -382,7 +382,7 @@ export function SessionActions({ session, step: first, onClose }: { session: Tar
         />
         <Choice
           label={session.unread ? t("읽음으로 표시") : t("읽지 않음으로 표시")}
-          hint={session.unread ? t("목록의 점을 지웁니다") : t("다시 열 때까지 목록에 점이 남습니다")}
+          hint={session.unread ? t("목록의 점을 제거합니다") : t("다시 열 때까지 목록에 점이 표시됩니다")}
           onClick={() => {
             void setUnread(session.id, !session.unread);
             onClose();
@@ -397,7 +397,7 @@ export function SessionActions({ session, step: first, onClose }: { session: Tar
   if (step === "archive") return <ArchiveWorktree sessionId={session.id} onClose={onClose} />;
   const how = RENAME_HOW[session.state];
   return (
-    <Sheet title={t("이름 바꾸기")} onClose={onClose}>
+    <Sheet title={t("이름 변경")} onClose={onClose}>
       <input
         ref={input}
         value={value}

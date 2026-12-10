@@ -135,7 +135,7 @@ function PasswordSection() {
       const kept = getPrefs().keepCopies;
       await forgetCopies();
       void api.me().then(meAgain, () => {});
-      toast(kept ? t("비밀번호를 바꿨습니다. 휴대폰에 저장한 대화는 지웠습니다") : t("비밀번호를 바꿨습니다"));
+      toast(kept ? t("비밀번호를 변경했습니다. 휴대폰에 저장한 대화는 삭제했습니다") : t("비밀번호를 변경했습니다"));
     } catch (e) {
       const err = e instanceof ApiError ? e.body.error : "";
       toast(
@@ -156,12 +156,12 @@ function PasswordSection() {
 
   return (
     <section className="space-y-2">
-      <div className="text-sm font-semibold text-muted">{t("비밀번호 바꾸기")}</div>
+      <div className="text-sm font-semibold text-muted">{t("비밀번호 변경")}</div>
       <input type="password" autoComplete="current-password" placeholder={t("현재 비밀번호")} value={current} onChange={(e) => setCurrent(e.target.value)} className={input} />
       <input type="password" autoComplete="new-password" placeholder={t("새 비밀번호 (10자 이상)")} value={next} onChange={(e) => setNext(e.target.value)} className={input} />
       <input type="password" autoComplete="new-password" placeholder={t("새 비밀번호 확인")} value={again} onChange={(e) => setAgain(e.target.value)} className={input} />
       <Button kind="primary" className="w-full" disabled={busy || !current || next.length < 10} onClick={() => void change()}>
-        {t("바꾸기")}
+        {t("변경")}
       </Button>
     </section>
   );

@@ -59,7 +59,7 @@ export function AttachmentChips({ scope, items, locked }: { scope: string; items
               </span>
             </span>
             {!locked && (
-              <button onClick={() => removeAttachment(scope, a.key)} aria-label={t("첨부 빼기")} className="shrink-0 rounded-md p-1 text-muted">
+              <button onClick={() => removeAttachment(scope, a.key)} aria-label={t("첨부 제거")} className="shrink-0 rounded-md p-1 text-muted">
                 <Icon.x className="size-3.5" />
               </button>
             )}

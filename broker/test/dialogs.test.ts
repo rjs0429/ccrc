@@ -72,7 +72,7 @@ test("payloads are reduced to what the phone shows, and one without what it need
 test("the phone tells the dialogs and the MCP sign-in errors in Korean", () => {
   assert.equal(
     refusalText("Opus 5.5", "Sonnet 5", "cyber"),
-    "Opus 5.5의 안전장치가 이 메시지를 막았습니다. 안전장치를 넓게 잡아 정상적인 코딩·보안 작업도 가끔 걸립니다. Sonnet 5 모델로 계속하거나, 메시지를 고쳐 Opus 5.5 모델로 다시 보내세요.",
+    "Opus 5.5의 안전장치가 이 메시지를 차단했습니다. 안전장치를 넓게 잡아 정상적인 코딩·보안 작업도 가끔 걸립니다. Sonnet 5 모델로 계속하거나, 메시지를 수정해 Opus 5.5 모델로 다시 보내세요.",
   );
   assert.match(refusalText("Opus 5.5", "Sonnet 5"), /평범한 대화에서도/);
   assert.match(creditsText({ model: "Fable", enabled: true, balanceCents: 1200, currency: "USD" }), /US\$12\.00|\$12\.00/);

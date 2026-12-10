@@ -57,7 +57,7 @@ export function CodeEditor(p: EditorProps) {
       )}
       {state === "failed" && (
         <div className="m-4 rounded-xl bg-surface-2 px-3 py-3 text-sm" data-editor-failed>
-          <div className="text-danger">{t("편집기를 받지 못했습니다. 네트워크를 확인하고 다시 시도하세요.")}</div>
+          <div className="text-danger">{t("편집기를 불러오지 못했습니다. 네트워크를 확인하고 다시 시도하세요.")}</div>
           <Button className="mt-2" onClick={() => setRound((n) => n + 1)}>
             {t("다시 시도")}
           </Button>

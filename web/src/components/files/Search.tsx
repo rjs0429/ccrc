@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { SEARCH_MAX, type FileHit, type FileSearch } from "../../../../broker/src/protocol.ts";
 import { ApiError, request } from "../../api.ts";
-import { t } from "../../i18n/index.ts";
+import { t, tc } from "../../i18n/index.ts";
 import { EmptyState } from "../frame/Frame.tsx";
 import { ToolScroll } from "../frame/ToolFrame.tsx";
 import { useStepUp } from "../StepUp.tsx";
@@ -95,7 +95,7 @@ export function Search(props: {
             onChange={(e) => setQ(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
             placeholder={mode === "name" ? t("파일 이름") : t("파일 안의 글")}
-            aria-label={t("찾을 말")}
+            aria-label={tc("file search", "검색어")}
             maxLength={256}
             enterKeyHint="search"
             autoCapitalize="off"
@@ -128,7 +128,7 @@ export function Search(props: {
             {!found.hits.length && <EmptyState icon={<Icon.search className="size-6" />} title={t("찾은 것이 없습니다")} />}
             {(found.more || found.slow) && (
               <div className="px-safe-4 py-3 text-xs text-muted" data-search-more>
-                {found.slow ? t("시간이 오래 걸려 찾은 데까지만 보입니다.") : t("처음 {n}개만 보입니다.", { n: SEARCH_MAX })}
+                {found.slow ? t("시간이 오래 걸려 찾은 데까지만 표시됩니다.") : t("처음 {n}개만 표시됩니다.", { n: SEARCH_MAX })}
               </div>
             )}
           </div>

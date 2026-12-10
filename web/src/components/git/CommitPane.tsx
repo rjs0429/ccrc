@@ -177,11 +177,13 @@ export function CommitView({ id, sha, onParent, onFile }: { id: string; sha: str
           );
         })}
       </div>
-      {!view.files.length && !view.more && <p className="py-2 text-sm text-muted">{t("바뀐 파일이 없습니다")}</p>}
+      {!view.files.length && !view.more && <p className="py-2 text-sm text-muted">{t("변경된 파일이 없습니다")}</p>}
       {view.secret ? <p className="py-1 text-xs text-muted">{t("키·토큰이 든 파일 {n}개는 목록에서 뺐습니다.", { n: view.secret })}</p> : null}
       {view.more ? (
         <p className="py-1 text-xs text-muted">
-          {view.files.length ? t("파일이 많아 {n}개는 목록에서 뺐습니다.", { n: view.more }) : t("바뀐 파일이 너무 많아({n}개) 목록은 보여 주지 않습니다.", { n: view.more })}
+          {view.files.length
+            ? t("파일이 많아 {n}개는 목록에서 제외했습니다.", { n: view.more })
+            : t("변경된 파일이 너무 많아({n}개) 목록은 표시하지 않습니다.", { n: view.more })}
         </p>
       ) : null}
     </ToolScroll>

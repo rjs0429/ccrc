@@ -86,28 +86,28 @@ export function TempRulesSheet({ sessionId, onClose, onEnd, onTakeOut }: { sessi
             <p className="mt-0.5 text-xs break-keep text-pretty text-muted">{t(CHIP_LINE[i.chip])}</p>
           </div>
           <Box title={t("읽을 수 있는 곳")} data-temp-reads>
-            <Fact lead={folderIcon} title={t("임시 폴더")} detail={shortPath(i.work)} end={t("읽고 씀")} />
+            <Fact lead={folderIcon} title={t("임시 폴더")} detail={shortPath(i.work)} end={t("읽기·쓰기")} />
             {i.folders.map((f) => (
-              <Fact key={f.path} lead={folderIcon} title={baseName(f.path)} detail={shortPath(f.as ?? f.path)} end={f.mode === "tryout" ? t("고쳐 보기") : t("읽기만")} />
+              <Fact key={f.path} lead={folderIcon} title={baseName(f.path)} detail={shortPath(f.as ?? f.path)} end={f.mode === "tryout" ? t("격리 수정") : t("읽기 전용")} />
             ))}
           </Box>
-          <Box title={t("막은 것")} data-temp-blocked-list>
-            <Fact title={t("비밀 파일 · 로그인 정보 · Claude Code 폴더 · ccrc 폴더")} detail={t("늘 막습니다")} />
+          <Box title={t("차단 대상")} data-temp-blocked-list>
+            <Fact title={t("비밀 파일 · 로그인 정보 · Claude Code 폴더 · ccrc 폴더")} detail={t("늘 차단합니다")} />
             {i.blocked.map((b) => (
               <Fact key={b} title={<span className="font-mono text-[14px]">{b}</span>} detail={blockDetail(b)} />
             ))}
             {(i.gitHidden ?? []).map((g) => (
-              <Fact key={g} lead={folderIcon} title={baseName(g)} detail={t("git 기록도 막음 · 이 폴더에서 git 명령 안 됨")} warn />
+              <Fact key={g} lead={folderIcon} title={baseName(g)} detail={t("git 기록도 차단 · 이 폴더에서 git 명령 사용 불가")} warn />
             ))}
           </Box>
           <Box title={t("그 밖의 규칙")} data-temp-other>
             <Fact title={t("기억·지침")} end={i.memory === "copy" ? t("복사본으로 읽음") : t("안 읽음")} />
-            <Fact title={t("MCP 서버")} end={i.mcp ? t("켬") : t("끔")} detail={i.mcp ? t("내 MCP 서버는 샌드박스 밖에서 돌고 이 규칙을 따르지 않습니다") : undefined} />
-            <Fact title={t("명령의 인터넷")} end={i.net ? t("호스트마다 묻기") : t("막음")} />
-            <Fact title={t("지우는 때")} end={i.erase === "end" ? t("끝내면 바로") : t("재부팅 때")} />
-            <Fact title={t("둘 곳")} end={i.place === "disk" ? t("디스크") : t("메모리")} />
+            <Fact title={t("MCP 서버")} end={i.mcp ? t("켬") : t("끔")} detail={i.mcp ? t("내 MCP 서버는 샌드박스 밖에서 실행되며 이 규칙을 따르지 않습니다") : undefined} />
+            <Fact title={t("명령의 인터넷")} end={i.net ? t("호스트마다 묻기") : t("차단")} />
+            <Fact title={t("삭제 시점")} end={i.erase === "end" ? t("종료 시 즉시") : t("재부팅 시")} />
+            <Fact title={t("저장 위치")} end={i.place === "disk" ? t("디스크") : t("메모리")} />
           </Box>
-          <Box title={t("쓰는 공간")} data-temp-space>
+          <Box title={t("사용 공간")} data-temp-space>
             <div className="px-3 py-2.5">
               <div className="flex items-baseline justify-between gap-3 text-[15px]">
                 <span>{`${sizeText(i.used)} / ${sizeText(i.limit)}`}</span>
@@ -116,24 +116,24 @@ export function TempRulesSheet({ sessionId, onClose, onEnd, onTakeOut }: { sessi
               <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-surface-2" aria-hidden>
                 <div className={`h-full rounded-full ${share >= 1 ? "bg-danger" : share > 0.8 ? "bg-warn" : "bg-accent"}`} style={{ width: `${Math.round(share * 100)}%` }} />
               </div>
-              <p className="mt-1.5 text-xs text-muted">{t("자리에 남은 공간 {free}", { free: sizeText(i.free) })}</p>
+              <p className="mt-1.5 text-xs text-muted">{t("남은 공간 {free}", { free: sizeText(i.free) })}</p>
             </div>
           </Box>
           {i.tools.length > 0 && (
-            <Box title={t("명령이 읽기만으로 보는 도구 폴더")} data-temp-tools>
+            <Box title={t("명령이 읽기 전용으로 보는 도구 폴더")} data-temp-tools>
               {i.tools.map((d) => (
                 <Fact key={d} lead={folderIcon} title={baseName(d)} detail={shortPath(d)} />
               ))}
             </Box>
           )}
           <p className="px-1 text-xs break-keep text-pretty text-muted">
-            {t("규칙은 세션 중에 넓힐 수 없습니다. 다른 도구 폴더가 필요하면 읽을 폴더로 주고 새 임시 세션을 여세요.")}
-            {tried && <span className="mt-1 block">{t("세션 중에 원본을 바꾸면 아직 고치지 않은 파일은 바뀐 내용이 보일 수 있습니다.")}</span>}
+            {t("규칙은 세션 중에 넓힐 수 없습니다. 다른 도구 폴더가 필요하면 읽을 폴더로 추가하고 새 임시 세션을 여세요.")}
+            {tried && <span className="mt-1 block">{t("세션 중에 원본을 변경하면 아직 수정하지 않은 파일은 변경된 내용이 표시될 수 있습니다.")}</span>}
           </p>
           <div className="grid grid-cols-2 gap-2">
             <Button onClick={onTakeOut}>{t("파일 꺼내기")}</Button>
             <Button kind="danger" onClick={onEnd}>
-              {i.erase === "end" || !i.running ? t("끝내고 지우기") : t("끝내기")}
+              {i.erase === "end" || !i.running ? t("종료 후 삭제") : t("종료")}
             </Button>
           </div>
         </div>
@@ -168,7 +168,7 @@ export function TempEndSheet({ sessionId, onClose, onTakeOut }: { sessionId: str
   };
   const size = i ? t("파일 {n}개, {size}", { n: i.files, size: sizeText(i.used) }) : "";
   return (
-    <Sheet title={t("임시 세션 끝내기")} onClose={onClose}>
+    <Sheet title={t("임시 세션 종료")} onClose={onClose}>
       {!i && !info.error && (
         <Skeleton>
           <SkeletonRows count={2} row="px-1 py-1.5" />
@@ -179,11 +179,11 @@ export function TempEndSheet({ sessionId, onClose, onTakeOut }: { sessionId: str
         <div className="space-y-3" data-temp-end={held ? "reboot" : "erase"}>
           <p className="px-1 text-[15px] break-keep text-pretty">
             {held
-              ? t("멈추면 목록에 남고 재부팅 때 지웁니다. 메시지를 보내면 같은 규칙으로 이어 갑니다.")
-              : t("대화 기록과 임시 폴더({size})를 지웁니다. 되돌릴 수 없습니다.", { size })}
+              ? t("중지하면 목록에 유지되고 재부팅 시 삭제합니다. 메시지를 보내면 같은 규칙으로 계속합니다.")
+              : t("대화 기록과 임시 폴더({size})를 삭제합니다. 되돌릴 수 없습니다.", { size })}
           </p>
-          {held && <p className="px-1 text-sm break-keep text-pretty text-muted">{t("지금 지우면 대화 기록과 임시 폴더({size})가 사라지고 되돌릴 수 없습니다.", { size })}</p>}
-          <p className="px-1 text-xs break-keep text-pretty text-muted">{t("파일 꺼내기는 세션을 멈춘 뒤 임시 폴더의 파일과 고쳐 본 폴더의 바뀐 파일을 골라 옮깁니다.")}</p>
+          {held && <p className="px-1 text-sm break-keep text-pretty text-muted">{t("지금 삭제하면 대화 기록과 임시 폴더({size})가 사라지며 되돌릴 수 없습니다.", { size })}</p>}
+          <p className="px-1 text-xs break-keep text-pretty text-muted">{t("파일 꺼내기는 세션을 중지한 후 임시 폴더의 파일과 격리 수정한 폴더의 변경된 파일을 선택해 이동합니다.")}</p>
           {error && (
             <p role="alert" className="selectable px-1 text-xs text-danger" data-temp-end-error>
               {error}
@@ -195,11 +195,11 @@ export function TempEndSheet({ sessionId, onClose, onTakeOut }: { sessionId: str
             </Button>
             {held && (
               <Button onClick={() => end(false, "stop", onClose)} disabled={Boolean(busy)}>
-                {busy === "stop" ? <Spinner className="mx-auto size-5" /> : t("멈추기")}
+                {busy === "stop" ? <Spinner className="mx-auto size-5" /> : t("중지")}
               </Button>
             )}
             <Button kind="danger" onClick={() => end(true, "erase", onClose)} disabled={Boolean(busy)}>
-              {busy === "erase" ? <Spinner className="mx-auto size-5" /> : held || !running ? t("지금 지우기") : t("끝내고 지우기")}
+              {busy === "erase" ? <Spinner className="mx-auto size-5" /> : held || !running ? t("지금 삭제") : t("종료 후 삭제")}
             </Button>
           </div>
         </div>
@@ -216,15 +216,15 @@ function Check({ on }: { on: boolean }) {
   );
 }
 
-const CHANGE_WORD: Record<TempChange["change"], string> = { added: k("새 파일"), changed: k("바뀜"), deleted: k("지움") };
+const CHANGE_WORD: Record<TempChange["change"], string> = { added: k("새 파일"), changed: k("변경됨"), deleted: k("삭제됨") };
 
 const REFUSED: Record<string, string> = {
-  link: k("링크라 옮기지 않습니다"),
+  link: k("링크라 이동하지 않습니다"),
   exists: k("그 폴더에 같은 이름이 있습니다"),
   not_found: k("파일이 없습니다"),
-  invalid: k("옮길 수 없는 경로입니다"),
+  invalid: k("이동할 수 없는 경로입니다"),
   git: k(".git 안의 파일은 적용하지 않습니다"),
-  failed: k("옮기지 못했습니다"),
+  failed: k("이동하지 못했습니다"),
 };
 
 const refusedText = (why: string): string => (Object.hasOwn(REFUSED, why) ? t(REFUSED[why]) : why);
@@ -236,7 +236,7 @@ function ChangeDiff({ sessionId, change }: { sessionId: string; change: TempChan
   const hunks = useMemo(() => (d && !d.binary && !d.tooLarge ? fileHunks(d.before ?? "", d.after ?? "") : []), [d]);
   if (diff.error) return <Failed text={diff.error} onRetry={diff.retry} />;
   if (!d) return <Spinner className="mx-3 my-2 size-4 text-muted" />;
-  if (d.binary || d.tooLarge) return <p className="px-3 pb-2.5 text-xs text-muted">{d.binary ? t("바이너리 파일이라 내용을 보이지 않습니다") : t("커서 내용을 보이지 않습니다")}</p>;
+  if (d.binary || d.tooLarge) return <p className="px-3 pb-2.5 text-xs text-muted">{d.binary ? t("바이너리 파일이라 내용을 표시하지 않습니다") : t("파일이 커서 내용을 표시하지 않습니다")}</p>;
   if (!hunks.length) return <p className="px-3 pb-2.5 text-xs text-muted">{t("내용은 같습니다")}</p>;
   return (
     <div className="px-2 pb-2.5" data-temp-diff={change.path}>
@@ -321,13 +321,13 @@ export function TempTakeOutSheet({ sessionId, onClose, onFile, onEnd }: { sessio
       for (const p of paths) setLine(`c:${layer}:${p}`, { state: "busy", what: t("적용하는 중") });
       try {
         const done: TempDone = await call(sessionId, "temp_apply", { layer, paths, force });
-        for (const p of done.done) setLine(`c:${layer}:${p}`, { state: "done", what: t("원본에 적용함") });
+        for (const p of done.done) setLine(`c:${layer}:${p}`, { state: "done", what: t("원본에 적용됨") });
         for (const r of done.refused) {
           const c = list.find((x) => x.layer === layer && x.path === r.path);
           setLine(
             `c:${layer}:${r.path}`,
             r.why === "original_changed" && c
-              ? { state: "conflict", error: t("원본이 그사이 바뀌어 적용하지 않았습니다"), force: () => void apply([c], true) }
+              ? { state: "conflict", error: t("원본이 그동안 변경되어 적용하지 않았습니다"), force: () => void apply([c], true) }
               : { state: "failed", error: refusedText(r.why) },
           );
         }
@@ -371,7 +371,7 @@ export function TempTakeOutSheet({ sessionId, onClose, onFile, onEnd }: { sessio
     for (const f of list) setLine(`f:${f.path}`, { state: "busy", what: t("복사하는 중") });
     try {
       const done = await call(sessionId, "temp_copy", { paths: list.map((f) => f.path), to, ...(overwrite ? { overwrite: true } : {}) });
-      for (const p of done.done) setLine(`f:${p}`, { state: "done", what: t("{folder}에 복사함", { folder: baseName(to) }) });
+      for (const p of done.done) setLine(`f:${p}`, { state: "done", what: t("{folder}에 복사됨", { folder: baseName(to) }) });
       for (const r of done.refused) {
         const f = list.find((x) => x.path === r.path);
         setLine(
@@ -424,7 +424,7 @@ export function TempTakeOutSheet({ sessionId, onClose, onFile, onEnd }: { sessio
 
   if (choosing) {
     return (
-      <Sheet title={t("어느 폴더로 복사할까요")} onClose={() => setChoosing(false)}>
+      <Sheet title={t("복사할 폴더 선택")} onClose={() => setChoosing(false)}>
         <div className="overflow-hidden rounded-xl border border-line" data-temp-dest>
           {folders.map((f) => (
             <button key={f} onClick={() => void copy(f, pickedFiles)} className="flex w-full items-center gap-3 border-b border-line px-3 py-2.5 text-left last:border-0" data-temp-dest-folder={f}>
@@ -458,10 +458,10 @@ export function TempTakeOutSheet({ sessionId, onClose, onFile, onEnd }: { sessio
       )}
       {i && !stopped && (
         <div className="space-y-3 rounded-xl bg-surface-2 p-3 text-sm" data-temp-running>
-          <p className="break-keep text-pretty">{t("파일은 Claude Code가 멈춘 뒤에만 꺼냅니다. 멈추면 메시지를 보낼 때까지 쉬고, 같은 규칙으로 이어 갈 수 있습니다.")}</p>
+          <p className="break-keep text-pretty">{t("파일은 Claude Code가 중지된 후에만 꺼냅니다. 중지하면 메시지를 보낼 때까지 대기하며, 같은 규칙으로 계속할 수 있습니다.")}</p>
           {stopping && <p className="text-xs text-danger">{stopping}</p>}
           <Button kind="primary" onClick={stop} disabled={stopping === ""} className="w-full">
-            {stopping === "" ? <Spinner className="mx-auto size-5" /> : t("멈추고 꺼내기")}
+            {stopping === "" ? <Spinner className="mx-auto size-5" /> : t("중지 후 꺼내기")}
           </Button>
         </div>
       )}
@@ -471,8 +471,8 @@ export function TempTakeOutSheet({ sessionId, onClose, onFile, onEnd }: { sessio
             <div data-temp-changes>
               <div className="mb-1.5 flex items-baseline gap-2 px-1">
                 <span className="min-w-0 flex-1 text-xs font-semibold text-muted">
-                  {changes.data ? t("바뀐 파일 {n}개", { n: all.length - ignored }) : t("바뀐 파일")}
-                  {changes.data?.truncated ? ` · ${t("일부만")}` : ""}
+                  {changes.data ? t("변경된 파일 {n}개", { n: all.length - ignored }) : t("변경된 파일")}
+                  {changes.data?.truncated ? ` · ${t("일부")}` : ""}
                 </span>
               </div>
               {changes.error && <Failed text={changes.error} onRetry={changes.retry} />}
@@ -484,7 +484,7 @@ export function TempTakeOutSheet({ sessionId, onClose, onFile, onEnd }: { sessio
                     const flags = [
                       t(CHANGE_WORD[c.change]),
                       c.size !== undefined && c.change !== "deleted" ? sizeText(c.size) : "",
-                      c.originalChanged ? t("원본이 그사이 바뀜") : "",
+                      c.originalChanged ? t("원본이 그동안 변경됨") : "",
                       c.sensitive ? t("실행·권한에 관여하는 파일") : "",
                       c.link ? t("링크라 적용하지 않음") : "",
                       c.ignored ? t("git이 무시하는 파일") : "",
@@ -508,7 +508,7 @@ export function TempTakeOutSheet({ sessionId, onClose, onFile, onEnd }: { sessio
                       {showIgnored ? t("git이 무시하는 파일 숨기기") : t("git이 무시하는 파일 {n}개 보기", { n: ignored })}
                     </button>
                   )}
-                  {all.length === 0 && <ListEmpty>{t("고쳐 본 폴더에 바뀐 파일이 없습니다")}</ListEmpty>}
+                  {all.length === 0 && <ListEmpty>{t("격리 수정한 폴더에 변경된 파일이 없습니다")}</ListEmpty>}
                 </div>
               )}
               {pickedChanges.length > 0 && (
@@ -526,7 +526,7 @@ export function TempTakeOutSheet({ sessionId, onClose, onFile, onEnd }: { sessio
                   <span className={`min-w-0 flex-1 text-xs break-keep ${madePatch.error ? "text-danger" : "text-muted"}`}>
                     {madePatch.error ??
                       (madePatch.skipped
-                        ? t("패치를 만들었습니다 · 바이너리·링크 {n}개는 빠졌습니다", { n: madePatch.skipped })
+                        ? t("패치를 만들었습니다 · 바이너리·링크 {n}개는 제외되었습니다", { n: madePatch.skipped })
                         : t("패치를 만들었습니다"))}
                   </span>
                   {madePatch.text !== undefined && (
@@ -542,7 +542,7 @@ export function TempTakeOutSheet({ sessionId, onClose, onFile, onEnd }: { sessio
           <div data-temp-files>
             <div className="mb-1.5 px-1 text-xs font-semibold text-muted">
               {files.data ? t("임시 폴더 파일 {n}개", { n: own.length }) : t("임시 폴더 파일")}
-              {files.data?.truncated ? ` · ${t("일부만")}` : ""}
+              {files.data?.truncated ? ` · ${t("일부")}` : ""}
             </div>
             {files.error && <Failed text={files.error} onRetry={files.retry} />}
             {!files.data && !files.error && <Spinner className="mx-1 size-4 text-muted" />}
@@ -571,10 +571,10 @@ export function TempTakeOutSheet({ sessionId, onClose, onFile, onEnd }: { sessio
 
           <div className="space-y-2 border-t border-line pt-3">
             <p className="px-1 text-xs break-keep text-pretty text-muted">
-              {i.erase === "end" ? t("다 꺼냈으면 끝내고 지우세요. 지우지 않으면 재부팅 때 사라집니다.") : t("고르지 않은 것은 세션을 지울 때 함께 사라집니다.")}
+              {i.erase === "end" ? t("모두 꺼냈으면 종료하고 삭제하세요. 삭제하지 않으면 재부팅 시 사라집니다.") : t("선택하지 않은 항목은 세션을 삭제할 때 함께 사라집니다.")}
             </p>
             <Button kind="danger" className="w-full" onClick={onEnd} disabled={busy}>
-              {t("끝내고 지우기")}
+              {t("종료 후 삭제")}
             </Button>
           </div>
         </div>

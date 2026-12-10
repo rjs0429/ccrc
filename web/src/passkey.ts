@@ -92,7 +92,7 @@ export function confirmFailure(e: unknown): string {
     case "passkey_invalid":
       return t("패스키로 확인하지 못했습니다. 다시 시도하세요.");
     case "insecure_origin":
-      return t("이 주소에서는 패스키를 쓸 수 없습니다. tailnet HTTPS 주소로 여세요.");
+      return t("이 주소에서는 패스키를 사용할 수 없습니다. tailnet HTTPS 주소로 여세요.");
     default:
       return e.message;
   }
@@ -105,7 +105,7 @@ export function passkeyError(e: unknown): string {
   if (name === "NotAllowedError" || name === "AbortError") return t("취소했거나 시간이 지났습니다. 다시 시도하세요");
   if (name === "InvalidStateError") return t("이 기기에는 이미 이 주소의 패스키가 있습니다");
   if (name === "NotSupportedError") return t("이 브라우저는 패스키 등록에 필요한 기능이 없습니다");
-  if (name === "SecurityError") return t("이 주소에서는 패스키를 쓸 수 없습니다. tailnet HTTPS 주소로 여세요");
+  if (name === "SecurityError") return t("이 주소에서는 패스키를 사용할 수 없습니다. tailnet HTTPS 주소로 여세요");
   if (e instanceof TypeError || (e instanceof Error && e.message === "no answer")) return t("노트북에 연결하지 못했습니다. 다시 시도하세요");
   return e instanceof Error ? e.message : String(e);
 }

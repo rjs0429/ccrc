@@ -23,7 +23,7 @@ export function StoppedSheet({ sessionId, title, onClose }: { sessionId: string;
   return (
     <Sheet title={title} onClose={onClose}>
       <p className="px-1 text-sm text-muted">
-        {t("이 세션은 지금 실행 중이 아닙니다. 보려면 이 세션을 원격에서 이어서 실행해야 합니다. 대화에는 아무것도 보내지 않습니다.")}
+        {t("이 세션은 지금 실행 중이 아닙니다. 보려면 이 세션을 원격에서 계속 실행해야 합니다. 대화에는 아무것도 보내지 않습니다.")}
       </p>
       {error && (
         <div className="mt-3">
@@ -31,7 +31,7 @@ export function StoppedSheet({ sessionId, title, onClose }: { sessionId: string;
         </div>
       )}
       <Button kind="primary" className="mt-4 w-full" disabled={busy} onClick={resume}>
-        {busy ? t("세션을 여는 중…") : t("이어서 실행하고 보기")}
+        {busy ? t("세션을 여는 중…") : t("계속 실행 후 보기")}
       </Button>
     </Sheet>
   );

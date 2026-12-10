@@ -111,7 +111,7 @@ function QuestionBlock({ q, answer, note, preview, answered }: { q: Question; an
       )}
       {shownPreview && (
         <div>
-          <div className="text-xs text-muted">{t("고른 미리보기")}</div>
+          <div className="text-xs text-muted">{t("선택한 미리보기")}</div>
           <div className="mt-1">
             <Code text={shownPreview} />
           </div>
@@ -137,7 +137,7 @@ function status(reply?: ToolReply): string | undefined {
     case "interrupted":
       return t("중단되었습니다");
     case "answered":
-      return reply.timedOut ? t("자리를 비운 사이 시간이 지났습니다") : reply.followUp ? t("질문을 더 해 달라고 했습니다") : undefined;
+      return reply.timedOut ? t("자리를 비운 동안 시간이 지났습니다") : reply.followUp ? t("추가 질문을 요청했습니다") : undefined;
   }
   return undefined;
 }
@@ -167,7 +167,7 @@ export function QuestionView({ input, reply }: { input: Input; reply?: ToolReply
       ))}
       {answered?.response && (
         <div className="rounded-xl border border-accent bg-accent-soft px-3 py-2" data-response>
-          <div className="text-xs text-muted">{t("답 대신 남긴 말")}</div>
+          <div className="text-xs text-muted">{t("답 대신 입력한 내용")}</div>
           <Folded text={answered.response} plain />
         </div>
       )}

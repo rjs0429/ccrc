@@ -11,10 +11,10 @@ export function StaleBand({ version, onDone, className = "" }: { version?: strin
   const quit = async () => {
     try {
       await request("POST", "/api/terminals/quit", { w: WINDOW });
-      toast(t("터미널 프로그램을 끝냈습니다. 새 터미널을 열면 ccrc 와 같은 판으로 다시 시작합니다."));
+      toast(t("터미널 프로그램을 종료했습니다. 새 터미널을 열면 ccrc 와 같은 판으로 다시 시작합니다."));
       onDone?.();
     } catch (e) {
-      toast(e instanceof ApiError && e.body.error === "not_window" ? t("다른 창에서 쓰고 있습니다") : t("하지 못했습니다"));
+      toast(e instanceof ApiError && e.body.error === "not_window" ? t("다른 창에서 사용하고 있습니다") : t("하지 못했습니다"));
     }
     setSure(false);
   };

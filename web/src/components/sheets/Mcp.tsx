@@ -83,13 +83,13 @@ function AuthPanel({ server, start, busy, onSend, onCancel }: { server: string; 
           {t("로그인 페이지 열기")}
         </a>
       ) : (
-        <div className="text-muted">{t("Claude Code가 로그인 주소를 주지 않았습니다.")}</div>
+        <div className="text-muted">{t("Claude Code가 로그인 주소를 제공하지 않았습니다.")}</div>
       )}
       {start.callback ? (
         <>
           <p className="text-muted">
             {t(
-              "로그인을 마치면 열리지 않는 페이지(localhost)로 넘어갑니다. 그 페이지의 주소를 통째로 복사해 붙여 넣으세요. 노트북의 Claude Code가 그 주소로 인증을 마칩니다.",
+              "로그인을 완료하면 열리지 않는 페이지(localhost)로 이동합니다. 그 페이지의 주소 전체를 복사해 붙여 넣으세요. 노트북의 Claude Code가 그 주소로 인증을 완료합니다.",
             )}
           </p>
           <div className="flex gap-2">
@@ -111,7 +111,7 @@ function AuthPanel({ server, start, busy, onSend, onCancel }: { server: string; 
           </div>
           <div className="flex justify-end gap-2">
             <PanelButton onClick={onCancel} disabled={busy}>
-              {t("그만두기")}
+              {t("취소")}
             </PanelButton>
             <PanelButton onClick={() => onSend(url.trim())} disabled={busy || !url.trim()} primary>
               {busy ? t("인증 중…") : t("보내기")}
@@ -120,7 +120,7 @@ function AuthPanel({ server, start, busy, onSend, onCancel }: { server: string; 
         </>
       ) : (
         <>
-          <p className="text-muted">{t("로그인과 연결을 마친 뒤 ‘다시 연결’을 누르세요.")}</p>
+          <p className="text-muted">{t("로그인과 연결을 완료한 후 ‘다시 연결’을 누르세요.")}</p>
           <div className="flex justify-end">
             <PanelButton onClick={onCancel}>{t("닫기")}</PanelButton>
           </div>

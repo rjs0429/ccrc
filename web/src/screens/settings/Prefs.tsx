@@ -54,15 +54,17 @@ export function ChatSection() {
       <SwitchCard
         setting="pin-prompt"
         title={t("내 메시지를 맨 위에 고정")}
-        detail={t("Claude의 답을 스크롤하는 동안 그 답을 부른 내 메시지를 대화 맨 위에 보입니다. 바꾸기 전에는 VS Code의 claudeCode.pinPrompt를 따릅니다.")}
+        detail={t(
+          "Claude의 답을 스크롤하는 동안 그 답을 요청한 내 메시지를 대화 맨 위에 표시합니다. 변경하기 전에는 VS Code의 claudeCode.pinPrompt를 따릅니다.",
+        )}
         on={pin}
         line={pinLine}
         onToggle={() => changePin(!pin, vscodePin)}
       />
       <SwitchCard
         setting="thinking-open"
-        title={t("Thinking 펼쳐 보기")}
-        detail={t("대화와 에이전트 기록의 Thinking을 처음부터 펼쳐 보여 줍니다.")}
+        title={t("Thinking 펼쳐서 표시")}
+        detail={t("대화와 에이전트 기록의 Thinking을 처음부터 펼쳐서 표시합니다.")}
         on={prefs.thinkingOpen}
         line={line}
         onToggle={() => changePref("thinkingOpen", !prefs.thinkingOpen)}
@@ -76,7 +78,7 @@ const BROKER_SWITCHES = {
   continueAfterVscode: { set: api.setContinueAfterVscode, attr: "continue-after-vscode", sessions: false },
 };
 
-const UNWRITABLE = () => ({ config_unwritable: t("노트북에서 ccrc 설정 파일을 쓰지 못했습니다") });
+const UNWRITABLE = () => ({ config_unwritable: t("노트북에서 ccrc 설정 파일을 저장하지 못했습니다") });
 
 // A broker setting, so every device follows it; a broker without it shows no switch. Its row's undo goes through the
 // settings history, which leaves a value another device or the laptop set since.
@@ -102,8 +104,8 @@ function BrokerSwitch({ name, title, detail }: { name: keyof typeof BROKER_SWITC
       (e: unknown) => {
         setWanted(undefined);
         if (e instanceof ApiError && e.status === 409) {
-          setLine(id, { state: "conflict", error: t("그사이 다른 곳에서 바뀐 값을 그대로 둡니다") });
-          showBand({ tone: "warn", text: t("그사이 다른 곳에서 바뀌어 되돌리지 않았습니다 · {label}", { label: title }) });
+          setLine(id, { state: "conflict", error: t("그동안 다른 곳에서 변경된 값을 그대로 둡니다") });
+          showBand({ tone: "warn", text: t("그동안 다른 곳에서 변경되어 되돌리지 않았습니다 · {label}", { label: title }) });
           return settled();
         }
         setLine(id, { state: "failed", retry: () => takeBack(entry, before, after) });
@@ -137,9 +139,9 @@ export function ListSection() {
       <SectionTitle>{t("세션 목록")}</SectionTitle>
       <BrokerSwitch
         name="vscodeArchive"
-        title={t("VS Code에서 보관한 세션도 보관으로 보기")}
+        title={t("VS Code에서 보관한 세션도 보관으로 표시")}
         detail={t(
-          "VS Code의 Claude Code 확장에서 보관한 세션을 이 목록에서도 보관됨으로 보입니다. 확장이 한동안 쓰지 않아 자동으로 보관한 세션(기본 14일)도 들어옵니다. VS Code의 보관은 읽기만 하고 바꾸지 않습니다.",
+          "VS Code의 Claude Code 확장에서 보관한 세션을 이 목록에서도 보관됨으로 표시합니다. 확장이 한동안 사용하지 않아 자동으로 보관한 세션(기본 14일)도 포함됩니다. VS Code의 보관은 읽기만 하고 변경하지 않습니다.",
         )}
       />
     </section>
@@ -156,7 +158,7 @@ export function VscodeSection() {
         name="continueAfterVscode"
         title={t("VS Code를 닫아도 하던 턴 계속")}
         detail={t(
-          "Claude가 일하는 중에 VS Code의 탭이나 창을 닫아도 그 턴을 이어서 돌립니다. 20초 안에 VS Code에서 다시 열면 거기서, 아니면 노트북의 ccrc가 돌립니다. 끄면 VS Code 창을 다시 불러올 때만 VS Code 설정대로 이어 갑니다. 정지를 누른 뒤 닫은 턴은 이어 가지 않습니다.",
+          "Claude가 작업하는 중에 VS Code의 탭이나 창을 닫아도 그 턴을 계속 실행합니다. 20초 안에 VS Code에서 다시 열면 거기서, 아니면 노트북의 ccrc가 실행합니다. 끄면 VS Code 창을 다시 불러올 때만 VS Code 설정대로 계속합니다. 중지를 누른 후 닫은 턴은 계속하지 않습니다.",
         )}
       />
     </section>

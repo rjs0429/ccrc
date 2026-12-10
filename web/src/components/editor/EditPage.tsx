@@ -25,26 +25,26 @@ type Failure = { error: string; reason?: string };
 
 const OPEN_ERROR: Record<string, string> = {
   not_found: k("파일을 찾을 수 없습니다."),
-  denied: k("작업 폴더 밖이거나 비밀 파일이라 고칠 수 없습니다."),
-  too_large: k("1MB가 넘는 파일은 고칠 수 없습니다."),
-  not_text: k("UTF-8 글이 아니라 고칠 수 없습니다."),
+  denied: k("작업 폴더 밖이거나 비밀 파일이라 수정할 수 없습니다."),
+  too_large: k("1MB가 넘는 파일은 수정할 수 없습니다."),
+  not_text: k("UTF-8 글이 아니라 수정할 수 없습니다."),
   invalid: k("파일 링크가 아닙니다."),
   unknown_session: k("세션을 찾을 수 없습니다."),
-  offline: k("노트북에 연결되어 있어야 고칠 수 있습니다."),
-  step_up_required: k("홈 폴더의 파일은 패스키로 다시 확인해야 고칠 수 있습니다."),
+  offline: k("노트북에 연결되어 있어야 수정할 수 있습니다."),
+  step_up_required: k("홈 폴더의 파일은 패스키로 다시 확인해야 수정할 수 있습니다."),
 };
 
 const READ_ONLY: Record<string, string> = {
-  git: k(".git 폴더 안의 파일은 고치지 않습니다."),
-  ccrc: k("ccrc 자신의 설정·상태·설치 파일은 고치지 않습니다."),
-  claude: k("Claude Code 설정 파일은 휴대폰에서 고치지 않습니다."),
-  vscode: k("VS Code 설정 파일은 휴대폰에서 고치지 않습니다."),
+  git: k(".git 폴더 안의 파일은 수정하지 않습니다."),
+  ccrc: k("ccrc 자신의 설정·상태·설치 파일은 수정하지 않습니다."),
+  claude: k("Claude Code 설정 파일은 휴대폰에서 수정하지 않습니다."),
+  vscode: k("VS Code 설정 파일은 휴대폰에서 수정하지 않습니다."),
   temp: k("임시 세션의 파일은 보기만 합니다."),
-  permission: k("쓰기 권한이 없어 고칠 수 없습니다."),
+  permission: k("쓰기 권한이 없어 수정할 수 없습니다."),
 };
 
 function errorText(f: Failure): string {
-  if (f.error === "read_only") return f.reason && Object.hasOwn(READ_ONLY, f.reason) ? t(READ_ONLY[f.reason]) : t("이 파일은 고칠 수 없습니다.");
+  if (f.error === "read_only") return f.reason && Object.hasOwn(READ_ONLY, f.reason) ? t(READ_ONLY[f.reason]) : t("이 파일은 수정할 수 없습니다.");
   return Object.hasOwn(OPEN_ERROR, f.error) ? t(OPEN_ERROR[f.error]) : t("파일을 읽지 못했습니다.");
 }
 
@@ -57,8 +57,8 @@ const failureOf = (e: unknown): Failure =>
 
 function bandText(c: FileChange): string {
   if (c.gone) return t("파일이 없어졌습니다");
-  if (c.by !== "claude") return t("파일이 바뀌었습니다");
-  return c.lines ? t("Claude가 이 파일을 고쳤습니다({n}행)", { n: c.lines }) : t("Claude가 이 파일을 고쳤습니다");
+  if (c.by !== "claude") return t("파일이 변경되었습니다");
+  return c.lines ? t("Claude가 이 파일을 수정했습니다({n}행)", { n: c.lines }) : t("Claude가 이 파일을 수정했습니다");
 }
 
 const ARROWS: { dir: Move; label: string; aria: () => string }[] = [
@@ -209,7 +209,7 @@ export default function EditPage({ api, place, sessionId, cwd, path, name, onBac
       setUnsaved(dirty(next));
       setChange(undefined);
       const before = b.baseText;
-      setLine(dirty(next) ? undefined : { state: "done", what: t("저장함"), ...(b.noBase ? {} : { undo: () => void undoSave(before, text) }) });
+      setLine(dirty(next) ? undefined : { state: "done", what: t("저장됨"), ...(b.noBase ? {} : { undo: () => void undoSave(before, text) }) });
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) {
         const disk = (e.body as unknown as Partial<FileChangedReply>).disk;
@@ -217,7 +217,7 @@ export default function EditPage({ api, place, sessionId, cwd, path, name, onBac
           setLine(undefined);
           return startMerge(disk);
         }
-        return setLine({ state: "failed", error: t("노트북의 파일이 바뀌어 더는 여기서 고칠 수 없습니다") });
+        return setLine({ state: "failed", error: t("노트북의 파일이 변경되어 더 이상 여기서 수정할 수 없습니다") });
       }
       setLine({ state: "failed", error: saveErrorText(failureOf(e)), retry: () => void save() });
     } finally {
@@ -233,7 +233,7 @@ export default function EditPage({ api, place, sessionId, cwd, path, name, onBac
     setLine({ state: "busy", what: t("되돌리는 중") });
     try {
       const r = await put(b.base.sha256, before, "undo");
-      if (!r) return setLine({ state: "done", what: t("저장함"), undo: () => void undoSave(before, saved) });
+      if (!r) return setLine({ state: "done", what: t("저장됨"), undo: () => void undoSave(before, saved) });
       if (pull()?.text !== saved) {
         setLine(undefined);
         return startMerge({ text: before, base: r.base });
@@ -401,7 +401,7 @@ export default function EditPage({ api, place, sessionId, cwd, path, name, onBac
           <span className="min-w-0 flex-1 break-keep">{bandText(change)}</span>
           {!change.gone && (
             <button type="button" onClick={() => void (unsaved ? mergeNow() : reload())} className="shrink-0 rounded-lg px-2 py-1 font-semibold text-accent" data-edit-band-action>
-              {unsaved ? t("합치기") : t("다시 불러오기")}
+              {unsaved ? t("병합") : t("다시 불러오기")}
             </button>
           )}
           <button type="button" onClick={() => setChange(undefined)} aria-label={t("닫기")} className="-m-1 shrink-0 rounded-lg p-2 text-muted">
@@ -423,7 +423,7 @@ export default function EditPage({ api, place, sessionId, cwd, path, name, onBac
                   setUnsaved(false);
                 }}
               >
-                {t("변경 버리기")}
+                {t("변경 사항 폐기")}
               </Button>
             </div>
           )}
@@ -468,7 +468,7 @@ export default function EditPage({ api, place, sessionId, cwd, path, name, onBac
           />
           {unsaved && (
             <Row
-              label={t("변경 버리기")}
+              label={t("변경 사항 폐기")}
               onClick={() => {
                 setMenu(false);
                 discard();

@@ -21,11 +21,11 @@ export function modelMark(models: ModelOption[], state?: LiveState): string | un
   const answered = state.answered?.startsWith("claude-") ? base(state.answered) : undefined;
   const swap = state.swapped;
   const to = swap && base(swap.to);
-  const moved = swap ? t("{from} 모델의 안전장치가 메시지를 막아 이 세션을 {to} 모델로 바꿨습니다.", { from: modelName(models, swap.from), to: modelName(models, swap.to) }) : "";
+  const moved = swap ? t("{from} 모델의 안전장치가 메시지를 차단해 이 세션을 {to} 모델로 변경했습니다.", { from: modelName(models, swap.from), to: modelName(models, swap.to) }) : "";
   if (chosen && answered && chosen !== answered) {
     const last = t("마지막 답은 {model} 모델이 했습니다.", { model: modelName(models, answered) });
     return to === answered ? `${last} ${moved}` : last;
   }
-  if (to && (chosen ?? answered) === to) return `${moved} ${t("다른 모델을 고르면 다음 답부터 바뀝니다.")}`;
+  if (to && (chosen ?? answered) === to) return `${moved} ${t("다른 모델을 선택하면 다음 답부터 변경됩니다.")}`;
   return undefined;
 }

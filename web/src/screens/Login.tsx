@@ -13,7 +13,7 @@ function failureText(e: unknown): string {
     case "invalid":
       return t("ID 또는 비밀번호가 맞지 않습니다.");
     case "locked":
-      return t("로그인 시도가 많아 잠겼습니다. {n}분 뒤에 다시 시도하세요.", { n: Math.ceil(Number(e.body.retryAfterSec ?? 60) / 60) });
+      return t("로그인 시도가 많아 잠겼습니다. {n}분 후에 다시 시도하세요.", { n: Math.ceil(Number(e.body.retryAfterSec ?? 60) / 60) });
     case "not_configured":
       return t(NOT_CONFIGURED);
     default:
@@ -88,7 +88,7 @@ export function Login() {
       {conflict && (
         <Sheet title={t("다른 곳에서 사용 중")} onClose={() => setConflict(null)}>
           <p className="px-1 text-[15px]">
-            {t("{device}에서 접속해 있습니다 (마지막 활동 {when}). 그 접속을 끊고 여기서 접속할까요?", {
+            {t("{device}에서 접속해 있습니다 (마지막 활동 {when}). 그 접속을 끊고 여기서 접속하시겠습니까?", {
               device: conflict.device === "local" ? t("노트북") : conflict.device,
               when: relTime(conflict.lastSeen),
             })}

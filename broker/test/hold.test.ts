@@ -56,7 +56,7 @@ test("the notices name the kind of process that keeps the original, in both lang
 });
 
 test("the phone says a session moved to another VS Code tab, in its language", () => {
-  assert.equal(closedText("moved"), "VS Code의 다른 탭으로 옮겼습니다.");
+  assert.equal(closedText("moved"), "VS Code의 다른 탭으로 이동했습니다.");
   setLang("en", ["en-US"]);
   try {
     assert.equal(closedText("moved"), "Moved to another VS Code tab.");

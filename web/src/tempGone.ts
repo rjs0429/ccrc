@@ -47,7 +47,7 @@ export function tempGone(sessionId: string): void {
   const r = getState().route;
   if (r.name !== "chat" || r.sessionId !== sessionId) return;
   nav.open({ name: "home" });
-  toast(t("임시 세션을 지웠습니다"));
+  toast(t("임시 세션을 삭제했습니다"));
 }
 
 export function watchTemps(): void {

@@ -64,7 +64,7 @@ async function ready(): Promise<ServiceWorkerRegistration> {
   await navigator.serviceWorker.register(SW);
   let timer = 0;
   const late = new Promise<never>((_, reject) => {
-    timer = window.setTimeout(() => reject(Error(t("알림 준비가 끝나지 않았습니다. 앱을 다시 열어 보세요"))), READY_MS);
+    timer = window.setTimeout(() => reject(Error(t("알림 준비가 완료되지 않았습니다. 앱을 다시 여세요"))), READY_MS);
   });
   try {
     return await Promise.race([navigator.serviceWorker.ready, late]);

@@ -64,7 +64,7 @@ export function AppBoundary({ resetKey, children }: { resetKey: string; children
       fallback={(again) => (
         <Failed
           title={t("화면을 그리지 못했습니다")}
-          body={t("앱을 다시 불러오면 대부분 돌아옵니다.")}
+          body={t("앱을 다시 불러오면 대부분 복구됩니다.")}
           primary={t("다시 불러오기")}
           onPrimary={reloadApp}
           {...(resetKey === "home" ? {} : { secondary: t("홈으로"), onSecondary: () => (nav.open({ name: "home" }), again()) })}

@@ -54,7 +54,7 @@ export function HistorySheet({
           <SkeletonRows count={4} row="mb-2 flex items-center gap-3 rounded-xl bg-surface-2 px-3.5 py-3" />
         </Skeleton>
       ) : !items.length ? (
-        <EmptyState icon={<Icon.history className="size-7" />} title={t("바뀐 것이 없습니다")} detail={t("여기서나 노트북에서 바꾸면 여기에 남고, 되돌릴 수 있습니다.")} />
+        <EmptyState icon={<Icon.history className="size-7" />} title={t("변경 사항이 없습니다")} detail={t("여기나 노트북에서 변경하면 여기에 기록되며, 되돌릴 수 있습니다.")} />
       ) : (
         days.map((day) => (
           <div key={day.label} className="mb-3">
@@ -78,7 +78,7 @@ export function HistorySheet({
                   {item.state === "stands" ? (
                     <UndoPill onClick={() => onUndo(item.id)} busy={busy === item.id} />
                   ) : item.state === "changed" ? (
-                    <span className="shrink-0 text-xs text-muted">{t("그 뒤 바뀜")}</span>
+                    <span className="shrink-0 text-xs text-muted">{t("이후 변경됨")}</span>
                   ) : null}
                 </div>
               ))}
@@ -87,7 +87,7 @@ export function HistorySheet({
         ))
       )}
       {foot}
-      <p className="mt-3 px-1 text-xs break-keep text-pretty text-muted">{t("되돌리기도 기록에 남고 다시 되돌릴 수 있습니다. 노트북에서 바뀐 값은 화면을 열 때 지난번 값과 비교해 찾습니다.")}</p>
+      <p className="mt-3 px-1 text-xs break-keep text-pretty text-muted">{t("되돌리기도 기록되며 다시 되돌릴 수 있습니다. 노트북에서 변경된 값은 화면을 열 때 지난번 값과 비교해 찾습니다.")}</p>
     </Sheet>
   );
 }

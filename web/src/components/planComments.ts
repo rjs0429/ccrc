@@ -33,5 +33,5 @@ export function planFeedback(text: string, comments: PlanComment[]): string {
   const own = text.trim();
   if (!comments.length) return own;
   const list = comments.map((c) => `${lineSpan(c)}${c.quote ? ` "${c.quote}"` : ""}: ${c.text}`).join("\n");
-  return `${own ? `${own}\n\n` : ""}${t("계획에 단 코멘트:")}\n${list}`;
+  return `${own ? `${own}\n\n` : ""}${t("계획에 작성한 코멘트:")}\n${list}`;
 }

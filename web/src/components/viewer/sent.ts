@@ -12,7 +12,7 @@ export function sentUrl(sessionId: string, ref: SentRef, raw = false, download =
 
 // Why a file Claude sent does not open, by the broker's error; handed to t() where it is shown.
 export const SENT_ERROR_TEXT: Record<string, string> = {
-  gone: k("지워진 파일입니다"),
+  gone: k("삭제된 파일입니다"),
   denied: k("비밀 파일이라 열 수 없습니다"),
   not_sent: k("보내지 못한 파일입니다"),
   not_found: k("보낸 파일 기록을 찾을 수 없습니다"),

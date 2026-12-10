@@ -37,7 +37,9 @@ export function FolderList({ view, onOpen }: { view: FileView; onOpen: (path: st
           <Icon.chevronRight className="size-4 shrink-0 text-muted" />
         </button>
       ))}
-      {view.more && <div className="px-safe-4 py-3 text-xs text-muted">{t("처음 {n}개만 보입니다. 숨김 파일은 빼고 보입니다.", { n: FOLDER_MAX })}</div>}
+      {view.more && (
+        <div className="px-safe-4 py-3 text-xs text-muted">{t("처음 {n}개만 표시됩니다. 숨김 파일은 제외하고 표시됩니다.", { n: FOLDER_MAX })}</div>
+      )}
     </div>
   );
 }

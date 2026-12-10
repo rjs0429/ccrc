@@ -8,7 +8,7 @@ import { Button, Sheet, Spinner } from "../ui.tsx";
 import { SmallButton } from "./parts.tsx";
 import type { SheetProps } from "./types.ts";
 
-const OLD_WRAPPER = k("VS Code 쪽 래퍼가 곁질문을 넘기지 못합니다. VS Code에서 Claude Code를 다시 띄우면 쓸 수 있습니다.");
+const OLD_WRAPPER = k("VS Code의 래퍼가 곁질문을 전달하지 못합니다. VS Code에서 Claude Code를 다시 실행하면 사용할 수 있습니다.");
 
 function Question({ text, at }: { text: string; at?: number }) {
   return (
@@ -31,24 +31,24 @@ function Entry({ e, onInstead }: { e: SideEntry; onInstead?: () => void }) {
         </div>
       )}
       {e.kind === "notice" && <p className="text-sm text-muted">{e.text}</p>}
-      {e.kind === "none" && <p className="text-sm text-muted">{t("답이 없습니다. 다시 묻거나 대화에서 물어보세요.")}</p>}
+      {e.kind === "none" && <p className="text-sm text-muted">{t("답이 없습니다. 다시 묻거나 대화에서 질문하세요.")}</p>}
       {e.kind === "error" && <p className="selectable text-sm text-danger">{e.text}</p>}
       {onInstead && (
         <SmallButton tall onClick={onInstead}>
-          {t("앞선 곁질문 취소하고 다시 묻기")}
+          {t("이전 곁질문 취소 후 다시 묻기")}
         </SmallButton>
       )}
-      {e.kind === "cancelled" && <p className="text-sm text-muted">{t("물음을 취소했습니다.")}</p>}
+      {e.kind === "cancelled" && <p className="text-sm text-muted">{t("질문을 취소했습니다.")}</p>}
     </div>
   );
 }
 
 function waitingText(p: SidePending): string {
-  if (p.status === "starting") return t("세션을 이어서 실행하는 중…");
+  if (p.status === "starting") return t("세션을 계속 실행하는 중…");
   if (p.status === "offline") return t("연결이 끊겨 다시 연결되기를 기다리는 중…");
   if (p.status === "sent") return t("보내는 중…");
   if (p.status === "retry") return t("API 오류로 다시 시도하는 중{tries}…", { tries: p.attempt && p.maxRetries ? ` (${p.attempt}/${p.maxRetries})` : "" });
-  return t("답을 쓰는 중…");
+  return t("답을 작성하는 중…");
 }
 
 function Waiting({ pending, onCancel }: { pending: SidePending; onCancel: () => void }) {
@@ -117,8 +117,8 @@ export function SideQuestionSheet({ sessionId, question, ask, onAsked, onClose }
   return (
     <Sheet title={t("곁질문")} onClose={onClose}>
       <p className="px-1 text-xs text-muted" data-side-about>
-        <span className="block">{t("진행 중인 작업을 끊지 않고 묻습니다. 질문과 답은 대화에 남지 않고 이 화면에만 최근 20개까지 남습니다.")}</span>
-        <span className="block">{t("곁질문도 모델을 불러 사용량이 듭니다.")}</span>
+        <span className="block">{t("진행 중인 작업을 끊지 않고 묻습니다. 질문과 답은 대화에 기록되지 않고 이 화면에만 최근 20개까지 보존됩니다.")}</span>
+        <span className="block">{t("곁질문도 모델을 호출해 사용량이 듭니다.")}</span>
       </p>
       {(entries.length > 0 || pending) && (
         <div className="mt-3 space-y-4" data-side-thread>
@@ -140,7 +140,7 @@ export function SideQuestionSheet({ sessionId, question, ask, onAsked, onClose }
         <div className="sticky bottom-0 -mx-4 mt-3 border-t border-line bg-surface px-4 pt-2.5">
           {start && (
             <p className="mb-2 px-1 text-xs text-muted" data-side-start>
-              {t("꺼진 세션이라 이 노트북에서 세션을 이어서 실행한 뒤 묻습니다. 대화에는 아무것도 보내지 않습니다. 대화가 길면 첫 질문에 사용량이 더 듭니다.")}
+              {t("꺼진 세션이라 이 노트북에서 세션을 계속 실행한 후 묻습니다. 대화에는 아무것도 보내지 않습니다. 대화가 길면 첫 질문에 사용량이 더 듭니다.")}
             </p>
           )}
           <textarea
@@ -149,18 +149,18 @@ export function SideQuestionSheet({ sessionId, question, ask, onAsked, onClose }
             rows={2}
             maxLength={10_000}
             aria-label={t("곁질문")}
-            placeholder={t("무엇이 궁금한가요?")}
+            placeholder={t("무엇이 궁금하십니까?")}
             className="block max-h-[30vh] w-full resize-none rounded-xl border border-line bg-bg px-3 py-2 text-[16px] leading-snug outline-none placeholder:text-muted focus:border-accent"
             data-side-input
           />
           <div className="mt-2 flex items-center gap-2">
             {entries.length > 0 && !pending && (
               <Button kind="ghost" onClick={() => clearSide(sessionId)}>
-                {t("기록 지우기")}
+                {t("기록 삭제")}
               </Button>
             )}
             <Button kind="primary" className="flex-1" disabled={!q || Boolean(pending)} onClick={submit}>
-              {start ? t("이어서 실행하고 묻기") : t("묻기")}
+              {start ? t("계속 실행 후 묻기") : t("묻기")}
             </Button>
           </div>
         </div>

@@ -42,12 +42,12 @@ const LABEL: Record<string, string> = {
   "permissions.additionalDirectories": k("추가 폴더"),
   [LEGACY_EFFORT]: k("Effort · 이전 모델 공통"),
   alwaysThinkingEnabled: "Thinking",
-  showThinkingSummaries: k("Thinking 요약 보기"),
+  showThinkingSummaries: k("Thinking 요약 표시"),
   language: k("응답 언어"),
   theme: k("터미널 테마"),
   autoCompactEnabled: "Auto-compact",
   includeGitInstructions: k("Git 작업 지침"),
-  respectGitignore: k(".gitignore 따르기"),
+  respectGitignore: k(".gitignore 적용"),
 };
 
 const HINT: Record<string, string> = {
@@ -56,10 +56,10 @@ const HINT: Record<string, string> = {
   "permissions.deny": k("늘 거부합니다"),
   "permissions.additionalDirectories": k("작업 폴더 밖에서 다룰 수 있는 폴더입니다"),
   alwaysThinkingEnabled: k("끄면 thinking 없이 답합니다"),
-  showThinkingSummaries: k("Thinking 요약을 대화에 보여 줍니다"),
+  showThinkingSummaries: k("Thinking 요약을 대화에 표시합니다"),
   autoCompactEnabled: k("Context가 차면 이전 대화를 요약합니다"),
-  includeGitInstructions: k("커밋·PR 작업 지침을 시스템 프롬프트에 넣습니다"),
-  respectGitignore: k("파일 찾기에서 무시할 파일을 뺍니다"),
+  includeGitInstructions: k("커밋·PR 작업 지침을 시스템 프롬프트에 추가합니다"),
+  respectGitignore: k("파일 찾기에서 무시할 파일을 제외합니다"),
 };
 
 const NOTE: Record<string, string> = {
@@ -67,8 +67,8 @@ const NOTE: Record<string, string> = {
   security: k("권한·보안 설정"),
 };
 
-const DEFAULT_HINT = k("이 설정을 지우고 Claude Code 기본값을 씁니다");
-const DEFAULT_MODEL_HINT = k("Claude Code가 모델 이름으로 읽어 모델별 Effort가 적용되지 않습니다. 기본값을 고르면 지웁니다");
+const DEFAULT_HINT = k("이 설정을 삭제하고 Claude Code 기본값을 사용합니다");
+const DEFAULT_MODEL_HINT = k("Claude Code가 모델 이름으로 읽어 모델별 Effort가 적용되지 않습니다. 기본값을 선택하면 삭제합니다");
 
 const labelText = (key: string) => (Object.hasOwn(LABEL, key) ? t(LABEL[key]) : key);
 const hintText = (key: string) => (Object.hasOwn(HINT, key) ? t(HINT[key]) : undefined);
@@ -114,8 +114,8 @@ function report(saver: SettingsSaver, r: SaveResult): void {
     return setLine(lineId(r.key), { state: "done", before: r.before, after: r.after, undo });
   }
   if (r.t === "changed") {
-    setLine(lineId(r.key), { state: "conflict", error: t("그사이 다른 곳에서 바뀐 값을 그대로 둡니다") });
-    return showBand({ tone: "warn", text: t("그사이 노트북이나 다른 기기에서 바뀌어 덮지 않았습니다 · {label}", { label }) });
+    setLine(lineId(r.key), { state: "conflict", error: t("그동안 다른 곳에서 변경된 값을 그대로 둡니다") });
+    return showBand({ tone: "warn", text: t("그동안 노트북이나 다른 기기에서 변경되어 덮어쓰지 않았습니다 · {label}", { label }) });
   }
   if (r.error instanceof ApiError && r.error.status === 401) return loggedOut("expired");
   const error = errorText(r.error);
@@ -296,7 +296,7 @@ function ListEditor({ field, items, busy, line, onChange }: { field: string; ite
           {items.map((item, i) => (
             <li key={i} className="flex items-center gap-2 py-2">
               <span className="min-w-0 flex-1 font-mono text-[13px] break-all">{item}</span>
-              <button onClick={() => onChange(items.filter((_, j) => j !== i))} aria-label={t("{item} 빼기", { item })} className="-my-2 -mr-2 flex size-11 shrink-0 items-center justify-center rounded-lg text-muted">
+              <button onClick={() => onChange(items.filter((_, j) => j !== i))} aria-label={t("{item} 제거", { item })} className="-my-2 -mr-2 flex size-11 shrink-0 items-center justify-center rounded-lg text-muted">
                 <Icon.x className="size-4" />
               </button>
             </li>
@@ -324,7 +324,7 @@ function ListEditor({ field, items, busy, line, onChange }: { field: string; ite
           {t("추가")}
         </Button>
       </div>
-      {!ok && <div className="mt-1 text-xs text-danger">{dirs ? t("/로 시작하는 절대 경로로 적어 주세요") : t("도구 이름이나 도구(내용) 꼴로 적어 주세요")}</div>}
+      {!ok && <div className="mt-1 text-xs text-danger">{dirs ? t("/로 시작하는 절대 경로로 입력하세요") : t("도구 이름이나 도구(내용) 형식으로 입력하세요")}</div>}
     </div>
   );
 }
@@ -359,7 +359,7 @@ function ModelSheet({ value, models, onPick, onClose }: { value: unknown; models
     <Sheet title={t("모델")} onClose={onClose}>
       <Choice
         label={t("기본값")}
-        hint={fallback ? t("이 설정을 지우고 Claude Code 기본값({model})을 씁니다", { model: modelName(canonicalModel(fallback)) }) : t(DEFAULT_HINT)}
+        hint={fallback ? t("이 설정을 삭제하고 Claude Code 기본값({model})을 사용합니다", { model: modelName(canonicalModel(fallback)) }) : t(DEFAULT_HINT)}
         selected={value === undefined}
         onClick={() => onPick(undefined)}
       />
@@ -405,7 +405,7 @@ function Rest({ view }: { view: ClaudeSettingsView }) {
         </ul>
       )}
       <pre className="mt-2 max-h-80 overflow-auto rounded-lg bg-code p-2.5 font-mono text-[12px] leading-relaxed">{JSON.stringify(view.rest, null, 2)}</pre>
-      <p className="mt-2 text-xs text-muted">{t("이 설정들은 노트북에서 고칩니다. 환경 변수 값은 가려서 보여 줍니다.")}</p>
+      <p className="mt-2 text-xs text-muted">{t("이 설정들은 노트북에서 수정합니다. 환경 변수 값은 가려서 표시합니다.")}</p>
     </details>
   );
 }
@@ -414,7 +414,7 @@ function Rest({ view }: { view: ClaudeSettingsView }) {
 function thinkingHint(models: ModelOption[]): string {
   const always = models.find((m) => m.thinkingOff === false && m.resolved);
   return always
-    ? t("끄면 thinking 없이 답합니다. {model} 같은 늘 생각하는 모델에는 쓰이지 않습니다", { model: modelName(canonicalModel(always.resolved!)) })
+    ? t("끄면 thinking 없이 답합니다. {model} 같은 늘 생각하는 모델에는 적용되지 않습니다", { model: modelName(canonicalModel(always.resolved!)) })
     : t(HINT.alwaysThinkingEnabled);
 }
 
@@ -490,15 +490,15 @@ export function ClaudeSettingsSection({ part }: { part?: SettingsPart }) {
   };
   const list = (key: string) => (Array.isArray(value(key)) ? (value(key) as unknown[]).map(String) : []);
   const odd = new Set(view.notes.filter((n) => n.reason === "value").map((n) => n.key));
-  const hintOf = (key: string, base?: string) => (odd.has(key) && same(value(key), view.values[key]) ? t("여기서 고를 수 없는 값입니다") : base);
+  const hintOf = (key: string, base?: string) => (odd.has(key) && same(value(key), view.values[key]) ? t("여기서 선택할 수 없는 값입니다") : base);
   const efforts = effortModels(models, view.values);
   const legacy = value(LEGACY_EFFORT);
   // The top-level effortLevel's row stays after it is removed while its line shows, so the removal can be undone there.
   const legacyRow = legacy !== undefined || lineOfKey(LEGACY_EFFORT) !== undefined;
   const inheriting = efforts.filter(({ model }) => inheritedEffort(model, value(modelEffortKey(model)), legacy)).map(({ model }) => modelName(model));
   const legacyHint = inheriting.length
-    ? t("모델별 값이 없는 {models}에 쓰입니다. 여기서는 지울 수만 있습니다", { models: inheriting.join("·") })
-    : t("모델별 값이 없는 이전 모델에 쓰입니다. 여기서는 지울 수만 있습니다");
+    ? t("모델별 값이 없는 {models}에 적용됩니다. 여기서는 삭제만 할 수 있습니다", { models: inheriting.join("·") })
+    : t("모델별 값이 없는 이전 모델에 적용됩니다. 여기서는 삭제만 할 수 있습니다");
   const open = sheet ? CLAUDE_SETTING_FIELDS.find((f) => f.key === sheet) : undefined;
   const openEffort = sheet ? efforts.find((e) => modelEffortKey(e.model) === sheet) : undefined;
   const afterClear = openEffort && inheritedEffort(openEffort.model, undefined, legacy);
@@ -512,7 +512,7 @@ export function ClaudeSettingsSection({ part }: { part?: SettingsPart }) {
       <SectionTitle>{t("Claude Code 설정")}</SectionTitle>
       <div className="px-1 font-mono text-xs break-all text-muted">
         {shortPath(view.path)}
-        {view.exists ? "" : ` ${t("(없음, 바꾸면 만듭니다)")}`}
+        {view.exists ? "" : ` ${t("(없음, 변경하면 만듭니다)")}`}
       </div>
       {view.problem ? (
         <div className="rounded-xl bg-surface p-3.5 text-sm">{t(PROBLEM[view.problem])}</div>
@@ -557,7 +557,7 @@ export function ClaudeSettingsSection({ part }: { part?: SettingsPart }) {
           </div>
           {(efforts.length > 0 || legacyRow) && (
             <div id="claude-effort" className="space-y-1">
-              <div className="px-1 text-xs text-muted">{t("Effort는 모델마다 따로 저장합니다. /effort로 고른 값과 같습니다")}</div>
+              <div className="px-1 text-xs text-muted">{t("Effort는 모델마다 따로 저장합니다. /effort로 선택한 값과 같습니다")}</div>
               <div className="divide-y divide-line rounded-xl bg-surface">
                 {efforts.map(({ model }) => {
                   const key = modelEffortKey(model);
@@ -597,7 +597,7 @@ export function ClaudeSettingsSection({ part }: { part?: SettingsPart }) {
           <Rest view={view} />
           <p className="px-1 text-xs leading-relaxed text-muted" data-claude-note>
             {t(
-              "바꾸면 바로 저장합니다. 바꾼 행에서 바로 되돌리고, 지난 변경은 위의 기록 단추에서 되돌립니다. 처음 고치기 전의 파일과 최근 10개를 같은 폴더에 백업합니다(10분 안에 이어 바꾼 것은 하나로). 새로 시작하는 세션부터 적용되고, 열려 있는 세션은 모델과 Effort를 그대로 씁니다.",
+              "변경하면 즉시 저장합니다. 변경한 행에서 즉시 되돌리고, 지난 변경 사항은 위의 기록 단추에서 되돌립니다. 처음 수정하기 전의 파일과 최근 10개를 같은 폴더에 백업합니다(10분 안에 연이어 변경한 것은 하나로). 새로 시작하는 세션부터 적용되고, 열려 있는 세션은 모델과 Effort를 그대로 사용합니다.",
             )}
           </p>
         </>
@@ -619,7 +619,7 @@ export function ClaudeSettingsSection({ part }: { part?: SettingsPart }) {
           title={`Effort · ${modelName(openEffort.model)}`}
           values={openEffort.levels}
           labels={EFFORT_LABEL}
-          defaultHint={afterClear ? t("이 설정을 지우고 이전 모델 공통 값({level})을 씁니다", { level: EFFORT_LABEL[afterClear] }) : undefined}
+          defaultHint={afterClear ? t("이 설정을 삭제하고 이전 모델 공통 값({level})을 사용합니다", { level: EFFORT_LABEL[afterClear] }) : undefined}
           value={value(sheet!)}
           onPick={pick(sheet!)}
           onClose={() => setSheet(null)}
@@ -630,7 +630,7 @@ export function ClaudeSettingsSection({ part }: { part?: SettingsPart }) {
           title={labelText(LEGACY_EFFORT)}
           values={typeof legacy === "string" ? [legacy] : []}
           labels={EFFORT_LABEL}
-          defaultHint={t("이 설정을 지웁니다. 이전 모델도 모델별 값이나 Claude Code 기본값을 씁니다")}
+          defaultHint={t("이 설정을 삭제합니다. 이전 모델도 모델별 값이나 Claude Code 기본값을 사용합니다")}
           value={legacy}
           onPick={pick(LEGACY_EFFORT)}
           onClose={() => setSheet(null)}

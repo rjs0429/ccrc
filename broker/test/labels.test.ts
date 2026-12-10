@@ -9,12 +9,12 @@ test("the errors a stopped session's chips can meet read in Korean", () => {
 });
 
 test("Fast mode's notes and reasons read in Korean; a broker session's opt-in is no reason", () => {
-  assert.equal(noteText("fast", "credits"), "Fast 모드: 사용 크레딧이 다 떨어져 표준 속도로 보냅니다");
+  assert.equal(noteText("fast", "credits"), "Fast 모드: 사용 크레딧이 소진되어 표준 속도로 보냅니다");
   assert.equal(noteText("fast", "extra_usage_disabled"), "Fast 모드를 켜지 못했습니다. 사용 크레딧이 꺼져 있습니다 (claude.ai 설정 > 사용량)");
-  assert.equal(noteText("fast", "sdk_opt_in_required"), "Fast 모드를 켜지 못했습니다. 지금은 쓸 수 없습니다");
+  assert.equal(noteText("fast", "sdk_opt_in_required"), "Fast 모드를 켜지 못했습니다. 지금은 사용할 수 없습니다");
   assert.equal(fastReasonText("sdk_opt_in_required"), undefined);
   assert.equal(fastReasonText(undefined), undefined);
-  assert.equal(fastReasonText("brand_new"), "지금은 쓸 수 없습니다 (brand_new)");
+  assert.equal(fastReasonText("brand_new"), "지금은 사용할 수 없습니다 (brand_new)");
   for (const reason of ["free", "preference", "model_not_allowed", "network_error", "not_first_party", "disabled_by_env", "unknown", "pending"]) {
     assert.match(fastReasonText(reason) ?? "", /[가-힣]/, reason);
   }
@@ -90,7 +90,7 @@ test("a start refused for a missing folder and Claude Code's spawn failures read
   );
   assert.equal(errorText("Claude Code executable not found at /opt/cli.js. Is options.pathToClaudeCodeExecutable set?"), "Claude Code 실행 파일을 찾을 수 없습니다: /opt/cli.js");
   assert.equal(errorText("Failed to spawn Claude Code process: spawn EACCES"), "Claude Code를 실행하지 못했습니다 (spawn EACCES)");
-  assert.equal(errorText("Claude Code process exited with code 1. stderr: No conversation found with session ID: abc"), "대화 기록을 찾지 못해 이 세션을 이어서 실행할 수 없습니다");
+  assert.equal(errorText("Claude Code process exited with code 1. stderr: No conversation found with session ID: abc"), "대화 기록을 찾지 못해 이 세션을 계속 실행할 수 없습니다");
   assert.equal(errorText("Claude Code process exited with code 2"), "Claude Code가 종료되었습니다 (코드 2)");
   assert.equal(errorText("Claude Code process exited with code 3. stderr: boom"), "Claude Code가 종료되었습니다 (코드 3): boom");
   assert.equal(errorText("Claude Code process terminated by signal SIGKILL"), "Claude Code가 강제로 종료되었습니다 (SIGKILL)");
@@ -108,9 +108,9 @@ test("taking back a message VS Code's wrapper no longer holds reads as already r
 
 test("a rename refused by the broker, Claude Code or an old wrapper reads in Korean", () => {
   assert.equal(errorText("title must be non-empty"), "이름을 입력하세요");
-  assert.equal(errorText("cannot rename while open in Terminal"), "터미널에서 열려 있어 여기서는 이름을 바꿀 수 없습니다. 그곳에서 바꾸거나 닫은 뒤 다시 시도하세요");
-  assert.match(errorText("session_id is not the current session"), /^VS Code에서 이 세션이 다른 대화로 바뀌었습니다/);
-  assert.match(errorText("rejected by the wrapper: request not allowed"), /VS Code에서 세션을 다시 연 뒤/);
+  assert.equal(errorText("cannot rename while open in Terminal"), "터미널에서 열려 있어 여기서는 이름을 변경할 수 없습니다. 그곳에서 변경하거나 닫은 후 다시 시도하세요");
+  assert.match(errorText("session_id is not the current session"), /^VS Code에서 이 세션이 다른 대화로 변경되었습니다/);
+  assert.match(errorText("rejected by the wrapper: request not allowed"), /VS Code에서 세션을 다시 연 후/);
 });
 
 test("a session open in the background says so, and where a message to it waits for approval", () => {

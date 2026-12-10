@@ -122,8 +122,8 @@ export function ContextGroups({ detail }: { detail: ContextDetail }) {
   return (
     <>
       <Group title={t("사용 중")} rows={byKind("used")} max={max} />
-      <Group title={t("남은 공간")} hint={t("Autocompact buffer는 Auto-compact가 대화를 요약할 때 쓰려고 남겨 둔 자리입니다")} rows={[...byKind("buffer"), ...byKind("free")]} max={max} />
-      <Group title={t("필요할 때만 불러옴")} hint={t("쓸 때만 Context에 올라오는 도구라 지금은 자리를 차지하지 않습니다")} rows={byKind("deferred")} />
+      <Group title={t("남은 공간")} hint={t("Autocompact buffer는 Auto-compact가 대화를 요약할 때 사용하려고 확보한 공간입니다")} rows={[...byKind("buffer"), ...byKind("free")]} max={max} />
+      <Group title={t("필요할 때만 불러옴")} hint={t("사용할 때만 Context에 불러오는 도구라 지금은 자리를 차지하지 않습니다")} rows={byKind("deferred")} />
       <Named name="memory" title={t("메모리 파일")} rows={detail.memoryFiles?.map((f) => ({ name: shortPath(f.path), tokens: f.tokens }))} />
       <Named name="agents" title={t("사용자 에이전트")} rows={detail.agents} />
     </>

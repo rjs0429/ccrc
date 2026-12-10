@@ -15,13 +15,13 @@ const INPUT = "w-full rounded-xl border border-line bg-surface px-3.5 py-3 text-
 const FAILURE: Record<string, string> = {
   wrong_password: k("비밀번호가 맞지 않습니다"),
   locked: k("시도가 많아 잠시 잠겼습니다"),
-  local: k("노트북 화면에서는 패스키를 쓰지 않습니다"),
-  insecure_origin: k("이 주소에서는 패스키를 쓸 수 없습니다. tailnet HTTPS 주소로 여세요"),
+  local: k("노트북 화면에서는 패스키를 사용하지 않습니다"),
+  insecure_origin: k("이 주소에서는 패스키를 사용할 수 없습니다. tailnet HTTPS 주소로 여세요"),
   too_many: k("패스키는 10개까지 등록할 수 있습니다"),
   already_registered: k("이미 등록된 패스키입니다"),
   challenge_expired: k("시간이 지났습니다. 다시 시도하세요"),
   passkey_invalid: k("패스키 응답을 확인하지 못했습니다. 다시 시도하세요"),
-  not_found: k("이미 지워진 패스키입니다"),
+  not_found: k("이미 삭제된 패스키입니다"),
   passkey_required: k("이 기기의 패스키로 먼저 확인하세요"),
 };
 
@@ -134,7 +134,7 @@ function RemoveSheet({ passkey, onClose, onRemoved }: { passkey: PasskeyView; on
     }
   };
   return (
-    <Sheet title={t("패스키 지우기")} onClose={onClose}>
+    <Sheet title={t("패스키 삭제")} onClose={onClose}>
       <form
         className="space-y-3 px-1"
         data-passkey-remove
@@ -144,12 +144,12 @@ function RemoveSheet({ passkey, onClose, onRemoved }: { passkey: PasskeyView; on
         }}
       >
         <p className="text-[15px]">
-          {t("{device}에서 {when}에 등록한 패스키를 지웁니다. 남은 패스키가 없으면 다시 확인하지 않습니다.", { device: passkey.device, when: when(passkey.createdAt) })}
+          {t("{device}에서 {when}에 등록한 패스키를 삭제합니다. 남은 패스키가 없으면 다시 확인하지 않습니다.", { device: passkey.device, when: when(passkey.createdAt) })}
         </p>
         <input type="password" autoComplete="current-password" placeholder={t("비밀번호")} value={password} onChange={(e) => setPassword(e.target.value)} className={INPUT} />
         {error && <div className="text-sm text-danger">{error}</div>}
         <Button kind="danger" className="w-full" disabled={busy || !password}>
-          {busy ? t("지우는 중…") : t("지우기")}
+          {busy ? t("삭제 중…") : t("삭제")}
         </Button>
       </form>
     </Sheet>
@@ -184,12 +184,12 @@ export function PasskeySection({ again = 0 }: { again?: number }) {
 
   const added = (p: PasskeyView) => {
     setAdding(null);
-    setLine(`passkey:${p.id}`, { state: "done", what: t("등록함"), undo: () => setRemoving(p) });
+    setLine(`passkey:${p.id}`, { state: "done", what: t("등록됨"), undo: () => setRemoving(p) });
     passkeysChanged();
   };
   const putBack = (p: PasskeyView, entry: HistoryEntry) => {
     const id = `passkey:${p.id}`;
-    setLine(id, { state: "busy", what: t("지움") });
+    setLine(id, { state: "busy", what: t("삭제됨") });
     api.undoChange(entry.id).then(
       () => {
         setLine(id);
@@ -198,14 +198,14 @@ export function PasskeySection({ again = 0 }: { again?: number }) {
       },
       (e: unknown) => {
         const late = e instanceof ApiError && e.body.error === "not_restorable";
-        setLine(id, { state: "failed", what: t("지움"), error: late ? t("이 로그인에서 10분 안에 지운 패스키만 되살립니다") : failure(e) });
+        setLine(id, { state: "failed", what: t("삭제됨"), error: late ? t("이 로그인에서 10분 안에 삭제한 패스키만 복원합니다") : failure(e) });
       },
     );
   };
   const removed = (p: PasskeyView, entry?: HistoryEntry) => {
     setRemoving(undefined);
     setGone((g) => [...g.filter((x) => x.id !== p.id), p]);
-    setLine(`passkey:${p.id}`, { state: "done", what: t("지움"), undo: entry && (() => putBack(p, entry)) });
+    setLine(`passkey:${p.id}`, { state: "done", what: t("삭제됨"), undo: entry && (() => putBack(p, entry)) });
     passkeysChanged();
   };
   const supported = passkeysSupported();
@@ -230,7 +230,7 @@ export function PasskeySection({ again = 0 }: { again?: number }) {
         <>
           <p className="px-1 text-sm text-muted">
             {t(
-              "패스키를 등록하면 노트북 밖에서 로그인할 때와 그 뒤 {hours}시간마다 패스키로 다시 확인합니다. 다른 기기는 처음 로그인할 때 그 기기의 패스키를 등록합니다. 노트북에서 연 화면은 묻지 않습니다.",
+              "패스키를 등록하면 노트북 밖에서 로그인할 때와 그 후 {hours}시간마다 패스키로 다시 확인합니다. 다른 기기는 처음 로그인할 때 그 기기의 패스키를 등록합니다. 노트북에서 연 화면은 묻지 않습니다.",
               { hours: list.hours },
             )}
           </p>
@@ -256,7 +256,7 @@ export function PasskeySection({ again = 0 }: { again?: number }) {
                   ]
                     .filter(Boolean)
                     .join(" · ")}
-                  action={t("지우기")}
+                  action={t("삭제")}
                   danger
                   onAction={() => setRemoving(p)}
                 />
@@ -273,7 +273,7 @@ export function PasskeySection({ again = 0 }: { again?: number }) {
             </Button>
           )}
           <p className="px-1 text-xs text-muted">
-            {tNode("패스키를 잃었다면 노트북 터미널에서 {command} 으로 풉니다.", { command: <span className="font-mono">ccrc passkey reset</span> })}
+            {tNode("패스키를 잃었다면 노트북 터미널에서 {command} 으로 해제합니다.", { command: <span className="font-mono">ccrc passkey reset</span> })}
           </p>
         </>
       )}

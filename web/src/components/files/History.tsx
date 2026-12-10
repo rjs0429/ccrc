@@ -14,7 +14,7 @@ const HEAD = "head";
 const WHY: Record<VersionWhy, string> = {
   save: k("저장하기 전"),
   undo: k("저장을 되돌리기 전"),
-  merge: k("합쳐서 저장하기 전"),
+  merge: k("병합 저장 전"),
   restore: k("기록에서 되돌리기 전"),
 };
 
@@ -77,7 +77,7 @@ export function VersionsSheet({ api, path, name, onRestored, onClose }: { api: s
       setBusy(false);
       if (e instanceof ApiError && e.status === 409 && e.body.error === "changed") {
         setShown(undefined);
-        setFailed(t("그사이 파일이 바뀌었습니다. 목록을 다시 읽었으니 다시 고르세요."));
+        setFailed(t("그동안 파일이 변경되었습니다. 목록을 다시 읽었으니 다시 선택하세요."));
         void load();
       } else setFailed(failureText(failureOf(e)));
     }
@@ -105,7 +105,7 @@ export function VersionsSheet({ api, path, name, onRestored, onClose }: { api: s
         {shown ? (
           <div data-version-shown={shown.id}>
             <div className="mb-2 flex items-center gap-1">
-              <button type="button" onClick={() => setShown(undefined)} aria-label={t("기록으로")} className="-ml-2 rounded-lg p-2" data-version-back>
+              <button type="button" onClick={() => setShown(undefined)} aria-label={t("기록 목록")} className="-ml-2 rounded-lg p-2" data-version-back>
                 <Icon.back />
               </button>
               <div className="min-w-0 flex-1">
@@ -149,7 +149,7 @@ export function VersionsSheet({ api, path, name, onRestored, onClose }: { api: s
             )}
             {list && !list.versions.length && !list.head && <EmptyState icon={<Icon.history className="size-7" />} title={t("기록이 없습니다")} />}
             <p className="mt-3 px-1 text-xs break-keep text-pretty text-muted">
-              {t("ccrc 에서 저장할 때마다 그 전 내용이 남습니다. 파일마다 {max}개, {days}일까지 둡니다.", { max: HISTORY_MAX, days: HISTORY_DAYS })}
+              {t("ccrc 에서 저장할 때마다 이전 내용이 보존됩니다. 파일마다 {max}개, {days}일까지 유지합니다.", { max: HISTORY_MAX, days: HISTORY_DAYS })}
             </p>
           </div>
         )}
