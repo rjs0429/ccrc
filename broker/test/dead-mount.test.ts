@@ -43,6 +43,7 @@ fs.symlinkSync(dead, path.join(home, "link"));
 const { SessionManager } = await import("../src/sessions/manager.ts");
 const { projectDirName } = await import("../src/sessions/history.ts");
 const { registerGit } = await import("../src/routes/git.ts");
+const { registerExplorer } = await import("../src/routes/explorer.ts");
 type RouteDeps = import("../src/routes/types.ts").RouteDeps;
 type Audit = import("../src/audit.ts").Audit;
 
@@ -111,11 +112,13 @@ after(() => {
   fs.rmSync(home, { recursive: true, force: true });
 });
 
-async function gitRoutes(manager: InstanceType<typeof SessionManager>) {
+async function sessionRoutes(manager: InstanceType<typeof SessionManager>) {
   const app = Fastify({ logger: false });
   const audit = { log: () => {} } as unknown as Audit;
   const requireAuth = async (_req: FastifyRequest, _reply: FastifyReply) => {};
-  await registerGit(app, { audit, requireAuth, manager, claudeSettings: { file: path.join(home, ".claude", "settings.json") } } as unknown as RouteDeps);
+  const settings = path.join(home, ".claude", "settings.json");
+  await registerGit(app, { audit, requireAuth, manager, claudeSettings: { file: settings } } as unknown as RouteDeps);
+  await registerExplorer(app, { audit, requireAuth, manager } as unknown as RouteDeps, { scope: { manager, claudeSettings: () => settings }, access: async () => undefined });
   return async (url: string) => {
     const res = await app.inject({ method: "GET", url });
     return { status: res.statusCode, body: res.json() as Record<string, unknown> };
@@ -125,7 +128,7 @@ async function gitRoutes(manager: InstanceType<typeof SessionManager>) {
 test("sessions on a mount that stops answering are listed, opened, refused and asked about without waiting on it", async () => {
   const manager = new SessionManager(config);
   manager.windowProbe = async () => undefined;
-  const get = await gitRoutes(manager);
+  const get = await sessionRoutes(manager);
   const delay = monitorEventLoopDelay({ resolution: 10 });
   delay.enable();
 
@@ -147,6 +150,7 @@ test("sessions on a mount that stops answering are listed, opened, refused and a
   await assert.rejects(manager.create(deadOther, {}), { message: "folder is not responding" });
   await assert.rejects(manager.create(path.join(home, "link", "other"), {}), { message: "folder is not responding" });
   for (const route of ["repos", "log", "state"]) assert.deepEqual(await get(`/api/sessions/${DEAD}/git/${route}`), { status: 503, body: { error: "folder_slow" } });
+  assert.deepEqual(await get(`/api/sessions/${DEAD}/files/places`), { status: 503, body: { error: "folder_slow" } });
   assert.ok(Date.now() - at < 500, `refusals took ${Date.now() - at} ms once the mount was slow`);
   delay.disable();
 
@@ -160,6 +164,7 @@ test("sessions on a mount that stops answering are listed, opened, refused and a
 
   assert.equal((await manager.list()).find((s) => s.id === HERE)?.folderMissing, undefined);
   assert.equal((await get(`/api/sessions/${HERE}/git/state`)).status, 200);
+  assert.equal((await get(`/api/sessions/${HERE}/files/places`)).status, 200);
   await manager.closeAll();
 });
 

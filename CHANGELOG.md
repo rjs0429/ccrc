@@ -33,8 +33,8 @@ your version and the new one, and the lines under "Breaking" separately.
 - A session folder on a network or FUSE mount (sshfs, NFS, SMB, autofs) that stopped answering froze the whole broker
   until the mount answered: the session list, notifications and VS Code all waited. Such a folder is now checked in the
   background, one check per mount at a time, and a mount that does not answer within 1.5 seconds counts as not
-  responding until it answers again. Its sessions stay listed; sending to one, forking it, starting a new session there
-  and its Git tab say that the folder is not responding.
+  responding until it answers again. Its sessions stay listed; sending to one, forking it, starting a new session there,
+  and its files and Git tabs say that the folder is not responding.
 
 ## [0.11.2] - 2026-12-10
 

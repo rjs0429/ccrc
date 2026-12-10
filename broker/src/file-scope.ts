@@ -6,6 +6,7 @@ import { paths } from "./paths.ts";
 import type { FilePlaces } from "./protocol.ts";
 import type { SessionCore } from "./sessions/core.ts";
 import { additionalDirectories, isSecretFolder } from "./sessions/file-read.ts";
+import { folderState } from "./sessions/folder-state.ts";
 import { inside, isSecretPath } from "./sessions/secret-paths.ts";
 import type { Layer } from "./sessions/temp-layers.ts";
 import { touchedFiles } from "./sessions/touched.ts";
@@ -122,11 +123,15 @@ async function touchedScope(transcript: string | undefined): Promise<{ folders: 
   return scope;
 }
 
-// A session's part of the rule; throws for a session not known.
+export class FolderSlow extends Error {}
+
+// A session's part of the rule; throws for a session not known, and FolderSlow for one whose folder lies on a mount that
+// does not answer, before the synchronous reads below reach it.
 export async function sessionParts(m: SessionFiles, sessionId: string, claudeSettings: string): Promise<{ parts: ScopeParts; fileRoots: string[]; session?: SessionCore }> {
   const a = await m.fileAccess(sessionId);
   const bases = [a.start, ...(a.latest ? [a.latest] : [])];
   if (a.own) return { parts: { own: a.own, near: a.fileRoots, files: [], bases, ...(a.layers ? { layers: a.layers } : {}), temp: true }, fileRoots: [], session: a.session };
+  if ((await folderState(a.start)) === "slow") throw new FolderSlow(`folder is not responding: ${a.start}`);
   const transcript = await Promise.resolve(m.transcriptFile?.(sessionId)).catch(() => undefined);
   const touched = await touchedScope(transcript);
   const own = ownFolders(a.start, claudeSettings);

@@ -1,7 +1,7 @@
 import path from "node:path";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { listPage, searchFolder } from "../explorer.ts";
-import { PLACES, placeFolders, placeLog, stepUpOpens, type Access, type Place, type ScopeDeps } from "../file-scope.ts";
+import { FolderSlow, PLACES, placeFolders, placeLog, stepUpOpens, type Access, type Place, type ScopeDeps } from "../file-scope.ts";
 import { LIST_SCAN } from "../protocol.ts";
 import { LOGGED_PATH_MAX, READ_STATUS, lexicallyWithin, readFailure } from "../sessions/file-read.ts";
 import { guardOf, markListing } from "../sessions/file-items.ts";
@@ -35,8 +35,8 @@ export async function registerExplorer(app: FastifyInstance, d: RouteDeps, x: Ex
       reply.header("Cache-Control", "no-store");
       try {
         return await placeFolders(x.scope, placeOf(req), req.device);
-      } catch {
-        return reply.code(404).send({ error: "unknown_session" });
+      } catch (e) {
+        return e instanceof FolderSlow ? reply.code(503).send({ error: "folder_slow" }) : reply.code(404).send({ error: "unknown_session" });
       }
     });
 
