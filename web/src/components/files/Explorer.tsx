@@ -26,6 +26,10 @@ export const baseName = (p: string) => p.split("/").filter(Boolean).pop() ?? p;
 
 const errorOf = (e: unknown): string => (!(e instanceof ApiError) ? "offline" : typeof e.body.error === "string" ? e.body.error : "failed");
 
+// What was read before shows under a failure a retry may mend, but not under one that says it no longer holds, nor
+// under a passkey not confirmed again, which guards what was read.
+const keepsRead = (error: string | undefined): boolean => !error || (retryable(error) && error !== "step_up_required");
+
 // A page's own header line: its name, its path, what it can do, and on a wide window's panel the way back.
 export function PageHead({ title, path, back, children }: { title: string; path?: string; back?: () => void; children?: ReactNode }) {
   return (
@@ -210,8 +214,7 @@ export function Places(props: {
       live = false;
     };
   }, [api, round]);
-  // A failure shows above what was read before, which stays unless the failure says it no longer holds.
-  const listed = error && !retryable(error) ? undefined : places;
+  const listed = keepsRead(error) ? places : undefined;
   const box = useKeptScroll(key, entry, Boolean(listed));
   const none = listed && !listed.folders.length && !listed.more.length;
   return (
@@ -474,7 +477,7 @@ export function Folder(props: {
             }}
           />
         )}
-        {listing && (!error || retryable(error)) && (
+        {listing && keepsRead(error) && (
           <div data-folder-page={path} data-total={listing.total}>
             {listing.entries.map((e) => {
               const c = changes.get(e.name);

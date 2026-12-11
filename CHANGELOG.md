@@ -30,15 +30,15 @@ your version and the new one, and the lines under "Breaking" separately.
   last read counts now, and the changes of the repository left go at once.
 - When the Git tab looked at its repository again (opened again, or at the end of a turn) and the look failed, the
   graph read before stayed with no word of it, and so did the folders on the files tab's first screen; a folder's
-  listing read before went, leaving the failure alone. Each failure now shows above what was read before, which
-  stays, with Try again.
+  listing read before went, leaving the failure alone. Each failure now shows above what was read before, with Try
+  again; that stays, but for a folder that is gone or refused, or the home folder asking for the passkey again.
 - After each start (a reboot, an update) the broker read every conversation in Claude Code's projects folder from
   start to end to have search ready: several gigabytes after a few months, which kept the disk busy for tens of
-  seconds and pushed other programs' files out of memory, and a search in the first seconds said it was still reading. The text search
-  looks through is now kept in `~/.local/state/ccrc/search/index.jsonl`, and a start reads only the conversations
-  changed since, from where it stopped; a search right after a start finds everything. The index is a copy of
-  conversation text, readable by you alone. Temporary sessions are never in it, a conversation gone or hidden leaves it
-  within the hour, and `ccrc uninstall` removes it.
+  seconds and pushed other programs' files out of memory, and a search in the first seconds said it was still
+  reading. The text search looks through is now kept in `~/.local/state/ccrc/search/index.jsonl`, and a start reads
+  only the conversations changed since, from where it stopped; a search right after a start finds everything. The
+  index is a copy of conversation text, readable by you alone. Temporary sessions are never in it, a conversation gone
+  or hidden leaves it within the hour, and `ccrc uninstall` removes it.
 
 ## [0.11.3] - 2026-12-11
 
