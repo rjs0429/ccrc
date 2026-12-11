@@ -21,6 +21,10 @@ your version and the new one, and the lines under "Breaking" separately.
   megabytes after a few months) before it listened, looking for those of brokers before 0.5, which VS Code hides.
   `ccrc migrate`, which `ccrc update` runs, now does this once per update, and reads only the start and end of a
   transcript, where VS Code looks.
+- Opening a terminal in a folder on a network or FUSE mount that had stopped answering, or starting a shell again
+  whose last folder was there, froze the terminal program, and every terminal with it, until the mount answered; the
+  phone said after 10 seconds that the terminal program was not ready. The broker now checks the folder first, as it
+  does for sessions, and the phone says that the folder is not responding.
 
 ## [0.11.3] - 2026-12-11
 

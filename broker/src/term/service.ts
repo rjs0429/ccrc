@@ -172,6 +172,11 @@ export class TermService {
     return this.listed.some((t) => t.id === id);
   }
 
+  // The folder the host last listed a terminal in, where its shell starts again.
+  cwdOf(id: string): string | undefined {
+    return this.listed.find((t) => t.id === id)?.cwd;
+  }
+
   private host(): TermHostInfo | undefined {
     const h = this.d.client.info();
     const version = this.d.version?.();
