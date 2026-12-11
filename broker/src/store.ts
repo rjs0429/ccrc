@@ -49,7 +49,7 @@ export class Store {
   readonly damaged?: Damaged;
   private file: string;
 
-  // setAside: a file that cannot be read is moved aside and the store starts without it, as the broker and
+  // setAside: a damaged file (readOwnJson) is moved aside and the store starts without it, as the broker and
   // `ccrc passwd` do; without it the file stays for a command that only reports it.
   constructor(file = paths.credentialsFile, setAside = true) {
     this.file = file;

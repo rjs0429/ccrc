@@ -135,9 +135,9 @@ function pushShape(v: unknown): v is Partial<PushFile> {
   return o !== undefined && (o.vapid === undefined || strings(obj(o.vapid), ["publicKey", "privateKey"])) && (o.subscriptions === undefined || Array.isArray(o.subscriptions));
 }
 
-// The VAPID key pair and the subscribed devices, in <dir>/push.json readable by this user only. A file that cannot be
-// read is moved aside (unless setAside is false, for a look that changes nothing) and the store starts without it: a
-// new key pair, so each phone turns notifications on again.
+// The VAPID key pair and the subscribed devices, in <dir>/push.json readable by this user only. A damaged file
+// (readOwnJson) is moved aside (unless setAside is false, for a look that changes nothing) and the store starts without
+// it: a new key pair, so each phone turns notifications on again.
 export class PushStore {
   readonly file: string;
   private data?: PushFile;
