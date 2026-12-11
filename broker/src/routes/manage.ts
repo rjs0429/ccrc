@@ -74,7 +74,7 @@ export async function registerManage(app: FastifyInstance, d: RouteDeps, x: Mana
       const p = path.join(folder, name);
       const log = logOf(req, at.place, "file_create");
       try {
-        const made = await makeItem(guard(at.a), folder, name, kind);
+        const made = await makeItem(await guard(at.a), folder, name, kind);
         log({ path: logged(p), kind, ...OK });
         const out: ItemDone = { path: made.path, name };
         return out;
@@ -93,7 +93,7 @@ export async function registerManage(app: FastifyInstance, d: RouteDeps, x: Mana
       const to = path.join(path.dirname(p), name);
       const log = logOf(req, at.place, "file_rename");
       try {
-        const done = await renameItem(guard(at.a), p, name);
+        const done = await renameItem(await guard(at.a), p, name);
         log({ path: logged(p), to: logged(to), kind: done.kind, ...OK });
         x.watch.moved(p, done.real);
         const out: ItemDone = { path: done.path, name };
@@ -111,7 +111,7 @@ export async function registerManage(app: FastifyInstance, d: RouteDeps, x: Mana
       if (!at) return reply;
       const log = logOf(req, at.place, "file_read");
       try {
-        const s: ItemSurvey = await surveyItem(guard(at.a), p);
+        const s: ItemSurvey = await surveyItem(await guard(at.a), p);
         log({ path: logged(p), list: true, entries: (s.files ?? 0) + (s.folders ?? 0), ...OK });
         return s;
       } catch (e) {
@@ -127,7 +127,7 @@ export async function registerManage(app: FastifyInstance, d: RouteDeps, x: Mana
       if (!at) return reply;
       const log = logOf(req, at.place, "file_delete");
       try {
-        const done = await trashItem(guard(at.a), p, req.device);
+        const done = await trashItem(await guard(at.a), p, req.device);
         log({ path: logged(p), kind: done.item.kind, ...sized(done.item), ...OK });
         x.watch.moved(p, done.real);
         const out: ItemDone = { path: p, name: path.basename(p), id: done.item.id };
@@ -155,7 +155,7 @@ export async function registerManage(app: FastifyInstance, d: RouteDeps, x: Mana
       if (!at) return reply;
       const log = logOf(req, at.place, "file_restore");
       try {
-        const done = await restoreItem(guard(at.a), id);
+        const done = await restoreItem(await guard(at.a), id);
         log({ path: logged(done.item.path), ...(done.path !== done.item.path ? { to: logged(done.path) } : {}), kind: done.item.kind, ...sized(done.item), ...OK });
         const out: ItemDone = { path: done.path, name: done.name };
         return out;

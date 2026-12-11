@@ -52,7 +52,7 @@ export async function registerExplorer(app: FastifyInstance, d: RouteDeps, x: Ex
         d.audit.log("file_read", { device: req.device, ...placeLog(place), path: p.slice(0, LOGGED_PATH_MAX), outcome, list: true, ...extra });
       try {
         const listing = await listPage(p, a, from);
-        await markListing(guardOf(a, [...d.manager.fileRoots(), ...d.manager.roots()]), listing);
+        await markListing(await guardOf(a, [...d.manager.fileRoots(), ...d.manager.roots()]), listing);
         log("ok", { entries: listing.entries.length });
         return listing;
       } catch (e) {

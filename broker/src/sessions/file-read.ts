@@ -3,6 +3,7 @@ import path from "node:path";
 import { paths } from "../paths.ts";
 import { FOLDER_MAX, type FileKind, type FolderEntry } from "../protocol.ts";
 import { indexedFiles } from "./files.ts";
+import { onPath } from "./folder-state.ts";
 import { inside, isSecretPath } from "./secret-paths.ts";
 
 export { inside, isSecretPath };
@@ -396,8 +397,9 @@ export function additionalDirectories(userSettings: string, cwd: string): string
   return [...new Set(settingsFiles(userSettings, cwd).flatMap(read))];
 }
 
-// The same, read off the main thread, for a folder that may lie on a mount that stops answering.
+// The same, read off the main thread and through a remote mount's lane, for a folder that may lie on a mount that stops
+// answering.
 export async function additionalDirectoriesOf(userSettings: string, cwd: string): Promise<string[]> {
-  const read = (f: string) => fs.promises.readFile(f, "utf8").then((text) => dirsIn(text, cwd), () => []);
+  const read = (f: string) => onPath(f, () => fs.promises.readFile(f, "utf8")).then((text) => dirsIn(text, cwd), () => []);
   return [...new Set((await Promise.all(settingsFiles(userSettings, cwd).map(read))).flat())];
 }

@@ -32,13 +32,19 @@ const DEAD2 = "2b3c4d5e-6f70-4b8c-9dae-1f2a3b4c5d6e";
 const LINKED = "3c4d5e6f-7081-4c9d-aebf-2a3b4c5d6e7f";
 const HERE = "4d5e6f70-8192-4dae-bfc0-3b4c5d6e7f80";
 const GONE = "5e6f7081-92a3-4ebf-80d1-4c5d6e7f8091";
+const TOUCH = "6f708192-a3b4-4c0d-91e2-5d6e7f8091a2";
 const deadProj = path.join(dead, "proj");
 const deadOther = path.join(dead, "other");
 const linkedProj = path.join(home, "link", "proj");
 const here = path.join(home, "here");
 const liveGone = path.join(live, "gone");
-for (const d of [deadProj, deadOther, here, live]) fs.mkdirSync(d, { recursive: true });
+const touch = path.join(home, "touch");
+for (const d of [deadProj, deadOther, here, live, touch]) fs.mkdirSync(d, { recursive: true });
 fs.symlinkSync(dead, path.join(home, "link"));
+fs.writeFileSync(path.join(deadProj, "a.txt"), "on the mount\n");
+fs.writeFileSync(path.join(touch, "b.txt"), "local\n");
+fs.writeFileSync(path.join(touch, "page.html"), '<!doctype html><link rel="stylesheet" href="style.css"><p>page</p>');
+fs.writeFileSync(path.join(touch, "style.css"), "p { color: red }");
 
 const { SessionManager } = await import("../src/sessions/manager.ts");
 const { projectDirName } = await import("../src/sessions/history.ts");
@@ -61,6 +67,24 @@ writeTranscript(DEAD, deadProj);
 writeTranscript(DEAD2, deadOther);
 writeTranscript(LINKED, linkedProj);
 writeTranscript(HERE, here);
+
+// A session started in a local folder whose Claude Code read a file on the mount and last worked there.
+function writeTouched(): void {
+  const dir = path.join(home, ".claude", "projects", projectDirName(touch));
+  fs.mkdirSync(dir, { recursive: true });
+  const base = { sessionId: TOUCH, isSidechain: false, userType: "external", version: "2.1.296" };
+  const id = (n: number) => `${TOUCH.slice(0, 8)}-0000-4000-8000-00000000000${n}`;
+  const rows = [
+    { ...base, cwd: touch, type: "user", uuid: id(1), parentUuid: null, timestamp: "2026-10-14T03:00:01.000Z", message: { role: "user", content: "read it" } },
+    { ...base, cwd: touch, type: "assistant", uuid: id(2), parentUuid: id(1), timestamp: "2026-10-14T03:00:02.000Z", message: { role: "assistant", content: [{ type: "tool_use", id: "toolu_01", name: "Read", input: { file_path: path.join(deadProj, "a.txt") } }] } },
+    { ...base, cwd: deadProj, type: "user", uuid: id(3), parentUuid: id(2), timestamp: "2026-10-14T03:00:03.000Z", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "toolu_01", content: "on the mount" }] } },
+  ];
+  fs.writeFileSync(path.join(dir, `${TOUCH}.jsonl`), rows.map((r) => JSON.stringify(r)).join("\n") + "\n");
+}
+writeTouched();
+
+// p, or a failure once ms pass.
+const within = <T>(p: Promise<T>, ms = 4000): Promise<T> => Promise.race([p, sleep(ms).then(() => Promise.reject(Error(`no answer in ${ms} ms`)))]);
 
 const held: string[] = [];
 const hanging: string[] = [];
@@ -126,7 +150,8 @@ async function sessionRoutes(manager: InstanceType<typeof SessionManager>) {
   await registerFiles(app, deps as unknown as RouteDeps);
   return async (url: string, method: "GET" | "POST" | "PUT" = "GET", payload?: object) => {
     const res = await app.inject({ method, url, ...(payload ? { payload, headers: { "content-type": "application/json" } } : {}) });
-    return { status: res.statusCode, body: res.json() as Record<string, unknown> };
+    const json = /json/.test(String(res.headers["content-type"] ?? ""));
+    return { status: res.statusCode, body: (json ? res.json() : { text: res.body }) as Record<string, unknown> };
   };
 }
 
@@ -224,4 +249,50 @@ test("every file route of a session whose folder's mount stops answering says so
   assert.equal(held.length, was, "no synchronous call reached the mount");
   assert.equal((await send(`/api/sessions/${HERE}/files/list?path=${q(here)}`)).status, 200, "a local session's files open as before");
   await manager.closeAll();
+});
+
+test("a local session that read a file on a mount that stops answering opens its own files at once, the mount's left out", async () => {
+  const manager = new SessionManager(config);
+  manager.windowProbe = async () => undefined;
+  const send = await sessionRoutes(manager);
+  const at = `/api/sessions/${TOUCH}`;
+  const q = encodeURIComponent;
+  const delay = monitorEventLoopDelay({ resolution: 10 });
+  delay.enable();
+  const was = { held: held.length, hanging: hanging.length };
+  const t = Date.now();
+  for (let i = 0; i < 10; i++) {
+    const places = await within(send(`${at}/files/places`));
+    assert.equal(places.status, 200);
+    const folders = (places.body.folders as { path: string; kind: string }[]).map((f) => [f.kind, f.path]);
+    assert.deepEqual(folders, [["start", touch], ["latest", deadProj]], "the folder it last worked in is still named");
+    const list = await within(send(`${at}/files/list?path=${q(touch)}`));
+    assert.equal(list.status, 200);
+    assert.ok((list.body.entries as { name: string; fixed?: true }[]).every((e) => e.fixed), "nothing is offered to change while a kept folder does not answer");
+    assert.equal((await within(send(`${at}/file?href=${q(path.join(touch, "b.txt"))}`))).status, 200);
+  }
+  const key = await within(send(`${at}/file/view`, "POST", { path: path.join(touch, "page.html") }));
+  assert.equal(key.status, 200);
+  const page = String(key.body.url);
+  assert.equal((await within(send(page))).status, 200, "the page");
+  assert.equal((await within(send(page.replace(/page\.html$/, "style.css")))).status, 200, "what it loads");
+  assert.deepEqual(await send(`${at}/files/new`, "POST", { folder: touch, name: "n.txt", kind: "file" }), { status: 503, body: { error: "path_slow" } });
+  delay.disable();
+  assert.ok(Date.now() - t < 2500, `the requests took ${Date.now() - t} ms`);
+  assert.equal(held.length, was.held, `no synchronous call reached the mount: ${held.slice(was.held).join(", ")}`);
+  assert.ok(delay.max / 1e6 < HOLD_MS / 2, `the event loop was held ${Math.round(delay.max / 1e6)} ms`);
+  assert.equal(hanging.length, was.hanging, `no more calls wait on the mount: ${hanging.slice(was.hanging).join(", ")}`);
+  await manager.closeAll();
+});
+
+test("a folder on a remote mount opens whole by its real folder: not when that is Claude Code's, nor while the mount does not answer", async () => {
+  const { folderReach } = await import("../src/file-roots.ts");
+  fs.mkdirSync(path.join(home, ".claude", "agents"), { recursive: true });
+  fs.mkdirSync(path.join(live, "plain"), { recursive: true });
+  fs.symlinkSync(path.join(home, ".claude"), path.join(live, "to-claude"));
+  const was = held.length;
+  assert.equal(await folderReach(path.join(live, "plain")), "whole");
+  assert.equal(await folderReach(path.join(live, "to-claude")), "wide");
+  assert.equal(await folderReach(deadProj), "slow");
+  assert.equal(held.length, was);
 });

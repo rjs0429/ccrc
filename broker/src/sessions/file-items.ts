@@ -6,7 +6,7 @@ import { ITEM_SHOW, type FolderListing, type ItemKind, type ItemSurvey, type Lis
 import { fileHistory } from "./file-history.ts";
 import { ReadError, scopedPath } from "./file-read.ts";
 import { EditError, Refusals, fold, linkNameRefusal, nameRefusal, realIfThere, secret, type Refusal } from "./file-write.ts";
-import { holdsMount } from "./folder-state.ts";
+import { holdsMount, realOf, remoteMount } from "./folder-state.ts";
 import { nameProblem } from "./item-name.ts";
 import { liveProcesses } from "./live.ts";
 import { inside } from "./secret-paths.ts";
@@ -23,22 +23,30 @@ const DIR_FLAGS = fs.constants.O_RDONLY | fs.constants.O_DIRECTORY | fs.constant
 // What one request may change at a place: its rule, the refusals read once for it, and the folders kept as they are,
 // folded as written and as real paths: where files open from (the session's folders, the file roots, the roots new
 // sessions start in, the home folder) and where Claude Code sessions run now. Neither those nor a folder holding one
-// is renamed or deleted.
+// is renamed or deleted; unsure: the real path of one on a mount that does not answer is not known, so nothing is.
 export interface Guard {
   a: Access;
   refusals: Refusals;
   kept: string[];
+  unsure?: true;
 }
 
-export function guardOf(a: Access, roots: string[]): Guard {
+export async function guardOf(a: Access, roots: string[]): Promise<Guard> {
   const kept = new Set<string>();
-  for (const r of [...a.own, ...a.bases, ...roots, paths.home, ...liveProcesses().map((l) => l.cwd)]) {
+  let unsure = false;
+  for (const r of [...a.own, ...a.bases, ...(a.slowFolders ?? []), ...roots, paths.home, ...liveProcesses().map((l) => l.cwd)]) {
     if (!r || !path.isAbsolute(r)) continue;
     kept.add(fold(r));
-    const real = realIfThere(r);
-    if (real) kept.add(fold(real));
+    const real = remoteMount(r) ? await realOf(r) : (realIfThere(r) ?? "missing");
+    if (real === "slow") unsure = true;
+    else if (real !== "missing") kept.add(fold(real));
   }
-  return { a, refusals: new Refusals(a.roots), kept: [...kept] };
+  return { a, refusals: new Refusals(a.roots), kept: [...kept], ...(unsure ? { unsure: true as const } : {}) };
+}
+
+// Nothing changes while a kept folder's real path is not known.
+function sure(g: Guard): void {
+  if (g.unsure) throw new EditError("path_slow");
 }
 
 const holdsKept = (g: Guard, ...forms: string[]): boolean =>
@@ -110,6 +118,7 @@ async function itemAt(g: Guard, abs: string): Promise<Item> {
   if (!path.isAbsolute(abs) || abs.includes("\0") || abs === "/" || nameProblem(name)) throw new EditError("invalid");
   if (secret(abs)) throw new EditError("denied");
   if (g.a.temp || g.a.layers) throw new EditError("read_only", "temp");
+  sure(g);
   const parent = await folderIn(g.a, path.dirname(abs));
   const real = path.join(parent, name);
   if (secret(real)) throw new EditError("denied");
@@ -207,6 +216,7 @@ export async function surveyItem(g: Guard, abs: string): Promise<ItemSurvey> {
 export async function makeItem(g: Guard, folder: string, name: string, kind: "file" | "folder"): Promise<{ path: string; real: string }> {
   if (!path.isAbsolute(folder) || folder.includes("\0") || nameProblem(name)) throw new EditError("invalid");
   if (g.a.temp || g.a.layers) throw new EditError("read_only", "temp");
+  sure(g);
   const parent = await folderIn(g.a, folder);
   const abs = path.join(folder, name);
   const real = path.join(parent, name);
@@ -320,6 +330,7 @@ export async function restoreItem(g: Guard, id: string): Promise<{ item: TrashIt
   if (!item) throw new EditError("not_found");
   if (g.a.temp || g.a.layers) throw new EditError("read_only", "temp");
   if (!shows(g.a, item.path)) throw new EditError("denied");
+  sure(g);
   const dir = path.dirname(item.path);
   const own = path.basename(item.path);
   const st = await fs.promises.lstat(trash.itemPath(id)).catch(() => undefined);
@@ -379,7 +390,7 @@ function fixedEntry(g: Guard, abs: string, real: string, e: ListEntry): boolean 
 export async function markListing(g: Guard, listing: FolderListing): Promise<void> {
   const abs = listing.path;
   const real = await scopedPath(abs, g.a.roots, [], true).catch(() => undefined);
-  const open = real !== undefined && !g.a.temp && !g.a.layers && !secret(abs) && !g.refusals.of(abs, real) && writableFolder(real);
+  const open = real !== undefined && !g.unsure && !g.a.temp && !g.a.layers && !secret(abs) && !g.refusals.of(abs, real) && writableFolder(real);
   if (open) listing.make = true;
   for (const e of listing.entries) if (!open || fixedEntry(g, abs, real, e)) e.fixed = true;
 }

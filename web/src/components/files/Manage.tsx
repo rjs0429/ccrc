@@ -41,6 +41,7 @@ const FAILED: Record<string, string> = {
   step_up_required: k("홈 폴더는 패스키로 다시 확인해야 합니다."),
   unknown_session: k("세션을 찾을 수 없습니다."),
   folder_slow: k("세션 폴더가 응답하지 않습니다."),
+  path_slow: k("폴더가 응답하지 않습니다."),
 };
 
 export function failureText(f: Failure): string {

@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { paths } from "./paths.ts";
+import { realOf, remoteMount } from "./sessions/folder-state.ts";
 import { inside, isSecretPath } from "./sessions/secret-paths.ts";
 
 // Which folders may be opened whole: a fileRoots entry, a folder added from the phone, and the folder an HTML page
@@ -141,7 +142,20 @@ export function fileRootEntry(p: string, home = paths.home): string {
   return inside(p, h) ? `~/${path.relative(h, p)}` : p;
 }
 
-// Whether a page Claude sent reads its whole folder: not when the folder is one a file root could not be.
+// How a folder a session reaches opens (the folder of a page Claude sent, of a file it touched, the folder it last
+// worked in): whole, or only its own files when it is one a file root could not be (wide); slow when it lies on a
+// mount that does not answer, whose real folder cannot be judged.
+export async function folderReach(folder: string): Promise<"whole" | "wide" | "slow"> {
+  if (!remoteMount(folder)) return folderRefusal(folder) ? "wide" : "whole";
+  const p = path.resolve(folder);
+  const kept = keptFolders();
+  if (refusalOf(p, path.resolve(paths.home), kept)) return "wide";
+  const r = await realOf(p);
+  if (r === "slow") return "slow";
+  return refusalOf(r === "missing" ? p : r, real(path.resolve(paths.home)), kept) ? "wide" : "whole";
+}
+
+// Whether such a folder opens only its own files: a wide one, and one whose mount does not answer.
 export async function wideFolder(folder: string): Promise<boolean> {
-  return folderRefusal(folder) !== undefined;
+  return (await folderReach(folder)) !== "whole";
 }

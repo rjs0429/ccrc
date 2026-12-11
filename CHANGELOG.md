@@ -19,6 +19,12 @@ your version and the new one, and the lines under "Breaking" separately.
 - In a session whose folder lies on a mount that stopped answering, only the files tab's first screen said so; a
   folder, a search, a file link, an HTML page, the editor, the trash and a file's history said "Session not found",
   with no Retry. They now say that the session folder isn't responding, with Retry.
+- A session started in a local folder whose Claude Code had read or written files on such a mount, or last worked in
+  one, froze the whole broker while the mount did not answer when its files tab, a file link or an HTML page opened,
+  and its folder listings could wait for the mount. Those folders are now judged through the same check, one per mount
+  at a time, and left out of what the session opens while their mount does not answer: the session's own files open
+  at once, and the phone changes no files there until the mount answers. A check that waited its turn behind others
+  on a busy mount also no longer counts as not responding.
 
 ## [0.11.3] - 2026-12-11
 
