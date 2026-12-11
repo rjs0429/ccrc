@@ -31,10 +31,10 @@ your version and the new one, and the lines under "Breaking" separately.
 - Logins sent at the same moment now each count toward the lock after five failed logins, and passwords are checked
   one at a time, so many logins at once no longer slow the broker's other requests. A login that finds eight checks
   waiting is refused as locked without one.
-- The broker now answers only requests whose Host names this machine: `localhost`, `127.0.0.1` or `[::1]` on any
-  port, or its MagicDNS name or tailnet address as `tailscale status` gives them; any other gets HTTP 403, so a web
-  page whose own name was made to lead to this machine gets nothing. A proxy other than `tailscale serve` that passes
-  on another host name is refused too.
+- The broker now answers only requests whose Host names this machine, on any port: an IP address, `localhost`, the
+  `host` it listens on, or its MagicDNS name as `tailscale status` gives it; any other host name gets HTTP 403, so a
+  web page whose own name was made to lead to this machine gets nothing. A proxy other than `tailscale serve` that
+  passes on another host name is refused too.
 - A save, a new file or folder, a rename, a deletion or a restore from the phone now looks again, right before its
   last step, at where the folder it holds is, and changes nothing in a folder moved since it was checked (into
   `.claude`, say). This narrows the gap between the check and the step; it does not close it (README, "Editing

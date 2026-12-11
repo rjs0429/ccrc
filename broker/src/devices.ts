@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import net from "node:net";
 
 export type DeviceCheck = { ok: true; device: string } | { ok: false; ip?: string };
 
@@ -16,7 +17,6 @@ interface TailscaleStatus {
 }
 
 const LOOPBACK = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
-const LOOPBACK_NAMES = new Set(["localhost", "127.0.0.1", "::1"]);
 const REFRESH_MS = 60_000;
 const MISS_REFRESH_MS = 10_000;
 const HOST = /^(?:\[([0-9a-f:.]+)\]|([a-z0-9.-]+))(?::\d{1,5})?$/i;
@@ -24,7 +24,7 @@ const HOST = /^(?:\[([0-9a-f:.]+)\]|([a-z0-9.-]+))(?::\d{1,5})?$/i;
 // The name a Host header gives, lowercased, without brackets or a final dot; undefined for one that is not a host.
 function hostName(host: string | undefined): string | undefined {
   const m = HOST.exec(host ?? "");
-  return m ? normalizeIp(m[1] ?? m[2]).replace(/\.$/, "") : undefined;
+  return (m && normalizeIp(m[1] ?? m[2]).replace(/\.$/, "")) || undefined;
 }
 
 // The device name of a request this machine makes itself. No tailnet machine is let in by it, whatever the lists say.
@@ -71,16 +71,19 @@ export class DeviceGate {
   private status: () => Promise<TailscaleStatus>;
   private ipToName = new Map<string, string>();
   private refreshedAt = 0;
-  // This machine's MagicDNS name and tailnet addresses, from the last look at `tailscale status` that gave them: a
-  // look that fails or names none keeps them.
-  private self = new Set<string>();
+  // This machine's MagicDNS name, from the last look at `tailscale status` that gave one: a look that fails or names
+  // none keeps it.
+  private self = "";
   private lookedAt = 0;
   private looking?: Promise<void>;
+  // The name the broker listens on (config `host`), when it is one.
+  private listening: string | undefined;
 
-  constructor(names: string[], allowLocal: boolean, status = runTailscaleStatus) {
+  constructor(names: string[], allowLocal: boolean, status = runTailscaleStatus, host?: string) {
     this.names = new Set(names.map((n) => n.toLowerCase()));
     this.allowLocal = allowLocal;
     this.status = status;
+    this.listening = hostName(host);
   }
 
   // Takes a changed config: the next request maps addresses to names again.
@@ -114,14 +117,15 @@ export class DeviceGate {
     }
     this.ipToName = map;
     this.refreshedAt = Date.now();
-    const self = [st.Self?.DNSName ?? "", ...(st.Self?.TailscaleIPs ?? [])].map((n) => normalizeIp(n).replace(/\.$/, "")).filter(Boolean);
-    if (self.length) this.self = new Set(self);
+    const self = (st.Self?.DNSName ?? "").trim().toLowerCase().replace(/\.$/, "");
+    if (self) this.self = self;
   }
 
-  // Whether a request's Host names this machine: loopback by any port, or its tailnet name or address.
+  // Whether a request's Host names this machine, by any port: an address (a page is made to lead here only under a
+  // name, never an address), localhost, the name it listens on, or its tailnet name.
   namesThis(host: string | undefined): boolean {
     const name = hostName(host);
-    return name !== undefined && (LOOPBACK_NAMES.has(name) || this.self.has(name));
+    return name !== undefined && (net.isIP(name) !== 0 || name === "localhost" || name === this.listening || name === this.self);
   }
 
   // The same, with `tailscale status` looked at again for a name not known once the last look is MISS_REFRESH_MS old.

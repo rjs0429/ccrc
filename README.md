@@ -673,10 +673,10 @@ elsewhere: it says so and leaves it.
   doubling up to an hour, also across restarts; logins sent at once count one by one. Passwords are checked one at a
   time, and a login that finds eight checks waiting is refused as locked without one. The session cookie is HttpOnly,
   Secure and SameSite=Strict; POST requests and WebSockets have their Origin checked, and pages carry a Content
-  Security Policy. Every request has to name this machine in its Host: `localhost`, `127.0.0.1` or `[::1]` on any
-  port, or the MagicDNS name or a tailnet address `tailscale status` last gave for it (loopback only until it has
-  given one). Any other host name gets HTTP 403, so a web page whose own name was made to lead to this machine gets
-  nothing, and neither does a proxy other than `tailscale serve` that passes on another name.
+  Security Policy. Every request has to name this machine in its Host, on any port: an IP address, `localhost`, the
+  `host` the broker listens on, or the MagicDNS name `tailscale status` last gave for it. Any other host name gets
+  HTTP 403, so a web page whose own name was made to lead to this machine gets nothing, and neither does a proxy
+  other than `tailscale serve` that passes on another name.
 - **One remote login at a time.** Signing in on another device or window asks first and then ends the other login.
   The login ends after `leaseIdleMinutes` without activity.
 - **Passkey (optional).** A phone can register a passkey (WebAuthn, user verification required, so Face ID or the

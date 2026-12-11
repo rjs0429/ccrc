@@ -147,7 +147,7 @@ async function serve(): Promise<void> {
   const links = new LinkServer(linkSocketPath());
   links.on("link", (link) => manager.attachLink(link));
   await links.listen();
-  const gate = new DeviceGate(config.allowedDevices, config.allowLocal);
+  const gate = new DeviceGate(config.allowedDevices, config.allowLocal, undefined, config.host);
   const passkeys = new Passkeys(paths.passkeysFile, config.passkeyHours ?? DEFAULT_HOURS);
   passkeys.setStepUpMinutes(config.stepUpMinutes ?? DEFAULT_STEP_UP_MINUTES);
   hub.passkeyDue = (device) => passkeys.due(leases.current(), device);

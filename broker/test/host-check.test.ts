@@ -31,14 +31,23 @@ function looks(...answers: (object | Error)[]) {
   return { status, calls };
 }
 
-test("loopback names pass by any port without a look at tailscale", async () => {
+test("localhost and any address pass by any port without a look at tailscale", async () => {
   const { status, calls } = looks(new Error("no tailscale"));
   const gate = new DeviceGate([], true, status);
   for (const host of ["localhost", "localhost:8737", "LOCALHOST.:80", "127.0.0.1", "127.0.0.1:18737", "[::1]", "[::1]:8737"]) assert.equal(await gate.knownHost(host), true, host);
+  for (const host of ["127.0.1.1:8737", "0.0.0.0:8737", "[::]:8737", "192.0.2.10:8737", "[2001:db8::1]", "[::ffff:7f00:1]:8737"]) assert.equal(await gate.knownHost(host), true, host);
   assert.equal(calls.n, 0);
+  for (const host of ["1.2.3.4.rebind.example", "127.0.0.1.rebind.example:8737", "2130706433", "0x7f.0.0.1", "127.1", "[::1"]) assert.equal(gate.namesThis(host), false, host);
 });
 
-test("the machine's tailnet name and addresses pass once tailscale names them, and stay when a look fails", async () => {
+test("the name the broker listens on passes as well", async () => {
+  const gate = new DeviceGate([], true, looks(new Error("no tailscale")).status, "Laptop.");
+  assert.equal(await gate.knownHost("laptop:8737"), true);
+  assert.equal(await gate.knownHost("laptop.rebind.example:8737"), false);
+  assert.equal(new DeviceGate([], true, looks({}).status, "127.0.0.1").namesThis("laptop"), false);
+});
+
+test("the machine's tailnet name passes once tailscale names it, and stays when a look fails", async () => {
   const { status } = looks(new Error("not yet"), { Self: SELF, Peer: PEER }, new Error("tailscaled restarting"), { Self: {}, Peer: PEER });
   const gate = new DeviceGate(["phone"], true, status);
   assert.equal(await gate.knownHost(NAME), false, "unknown while tailscale names nothing: loopback only");
@@ -48,7 +57,7 @@ test("the machine's tailnet name and addresses pass once tailscale names them, a
   assert.equal(gate.namesThis(NAME), true, "a failed look keeps the names");
   await gate.refresh();
   assert.equal(gate.namesThis(NAME), true, "a look naming nothing keeps them too");
-  for (const host of ["rebind.example", "rebind.example:8737", `${NAME}.rebind.example`, `evil-${NAME}`, "laptop", "100.64.0.2", `${NAME}/x`, `user@${NAME}`, "a b", ""]) {
+  for (const host of ["rebind.example", "rebind.example:8737", `${NAME}.rebind.example`, `evil-${NAME}`, "laptop", `${NAME}/x`, `user@${NAME}`, "a b", "", "."]) {
     assert.equal(gate.namesThis(host), false, host);
   }
 });
@@ -126,7 +135,7 @@ test("a phone through tailscale serve works whether the Host it passes is the ma
   await app.close();
 });
 
-test("until tailscale names the machine only loopback names are served", async () => {
+test("until tailscale names the machine its tailnet name is not served, localhost is", async () => {
   const { app } = await setup(looks(new Error("tailscale is not running")).status);
   assert.equal((await app.inject({ method: "GET", url: "/api/me", headers: { host: NAME, "x-forwarded-for": "100.64.0.2" } })).statusCode, 403);
   assert.equal((await app.inject({ method: "GET", url: "/api/me", headers: { host: "localhost:8737" } })).statusCode, 200);
