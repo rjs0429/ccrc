@@ -47,7 +47,7 @@ export interface Access {
 }
 
 // What a session adds to the file roots and the home folder; own: where it started first; near: the folders besides its
-// own the broker reads itself; slow: those of them, and of the file roots, left out (Access.slow).
+// own the broker reads itself; slow: those of them, and of the file roots, that lie on a mount that does not answer.
 export interface ScopeParts {
   own: string[];
   near: string[];
