@@ -312,6 +312,46 @@ test("a move never replaces: a file by a hard link a taken name refuses, a folde
   assert.equal(fs.readFileSync(path.join(d, "n.txt"), "utf8"), "b");
 });
 
+test("a rename or a new file whose folder is moved into a place the phone never writes is refused", async () => {
+  const start = tree({ "conf/x.json": "{}\n" });
+  const s = await server({ start });
+  const conf = path.join(start, "conf");
+  const claude = path.join(start, ".claude");
+  const promises = fs.promises as unknown as Record<string, unknown>;
+  const lstat = fs.promises.lstat;
+  const access = fs.promises.access;
+  let moved = false;
+  const move = () => {
+    if (moved) return;
+    moved = true;
+    fs.renameSync(conf, claude);
+    fs.mkdirSync(conf);
+  };
+  promises.lstat = (async (p: string, ...rest: unknown[]) => {
+    if (/^\/proc\/self\/fd\/\d+\/x\.json$/.test(p)) move();
+    return (lstat as (...a: unknown[]) => unknown)(p, ...rest);
+  }) as unknown;
+  try {
+    assert.deepEqual((await s.rename(path.join(conf, "x.json"), "settings.json")).json(), { error: "denied" });
+  } finally {
+    promises.lstat = lstat;
+  }
+  assert.deepEqual(fs.readdirSync(claude), ["x.json"]);
+  fs.rmSync(conf, { recursive: true });
+  fs.renameSync(claude, conf);
+  moved = false;
+  promises.access = (async (p: string, ...rest: unknown[]) => {
+    if (p === conf) move();
+    return (access as (...a: unknown[]) => unknown)(p, ...rest);
+  }) as unknown;
+  try {
+    assert.deepEqual((await s.make(conf, "settings.json")).json(), { error: "denied" });
+  } finally {
+    promises.access = access;
+  }
+  assert.deepEqual(fs.readdirSync(claude), ["x.json"]);
+});
+
 test("a move that finds another move took the file first fails and leaves no second name", async () => {
   const d = tree({ "a.txt": "a" });
   const promises = fs.promises as unknown as Record<string, unknown>;

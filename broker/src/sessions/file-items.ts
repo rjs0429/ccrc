@@ -5,7 +5,7 @@ import { paths } from "../paths.ts";
 import { ITEM_SHOW, type FolderListing, type ItemKind, type ItemSurvey, type ListEntry, type TrashItem } from "../protocol.ts";
 import { fileHistory } from "./file-history.ts";
 import { ReadError, folderEntries, scopedPath, tooDeep } from "./file-read.ts";
-import { EditError, Refusals, fold, linkNameRefusal, nameRefusal, realIfThere, secret, type Refusal } from "./file-write.ts";
+import { EditError, Refusals, fold, heldAt, linkNameRefusal, nameRefusal, realIfThere, secret, type Refusal } from "./file-write.ts";
 import { PathSlow, fsOn, holdsMount, onPath, pathSlow, realOf, remoteAt, remoteMount } from "./folder-state.ts";
 import { nameProblem } from "./item-name.ts";
 import { liveProcesses } from "./live.ts";
@@ -72,16 +72,20 @@ function failure(e: unknown): Error {
 }
 
 // The folder at `real` held open, checked to be that folder by the path the kernel names for what it opened; every
-// step after names files through it.
+// step after names files through it, and the last one (still) checks that path again first.
 async function hold(real: string): Promise<fs.promises.FileHandle> {
   const fh = await onPath(real, () => fs.promises.open(real, DIR_FLAGS)).catch((e: unknown) => {
     throw failure(e);
   });
-  if ((await fs.promises.readlink(`/proc/self/fd/${fh.fd}`).catch(() => "")) !== real) {
+  if (!(await heldAt(fh, real))) {
     await fh.close();
     throw new EditError("denied");
   }
   return fh;
+}
+
+async function still(fh: fs.promises.FileHandle, real: string): Promise<void> {
+  if (!(await heldAt(fh, real))) throw new EditError("denied");
 }
 
 // The real path of a folder of this place: one of what opens here, or inside one. Outside, it is refused whether or not
@@ -250,6 +254,7 @@ export async function makeItem(g: Guard, folder: string, name: string, kind: "fi
     await fsOn.access(parent, fs.constants.W_OK).catch((e: unknown) => {
       throw e instanceof PathSlow ? e : new EditError("read_only", "permission");
     });
+    await still(fh, parent);
     if (kind === "folder") await onPath(parent, () => fs.promises.mkdir(at(fh, name), { mode: 0o777 }));
     else await onPath(parent, async () => (await fs.promises.open(at(fh, name), fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_NOFOLLOW, 0o666)).close());
     await fh.sync().catch(() => {});
@@ -274,6 +279,7 @@ export async function renameItem(g: Guard, abs: string, name: string): Promise<{
   const fh = await hold(it.parent);
   try {
     await same(fh, it);
+    await still(fh, it.parent);
     await onPath(it.parent, () => moveNew(at(fh, it.name), at(fh, name), it.kind === "folder"));
     await fh.sync().catch(() => {});
   } catch (e) {
@@ -293,12 +299,17 @@ export async function trashItem(g: Guard, abs: string, device?: string): Promise
   try {
     await same(fh, it);
     const item = await onPath(it.parent, () =>
-      trash.put(fh, it.name, {
-        path: abs,
-        kind: it.kind,
-        ...(held ? { files: held.files, folders: held.folders } : { size: it.st.size }),
-        ...(device ? { device } : {}),
-      }),
+      trash.put(
+        fh,
+        it.name,
+        {
+          path: abs,
+          kind: it.kind,
+          ...(held ? { files: held.files, folders: held.folders } : { size: it.st.size }),
+          ...(device ? { device } : {}),
+        },
+        () => still(fh, it.parent),
+      ),
     );
     return { item, real: it.real };
   } catch (e) {
@@ -375,7 +386,7 @@ export async function restoreItem(g: Guard, id: string): Promise<{ item: TrashIt
       await nameAllowed(g, abs, path.join(parent, name), kind);
       if (await onPath(parent, () => fs.promises.lstat(at(fh, name))).catch((e: unknown) => (e instanceof PathSlow ? Promise.reject(e) : undefined))) continue;
       try {
-        await onPath(parent, () => trash.takeOut(id, fh, name));
+        await onPath(parent, () => trash.takeOut(id, fh, name, () => still(fh, parent)));
       } catch (e) {
         if (e instanceof TrashError && e.code === "exists") continue;
         throw e;

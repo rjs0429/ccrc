@@ -71,7 +71,8 @@ does not open, a temporary session's file, or a file in a place it never writes 
 service unit, Claude Code's folder and settings files, VS Code's settings), also through a link; writing in the whole
 home folder from a device that may not open a terminal now or, remotely, without a recent passkey; a save replacing a
 file that no longer holds the bytes the save names, or leaving it half written; and a save's text reaching the audit
-log. Known limits, described there: a change made between a save's last check and its rename is lost, a save
+log. Known limits, described there: a change made between a save's last check and its rename is lost, a folder moved
+in the instant between the broker's last look at it and the rename takes the save along, a save
 breaks the file's hard links and leaves a file of yours without the old one's extended attributes, ACLs and setuid,
 setgid or sticky bits, links into those places are followed back only from the places named there, and the editor
 does not follow a session's Claude Code read rules.
@@ -85,7 +86,8 @@ not move into the trash, emptying the trash reaching into another file system, t
 or bringing back what the place's rule does not open for that device now, the file viewer opening the trash or the
 history, git running a repository's hooks, fsmonitor, filters or textconv for a committed version or reaching a
 remote, and contents reaching the audit log. Known limits, described there: on a file system without hard links, a
-file made under a name between the check and a rename or a restore is replaced; what appears in a folder after it was
+file made under a name between the check and a rename or a restore is replaced; a folder moved in the instant between
+the last look at it and the step takes the step along; what appears in a folder after it was
 looked through moves with it; and a refused folder tells that it holds a secret or a refused place, not where.
 
 Temporary sessions are in scope too: a temporary session reading or writing outside its working folders, the folders

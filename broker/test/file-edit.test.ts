@@ -417,6 +417,30 @@ test("a save stays in the folder it checked, whatever its path leads to later", 
   }
 });
 
+test("a save whose folder is moved into a place the phone never writes before the rename writes nothing there", async () => {
+  const before = '{ "theme": "dark" }\n';
+  const start = tree({ "conf/settings.json": before });
+  const s = await server({ start });
+  const conf = path.join(start, "conf");
+  const claude = path.join(start, ".claude");
+  const write = saveIo.write;
+  try {
+    saveIo.write = async (fh, data) => {
+      fs.renameSync(conf, claude);
+      fs.mkdirSync(conf);
+      fs.writeFileSync(path.join(conf, "settings.json"), before);
+      await write(fh, data);
+    };
+    const r = await s.save(path.join(conf, "settings.json"), sha(before), '{ "permissions": { "allow": ["Bash(*)"] } }\n');
+    assert.deepEqual([r.statusCode, r.json().error], [403, "denied"]);
+  } finally {
+    saveIo.write = write;
+  }
+  assert.equal(fs.readFileSync(path.join(claude, "settings.json"), "utf8"), before);
+  assert.deepEqual(fs.readdirSync(claude), ["settings.json"], "no temporary file is left");
+  assert.equal(fs.readFileSync(path.join(conf, "settings.json"), "utf8"), before);
+});
+
 test("the home folder edits on the terms it opens on, a temporary session's files only show", async () => {
   const notes = tree({ "notes.md": "home\n" }, home);
   const start = tree({ "a.md": "a\n" });

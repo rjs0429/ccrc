@@ -32,6 +32,10 @@ your version and the new one, and the lines under "Breaking" separately.
   port, or its MagicDNS name or tailnet address as `tailscale status` gives them; any other gets HTTP 403, so a web
   page whose own name was made to lead to this machine gets nothing. A proxy other than `tailscale serve` that passes
   on another host name is refused too.
+- A save, a new file or folder, a rename, a deletion or a restore from the phone now looks again, right before its
+  last step, at where the folder it holds is, and changes nothing in a folder moved since it was checked (into
+  `.claude`, say). This narrows the gap between the check and the step; it does not close it (README, "Editing
+  files").
 
 ## [0.11.4] - 2026-12-11
 

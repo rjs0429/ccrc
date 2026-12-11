@@ -419,6 +419,10 @@ export const saveIo = {
   rename: (from: string, to: string) => fs.promises.rename(from, to),
 };
 
+// Whether the folder held by `fh` is still at `dir`, by the path the kernel names for it. A step that writes through it
+// looks again right before, and writes nothing in a folder moved since its check.
+export const heldAt = async (fh: fs.promises.FileHandle, dir: string): Promise<boolean> => (await fs.promises.readlink(`/proc/self/fd/${fh.fd}`).catch(() => "")) === dir;
+
 function failure(e: unknown): Error {
   if (e instanceof EditError || e instanceof ChangedOnDisk) return e;
   if (e instanceof PathSlow) return new EditError("path_slow");
@@ -462,7 +466,7 @@ async function saveWith(a: Access, abs: string, base: string, why: VersionWhy, d
   let fh: fs.promises.FileHandle | undefined;
   let kept: string | undefined;
   try {
-    if ((await fs.promises.readlink(`/proc/self/fd/${folder.fd}`)) !== dir) throw new EditError("denied");
+    if (!(await heldAt(folder, dir))) throw new EditError("denied");
     fh = await onPath(dir, () => fs.promises.open(tmp, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_NOFOLLOW, 0o600));
     await fh.chmod(st.mode & 0o777);
     await saveIo.write(fh, data);
@@ -470,6 +474,7 @@ async function saveWith(a: Access, abs: string, base: string, why: VersionWhy, d
     if (!data.equals(now.data)) kept = await fileHistory.keep(real, now.data, why, device).catch(() => undefined);
     const latest = await onDisk(a, real);
     if (!latest.data.equals(now.data)) throw new ChangedOnDisk(latest.disk);
+    if (!(await heldAt(folder, dir))) throw new EditError("denied");
     await onPath(dir, () => saveIo.rename(tmp, at(path.basename(real))));
     await folder.sync().catch(() => {});
     return { real, base: baseOf(data, await fh.stat()) };

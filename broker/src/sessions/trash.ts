@@ -146,8 +146,8 @@ export class Trash {
     return fs.promises.open(this.dirOf(), DIR_FLAGS);
   }
 
-  // Moves `name` out of the folder held by `parent` into the trash.
-  async put(parent: fs.promises.FileHandle, name: string, meta: Omit<TrashItem, "id" | "at">): Promise<TrashItem> {
+  // Moves `name` out of the folder held by `parent` into the trash; `ready` may refuse it right before the move.
+  async put(parent: fs.promises.FileHandle, name: string, meta: Omit<TrashItem, "id" | "at">, ready?: () => Promise<void>): Promise<TrashItem> {
     const trash = await this.open();
     try {
       if ((await parent.stat()).dev !== (await trash.stat()).dev) throw new TrashError("cross_device");
@@ -159,6 +159,7 @@ export class Trash {
       let moved = false;
       try {
         await fs.promises.writeFile(at(item, META), JSON.stringify(stored), { mode: 0o600, flag: "wx" });
+        await ready?.();
         await fs.promises.rename(at(parent, name), at(item, ITEM)).catch((e: unknown) => {
           throw crossDevice(e) ? new TrashError("cross_device") : e;
         });
@@ -209,8 +210,9 @@ export class Trash {
     return path.join(this.dirOf(), id, ITEM);
   }
 
-  // Moves the item `id` back into the folder held by `parent` as `name`, never over something there.
-  async takeOut(id: string, parent: fs.promises.FileHandle, name: string): Promise<void> {
+  // Moves the item `id` back into the folder held by `parent` as `name`, never over something there; `ready` may refuse
+  // it right before the move.
+  async takeOut(id: string, parent: fs.promises.FileHandle, name: string, ready?: () => Promise<void>): Promise<void> {
     if (!TRASH_ID.test(id)) throw new TrashError("exists");
     const trash = await this.open();
     try {
@@ -218,6 +220,7 @@ export class Trash {
       try {
         if ((await parent.stat()).dev !== (await item.stat()).dev) throw new TrashError("cross_device");
         const folder = (await fs.promises.lstat(at(item, ITEM))).isDirectory();
+        await ready?.();
         await moveNew(at(item, ITEM), at(parent, name), folder).catch((e: unknown) => {
           const code = (e as NodeJS.ErrnoException).code;
           throw crossDevice(e) ? new TrashError("cross_device") : code === "EEXIST" || code === "ENOTEMPTY" ? new TrashError("exists") : e;

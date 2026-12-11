@@ -756,11 +756,13 @@ elsewhere: it says so and leaves it.
   writes only while the file still holds them: a temporary file in the same folder takes the text with the file's line
   ends (all CRLF when at least half of them were), byte order mark and permission bits (not setuid, setgid or sticky),
   reaches the disk and takes the file's place in one rename, after the file is checked once more. Otherwise the answer
-  is HTTP 409 with what the file holds now, which the phone merges and saves over. A change made between that last
-  check and the rename is lost, and a broker stopped in the middle of a save may leave its temporary file
-  (`.ccrc-save-*.tmp`) beside the file. Replacing the file also breaks its hard links (their other names keep the old
-  text), and the file becomes yours with none of the old one's extended attributes or ACLs. The audit log records each
-  save with its path, size and outcome, never the text.
+  is HTTP 409 with what the file holds now, which the phone merges and saves over. Right before the rename the broker
+  looks again at where the folder it holds is, and writes nothing in a folder moved since its check (into `.claude`,
+  say); a folder moved in the instant between that look and the rename still takes the save along. A change made
+  between that last check and the rename is lost, and a broker stopped in the middle of a save may leave its temporary
+  file (`.ccrc-save-*.tmp`) beside the file. Replacing the file also breaks its hard links (their other names keep the
+  old text), and the file becomes yours with none of the old one's extended attributes or ACLs. The audit log records
+  each save with its path, size and outcome, never the text.
 - **Managing files.** The phone makes, renames, deletes and brings back files and folders, and shows and restores a
   file's earlier versions, only where the editing rule above lets it write (the whole home folder under the same
   conditions), judging the path asked for and the real one, both names of a rename, and a deletion as a change. A
@@ -784,10 +786,11 @@ elsewhere: it says so and leaves it.
   deletion leaves them to expire; changes made elsewhere are not kept. The committed version of a file git tracks is
   read by object name with `git cat-file`: no hooks, fsmonitor, filters or textconv, no fetch and no optional locks.
   The trash and the history are ccrc's state, which the file viewer never opens, and they show only what lies, or lay,
-  where the place's rule opens for that device now; bringing something back is judged again. Only on a file system
-  without hard links is a file made under a name between the check and a rename or a restore replaced; what appears
-  in a folder after it was looked through goes with it. The audit log records each with its path, size or counts and
-  outcome, never contents.
+  where the place's rule opens for that device now; bringing something back is judged again. As with a save, the folder
+  held is looked at again right before the step, and a folder moved in the instant between still takes it along. Only
+  on a file system without hard links is a file made under a name between the check and a rename or a restore
+  replaced; what appears in a folder after it was looked through goes with it. The audit log records each with its
+  path, size or counts and outcome, never contents.
 - **File roots from the phone.** The phone adds a `fileRoots` folder only after a recent passkey (above) and only
   when, as written and as the folder it really is (links followed, `..` resolved), it is a folder that exists and is
   not `/`, the home folder or one holding it, Claude Code's folder or ccrc's config, state or data folder, in one or
