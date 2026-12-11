@@ -48,11 +48,22 @@ fsx.readFileSync = (...a: unknown[]) => {
   return typeof out === "string" ? out + line : Buffer.concat([out as Buffer, Buffer.from(line)]);
 };
 
+const statted: string[] = [];
+const fsp = fs.promises as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
+const stat = fsp.stat!;
+fsp.stat = (...a: unknown[]) => {
+  if (typeof a[0] === "string") statted.push(a[0]);
+  return stat(...a);
+};
+
 const { registerFiles } = await import("../src/routes/files.ts");
 const { trash } = await import("../src/sessions/trash.ts");
 const { searchFiles } = await import("../src/sessions/files.ts");
 const { remoteMount } = await import("../src/sessions/folder-state.ts");
+const { FileWatch } = await import("../src/file-watch.ts");
+const { openText } = await import("../src/sessions/file-write.ts");
 type RouteDeps = import("../src/routes/types.ts").RouteDeps;
+type FileChange = import("../src/protocol.ts").FileChange;
 
 const ON_MOUNT = "00000000-0000-4000-8000-0000000000b1";
 const HERE = "00000000-0000-4000-8000-0000000000b2";
@@ -133,6 +144,34 @@ test("a link in a folder on a remote mount opens, lists, edits, serves and goes 
   }
   assert.deepEqual([fs.readFileSync(path.join(outside, "o.txt"), "utf8"), fs.readFileSync(path.join(outside, "sub", "x.txt"), "utf8")], ["outside\n", "outside too\n"]);
   assert.deepEqual([fs.readFileSync(key, "utf8"), fs.readFileSync(path.join(home, ".claude", "settings.json"), "utf8")], ["KEY\n", "{}\n"], "what the links led to stays");
+});
+
+test("a file on a remote mount open in the editor is polled through its lane, told of when it changes, and no longer once closed", async () => {
+  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  const file = path.join(proj, "watched.txt");
+  fs.writeFileSync(file, "one\n");
+  const a = { own: [proj], extra: [], roots: [proj], files: [], bases: [proj] };
+  const told: FileChange[] = [];
+  const watch = new FileWatch({ access: async () => a, claudeWrote: async () => false, post: (c) => told.push(c) });
+  const polls = () => statted.filter((p) => p === file).length;
+  await watch.set([{ path: file, sha256: (await openText(a, file)).base.sha256 }], "local");
+  await sleep(1700);
+  assert.ok(polls() >= 1, "polled");
+  fs.writeFileSync(file, "two\n");
+  for (let i = 0; i < 60 && !told.length; i++) await sleep(100);
+  assert.deepEqual(told.map((c) => c.path), [file], "the change is told");
+  watch.pause();
+  let was = polls();
+  await sleep(1700);
+  assert.equal(polls(), was, "no poll while the window is in the background");
+  watch.resume();
+  await sleep(1700);
+  assert.ok(polls() > was, "polled again once in front");
+  await watch.set([], "local");
+  was = polls();
+  await sleep(3200);
+  assert.equal(polls(), was, "no poll once the editor closed");
+  assert.equal(watch.size, 0);
 });
 
 test("a settings link to a file not made yet refuses that file in a folder on a remote mount as in a local one", async () => {
