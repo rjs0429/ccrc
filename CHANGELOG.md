@@ -33,6 +33,10 @@ your version and the new one, and the lines under "Breaking" separately.
   isn't responding, with Retry, while every call on a mount waits its turn behind the one before. "@" suggestions
   leave such mounts out, and offer nothing for a session whose folder does not answer. The broker now starts with 16
   file threads instead of 4 (`UV_THREADPOOL_SIZE` is kept when set).
+- A temporary session that copies memory, given a folder whose Claude Code memory folder lies on such a mount, froze
+  the broker as it started while that mount did not answer. That memory folder is now read through the mount's check
+  before the session is laid out; when it does not answer the session starts without that memory, and its
+  conversation says so.
 
 ## [0.11.3] - 2026-12-11
 

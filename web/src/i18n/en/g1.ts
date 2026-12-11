@@ -71,6 +71,7 @@ export const g1: Record<string, string> = {
   "Claude Code가 받지 못한 메시지": "Message Claude Code did not receive",
   중단됨: "Interrupted",
   "이전 대화를 요약했습니다": "Conversation compacted",
+  "기억 폴더가 응답하지 않아 기억 없이 시작했습니다": "The memory folder isn't responding, so this started without its memory",
   "Ultracode를 켜지 못했습니다. 이 모델이나 지금 설정에서는 사용할 수 없습니다": "Couldn't turn on Ultracode. It isn't available with this model or these settings",
   "Fast 모드: 사용 크레딧이 소진되어 표준 속도로 보냅니다": "Fast mode: usage credits ran out, so this goes at standard speed",
   "Fast 모드를 켜지 못했습니다. {reason}": "Couldn't turn on Fast mode. {reason}",

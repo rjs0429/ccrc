@@ -229,6 +229,8 @@ export function noteText(code: NoteCode, text?: string, attachments?: number): s
       return text ? t("/loop 다시 시작: {prompt}", { prompt: text }) : t("/loop 다시 시작");
     case "compacted":
       return t("이전 대화를 요약했습니다");
+    case "memory":
+      return t("기억 폴더가 응답하지 않아 기억 없이 시작했습니다");
     case "ultracode":
       return t("Ultracode를 켜지 못했습니다. 이 모델이나 지금 설정에서는 사용할 수 없습니다");
     case "fast":
