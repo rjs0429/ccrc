@@ -15,7 +15,8 @@ your version and the new one, and the lines under "Breaking" separately.
   on it write permission (on an sshfs mount, the remote server's folders) and tried again at each emptying. The look
   through a folder before a deletion also read the whole mounted file system. A mount point, and a folder holding one,
   is now neither deleted, renamed nor brought back from the phone, that look does not enter another file system, and
-  emptying the trash never leaves the file system of what it removes.
+  emptying the trash never leaves the file system of what it removes. Such a folder already in the trash stays there,
+  untouched, until its mount is taken off on the laptop.
 - An item the trash could not empty in full (one holding a folder it may not enter, say) left the trash list at once
   and was tried again only a week later. It now stays listed until it is gone, and is tried again at the next emptying.
 - In a session whose folder lies on a mount that stopped answering, only the files tab's first screen said so; a

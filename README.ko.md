@@ -359,7 +359,7 @@ setup 이 돌 때 `CCRC_CONFIG_DIR`, `CCRC_STATE_DIR`, `CCRC_DATA_DIR`, `CLAUDE_
 | `~/.local/state/ccrc/update-check.json` | 마지막 새 릴리스 확인 |
 | `~/.local/state/ccrc/install.log`, `wrapper.log` | `install.sh` 와 래퍼의 로그(대화 내용은 없다). `wrapper.log` 는 1MB 를 넘으면 `wrapper.log.1` 로 옮긴다 |
 | `~/.local/state/ccrc/uploads/` | 휴대폰 첨부. 24시간 둔다. 보내기 전에 뺀 첨부와 사진을 작게 다시 만들며 밀려난 사본은 바로 지우고, 임시 세션에 보낸 첨부는 보내자마자 지운다 |
-| `~/.local/state/ccrc/trash/` | 휴대폰에서 지운 것. 하나마다 제 폴더에 그것 자체와 `meta.json`(있던 곳, 종류, 크기나 든 개수, 지운 때, 지운 기기)을 둔다. 7일이 지나면 브로커가 시작할 때와 한 시간마다 지우고, 안의 링크는 링크로 지우며, 그 파일 시스템 밖으로는 나가지 않는다 |
+| `~/.local/state/ccrc/trash/` | 휴대폰에서 지운 것. 하나마다 제 폴더에 그것 자체와 `meta.json`(있던 곳, 종류, 크기나 든 개수, 지운 때, 지운 기기)을 둔다. 7일이 지나면 브로커가 시작할 때와 한 시간마다 지우고, 안의 링크는 링크로 지우며, 그 파일 시스템 밖으로는 나가지 않는다. 안에 마운트가 있는 것은 마운트를 내릴 때까지 그대로 둔다 |
 | `~/.local/state/ccrc/file-history/` | ccrc 가 쓰기 전 파일 내용. 파일마다 실제 경로의 SHA-256 이름 폴더에 `index.json`(경로, 판마다 때·크기·까닭·기기)과 판들을 둔다. 파일마다 30일 안의 20개, 모두 합쳐 100MB 까지 두고 오래된 것부터 지운다. 이름을 바꾸면 따라가고, 지우면 기한까지 남는다 |
 | `~/.local/state/ccrc/settings-history.jsonl`, `settings-seen.json` | 설정 변경 기록: 휴대폰이 보이는 Claude Code 설정, 휴대폰이 바꾸는 ccrc 설정(파일 열 폴더, VS Code 스위치), 패스키가 바뀔 때마다 어느 기기에서 바꿨는지(노트북에서 바뀐 것은 그렇다고), 전 값과 후 값. `env` 값과 다른 키는 남기지 않고, 패스키는 기기 이름만 남긴다. 180일 안의 가장 새 300개를 둔다. `settings-seen.json` 은 노트북에서 바뀐 것을 가리려고 마지막으로 본 값을 둔다 |
 | `~/.local/state/ccrc/*.json`, `turns/`, `cli/`, `doctor/` | 작업 상태: 보관한 세션, 읽지 않은 세션, 알림을 끈 세션, 숨긴 세션과 폴더, 알림을 끈 폴더, VS Code 보관에서 꺼낸 세션, 최근 원격 활동, 시작 설정, 모델과 context window 목록, 마지막 호환성 점검, 끊긴 턴 |
