@@ -19,6 +19,9 @@ your version and the new one, and the lines under "Breaking" separately.
   thousand. A path of more than 128 parts is now refused at once, with a line saying it is too deep.
 - Renaming one file to different names at the same moment (from two windows, say) succeeded every time and left the
   file under all of those names as hard links. Now one rename goes through and the others say the file is not found.
+- Putting back an earlier version from a file's history wrote its text again in the line ends the file had then, so a
+  version with mixed line ends or lone carriage returns never came back as it was. It now puts back the version's
+  bytes as they were.
 
 ### Security
 

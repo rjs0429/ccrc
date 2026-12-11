@@ -429,18 +429,29 @@ function failure(e: unknown): Error {
   return new EditError("failed");
 }
 
-// Saves `text` over the file when it still holds the bytes `base` names: a temporary file beside it takes the text in
-// the file's line ends, byte order mark and permissions, reaches the disk, then takes the file's place in one rename.
-// A link stays a link to the file it led to. The folder is held open from the check of its path on, and every step
-// after names files through it. Whatever fails leaves the file as it was and no temporary file. The bytes replaced
-// join the file's history (`why`: what the save was), kept before the last check so that check stays next to the rename.
-export async function saveText(a: Access, abs: string, base: string, text: string, why: VersionWhy = "save", device?: string): Promise<{ real: string; base: FileBase }> {
+// Saves `text` over the file when it still holds the bytes `base` names, in the file's line ends and byte order mark.
+export function saveText(a: Access, abs: string, base: string, text: string, why: VersionWhy = "save", device?: string): Promise<{ real: string; base: FileBase }> {
+  return saveWith(a, abs, base, why, device, (now) => {
+    const how = decode(now);
+    if (!how) throw new EditError("not_text");
+    return encode(text, how);
+  });
+}
+
+// Saves `data` as it is over the file when it still holds the bytes `base` names: a temporary file beside it takes the
+// bytes and the file's permissions, reaches the disk, then takes the file's place in one rename. A link stays a link to
+// the file it led to. The folder is held open from the check of its path on, and every step after names files through
+// it. Whatever fails leaves the file as it was and no temporary file. The bytes replaced join the file's history
+// (`why`: what the save was), kept before the last check so that check stays next to the rename.
+export function saveBytes(a: Access, abs: string, base: string, data: Buffer, why: VersionWhy, device?: string): Promise<{ real: string; base: FileBase }> {
+  return saveWith(a, abs, base, why, device, () => data);
+}
+
+async function saveWith(a: Access, abs: string, base: string, why: VersionWhy, device: string | undefined, bytes: (now: Buffer) => Buffer): Promise<{ real: string; base: FileBase }> {
   const { real, st } = await writable(a, abs);
   const now = await onDisk(a, real);
   if (sha256(now.data) !== base) throw new ChangedOnDisk(now.disk);
-  const how = decode(now.data);
-  if (!how) throw new EditError("not_text");
-  const data = encode(text, how);
+  const data = bytes(now.data);
   if (data.length > MAX_EDIT_BYTES) throw new EditError("too_large");
   const dir = path.dirname(real);
   const folder = await onPath(dir, () => fs.promises.open(dir, fs.constants.O_RDONLY | fs.constants.O_DIRECTORY | fs.constants.O_NOFOLLOW)).catch((e: unknown) => {

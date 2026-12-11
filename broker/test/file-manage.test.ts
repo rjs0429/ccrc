@@ -627,6 +627,26 @@ test("putting a version back checks the base like a save and keeps what it repla
   noContent(s.events, ["one", "ONE", "three"]);
 });
 
+test("putting a version back writes its bytes as they were, mixed line ends and lone carriage returns included", async () => {
+  const start = tree({ "mixed.txt": "a\r\nb\nc\r\n", "progress.log": "10%\r50%\r", "bom.txt": "﻿x\r\ny\n" });
+  const s = await server({ start });
+  for (const [name, edited] of [
+    ["mixed.txt", "aX\nb\nc\n"],
+    ["progress.log", "10%\n50%\ndone\n"],
+    ["bom.txt", "x\ny\nz\n"],
+  ]) {
+    const f = path.join(start, name);
+    const original = fs.readFileSync(f);
+    await saved(s, f, edited);
+    assert.ok(!fs.readFileSync(f).equals(original));
+    const h = (await s.history(f)).json() as FileVersions;
+    const r = await s.putBack(f, h.versions[0].id, h.base.sha256);
+    assert.equal(r.statusCode, 200, r.body);
+    assert.ok(fs.readFileSync(f).equals(original), `${name} holds its first bytes again`);
+    assert.equal(r.json().base.sha256, sha(original));
+  }
+});
+
 test("HEAD's version is read by object name: the repository's hooks, fsmonitor, filters and textconv run nothing", async () => {
   const repo = tree({ "a.txt": "committed\n", "sub/b.txt": "b\n" });
   const marker = path.join(fs.realpathSync(tempDir()), "ran");
