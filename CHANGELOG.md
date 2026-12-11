@@ -8,6 +8,8 @@ your version and the new one, and the lines under "Breaking" separately.
 
 ## [Unreleased]
 
+## [0.11.4] - 2026-12-11
+
 ### Fixed
 
 - Deleting from the phone a folder that held a mounted file system (an sshfs or NFS folder, say) moved the mount into
@@ -1364,7 +1366,8 @@ The first public release: an installer, updates, and the changes needed to run o
 - Idle broker session processes close after 15 minutes; an audit log without message contents; light and dark themes.
 - `ccrc serve | passwd | status | logout` and `deploy/install-service.sh`.
 
-[Unreleased]: https://github.com/rjs0429/ccrc/compare/v0.11.3...HEAD
+[Unreleased]: https://github.com/rjs0429/ccrc/compare/v0.11.4...HEAD
+[0.11.4]: https://github.com/rjs0429/ccrc/compare/v0.11.3...v0.11.4
 [0.11.3]: https://github.com/rjs0429/ccrc/compare/v0.11.2...v0.11.3
 [0.11.2]: https://github.com/rjs0429/ccrc/compare/v0.11.1...v0.11.2
 [0.11.1]: https://github.com/rjs0429/ccrc/compare/v0.11.0...v0.11.1

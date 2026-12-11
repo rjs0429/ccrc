@@ -6,6 +6,8 @@ ccrc 의 주요 변경을 여기에 적는다. 형식은 [Keep a Changelog](http
 
 ## [Unreleased]
 
+## [0.11.4] - 2026-12-11
+
 ### 고침
 
 - 마운트된 파일 시스템(sshfs·NFS 폴더 등)을 품은 폴더를 휴대폰에서 지우면 그 마운트가 ccrc 휴지통으로 옮겨졌고, 일주일 뒤 휴지통 비우기가 그 안까지 들어갔다. 마운트를 지우지 못하자 그 안의 모든 폴더에 쓰기 권한을 주고(sshfs 면 원격 서버의 폴더) 비울 때마다 다시 시도했다. 지우기 전의 폴더 살펴보기도 마운트된 파일 시스템 전체를 읽었다. 이제 마운트 지점과 그것을 품은 폴더는 휴대폰에서 지우거나 이름을 바꾸거나 되살리지 않고, 폴더 살펴보기는 다른 파일 시스템에 들어가지 않으며, 휴지통 비우기는 지우는 것의 파일 시스템을 벗어나지 않는다. 이미 휴지통에 들어간 그런 폴더는 노트북에서 마운트를 내릴 때까지 손대지 않고 둔다.
@@ -596,7 +598,8 @@ ccrc 의 주요 변경을 여기에 적는다. 형식은 [Keep a Changelog](http
 - 쉬는 브로커 세션 프로세스는 15분 뒤 닫는다. 메시지 내용 없는 감사 로그. 라이트·다크 테마.
 - `ccrc serve | passwd | status | logout` 과 `deploy/install-service.sh`.
 
-[Unreleased]: https://github.com/rjs0429/ccrc/compare/v0.11.3...HEAD
+[Unreleased]: https://github.com/rjs0429/ccrc/compare/v0.11.4...HEAD
+[0.11.4]: https://github.com/rjs0429/ccrc/compare/v0.11.3...v0.11.4
 [0.11.3]: https://github.com/rjs0429/ccrc/compare/v0.11.2...v0.11.3
 [0.11.2]: https://github.com/rjs0429/ccrc/compare/v0.11.1...v0.11.2
 [0.11.1]: https://github.com/rjs0429/ccrc/compare/v0.11.0...v0.11.1
