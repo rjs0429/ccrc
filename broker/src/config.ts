@@ -317,9 +317,12 @@ export interface Damaged {
   movedTo?: string;
 }
 
-// Reads a JSON file of ccrc's own; nothing when there is none. One that cannot be read, is not JSON or is not of the
-// shape `valid` takes is moved to <file>.damaged-<UTC time> with setAside, so that its owner starts without it. The
-// reason never quotes the file, which can hold secrets.
+// Read errors that stay until someone changes the file or its access.
+const LASTING_READ_ERRORS = new Set(["EACCES", "EPERM", "EISDIR"]);
+
+// Reads a JSON file of ccrc's own; nothing when there is none. With setAside, one not JSON, not of the shape `valid`
+// takes or unreadable for a lasting reason moves to <file>.damaged-<UTC time> so its owner starts without it; any other
+// read error, which may pass, is thrown. The reason never quotes the file, which can hold secrets.
 export function readOwnJson<T>(file: string, valid: (v: unknown) => v is T, setAside: boolean, now = new Date()): { value?: T; damaged?: Damaged } {
   let reason: string;
   try {
@@ -336,6 +339,7 @@ export function readOwnJson<T>(file: string, valid: (v: unknown) => v is T, setA
   } catch (e) {
     const code = (e as NodeJS.ErrnoException).code;
     if (code === "ENOENT") return {};
+    if (setAside && code !== undefined && !LASTING_READ_ERRORS.has(code)) throw e;
     reason = code ?? (e as Error).message;
   }
   if (!setAside) return { damaged: { reason } };

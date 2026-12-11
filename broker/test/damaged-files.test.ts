@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import { checkCredentials, setCredentials } from "../src/auth.ts";
 import { Push } from "../src/push/index.ts";
 import { pushFileNote } from "../src/push/subscriptions.ts";
@@ -86,6 +86,102 @@ test("a login state this user cannot read is moved aside", { skip: process.getui
   const store = new Store(file);
   assert.equal(store.damaged?.reason, "EACCES");
   assert.match(store.damaged?.movedTo ?? "", DAMAGED);
+});
+
+// A read that fails for a reason other than the file itself, as a disk error or too many open files, may pass.
+function failingRead(t: TestContext, file: string, code: string): void {
+  const read = fs.readFileSync;
+  t.mock.method(fs, "readFileSync", (p: fs.PathOrFileDescriptor, ...rest: unknown[]) => {
+    if (p === file) throw Object.assign(Error(`${code}: read failed, open '${file}'`), { code });
+    return (read as (...a: unknown[]) => unknown)(p, ...rest);
+  });
+}
+
+test("a read that fails for another reason than the file leaves it in place: the broker stops as before, a look reports it", async (t) => {
+  const dir = tempDir();
+  const file = path.join(dir, "state.json");
+  await setCredentials(new Store(file), "owner", "correct horse battery");
+  const store = new Store(file);
+  const saved = fs.readFileSync(file, "utf8");
+  for (const code of ["EIO", "EMFILE"]) {
+    await t.test(code, (t) => {
+      failingRead(t, file, code);
+      assert.throws(() => new Store(file), { code });
+      assert.equal(new Store(file, false).damaged?.reason, code);
+      store.reload();
+      assert.equal(store.state.user?.id, "owner", "a reload keeps the state");
+    });
+    assert.equal(fs.readFileSync(file, "utf8"), saved);
+    assert.deepEqual(damagedCopies(dir, "state.json"), []);
+  }
+
+  const push = path.join(dir, "push.json");
+  const keys = { vapid: { publicKey: "BKept", privateKey: "kept-private" }, subscriptions: [] };
+  fs.writeFileSync(push, JSON.stringify(keys));
+  await t.test("push.json", (t) => {
+    failingRead(t, push, "EIO");
+    assert.throws(() => new Push(dir, { log: () => assert.fail("not moved aside") }).publicKey(), { code: "EIO" });
+    assert.match(pushFileNote(dir) ?? "", /push\.json cannot be read \(EIO\)/);
+  });
+  assert.deepEqual(JSON.parse(fs.readFileSync(push, "utf8")), keys);
+  assert.deepEqual(damagedCopies(dir, "push.json"), []);
+  assert.equal(new Push(dir, { log: () => assert.fail("not damaged") }).publicKey(), "BKept");
+});
+
+// What each release since 0.7.0 writes: the login, the lease with the passkey fields of 0.8 and 0.9, a lockout under
+// way, no login yet, and push.json with the subscription settings of each release. Example values throughout.
+test("the login state and push file of every release since 0.7.0 are read as they are, nothing moved aside", async () => {
+  const dir = tempDir();
+  const hashed = path.join(dir, "hashed.json");
+  await setCredentials(new Store(hashed), "owner", "correct horse battery");
+  const user = JSON.parse(fs.readFileSync(hashed, "utf8")).user;
+  const lease = { tokenHash: "ab".repeat(32), device: "phone", createdAt: 1_760_000_000_000, lastSeen: 1_760_000_100_000 };
+  const states: Record<string, unknown> = {
+    "0.7 lease": { user, lockout: { failures: 0, lockedUntil: 0 }, lease },
+    "0.8 passkey": { user, lockout: { failures: 0, lockedUntil: 0 }, lease: { ...lease, verifiedAt: 1_760_000_050_000 } },
+    "0.9 passkey device": { user, lockout: { failures: 0, lockedUntil: 0 }, lease: { ...lease, device: "local", verifiedAt: 1_760_000_050_000, verifiedBy: "local" } },
+    "logged out": { user, lockout: { failures: 0, lockedUntil: 0 } },
+    "locked": { user, lockout: { failures: 6, lockedUntil: 1_760_000_900_000 } },
+    "no login yet": { lockout: { failures: 1, lockedUntil: 0 } },
+  };
+  for (const [name, state] of Object.entries(states)) {
+    const file = path.join(dir, `${name}.json`);
+    const text = JSON.stringify(state, null, 2) + "\n";
+    fs.writeFileSync(file, text, { mode: 0o600 });
+    const store = new Store(file);
+    assert.equal(store.damaged, undefined, name);
+    assert.deepEqual(store.state, state, name);
+    assert.equal(fs.readFileSync(file, "utf8"), text, name);
+  }
+  assert.deepEqual(await checkCredentials(new Store(path.join(dir, "0.9 passkey device.json")), "owner", "correct horse battery"), { ok: true });
+
+  const keys = { publicKey: "BExamplePublicKey", privateKey: "example-private-key" };
+  const sub = (n: number, prefs: Record<string, unknown>, extra: Record<string, unknown> = {}) => ({
+    endpoint: `https://web.push.apple.com/example-${n}`,
+    keys: { p256dh: "BExampleP256dh", auth: "ExampleAuth" },
+    device: "phone",
+    createdAt: 1_760_000_000_000 + n,
+    prefs,
+    ...extra,
+  });
+  const pushes: Record<string, unknown> = {
+    "no key yet": { subscriptions: [] },
+    "before the turn-end choice": { vapid: keys, subscriptions: [sub(1, { vscodeDelaySec: 30, turnDone: true, details: false })] },
+    "0.7": { vapid: keys, subscriptions: [sub(2, { vscodeDelaySec: 30, turnEnd: "remote", details: false })] },
+    "0.8 and later": { vapid: keys, subscriptions: [sub(3, { vscodeDelaySec: 0, turnEnd: "always", details: true, claude: true, lang: "en" }, { origin: "https://laptop.example.ts.net:8443" }), sub(4, { vscodeDelaySec: 120, turnEnd: "off", details: false, claude: false, lang: "ko" })] },
+  };
+  for (const [name, state] of Object.entries(pushes)) {
+    const folder = path.join(dir, name);
+    fs.mkdirSync(folder);
+    const text = JSON.stringify(state, null, 2) + "\n";
+    fs.writeFileSync(path.join(folder, "push.json"), text, { mode: 0o600 });
+    const push = new Push(folder, { log: (line) => assert.fail(`${name}: ${line}`) });
+    const subs = (state as { subscriptions: { device: string }[] }).subscriptions;
+    assert.equal(push.reaches("phone"), subs.length > 0, name);
+    if ("vapid" in (state as object)) assert.equal(push.publicKey(), keys.publicKey, name);
+    assert.deepEqual(damagedCopies(folder, "push.json"), [], name);
+    assert.equal(pushFileNote(folder), undefined, name);
+  }
 });
 
 test("a push file that cannot be read is moved aside with one log line, and the broker makes a new key", () => {
