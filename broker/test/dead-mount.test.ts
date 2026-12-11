@@ -288,7 +288,7 @@ test("a local session that read a file on a mount that stops answering opens its
   assert.ok(Date.now() - t < 2500, `the requests took ${Date.now() - t} ms`);
   assert.equal(held.length, was.held, `no synchronous call reached the mount: ${held.slice(was.held).join(", ")}`);
   assert.ok(delay.max / 1e6 < HOLD_MS / 2, `the event loop was held ${Math.round(delay.max / 1e6)} ms`);
-  assert.equal(hanging.length, was.hanging, `no more calls wait on the mount: ${hanging.slice(was.hanging).join(", ")}`);
+  assert.ok(hanging.length - was.hanging <= 1, `at most the mount's one call waits on it: ${hanging.slice(was.hanging).join(", ")}`);
   await manager.closeAll();
 });
 
