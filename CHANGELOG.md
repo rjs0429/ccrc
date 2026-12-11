@@ -21,7 +21,7 @@ your version and the new one, and the lines under "Breaking" separately.
   and was tried again only a week later. It now stays listed until it is gone, and is tried again at the next emptying.
 - In a session whose folder lies on a mount that stopped answering, only the files tab's first screen said so; a
   folder, a search, a file link, an HTML page, the editor, the trash and a file's history said "Session not found",
-  with no Retry. They now say that the session folder isn't responding, with Retry.
+  with no Try again. They now say that the session folder isn't responding, with Try again.
 - A session started in a local folder whose Claude Code had read or written files on such a mount, or last worked in
   one, froze the whole broker while the mount did not answer when its files tab, a file link or an HTML page opened,
   and its folder listings could wait for the mount. Those folders are now judged through the same check, one per mount
@@ -31,13 +31,13 @@ your version and the new one, and the lines under "Breaking" separately.
 - A local session folder holding such a mount (an sshfs folder inside a project, say), or a link onto one, never
   finished its listing in the files tab while the mount did not answer, and each try held another of the broker's
   file threads; once four were held, the session list, opening a conversation, uploads and notifications waited too.
-  "@" file suggestions did the same, every 30 seconds. The listing now answers at once, the mount point a folder row
-  with no date and no menu and a link onto it a link that does not open; opening it, or a folder, file, link, search, edit or change on a mount that does not answer, says that the folder
-  isn't responding, with Retry, while every call on a mount waits its turn behind the one before. "@" suggestions
-  leave such mounts out, and offer nothing for a session whose folder does not answer. In a git repository, git now
-  leaves such mounts out of the files tab's marks, "@" suggestions and the text search too: it waited on them, past
-  being stopped, until they answered. The broker now starts with 16 file threads instead of 4 (`UV_THREADPOOL_SIZE` is
-  kept when set).
+  "@" file suggestions did the same, every 30 seconds. The listing now answers at once: the mount point shows as a
+  folder row with no date and no menu, and a link onto it as a link that does not open. Opening it, or a folder, file,
+  link, search, edit or change on a mount that does not answer, says that the folder isn't responding, with Try again,
+  while every call on a mount waits its turn behind the one before. "@" suggestions leave such mounts out, and offer
+  nothing for a session whose folder does not answer. In a git repository, git now leaves such mounts out of the files
+  tab's marks, "@" suggestions and the text search too: it waited on them, past being stopped, until they answered.
+  The broker now starts with 16 file threads instead of 4 (`UV_THREADPOOL_SIZE` is kept when set).
 - Changing a file from the phone (making, renaming, deleting or saving one) in a folder whose `.claude`, `.git` or
   `.vscode` is a link onto such a mount froze the whole broker while the mount did not answer. Where those links lead
   is now read through the mount's check, and such a change says that the folder isn't responding until it answers.
@@ -50,6 +50,17 @@ your version and the new one, and the lines under "Breaking" separately.
   main thread. Such a folder is now judged by its path where it is only listed, and by the folder it really is,
   looked up through the mount's check, each time files open from it. While its mount does not answer it opens
   nothing, its row in Settings says so, and adding one then is refused for not responding.
+- Opening a terminal in a folder on a network or FUSE mount that had stopped answering, or starting a shell again
+  whose last folder was there, froze the terminal program, and every terminal with it, until the mount answered; the
+  phone said after 10 seconds that the terminal program was not ready. The broker now checks the folder first, as it
+  does for sessions, and the phone says that the folder isn't responding.
+- In the changes sheet's "All in git" view, a late answer for the repository the Git tab showed before could replace
+  the changes of the one it shows now, or say "Not a repository found in the session folder." Only the answer to the
+  last read counts now, and the changes of the repository left go at once.
+- When the Git tab looked at its repository again (opened again, or at the end of a turn) and the look failed, the
+  graph read before stayed with no word of it, and so did the folders on the files tab's first screen; a folder's
+  listing read before went, leaving the failure alone. Each failure now shows above what was read before, with Try
+  again; that stays, but for a folder that is gone or refused, or the home folder asking for the passkey again.
 - When the login state (`~/.config/ccrc/state.json`) or the Web Push file (`push.json`) could not be read (cut short,
   not JSON, unreadable), the broker stopped as it started and the service started it again every 5 seconds, without
   naming the file; `ccrc status`, `ccrc logout` and `ccrc passwd` stopped with the same error. The broker now moves
@@ -61,17 +72,6 @@ your version and the new one, and the lines under "Breaking" separately.
   megabytes after a few months) before it listened, looking for those of brokers before 0.5, which VS Code hides.
   `ccrc migrate`, which `ccrc update` runs, now does this once per update, and reads only the start and end of a
   transcript, where VS Code looks.
-- Opening a terminal in a folder on a network or FUSE mount that had stopped answering, or starting a shell again
-  whose last folder was there, froze the terminal program, and every terminal with it, until the mount answered; the
-  phone said after 10 seconds that the terminal program was not ready. The broker now checks the folder first, as it
-  does for sessions, and the phone says that the folder is not responding.
-- In the changes sheet's "All in git" view, a late answer for the repository the Git tab showed before could replace
-  the changes of the one it shows now, or say "Not a repository found in the session folder." Only the answer to the
-  last read counts now, and the changes of the repository left go at once.
-- When the Git tab looked at its repository again (opened again, or at the end of a turn) and the look failed, the
-  graph read before stayed with no word of it, and so did the folders on the files tab's first screen; a folder's
-  listing read before went, leaving the failure alone. Each failure now shows above what was read before, with Try
-  again; that stays, but for a folder that is gone or refused, or the home folder asking for the passkey again.
 - After each start (a reboot, an update) the broker read every conversation in Claude Code's projects folder from
   start to end to have search ready: several gigabytes after a few months, which kept the disk busy for tens of
   seconds and pushed other programs' files out of memory, and a search in the first seconds said it was still
