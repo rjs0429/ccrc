@@ -262,7 +262,8 @@ class Updater {
     return this.restore(backupDir, [...new Set([...saved, ...this.changedSince(backupDir)])]);
   }
 
-  // Puts the backed-up files back. `only` limits it to those files, and removes the ones of them the backup lacks.
+  // Puts the backed-up files back. `only` limits it to those files, and removes the ones of them the backup lacks. Each
+  // comes back through a rename, as a broker starting meanwhile reads it whole or not at all.
   restore(backupDir: string, only?: string[]): string[] {
     const restored: string[] = [];
     for (const [part, live] of this.parts()) {
@@ -273,7 +274,14 @@ class Updater {
         const to = path.join(live, rel);
         if (fs.existsSync(from)) {
           fs.mkdirSync(path.dirname(to), { recursive: true, mode: 0o700 });
-          fs.copyFileSync(from, to);
+          const tmp = `${to}.${process.pid}.tmp`;
+          try {
+            fs.copyFileSync(from, tmp);
+            fs.renameSync(tmp, to);
+          } catch (e) {
+            fs.rmSync(tmp, { force: true });
+            throw e;
+          }
         } else fs.rmSync(to, { force: true });
         restored.push(`${part}/${rel}`);
       }
