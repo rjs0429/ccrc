@@ -3,7 +3,6 @@ import { ConfigError, changeConfigKey } from "../config.ts";
 import { LOCAL_DEVICE } from "../devices.ts";
 import { entryStanding, fileRootEntry, fileRootPath, newRootCheck, writtenRefusal, type FolderRefusal } from "../file-roots.ts";
 import { LOGGED_PATH_MAX } from "../sessions/file-read.ts";
-import { folderState, remoteMount } from "../sessions/folder-state.ts";
 import { groupFolder } from "../worktree-names.ts";
 import { stepUpRequired } from "./passkeys.ts";
 import type { RouteDeps } from "./types.ts";
@@ -21,6 +20,7 @@ export interface FileRootView {
   unused?: FolderRefusal;
   byLink?: true;
   missing?: true;
+  slow?: true;
 }
 
 // A change the list as config.json holds it makes nothing of: the folder is listed already, or not listed.
@@ -58,8 +58,7 @@ export async function registerFileRoots(app: FastifyInstance, d: RouteDeps): Pro
       const folder = s.cwd ? groupFolder(s.cwd) : "";
       if (!folder || seen.has(folder)) continue;
       seen.add(folder);
-      if (remoteMount(folder) && (await folderState(folder)) !== "ok") continue;
-      const checked = newRootCheck(folder);
+      const checked = await newRootCheck(folder);
       if ("path" in checked && !listed.has(checked.path)) out.push(checked.path);
       if (out.length >= SUGGESTED || seen.size >= SCANNED) break;
     }
@@ -118,7 +117,7 @@ export async function registerFileRoots(app: FastifyInstance, d: RouteDeps): Pro
       if (written) return refuse(req, reply, entry, written);
       if (folderOf(d.manager.fileRootEntries()).has(fileRootPath(entry)!)) return refuse(req, reply, entry, "already");
       if (stepUpRequired(d, req, reply)) return reply;
-      const checked = newRootCheck(entry);
+      const checked = await newRootCheck(entry);
       if ("refused" in checked) return refuse(req, reply, entry, checked.refused);
       const list = write(req, reply, (current) => {
         before = current;

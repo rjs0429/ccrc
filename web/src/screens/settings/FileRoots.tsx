@@ -21,6 +21,7 @@ const REFUSED: Record<string, string> = {
   secret: k("비밀 파일을 두는 폴더는 추가할 수 없습니다"),
   missing: k("노트북에 해당 폴더가 없습니다"),
   not_folder: k("폴더가 아닙니다"),
+  slow: k("폴더가 응답하지 않습니다"),
   already: k("이미 목록에 있습니다"),
 };
 
@@ -187,6 +188,7 @@ export function FileRootsSection({ again = 0 }: { again?: number }) {
   const detail = (r: FileRootView) => {
     const where = shortPath(r.path ?? r.entry);
     if (r.missing) return t("노트북에 없는 폴더 · {where}", { where });
+    if (r.slow) return t("응답하지 않는 폴더 · {where}", { where });
     if (!r.unused) return where;
     const texts = r.byLink ? UNUSED_BY_LINK : UNUSED;
     return t("사용하지 않음 · {why} · {where}", { why: Object.hasOwn(texts, r.unused) ? t(texts[r.unused]) : r.unused, where });
@@ -211,7 +213,7 @@ export function FileRootsSection({ again = 0 }: { again?: number }) {
                 lead={<Icon.folder className="size-5 shrink-0 text-muted" />}
                 title={baseName(r.path ?? r.entry)}
                 detail={detail(r)}
-                wrap={Boolean(r.unused || r.missing)}
+                wrap={Boolean(r.unused || r.missing || r.slow)}
                 line={lines.get(r.entry)}
                 action={t("제거")}
                 onAction={() => void remove(r)}

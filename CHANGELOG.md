@@ -37,6 +37,11 @@ your version and the new one, and the lines under "Breaking" separately.
   the broker as it started while that mount did not answer. That memory folder is now read through the mount's check
   before the session is laid out; when it does not answer the session starts without that memory, and its
   conversation says so.
+- A folder in "Folders files can open from" (`fileRoots`) on such a mount froze the whole broker while the mount did
+  not answer, each time the app opened and on most file requests: the broker looked up where it really leads on its
+  main thread. Such a folder is now judged by its path where it is only listed, and by the folder it really is,
+  looked up through the mount's check, each time files open from it. While its mount does not answer it opens
+  nothing, its row in Settings says so, and adding one then is refused for not responding.
 
 ## [0.11.3] - 2026-12-11
 

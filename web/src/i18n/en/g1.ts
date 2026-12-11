@@ -475,6 +475,7 @@ export const g1: Record<string, string> = {
   "링크가 비밀 폴더로 이어짐": "A link leads to a folder for secrets",
   "사용하지 않음 · {why} · {where}": "Not used · {why} · {where}",
   "노트북에 없는 폴더 · {where}": "No such folder on the laptop · {where}",
+  "응답하지 않는 폴더 · {where}": "Folder not responding · {where}",
   "추가했습니다. 대화에서 그 링크를 다시 누르면 열립니다": "Added. Tap the link in the conversation again to open it",
   제거: "Remove",
   "추가할 폴더 경로": "Path of the folder to add",

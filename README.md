@@ -784,9 +784,11 @@ elsewhere: it says so and leaves it.
   not `/`, the home folder or one holding it, Claude Code's folder or ccrc's config, state or data folder, in one or
   holding one, nor a secret folder; the reason for a refusal shows under the entry line. The path as written is
   judged before the passkey is asked for, the folder on disk after. The broker judges each entry again whenever it
-  opens a file, so a link swapped afterwards for a wide folder only leaves the entry out. The change is written into
-  `config.json` in place of the list the file holds at that moment, with the other keys as they are, and only while
-  the file still reads as it did, so an edit made on the machine meanwhile stays.
+  opens a file, so a link swapped afterwards for a wide folder only leaves the entry out; one on a network or FUSE
+  mount is judged by its path where it is only listed, opens nothing while the mount does not answer, and is refused
+  as not responding when added then. The change is written into `config.json` in place of the list the file holds at
+  that moment, with the other keys as they are, and only while the file still reads as it did, so an edit made on the
+  machine meanwhile stays.
 - **HTML pages.** A page opens in a sandboxed frame whose origin is opaque, so it reaches no cookie, storage or screen
   of the app and cannot move the app elsewhere (Safari still lets it step the app back through its history, as the
   back gesture does); it runs its scripts but opens no window or dialog and starts no download. It is served from

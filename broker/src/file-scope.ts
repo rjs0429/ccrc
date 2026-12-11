@@ -101,6 +101,18 @@ function noteSlow(list: string[], slow: string[]): void {
   for (const p of list) if (pathSlow(p) && !slow.includes(p)) slow.push(p);
 }
 
+// The file roots that open whole now: one on a remote mount judged by the folder it really is, read through its lane
+// for this request, and added to `slow` when its mount does not answer.
+async function fileRootsNow(fileRoots: string[], slow: string[]): Promise<string[]> {
+  const out: string[] = [];
+  for (const r of fileRoots) {
+    const reach = remoteMount(r) ? await folderReach(r) : "whole";
+    if (reach === "whole") out.push(r);
+    if (reach === "slow" && !slow.includes(r)) slow.push(r);
+  }
+  return out;
+}
+
 export interface SessionFiles {
   fileAccess(sessionId: string): Promise<{ start: string; latest?: string; session?: SessionCore; fileRoots: string[]; own?: string[]; layers?: Layer[] }>;
   transcriptFile?(sessionId: string): Promise<string | undefined>;
@@ -171,8 +183,9 @@ export async function sessionParts(m: SessionFiles, sessionId: string, claudeSet
   const latest = a.latest ? await folderReach(a.latest) : undefined;
   const near = [...(latest === "whole" ? [a.latest!] : []), ...touched.folders];
   slow.push(...touched.slow, ...(latest === "slow" ? [a.latest!] : []));
-  noteSlow([...own, ...near, ...touched.files, ...(a.fileRoots ?? [])], slow);
-  return { parts: { own, near, files: touched.files, bases, ...(slow.length ? { slow } : {}) }, fileRoots: a.fileRoots ?? [], session: a.session };
+  const fileRoots = await fileRootsNow(a.fileRoots ?? [], slow);
+  noteSlow([...own, ...near, ...touched.files], slow);
+  return { parts: { own, near, files: touched.files, bases, ...(slow.length ? { slow } : {}) }, fileRoots, session: a.session };
 }
 
 const ownFolders = async (start: string, claudeSettings: string): Promise<string[]> => [start, ...(await additionalDirectoriesOf(claudeSettings, start))];
@@ -214,9 +227,8 @@ export interface ScopeDeps {
 export async function placeParts(d: ScopeDeps, place: Place): Promise<{ parts: ScopeParts; fileRoots: string[]; session?: SessionCore }> {
   if ("session" in place) return sessionParts(d.manager, place.session, d.claudeSettings());
   const parts = await homeParts(d.manager.roots());
-  const fileRoots = d.manager.fileRoots();
   const slow = [...(parts.slow ?? [])];
-  noteSlow(fileRoots, slow);
+  const fileRoots = await fileRootsNow(d.manager.fileRoots(), slow);
   return { parts: { ...parts, ...(slow.length ? { slow } : {}) }, fileRoots };
 }
 
@@ -234,9 +246,9 @@ export async function keptAccess(d: ScopeDeps, k: { place: Place; parts: ScopePa
   const start = k.parts.own[0];
   if (start && pathSlow(start)) throw new FolderSlow(`folder is not responding: ${start}`);
   const own = "session" in k.place && !k.parts.temp ? await ownFolders(start, d.claudeSettings()) : k.parts.own;
-  const fileRoots = d.manager.fileRoots();
   const slow: string[] = [];
-  noteSlow([...own, ...k.parts.near, ...k.parts.files, ...k.parts.bases, ...fileRoots, ...(k.sent ? [...k.sent.folders, ...k.sent.files] : [])], slow);
+  const fileRoots = await fileRootsNow(d.manager.fileRoots(), slow);
+  noteSlow([...own, ...k.parts.near, ...k.parts.files, ...k.parts.bases, ...(k.sent ? [...k.sent.folders, ...k.sent.files] : [])], slow);
   return accessOf({ ...k.parts, own, slow }, fileRoots, homeReach(d.terminals, k.device), session, k.sent);
 }
 
