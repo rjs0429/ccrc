@@ -25,6 +25,9 @@ your version and the new one, and the lines under "Breaking" separately.
   whose last folder was there, froze the terminal program, and every terminal with it, until the mount answered; the
   phone said after 10 seconds that the terminal program was not ready. The broker now checks the folder first, as it
   does for sessions, and the phone says that the folder is not responding.
+- In the changes sheet's "All in git" view, a late answer for the repository the Git tab showed before could replace
+  the changes of the one it shows now, or say "Not a repository found in the session folder." Only the answer to the
+  last read counts now, and the changes of the repository left go at once.
 
 ## [0.11.3] - 2026-12-11
 
