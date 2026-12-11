@@ -149,6 +149,9 @@ const lstatOf = (p: string): Promise<fs.Stats | undefined> =>
     return undefined;
   });
 
+// The same for a real path (no links on its way), its mount found by the table alone.
+const lstatReal = (p: string): Promise<fs.Stats | undefined> => (remoteAt(p) ? lstatOf(p) : fs.promises.lstat(p).catch(() => undefined));
+
 // Reads ahead what the refusals of a request need for these paths and those in their folder.
 const refusalsFor = (g: Guard, abs: string, real: string): Promise<void> =>
   g.refusals.load(abs, real).catch((e: unknown) => {
@@ -203,7 +206,7 @@ async function survey(real: string, shown: string[], max: number, ms: number): P
         if (why) return { ...out, why };
         if (e.isDirectory()) {
           const sub = path.join(dir, e.name);
-          if (holdsMount(sub) || (await lstatOf(sub))?.dev !== dev) return { ...out, why: "mount" };
+          if (holdsMount(sub) || (await lstatReal(sub))?.dev !== dev) return { ...out, why: "mount" };
           out.folders++;
           stack.push([sub, r, [name]]);
         } else out.files++;
