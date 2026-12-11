@@ -40,6 +40,9 @@ So is a hard link in a folder the file rule opens: it reads as a file of that fo
 Making one takes write access to that folder and the same file system.
 So is where a secret's link leads when the README does not name that link (one deeper in a secret folder, or a
 project's `.env`, say): the file it leads to reads by its own path.
+So is a session folder's own Claude Code settings naming a wide folder in `additionalDirectories` (`/`, say): that
+conversation's files tab opens all of it, as the session's Claude Code reads it, ccrc's runtime and temporary-session
+folders included. Putting it there takes write access to the session's folder, or a repository you cloned.
 So is a `.git` under a session's folder that names a git folder elsewhere (a `.git` file, or a git folder's
 `commondir`), or a repository's folder swapped for a link between the broker's check and git's read: the Git tab reads
 that repository's history as it reads the session's own. Making either takes write access to the session's folder,

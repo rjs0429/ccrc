@@ -39,6 +39,9 @@ your version and the new one, and the lines under "Breaking" separately.
   last step, at where the folder it holds is, and changes nothing in a folder moved since it was checked (into
   `.claude`, say). This narrows the gap between the check and the step; it does not close it (README, "Editing
   files").
+- The README and SECURITY now say that the `additionalDirectories` in a session folder's own Claude Code settings
+  widen what that conversation's files tab opens, as they widen what its Claude Code reads, and that ccrc's runtime
+  and temporary-session folders are not secret by name. Look at the settings of a repository you did not make.
 
 ## [0.11.4] - 2026-12-11
 

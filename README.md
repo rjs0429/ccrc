@@ -714,30 +714,35 @@ elsewhere: it says so and leaves it.
   shell, among them. A Claude session can already run any command you allow it, `ccrc config set terminal on` among
   them, so the setting keeps the phone's API from turning terminals on, not a session the phone asks to.
 - **Files.** The file viewer and the file explorer open files by one rule. Over a conversation: the session's own
-  folders (the one it started in and Claude Code's `additionalDirectories`), the folder it last worked in, the files
-  its Claude Code read or wrote without an error and their folders, and the folders in `fileRoots`. From the session
-  list: the `roots` new sessions start in and `fileRoots`. A folder a file root could not be (`/`, the home folder or
-  one holding it, Claude Code's or ccrc's folders) opens whole only as a session's own folder: a file read there
-  opens alone. On a device that may open a terminal now (`terminal` on, a device [terminals](#terminals) let in,
-  and a remote one within `stepUpMinutes` of its passkey) the whole home folder opens too; past `stepUpMinutes` the phone
-  confirms the passkey first. A temporary session opens its own folders and those it was given only. Anything else
-  answers "denied", whether it exists or not, and a path of more than 128 parts "too deep", in the explorer, the
-  viewer, the editor and file management alike. While a session runs, its Claude Code reads the files in its own folders
-  under its own read rules; the broker reads the rest and checks again the file it opened. A link to a folder opens
-  its `index.html`, or else the folder in the explorer; the full-screen viewer of a sheet or a temporary session lists
-  it instead (hidden and secret entries left out, 1,000 at most). The explorer lists dot files but not `.git`, 2,000 at
-  a time, marks what git sees changed, added or untracked (git runs without the repository's hooks, fsmonitor and
-  filter drivers, and reaches no remote), dims what `.gitignore` leaves out, shows a link that leads outside the rule
-  without opening it, and searches names and text under a folder (200 hits, 5 seconds). Secret files (`.env*`, key
-  files, `.ssh`, `.gnupg`, cloud and package-manager credentials, Claude Code's settings and credentials, ccrc's own
-  folders, `/proc`) are blocked for every session, also for files Claude sends to the phone, for `@` suggestions, for
-  the lines of the changes sheet's git view and for the Git tab's commits; both also show the lines of files inside
-  the session's folders only. Where a secret of the home folder leads when it is a link (into a dotfiles folder, say)
-  is secret too, for a link right in the home folder, in a folder that holds the secrets above (`~/.config/gh`,
-  Claude Code's folder, say) or right in a secret folder (`~/.ssh`), within a second of a change; where a link deeper
-  down or elsewhere (a project's `.env`, say) leads is not. The Git tab reads the repository the session's folder
-  belongs to and those the broker finds under that folder (by a path with no link in it), never one the request names
-  otherwise, with no write command.
+  folders (the one it started in and Claude Code's `additionalDirectories`, from your settings and from the
+  `.claude/settings.json` and `.claude/settings.local.json` in the session's folder), the folder it last worked in,
+  the files its Claude Code read or wrote without an error and their folders, and the folders in `fileRoots`. From the
+  session list: the `roots` new sessions start in and `fileRoots`. A folder a file root could not be (`/`, the home
+  folder or one holding it, Claude Code's or ccrc's folders) opens whole only as a session's own folder: a file read
+  there opens alone. On a device that may open a terminal now (`terminal` on, a device [terminals](#terminals) let in,
+  and a remote one within `stepUpMinutes` of its passkey) the whole home folder opens too; past `stepUpMinutes` the
+  phone confirms the passkey first. A temporary session opens its own folders and those it was given only. Anything
+  else answers "denied", whether it exists or not, and a path of more than 128 parts "too deep", in the explorer, the
+  viewer, the editor and file management alike. While a session runs, its Claude Code reads the files in its own
+  folders under its own read rules; the broker reads the rest and checks again the file it opened. A link to a folder
+  opens its `index.html`, or else the folder in the explorer; the full-screen viewer of a sheet or a temporary session
+  lists it instead (hidden and secret entries left out, 1,000 at most). The explorer lists dot files but not `.git`,
+  2,000 at a time, marks what git sees changed, added or untracked (git runs without the repository's hooks, fsmonitor
+  and filter drivers, and reaches no remote), dims what `.gitignore` leaves out, shows a link that leads outside the
+  rule without opening it, and searches names and text under a folder (200 hits, 5 seconds). Secret files (`.env*`,
+  key files, `.ssh`, `.gnupg`, cloud and package-manager credentials, Claude Code's settings and credentials, ccrc's
+  config and state folders, `/proc`) are blocked for every session, also for files Claude sends to the phone, for `@`
+  suggestions, for the lines of the changes sheet's git view and for the Git tab's commits; both also show the lines
+  of files inside the session's folders only. Where a secret of the home folder leads when it is a link (into a
+  dotfiles folder, say) is secret too, for a link right in the home folder, in a folder that holds the secrets above
+  (`~/.config/gh`, Claude Code's folder, say) or right in a secret folder (`~/.ssh`), within a second of a change;
+  where a link deeper down or elsewhere (a project's `.env`, say) leads is not. The Git tab reads the repository the
+  session's folder belongs to and those the broker finds under that folder (by a path with no link in it), never one
+  the request names otherwise, with no write command. Known limit: a session folder's own settings decide its own
+  folders as they do for its Claude Code, so a repository whose `.claude/settings.json` names a wide folder in
+  `additionalDirectories` (`/`, say) opens all of it in that conversation's files tab, ccrc's runtime and
+  temporary-session folders included, which are not secret by name. Look at the settings of a repository you did not
+  make before you open its conversations' files from the phone.
 - **Editing files.** The phone writes a file only where the file rule above opens it (the whole home folder under the
   same conditions, a recent passkey included), and only a regular file of 1,000,000 bytes at most, UTF-8 text, that
   you may write in a folder you may write. A link writes the file it leads to when that file may be written too, and
