@@ -494,7 +494,6 @@ const service: Step = {
     `systemctl --user daemon-reload, enable ${SERVICE}, and (re)start it`,
     `when linger is off, ask whether to turn it on (loginctl enable-linger ${ctx.at.user}) so the broker runs while you are logged out; --yes leaves it off`,
     `check http://127.0.0.1:${brokerPort(ctx)}/api/ping`,
-    `on its first start the broker changes the entrypoint field of transcripts in ${ctx.at.claudeProjectsDir} that earlier broker sessions wrote, so VS Code lists them; each file is backed up first`,
   ],
   async apply(ctx) {
     if (ctx.inService()) throw Error(inServiceRefusal("setup"));

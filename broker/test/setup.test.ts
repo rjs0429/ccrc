@@ -310,7 +310,7 @@ test("dry-run on a new machine runs only reading commands and writes nothing", a
   assert.match(text, /\[todo\] tailscale-install/);
   assert.match(text, /curl -fsSL https:\/\/tailscale\.com\/install\.sh \| sh/);
   assert.match(text, /ExecStart=.*current\/bin\/ccrc serve/);
-  assert.ok(text.includes(path.join(m.at.home, ".claude", "projects")));
+  assert.ok(!text.includes(path.join(m.at.home, ".claude", "projects")), "the broker leaves transcripts alone as it starts; ccrc update retags them");
 });
 
 test("a full run on a new machine does every step, and a second run finds nothing to do", async () => {
