@@ -312,6 +312,32 @@ test("a move never replaces: a file by a hard link a taken name refuses, a folde
   assert.equal(fs.readFileSync(path.join(d, "n.txt"), "utf8"), "b");
 });
 
+test("a move that finds another move took the file first fails and leaves no second name", async () => {
+  const d = tree({ "a.txt": "a" });
+  const promises = fs.promises as unknown as Record<string, unknown>;
+  const link = fs.promises.link;
+  promises.link = async (from: string, to: string) => {
+    await link(from, to);
+    fs.renameSync(from, path.join(d, "other.txt"));
+  };
+  try {
+    await assert.rejects(moveNew(path.join(d, "a.txt"), path.join(d, "b.txt"), false), { code: "ENOENT" });
+  } finally {
+    promises.link = link;
+  }
+  assert.deepEqual(fs.readdirSync(d), ["other.txt"]);
+  assert.equal(fs.statSync(path.join(d, "other.txt")).nlink, 1);
+
+  fs.writeFileSync(path.join(d, "c.txt"), "c");
+  const names = Array.from({ length: 20 }, (_, i) => path.join(d, `c${i}.txt`));
+  const moves = await Promise.allSettled(names.map((to) => moveNew(path.join(d, "c.txt"), to, false)));
+  assert.equal(moves.filter((m) => m.status === "fulfilled").length, 1, "one of twenty moves at once");
+  const left = names.filter((n) => fs.existsSync(n));
+  assert.equal(left.length, 1);
+  assert.equal(fs.statSync(left[0]).nlink, 1);
+  assert.ok(!fs.existsSync(path.join(d, "c.txt")));
+});
+
 test("the folders files open from, those holding them, and the home folder stay as they are", async () => {
   const top = tree({ "work/a/b/f.txt": "f", "work/other/g.txt": "g", "work/repo/.git/HEAD": "ref", "work/repo/r.txt": "r" });
   const work = path.join(top, "work");

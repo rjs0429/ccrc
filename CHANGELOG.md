@@ -17,6 +17,8 @@ your version and the new one, and the lines under "Breaking" separately.
 - On a machine with a network or FUSE mount, opening a path nested hundreds of folders deep (one a runaway script
   made, say) in the files tab, the viewer or the editor froze the whole broker for seconds, and for minutes past a
   thousand. A path of more than 128 parts is now refused at once, with a line saying it is too deep.
+- Renaming one file to different names at the same moment (from two windows, say) succeeded every time and left the
+  file under all of those names as hard links. Now one rename goes through and the others say the file is not found.
 
 ### Security
 

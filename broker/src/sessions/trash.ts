@@ -36,9 +36,9 @@ const crossDevice = (e: unknown) => (e as NodeJS.ErrnoException).code === "EXDEV
 const NO_LINK = new Set(["EPERM", "EMLINK", "ENOTSUP", "EOPNOTSUPP", "ENOSYS"]);
 const taken = () => Object.assign(new Error("name taken"), { code: "EEXIST" });
 
-// Moves `from` to the name `to`, never over something there: a folder into an empty folder made under the name, else a
-// hard link a taken name refuses, the old name unlinked unless another thing came there meanwhile. Without hard links
-// it is renamed after a look at the name, between which something made there would be replaced.
+// Moves `from` to the name `to`, never over something there: a folder into an empty one made under the name, else a
+// hard link a taken name refuses, then the old name unlinked unless another thing came there (ENOENT, the link taken
+// back, when another move took it). Without hard links, a rename after a look at the name, which a race can replace.
 export async function moveNew(from: string, to: string, folder: boolean): Promise<void> {
   if (folder) {
     await fs.promises.mkdir(to, { mode: 0o700 });
@@ -48,6 +48,7 @@ export async function moveNew(from: string, to: string, folder: boolean): Promis
     });
     return;
   }
+  const linked = await fs.promises.lstat(from);
   try {
     await fs.promises.link(from, to);
   } catch (e) {
@@ -57,7 +58,11 @@ export async function moveNew(from: string, to: string, folder: boolean): Promis
     return;
   }
   const [was, now] = await Promise.all([fs.promises.lstat(from).catch(() => undefined), fs.promises.lstat(to)]);
-  if (!was || was.ino !== now.ino || was.dev !== now.dev) return;
+  if (!was) {
+    if (now.ino === linked.ino && now.dev === linked.dev) await fs.promises.unlink(to).catch(() => {});
+    throw Object.assign(new Error("moved meanwhile"), { code: "ENOENT" });
+  }
+  if (was.ino !== now.ino || was.dev !== now.dev) return;
   await fs.promises.unlink(from).catch(async (e: unknown) => {
     await fs.promises.unlink(to).catch(() => {});
     throw e;
