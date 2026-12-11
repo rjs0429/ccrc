@@ -120,7 +120,7 @@ ccrc setup [--yes] [--allow-sudo] [--dry-run] [--only ids] [--skip ids] [--no-sy
 
 `--only` 와 `--skip` 은 쉼표로 나눈 단계 id 를 받는다. `--no-system` 은 sudo 를 쓰거나 시스템을 바꾸는 단계(Tailscale, 서비스, `tailscale serve`)를 뺀다. `--allow-sudo` 는 터미널 없이도 sudo 가 필요한 단계를 돌게 한다([sudo](#sudo) 참고). `--https-port` 는 tailnet HTTPS 포트를 정한다(기본 8443).
 
-브로커는 처음 시작할 때, 예전 브로커 세션이 `~/.claude/projects` 아래에 쓴 대화 기록의 `entrypoint` 필드를 고쳐 쓴다. 그래야 VS Code 가 그 세션을 목록에 보여 준다. 고치기 전에 파일마다 `~/.local/state/ccrc/backup/` 에 복사해 둔다. 새로 설치했다면 고칠 것이 없다.
+`ccrc update` 가 부르는 `ccrc migrate` 는 0.5 전 브로커 세션이 `~/.claude/projects` 아래에 쓴 대화 기록의 `entrypoint` 필드를 고쳐 쓴다. 그래야 VS Code 가 그 세션을 목록에 보여 준다. 고치기 전에 파일마다 `~/.local/state/ccrc/backup/` 에 복사해 둔다. 다른 기록은 앞과 끝만 읽는다. 새로 설치했다면 고칠 것이 없다.
 
 #### sudo
 
@@ -276,7 +276,7 @@ ccrc uninstall [--purge] [--yes] [--dry-run]
 | `ccrc config get [key]` | 설정 전체, 또는 키 하나 |
 | `ccrc config set <key> <value>` | 키를 바꾼다. JSON 이 아닌 값은 문자열로 받고, 참·거짓을 받는 키에는 `on`·`off` 를 `true`·`false` 로 받는다. 모르는 키는 거부한다 |
 | `ccrc config set-api-key` | `brokerSessions: "apiKey"` 에 쓸 Anthropic API 키를 저장한다(가려서 입력하거나 stdin 으로) |
-| `ccrc migrate` | config.json 을 이 버전의 형식으로 바꾼다(`serve` 도 한다) |
+| `ccrc migrate` | config.json 을 이 버전의 형식으로 바꾸고(`serve` 도 한다), 0.5 전 브로커 세션을 VS Code 가 목록에 보이게 한다([위](#ccrc-setup-이-하는-일) 참고). `ccrc update` 가 부른다 |
 | `ccrc update [...]`, `ccrc rollback [--yes]` | [업데이트와 되돌리기](#업데이트와-되돌리기) 참고 |
 | `ccrc uninstall [...]` | [제거](#제거) 참고 |
 | `ccrc term-host` | 창이 터미널을 열 때 브로커가 띄우는 터미널 호스트([터미널](#터미널) 참고). 손으로 돌리지 않는다 |

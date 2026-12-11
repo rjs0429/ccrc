@@ -168,9 +168,9 @@ ccrc setup [--yes] [--allow-sudo] [--dry-run] [--only ids] [--skip ids] [--no-sy
 system (Tailscale, the service and `tailscale serve`); `--allow-sudo` lets the steps that need sudo run without a
 terminal (see [sudo](#sudo)); `--https-port` sets the tailnet HTTPS port (default 8443).
 
-When the broker first starts, it rewrites the `entrypoint` field in transcripts that earlier broker sessions wrote
-under `~/.claude/projects`, so VS Code lists them; each file is copied to `~/.local/state/ccrc/backup/` first. On a
-fresh install there is nothing to rewrite.
+`ccrc migrate`, which `ccrc update` runs, rewrites the `entrypoint` field in transcripts that broker sessions before
+0.5 wrote under `~/.claude/projects`, so VS Code lists them; each file is copied to `~/.local/state/ccrc/backup/`
+first. It reads only the start and end of the others. On a fresh install there is nothing to rewrite.
 
 #### sudo
 
@@ -546,7 +546,7 @@ are left alone.
 | `ccrc config get [key]` | The config, or one key of it |
 | `ccrc config set <key> <value>` | Change a key; a value that is not JSON is taken as a string, and `on` and `off` as `true` and `false` for a key that takes them. Unknown keys are refused |
 | `ccrc config set-api-key` | Store the Anthropic API key for `brokerSessions: "apiKey"` (typed hidden, or from stdin) |
-| `ccrc migrate` | Bring config.json to this version's format (`serve` does this too) |
+| `ccrc migrate` | Bring config.json to this version's format (`serve` does this too), and let VS Code list the sessions of brokers before 0.5 ([above](#what-ccrc-setup-does)); `ccrc update` runs it |
 | `ccrc update [...]`, `ccrc rollback [--yes]` | See [Update and roll back](#update-and-roll-back) |
 | `ccrc uninstall [...]` | See [Uninstall](#uninstall) |
 | `ccrc term-host` | The terminal host, which the broker starts when a window opens a terminal (see [Terminals](#terminals)); not run by hand |

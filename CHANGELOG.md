@@ -17,6 +17,10 @@ your version and the new one, and the lines under "Breaking" separately.
   can log in until `ccrc passwd` sets the login again on the laptop; without the Web Push file the broker makes new
   keys, and each phone turns notifications on again. `ccrc status` names the file and what to do, and `ccrc passwd`
   moves it aside itself.
+- Each time the broker started, it read the whole transcript of every session it had ever started (hundreds of
+  megabytes after a few months) before it listened, looking for those of brokers before 0.5, which VS Code hides.
+  `ccrc migrate`, which `ccrc update` runs, now does this once per update, and reads only the start and end of a
+  transcript, where VS Code looks.
 
 ## [0.11.3] - 2026-12-11
 

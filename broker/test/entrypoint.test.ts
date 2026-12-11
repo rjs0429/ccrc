@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -267,4 +268,68 @@ test("only a transcript with a row to retag is checked for a running process", (
   assert.deepEqual(fs.readFileSync(files[F]), original[F]);
   assert.deepEqual(fs.readFileSync(files[G]), original[G]);
   assert.equal(listedInVsCode(files[H]), true);
+});
+
+// The paths fs.readFileSync reads whole until the returned function is called, which gives them and stops.
+function wholeReads(): () => string[] {
+  const read: string[] = [];
+  const original = fs.readFileSync;
+  fs.readFileSync = ((file: fs.PathOrFileDescriptor, ...rest: unknown[]) => {
+    read.push(String(file));
+    return (original as (...a: unknown[]) => unknown)(file, ...rest);
+  }) as typeof fs.readFileSync;
+  return () => {
+    fs.readFileSync = original;
+    return read.filter((f) => f.endsWith(".jsonl") && f.startsWith(projectDir));
+  };
+}
+
+test("a transcript is read whole only when its start or end names the SDK entrypoint, as VS Code looks there alone", () => {
+  const I = "9c0d1e2f-3a4b-4c5d-8e6f-8a9b0c1d2e3f";
+  const J = "0d1e2f3a-4b5c-4d6e-9f7a-9b0c1d2e3f4a";
+  const auditFile = path.join(home, "state", "audit-ends.jsonl");
+  const backupDir = path.join(home, "state", "backup-ends");
+  fs.mkdirSync(path.dirname(auditFile), { recursive: true });
+  fs.writeFileSync(auditFile, [I, J].map((sessionId) => JSON.stringify({ ts: "2026-10-14T03:00:00.000Z", event: "new_session", device: "phone", sessionId, cwd })).join("\n") + "\n");
+  // I names the SDK entrypoint only in a row between two longer than the window: VS Code lists it already.
+  const [queued, u1, , a1, title] = sdkRows(I).map((r) => ("entrypoint" in r ? { ...r, entrypoint: ENTRYPOINT } : r));
+  const between = { ...u1, uuid: "u3", parentUuid: "a1", entrypoint: "sdk-ts" };
+  const files = {
+    [I]: writeTranscript(I, [queued, u1, a1, between, { ...a1, uuid: "a2", parentUuid: "u3" }, title]),
+    [J]: writeTranscript(
+      J,
+      sdkRows(J).map(({ toolUseResult: _, ...r }) => r),
+    ),
+  };
+  assert.ok(fs.statSync(files[I]).size > 2 * WINDOW);
+  assert.equal(listedInVsCode(files[I]), true);
+  const original = fs.readFileSync(files[I]);
+
+  let reads = wholeReads();
+  assert.deepEqual(
+    retagTranscripts({ auditFile, backupDir, running: () => false }).map((r) => r.file),
+    [files[J]],
+  );
+  assert.deepEqual(reads(), [files[J]], "I is read at its ends alone");
+  assert.deepEqual(fs.readFileSync(files[I]), original);
+  reads = wholeReads();
+  assert.deepEqual(retagTranscripts({ auditFile, backupDir, running: () => false }), []);
+  assert.deepEqual(reads(), [], "a retagged transcript is not read whole again");
+});
+
+test("ccrc migrate retags and says so, leaving the transcripts out of the files a rollback puts back", () => {
+  const K = "1e2f3a4b-5c6d-4e7f-8a9b-0c1d2e3f4a5b";
+  const state = path.join(home, "state-migrate");
+  fs.mkdirSync(state, { recursive: true });
+  fs.writeFileSync(path.join(state, "audit.jsonl"), JSON.stringify({ ts: "2026-10-14T03:00:00.000Z", event: "new_session", device: "phone", sessionId: K, cwd }) + "\n");
+  const file = writeTranscript(K, sdkRows(K));
+  const env = { ...process.env, HOME: home, CLAUDE_CONFIG_DIR: path.join(home, ".claude"), CCRC_CONFIG_DIR: path.join(home, "config-migrate"), CCRC_STATE_DIR: state, CCRC_DATA_DIR: path.join(home, "data") };
+  const r = spawnSync(process.execPath, [new URL("../src/main.ts", import.meta.url).pathname, "migrate", "--json"], { env, encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  const out = JSON.parse(r.stdout.trim().split("\n").at(-1)!) as { changed: string[]; message: string };
+  assert.deepEqual(out.changed, []);
+  assert.match(out.message, new RegExp(`^No config yet at .*; the broker makes one when it starts\\. 1 transcript of broker sessions before 0\\.5 now lists in VS Code \\(originals in ${path.join(state, "backup")}\\)\\.$`));
+  assert.equal(listedInVsCode(file), true);
+  const again = spawnSync(process.execPath, [new URL("../src/main.ts", import.meta.url).pathname, "migrate"], { env, encoding: "utf8" });
+  assert.equal(again.stdout.trim(), `No config yet at ${path.join(home, "config-migrate", "config.json")}; the broker makes one when it starts.`);
 });

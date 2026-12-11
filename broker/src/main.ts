@@ -74,7 +74,8 @@ const USAGE = `usage: ccrc <command>
   config get [key]            show the config, or one key of it
   config set <key> <value>    change a key; a value that is not JSON is taken as a string, on and off as true and false
   config set-api-key          store the Anthropic API key for brokerSessions "apiKey" (typed hidden, or from stdin)
-  migrate [--json]            bring config.json to this version's format (serve does this too)
+  migrate [--json]            bring config.json to this version's format (serve does this too), and let VS Code list
+                              the sessions of brokers before 0.5 (ccrc update runs it)
   update [--check] [--to <version>] [--channel stable|rc] [--yes] [--from <repository>[@<ref>]]
                               install a newer release beside this one and switch to it, or go back on failure
   rollback [--yes]            go back to the version before the last update
@@ -84,16 +85,20 @@ const USAGE = `usage: ccrc <command>
   uninstall [--purge]         remove the install, VS Code's setting first (uninstall --help)
   term-host                   run the terminal host (serve starts it when a window opens a terminal)`;
 
-// With --json, one line for `ccrc update`: the files changed, as "config/<path>", and the message.
+// With --json, one line for `ccrc update`: the files changed, as "config/<path>", and the message. The transcripts it
+// rewrites are not among the files, as a rollback puts back config and state alone.
 function migrate(): void {
   const json = process.argv.slice(3).includes("--json");
   const r = migrateConfigFile();
-  const message = !r
+  const retagged = retagTranscripts();
+  const config = !r
     ? `No config yet at ${paths.configFile}; the broker makes one when it starts.`
     : !r.backupDir
       ? `Config is already of format ${r.to}.`
       : `Config moved from format ${r.from} to ${r.to}; the earlier file is in ${r.backupDir}`;
-  if (!json) return console.log(message);
+  if (!json) return console.log([config, ...retagged.map((t) => `${t.file} now lists in VS Code (original in ${t.backup})`)].join("\n"));
+  const n = retagged.length;
+  const message = n ? `${config} ${n === 1 ? "1 transcript" : `${n} transcripts`} of broker sessions before 0.5 now list${n === 1 ? "s" : ""} in VS Code (originals in ${path.dirname(retagged[0].backup)}).` : config;
   const changed = r?.backupDir ? [`config/${path.relative(paths.configDir, paths.configFile)}`] : [];
   console.log(JSON.stringify({ changed, message }));
 }
@@ -109,7 +114,6 @@ async function serve(): Promise<void> {
   const audit = new Audit();
   new TurnStore({ dir: path.join(paths.stateDir, "turns") }).prune();
   if (inBrokerService()) void ensureOomPolicy({ xdgConfigHome: paths.xdgConfigHome, run: runCommand, log: (line) => console.log(line) }).catch(() => {});
-  for (const r of retagTranscripts()) console.log(`ccrc: ${r.file} now lists in VS Code (original in ${r.backup})`);
   const manager = new SessionManager(config, audit);
   manager.pruneArchived();
   await manager.loadTemps();

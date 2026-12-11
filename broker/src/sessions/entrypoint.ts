@@ -12,7 +12,8 @@ export const ENTRYPOINT = "ccrc";
 const SDK_ENTRYPOINT = "sdk-ts";
 const SDK_FIELD = `"entrypoint":"${SDK_ENTRYPOINT}"`;
 const OWN_FIELD = `"entrypoint":"${ENTRYPOINT}"`;
-const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const PEEK = 64 * 1024;
+const SESSION_ID =/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 // The environment of a broker session's Claude Code. Artifacts and drafted feedback stay off unless the
 // environment asks for them, as they are under an SDK entrypoint; the user agent names ccrc as the SDK's client app.
@@ -83,10 +84,27 @@ function unchanged(a: fs.Stats, b: fs.Stats): boolean {
   return a.ino === b.ino && a.size === b.size && a.mtimeMs === b.mtimeMs;
 }
 
+// Whether the first or last PEEK bytes name the SDK entrypoint: VS Code and `claude --resume` look for the entrypoint
+// there alone, so a transcript that names it nowhere else lists already.
+function startOrEndNamesSdk(file: string, size: number): boolean {
+  const fd = fs.openSync(file, "r");
+  try {
+    const part = Buffer.alloc(Math.min(PEEK, size));
+    for (const at of size > PEEK ? [0, size - PEEK] : [0]) {
+      fs.readSync(fd, part, 0, part.length, at);
+      if (part.includes(SDK_FIELD)) return true;
+    }
+    return false;
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
 // Rewrites one transcript after a backup; leaves it alone when a process holds it or it changes meanwhile. Only a
-// transcript with rows to retag is decoded and checked for a process.
+// transcript with rows to retag is read whole, decoded and checked for a process.
 function retagFile(file: string, sessionId: string, backupDir: string, running: () => boolean): Retagged | undefined {
   const before = fs.statSync(file);
+  if (!startOrEndNamesSdk(file, before.size)) return undefined;
   const raw = fs.readFileSync(file);
   if (!raw.includes(SDK_FIELD)) return undefined;
   const text = raw.toString("utf8");
@@ -119,7 +137,7 @@ function retagFile(file: string, sessionId: string, backupDir: string, running: 
 }
 
 // Transcripts of sessions the broker created that still name the SDK entrypoint get the broker's own, so VS Code
-// lists them. Sessions running anywhere are left for the next start.
+// lists them; `ccrc migrate` does this, so once each update. Sessions running anywhere are left for the next one.
 export function retagTranscripts(o: RetagOptions = {}): Retagged[] {
   const backupDir = o.backupDir ?? path.join(paths.stateDir, "backup");
   const running = o.running ?? ((id: string) => liveProcesses({ fresh: true }).some((l) => l.sessionId === id));
