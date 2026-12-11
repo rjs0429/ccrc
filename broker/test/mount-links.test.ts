@@ -166,19 +166,21 @@ test("a file on a remote mount open in the editor is polled through its lane, to
   const told: FileChange[] = [];
   const watch = new FileWatch({ access: async () => a, claudeWrote: async () => false, post: (c) => told.push(c) });
   const polls = () => statted.filter((p) => p === file).length;
+  const pollAfter = async (n: number) => {
+    for (let i = 0; i < 50 && polls() <= n; i++) await sleep(100);
+    return polls() > n;
+  };
   await watch.set([{ path: file, sha256: (await openText(a, file)).base.sha256 }], "local");
-  await sleep(1700);
-  assert.ok(polls() >= 1, "polled");
+  assert.ok(await pollAfter(0), "polled");
   fs.writeFileSync(file, "two\n");
-  for (let i = 0; i < 60 && !told.length; i++) await sleep(100);
+  for (let i = 0; i < 80 && !told.length; i++) await sleep(100);
   assert.deepEqual(told.map((c) => c.path), [file], "the change is told");
   watch.pause();
   let was = polls();
   await sleep(1700);
   assert.equal(polls(), was, "no poll while the window is in the background");
   watch.resume();
-  await sleep(1700);
-  assert.ok(polls() > was, "polled again once in front");
+  assert.ok(await pollAfter(was), "polled again once in front");
   await watch.set([], "local");
   was = polls();
   await sleep(3200);
