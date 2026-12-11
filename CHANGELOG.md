@@ -28,6 +28,10 @@ your version and the new one, and the lines under "Breaking" separately.
 - In the changes sheet's "All in git" view, a late answer for the repository the Git tab showed before could replace
   the changes of the one it shows now, or say "Not a repository found in the session folder." Only the answer to the
   last read counts now, and the changes of the repository left go at once.
+- When the Git tab looked at its repository again (opened again, or at the end of a turn) and the look failed, the
+  graph read before stayed with no word of it, and so did the folders on the files tab's first screen; a folder's
+  listing read before went, leaving the failure alone. Each failure now shows above what was read before, which
+  stays, with Try again.
 
 ## [0.11.3] - 2026-12-11
 
