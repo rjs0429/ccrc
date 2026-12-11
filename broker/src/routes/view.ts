@@ -6,7 +6,7 @@ import zlib from "node:zlib";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { DeviceGate } from "../devices.ts";
 import { wideFolder } from "../file-roots.ts";
-import { PLACES, placeLog, samePlace, stepUpOpens, type Access, type Place, type ScopeParts } from "../file-scope.ts";
+import { PLACES, noAccessOf, placeLog, refuseAccess, samePlace, stepUpOpens, type Access, type Place, type ScopeParts } from "../file-scope.ts";
 import { VIEW_PREFIX, VIEW_SANDBOX } from "../protocol.ts";
 import {
   LOGGED_PATH_MAX,
@@ -21,6 +21,7 @@ import {
   scopedPath,
   viewType,
 } from "../sessions/file-read.ts";
+import { PathSlow, fsOn, realOf } from "../sessions/folder-state.ts";
 import type { ReadFile } from "./files.ts";
 import { stepUpReply } from "./passkeys.ts";
 import { rawHeaders } from "./raw.ts";
@@ -147,6 +148,8 @@ const ERROR_WORDS: Record<string, string> = {
   denied: "This page may not read that file.",
   too_large: "The file is too large to show (over 10MB).",
   invalid: "That is not a file path.",
+  folder_slow: "The session folder isn't responding.",
+  path_slow: "The folder isn't responding.",
 };
 
 // What a page's frame or window shows in place of a page that did not come; the app hears why.
@@ -204,7 +207,8 @@ export const viewUrl = (key: string, abs: string): string => `${VIEW_PREFIX}${ke
 async function pageScope(doc: string, real: string): Promise<PageScope> {
   const dir = path.dirname(doc);
   const folders: string[] = [];
-  for (const f of new Set([dir, await fs.promises.realpath(dir).catch(() => dir), path.dirname(real)])) if (!(await wideFolder(f))) folders.push(f);
+  const r = await realOf(dir);
+  for (const f of new Set([dir, r === "missing" || r === "slow" ? dir : r, path.dirname(real)])) if (!(await wideFolder(f))) folders.push(f);
   return { folders, files: [real] };
 }
 
@@ -236,8 +240,8 @@ export interface ViewDeps {
   readFile: ReadFile;
   // What a place opens; throws for a session not known.
   parts: (place: Place) => Promise<ScopeParts>;
-  // Where a key's pages may read now.
-  access: (k: { place: Place; parts: ScopeParts; device: string; sent?: SentScope }) => Access;
+  // Where a key's pages may read now; FolderSlow when the place's folder does not answer.
+  access: (k: { place: Place; parts: ScopeParts; device: string; sent?: SentScope }) => Promise<Access>;
 }
 
 const alive = (k: ViewKey, now: number) => now - k.used < IDLE_MS && now - k.made < MAX_MS;
@@ -329,15 +333,25 @@ export async function registerView(app: FastifyInstance, d: RouteDeps, v: ViewDe
       let parts: ScopeParts;
       try {
         parts = await v.parts(place);
-      } catch {
-        return reply.code(404).send({ error: "unknown_session" });
+      } catch (e) {
+        return refuseAccess(reply, noAccessOf(e));
       }
       const ref = sent ?? within;
-      const scope = ref && session ? await v.sent.scope(session, ref) : undefined;
+      let scope: SentScope | undefined;
+      try {
+        scope = ref && session ? await v.sent.scope(session, ref) : undefined;
+      } catch (e) {
+        return refuseAccess(reply, noAccessOf(e));
+      }
       if (ref && !scope) return reply.code(404).send({ error: "not_found" });
       const doc = sent ? scope!.path : p!;
       if (kindOf(doc) !== "html") return reply.code(400).send({ error: "invalid" });
-      const a = v.access({ place, parts, device: req.device, sent: scope });
+      let a: Access;
+      try {
+        a = await v.access({ place, parts, device: req.device, sent: scope });
+      } catch (e) {
+        return refuseAccess(reply, noAccessOf(e));
+      }
       let real: string;
       try {
         if (isSecretPath(doc)) throw new ReadError("denied");
@@ -390,10 +404,20 @@ export async function registerView(app: FastifyInstance, d: RouteDeps, v: ViewDe
     if (!origin || !wanted) return refuse(req, reply, "invalid");
     const mode = asked(req);
     let abs = wanted.abs;
-    const a = v.access(k);
+    let a: Access;
+    try {
+      a = await v.access(k);
+    } catch (e) {
+      const why = noAccessOf(e);
+      audit(req, k, abs, why);
+      return refuse(req, reply, why, why === "unknown_session" ? 404 : 503);
+    }
     try {
       if (isSecretPath(abs)) throw new ReadError("denied");
-      const st = await fs.promises.stat(abs).catch(() => undefined);
+      const st = await fsOn.stat(abs).catch((e: unknown) => {
+        if (e instanceof PathSlow) throw e;
+        return undefined;
+      });
       if (st?.isDirectory()) {
         if (!inPage(await scopedPath(abs, a.roots, a.files, true), k.page, true)) throw new ReadError("denied");
         if (!wanted.folder) return reply.code(302).header("Location", `${encodeURIComponent(path.basename(abs))}/`).send();
@@ -402,7 +426,7 @@ export async function registerView(app: FastifyInstance, d: RouteDeps, v: ViewDe
       const real = await scopedPath(abs, a.roots, a.files);
       if (!inPage(real, k.page)) throw new ReadError("denied");
       if (isSecretPath(real)) throw new ReadError("denied");
-      if ((await fs.promises.stat(real)).size > MAX_BINARY_BYTES) throw new ReadError("too_large");
+      if ((await fsOn.stat(real)).size > MAX_BINARY_BYTES) throw new ReadError("too_large");
       const type = viewType(abs);
       const html = type === "text/html";
       if (html && mode.window) {

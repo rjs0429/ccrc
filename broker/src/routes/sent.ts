@@ -4,13 +4,14 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { wideFolder } from "../file-roots.ts";
 import { SENT_MAX_BYTES, type FileView, type SentFile, type SentRef } from "../protocol.ts";
 import { LOGGED_PATH_MAX, MAX_TEXT_BYTES, isSecretPath, kindOf, looksBinary, servedType } from "../sessions/file-read.ts";
+import { PathSlow, onPath } from "../sessions/folder-state.ts";
 import { SentError, openSent, type OpenedSent } from "../sessions/sent-files.ts";
 import { rawHeaders } from "./raw.ts";
 import type { RouteDeps } from "./types.ts";
 
 const ID = /^[A-Za-z0-9_-]{1,128}$/;
 const INDEX = /^\d{1,2}$/;
-const STATUS: Record<string, number> = { unknown_session: 404, not_found: 404, not_sent: 404, gone: 404, denied: 403, too_large: 413, failed: 502 };
+const STATUS: Record<string, number> = { unknown_session: 404, not_found: 404, not_sent: 404, gone: 404, denied: 403, too_large: 413, path_slow: 503, failed: 502 };
 // The browser may keep a thumbnail but asks again each time, so a signed-out device gets nothing from its cache.
 const KEPT = "private, no-cache";
 
@@ -49,6 +50,7 @@ export interface SentScope {
 
 export interface SentServer {
   raw(req: FastifyRequest, reply: FastifyReply, sessionId: string, ref: SentRef, download: boolean, extra?: Record<string, unknown>): Promise<unknown>;
+  // Throws PathSlow when the file lies on a mount that does not answer.
   scope(sessionId: string, ref: SentRef): Promise<SentScope | undefined>;
 }
 
@@ -152,7 +154,10 @@ export async function registerSent(app: FastifyInstance, d: RouteDeps): Promise<
     const found = await find(sessionId, ref);
     if ("error" in found || found.file.error !== undefined || !path.isAbsolute(found.file.path) || isSecretPath(found.file.path)) return undefined;
     const file = path.resolve(found.file.path);
-    const real = await fs.promises.realpath(file).catch(() => undefined);
+    const real = await onPath(file, () => fs.promises.realpath(file)).catch((e: unknown) => {
+      if (e instanceof PathSlow) throw e;
+      return undefined;
+    });
     if (!real || isSecretPath(real)) return undefined;
     const folders: string[] = [];
     for (const f of new Set([path.dirname(file), path.dirname(real)])) if (!(await wideFolder(f))) folders.push(f);

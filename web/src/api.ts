@@ -37,13 +37,15 @@ export interface PasskeyList {
 type WebAuthnOptions = { options: Record<string, unknown> };
 
 // A fileRoots entry as config.json holds it, the folder it names, and why the broker leaves it out when it does
-// (byLink: for the folder a link in its path leads to); missing: used, but no folder is there.
+// (byLink: for the folder a link in its path leads to); missing: used, but no folder is there; slow: its mount does not
+// answer.
 export interface FileRootView {
   entry: string;
   path?: string;
   unused?: string;
   byLink?: true;
   missing?: true;
+  slow?: true;
 }
 
 export type { HistoryArea, HistoryEntry, HistoryView, PasskeyMark };

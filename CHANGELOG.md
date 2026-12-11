@@ -8,6 +8,49 @@ your version and the new one, and the lines under "Breaking" separately.
 
 ## [Unreleased]
 
+### Fixed
+
+- Deleting from the phone a folder that held a mounted file system (an sshfs or NFS folder, say) moved the mount into
+  ccrc's trash, and emptying the trash a week later reached into it: unable to remove the mount, it gave every folder
+  on it write permission (on an sshfs mount, the remote server's folders) and tried again at each emptying. The look
+  through a folder before a deletion also read the whole mounted file system. A mount point, and a folder holding one,
+  is now neither deleted, renamed nor brought back from the phone, that look does not enter another file system, and
+  emptying the trash never leaves the file system of what it removes. Such a folder already in the trash stays there,
+  untouched, until its mount is taken off on the laptop.
+- An item the trash could not empty in full (one holding a folder it may not enter, say) left the trash list at once
+  and was tried again only a week later. It now stays listed until it is gone, and is tried again at the next emptying.
+- In a session whose folder lies on a mount that stopped answering, only the files tab's first screen said so; a
+  folder, a search, a file link, an HTML page, the editor, the trash and a file's history said "Session not found",
+  with no Retry. They now say that the session folder isn't responding, with Retry.
+- A session started in a local folder whose Claude Code had read or written files on such a mount, or last worked in
+  one, froze the whole broker while the mount did not answer when its files tab, a file link or an HTML page opened,
+  and its folder listings could wait for the mount. Those folders are now judged through the same check, one per mount
+  at a time, and left out of what the session opens while their mount does not answer: the session's own files open
+  at once, and when the folder it last worked in is on that mount, the phone changes no files in the session until the
+  mount answers. A check that waited its turn behind others on a busy mount also no longer counts as not responding.
+- A local session folder holding such a mount (an sshfs folder inside a project, say), or a link onto one, never
+  finished its listing in the files tab while the mount did not answer, and each try held another of the broker's
+  file threads; once four were held, the session list, opening a conversation, uploads and notifications waited too.
+  "@" file suggestions did the same, every 30 seconds. The listing now answers at once, the mount point a folder row
+  with no date and no menu and a link onto it a link that does not open; opening it, or a folder, file, link, search, edit or change on a mount that does not answer, says that the folder
+  isn't responding, with Retry, while every call on a mount waits its turn behind the one before. "@" suggestions
+  leave such mounts out, and offer nothing for a session whose folder does not answer. In a git repository, git now
+  leaves such mounts out of the files tab's marks, "@" suggestions and the text search too: it waited on them, past
+  being stopped, until they answered. The broker now starts with 16 file threads instead of 4 (`UV_THREADPOOL_SIZE` is
+  kept when set).
+- Changing a file from the phone (making, renaming, deleting or saving one) in a folder whose `.claude`, `.git` or
+  `.vscode` is a link onto such a mount froze the whole broker while the mount did not answer. Where those links lead
+  is now read through the mount's check, and such a change says that the folder isn't responding until it answers.
+- A temporary session that copies memory, given a folder whose Claude Code memory folder lies on such a mount, froze
+  the broker as it started while that mount did not answer. That memory folder is now read through the mount's check
+  before the session is laid out; when it does not answer the session starts without that memory, and its
+  conversation says so.
+- A folder in "Folders files can open from" (`fileRoots`) on such a mount froze the whole broker while the mount did
+  not answer, each time the app opened and on most file requests: the broker looked up where it really leads on its
+  main thread. Such a folder is now judged by its path where it is only listed, and by the folder it really is,
+  looked up through the mount's check, each time files open from it. While its mount does not answer it opens
+  nothing, its row in Settings says so, and adding one then is refused for not responding.
+
 ## [0.11.3] - 2026-12-11
 
 ### Fixed

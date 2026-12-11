@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { claudeSettingsFile } from "../claude-settings.ts";
-import { PLACES, keptAccess, placeAccess, placeLog, placeParts, stepUpOpens, type Access, type Place } from "../file-scope.ts";
+import { PLACES, keptAccess, noAccessOf, placeAccess, placeLog, placeParts, refuseAccess, stepUpOpens, type Access, type NoAccess, type Place } from "../file-scope.ts";
 import { isLang } from "../lang.ts";
 import type { ExportArgs, FileView, SentRef } from "../protocol.ts";
 import { lstatUnder } from "../sessions/temp-layers.ts";
@@ -26,8 +26,10 @@ import {
   scopedPath,
   servedType,
   withinRoots,
+  type Resolved,
 } from "../sessions/file-read.ts";
 import { openText } from "../sessions/file-write.ts";
+import { PathSlow, fsOn } from "../sessions/folder-state.ts";
 import { registerEdit } from "./edit.ts";
 import { registerExplorer } from "./explorer.ts";
 import { registerManage } from "./manage.ts";
@@ -73,20 +75,26 @@ export interface Read {
 
 export type ReadFile = (a: Access, abs: string, max: number, binary: boolean) => Promise<Read>;
 
-async function sizeOf(p: string): Promise<number | undefined> {
-  try {
-    const st = await fs.promises.stat(p);
-    return st.isFile() ? st.size : undefined;
-  } catch {
+// What p leads to, through its mount's lane; undefined when nothing is there. Throws PathSlow.
+const statOf = (p: string): Promise<fs.Stats | undefined> =>
+  fsOn.stat(p).catch((e: unknown) => {
+    if (e instanceof PathSlow) throw e;
     return undefined;
-  }
+  });
+
+async function sizeOf(p: string): Promise<number | undefined> {
+  const st = await statOf(p);
+  return st?.isFile() ? st.size : undefined;
 }
 
 // The session's Claude Code process reads a file in the session's folders when one is running; otherwise the broker
 // does, within the same folders. A file only the file roots or a sent file's folder hold is read by the broker. Secret
-// files are refused either way.
+// files are refused either way, and a file on a mount that does not answer is not asked for.
 const readFile: ReadFile = async (a, abs, max, binary) => {
-  const real = await fs.promises.realpath(abs).catch(() => abs);
+  const real = await fsOn.realpath(abs).catch((e: unknown) => {
+    if (e instanceof PathSlow) throw e;
+    return abs;
+  });
   if (isSecretPath(abs) || isSecretPath(real)) throw new ReadError("denied", `read denied: ${abs}`);
   const layer = a.session ? undefined : a.layers?.find((l) => abs.startsWith(`${l.folder}/`));
   if (layer) {
@@ -149,14 +157,14 @@ export async function registerFiles(app: FastifyInstance, d: RouteDeps): Promise
   const sent = await registerSent(app, d);
   const scopeDeps = { manager: d.manager, terminals: d.terminals, claudeSettings: () => d.claudeSettings?.file ?? claudeSettingsFile() };
   // `within`: the file Claude sent that a link was followed from; an unknown one leaves the session unknown.
-  const access = async (place: Place, device: string, within?: SentRef): Promise<Access | undefined> => {
-    if (within && !("session" in place)) return undefined;
+  const access = async (place: Place, device: string, within?: SentRef): Promise<Access | NoAccess> => {
+    if (within && !("session" in place)) return "unknown_session";
     try {
       const scope = within && "session" in place ? await sent.scope(place.session, within) : undefined;
-      if (within && !scope) return undefined;
+      if (within && !scope) return "unknown_session";
       return await placeAccess(scopeDeps, place, device, scope);
-    } catch {
-      return undefined;
+    } catch (e) {
+      return noAccessOf(e);
     }
   };
   const withinOf = (v: unknown): { ref?: SentRef; bad: boolean } => {
@@ -189,21 +197,30 @@ export async function registerFiles(app: FastifyInstance, d: RouteDeps): Promise
       const within = withinOf(req.query.within);
       if (!target || within.bad) return reply.code(400).send({ error: "invalid" });
       const a = await access(place, req.device, within.ref);
-      if (!a) return reply.code(404).send({ error: "unknown_session" });
+      if (typeof a === "string") return refuseAccess(reply, a);
       const base = typeof req.query.base === "string" && path.isAbsolute(req.query.base) ? [path.normalize(req.query.base)] : [];
       const bases = [...new Set([...base, ...a.bases])];
       if (!bases.length && !path.isAbsolute(target.path)) return reply.code(400).send({ error: "invalid" });
-      const found = await resolveLink(target.path, bases, a.roots.slice(0, 1));
+      const meant = path.resolve(bases[0] ?? "/", target.path);
+      let found: Resolved | undefined;
+      let folder = false;
+      try {
+        found = await resolveLink(target.path, bases, a.roots.slice(0, 1));
+        folder = Boolean(found && (await statOf(found.abs))?.isDirectory());
+      } catch (e) {
+        const code = readFailure(e).code;
+        log(meant, code);
+        return linkFailure(reply, a, code, found?.abs ?? meant);
+      }
       if (!found) {
-        const meant = path.resolve(bases[0] ?? "/", target.path);
         const code = lexicallyIn(a, meant) ? "not_found" : "denied";
         log(meant, code);
         return linkFailure(reply, a, code, meant);
       }
       let abs = found.abs;
-      if ((await fs.promises.stat(abs).catch(() => undefined))?.isDirectory()) {
+      if (folder) {
         const index = path.join(abs, "index.html");
-        if ((await sizeOf(index)) === undefined) {
+        if ((await sizeOf(index).catch(() => undefined)) === undefined) {
           try {
             const list = await listFolder(abs, a.roots);
             log(abs, "ok", "broker", { folder: true });
@@ -226,7 +243,7 @@ export async function registerFiles(app: FastifyInstance, d: RouteDeps): Promise
         }
         abs = index;
       }
-      const size = (await sizeOf(abs)) ?? 0;
+      const size = (await sizeOf(abs).catch(() => undefined)) ?? 0;
       let kind = kindOf(abs);
       const binary = kind === "image" || kind === "pdf" || kind === "binary";
       try {
@@ -272,7 +289,7 @@ export async function registerFiles(app: FastifyInstance, d: RouteDeps): Promise
   const serveRaw = async (req: FastifyRequest, reply: FastifyReply, place: Place, p: string, download: boolean, extra: Record<string, unknown> = {}, within?: SentRef) => {
     reply.header("Cache-Control", "no-store");
     const a = await access(place, req.device, within);
-    if (!a) return reply.code(404).send({ error: "unknown_session" });
+    if (typeof a === "string") return refuseAccess(reply, a);
     const log = (outcome: string, via?: string) =>
       d.audit.log("file_read", {
         device: req.device,
@@ -320,7 +337,8 @@ export async function registerFiles(app: FastifyInstance, d: RouteDeps): Promise
       const p = req.body?.sent === undefined && !ex ? absolute(req.body?.path) : undefined;
       const within = p && req.body?.within !== undefined ? sentRef(req.body.within) : undefined;
       if ((!p && !ref && !ex) || (p && req.body?.within !== undefined && !within)) return reply.code(400).send({ error: "invalid" });
-      if (!(await access(place, req.device, within))) return reply.code(404).send({ error: "unknown_session" });
+      const a = await access(place, req.device, within);
+      if (typeof a === "string") return refuseAccess(reply, a);
       const lease = d.leases.current();
       if (!lease) return reply.code(401).send({ error: "unauthorized" });
       const now = Date.now();

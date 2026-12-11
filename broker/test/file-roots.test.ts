@@ -43,12 +43,12 @@ link("to-ssh", path.join(HOME, ".ssh"));
 link("to-config", path.join(HOME, ".config"));
 link("to-site", path.join(ROOT, "data/site"));
 
-const checked = (entry: string) => {
-  const r = newRootCheck(entry);
+const checked = async (entry: string) => {
+  const r = await newRootCheck(entry);
   return "refused" in r ? r.refused : r.path;
 };
 
-test("a folder to add is refused when it is /, the home folder or holds it, Claude Code's or ccrc's, secret, missing or no folder", () => {
+test("a folder to add is refused when it is /, the home folder or holds it, Claude Code's or ccrc's, secret, missing or no folder", async () => {
   const cases: [string, string][] = [
     ["work/out", "relative"],
     ["~bob/work", "relative"],
@@ -84,10 +84,7 @@ test("a folder to add is refused when it is /, the home folder or holds it, Clau
     [path.join(ROOT, "data/site"), path.join(ROOT, "data/site")],
     [path.join(ROOT, "links/to-site"), path.join(ROOT, "links/to-site")],
   ];
-  assert.deepEqual(
-    cases.map(([entry]) => [entry, checked(entry)]),
-    cases,
-  );
+  assert.deepEqual(await Promise.all(cases.map(async ([entry]) => [entry, await checked(entry)])), cases);
 });
 
 test("the path as written is judged before the disk is looked at, so a link or a missing folder passes that first look", () => {

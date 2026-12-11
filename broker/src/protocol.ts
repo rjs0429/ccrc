@@ -82,7 +82,8 @@ export interface ToolImage {
 // "ultracode": Ultracode was asked for at the start but Claude Code could not turn it on.
 // "fast": Fast mode asked for here could not go on (text: Claude Code's reason), or the usage credits ran out ("credits").
 // "scheduled", "loop": a scheduled task or a /loop wakeup started a turn (text: its prompt, when Claude Code tells it).
-export type NoteCode = "interrupted" | "compacted" | "command" | "error" | "unsent" | "ultracode" | "fast" | "continued" | "scheduled" | "loop";
+// "memory": a temporary session started without the memory copy of a folder whose memory folder did not answer.
+export type NoteCode = "interrupted" | "compacted" | "command" | "error" | "unsent" | "ultracode" | "fast" | "continued" | "scheduled" | "loop" | "memory";
 
 // One hunk of a file change as Claude Code reports it; each line starts with " ", "-" or "+".
 export interface Hunk {

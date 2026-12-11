@@ -87,7 +87,7 @@ import { WrappedSession } from "./wrapped.ts";
 import { claudeSignInDir, tempPaths } from "../paths.ts";
 import { isSecretPath } from "./secret-paths.ts";
 import { applyLayer, copyOut, layerChanges, layerDiff, layerPatch, listFiles, safeRelative, type Layer } from "./temp-layers.ts";
-import { FOLDERS_MAX as TEMP_FOLDERS_MAX, TempError, TempSessions, freeBytes, gitHiddenFolders, tempRules, type TempEntry } from "./temp-session.ts";
+import { FOLDERS_MAX as TEMP_FOLDERS_MAX, TempError, TempSessions, freeBytes, gitHiddenFolders, remoteMemory, tempRules, type TempEntry } from "./temp-session.ts";
 
 const CATALOG_MS = 3000;
 // The error a start the brokerSessions setting refuses fails with, alone when the setting is "off".
@@ -1308,8 +1308,11 @@ export class SessionManager extends EventEmitter {
     if (op.startsWith("temp_") || (this.temps.has(sessionId) && (TEMP_REFUSED.has(op) || op === "mark_unread"))) return this.tempCall(sessionId, op, args);
     if (this.temps.has(sessionId) && TEMP_RUNNING_ONLY.has(op) && !this.liveSession(sessionId)) throw Error("not for a temporary session that is not running");
     switch (op) {
-      case "files":
-        return searchFiles(await this.cwdOf(sessionId), typeof args.query === "string" ? args.query : "");
+      case "files": {
+        const cwd = await this.cwdOf(sessionId);
+        if ((await folderState(cwd)) === "slow") return [];
+        return searchFiles(cwd, typeof args.query === "string" ? args.query : "");
+      }
       case "commands": {
         const s = this.controlled(sessionId);
         const cwd = await this.cwdOf(sessionId);
@@ -2163,15 +2166,20 @@ export class SessionManager extends EventEmitter {
     const rules = tempRules(req, (p) => this.tempFolder(p, known, checked));
     if (rules.folders.some((f) => f.mode === "tryout") && !av.tryout) throw Error(`folders cannot be tried out here: ${av.why?.tryout ?? ""}`);
     const hidden = await gitHiddenFolders(rules);
+    const memory = rules.memory === "copy" ? await remoteMemory(rules.folders) : undefined;
     const cli = await this.claude();
     const start = { ...opts, mode: opts.mode ?? TEMP_MODE };
-    const e = this.temps.make(randomUUID(), hidden.length ? { ...rules, gitHidden: hidden } : rules, start);
+    const e = this.temps.make(randomUUID(), hidden.length ? { ...rules, gitHidden: hidden } : rules, start, memory);
     let s: BrokerSession;
     try {
       s = this.startTemp(e, { ...start, claudePath: cli.path, env });
     } catch (err) {
       this.temps.erase(e.id);
       throw err;
+    }
+    if (memory && [...memory.values()].includes("slow")) {
+      const item = s.builder.note("memory", undefined, new Date().toISOString());
+      if (item) s.emit("item", item);
     }
     this.logCli(s.id, cli);
     try {

@@ -3,6 +3,7 @@ import path from "node:path";
 import { paths } from "../paths.ts";
 import { FOLDER_MAX, type FileKind, type FolderEntry } from "../protocol.ts";
 import { indexedFiles } from "./files.ts";
+import { PathSlow, fsOn, onPath, pathSlow, remoteAt, remoteMount } from "./folder-state.ts";
 import { inside, isSecretPath } from "./secret-paths.ts";
 
 export { inside, isSecretPath };
@@ -14,11 +15,13 @@ const MAX_HREF = 4096;
 const SNIFF_CHARS = 8000;
 // The names a folder list sorts before it keeps FOLDER_MAX; past them it only says there are more.
 const FOLDER_SCAN = 20_000;
+const STATS_MS = 2000;
 const NAME_ORDER = new Intl.Collator(undefined, { numeric: true });
 
-export type ReadErrorCode = "invalid" | "not_found" | "denied" | "too_large" | "failed";
+// path_slow: the path lies on a mount that does not answer.
+export type ReadErrorCode = "invalid" | "not_found" | "denied" | "too_large" | "path_slow" | "failed";
 
-export const READ_STATUS: Record<ReadErrorCode, number> = { invalid: 400, not_found: 404, denied: 403, too_large: 413, failed: 502 };
+export const READ_STATUS: Record<ReadErrorCode, number> = { invalid: 400, not_found: 404, denied: 403, too_large: 413, path_slow: 503, failed: 502 };
 // The most of a path an audit line keeps.
 export const LOGGED_PATH_MAX = 1024;
 
@@ -107,21 +110,20 @@ export function parseLink(href: string): LinkTarget | undefined {
   return out.path && !out.path.includes("\0") ? out : undefined;
 }
 
+// What p leads to, through its mount's lane; undefined when nothing is there. Throws PathSlow.
+const statOf = (p: string): Promise<fs.Stats | undefined> =>
+  fsOn.stat(p).catch((e: unknown) => {
+    if (e instanceof PathSlow) throw e;
+    return undefined;
+  });
+
 async function isFile(p: string): Promise<boolean> {
-  try {
-    return (await fs.promises.stat(p)).isFile();
-  } catch {
-    return false;
-  }
+  return Boolean((await statOf(p))?.isFile());
 }
 
 async function isFileOrFolder(p: string): Promise<boolean> {
-  try {
-    const st = await fs.promises.stat(p);
-    return st.isFile() || st.isDirectory();
-  } catch {
-    return false;
-  }
+  const st = await statOf(p);
+  return Boolean(st && (st.isFile() || st.isDirectory()));
 }
 
 // Finds the file or folder a link means. Relative links try each base in turn; when none has it, the
@@ -163,13 +165,14 @@ export async function resolveLink(p: string, bases: string[], roots: string[], i
 }
 
 // The real path when it lies inside one of the roots, or is one of `files`, after links are resolved on both sides.
-// A folder may also be a root itself.
+// A folder may also be a root itself. A root or file on a mount that does not answer counts for nothing, and a path on
+// one is refused as path_slow.
 export async function scopedPath(abs: string, roots: string[], files: string[] = [], folder = false): Promise<string> {
   let real: string;
   try {
-    real = await fs.promises.realpath(abs);
-  } catch {
-    throw new ReadError("not_found");
+    real = await fsOn.realpath(abs);
+  } catch (e) {
+    throw new ReadError(e instanceof PathSlow ? "path_slow" : "not_found");
   }
   if (await inScope(real, roots, files, folder)) return real;
   throw new ReadError("denied", `read denied: ${abs}`);
@@ -177,14 +180,14 @@ export async function scopedPath(abs: string, roots: string[], files: string[] =
 
 async function inScope(real: string, roots: string[], files: string[], folder = false): Promise<boolean> {
   if (await withinRoots(real, roots, folder)) return true;
-  for (const f of files) if ((await fs.promises.realpath(f).catch(() => undefined)) === real) return true;
+  for (const f of files) if ((await fsOn.realpath(f).catch(() => undefined)) === real) return true;
   return false;
 }
 
 // Whether a real path lies inside one of the roots (or is one, for a folder).
 export async function withinRoots(real: string, roots: string[], orRoot = false): Promise<boolean> {
   for (const r of roots) {
-    const root = await fs.promises.realpath(r).catch(() => undefined);
+    const root = await fsOn.realpath(r).catch(() => undefined);
     if (root && (inside(real, root) || (orRoot && real === root))) return true;
   }
   return false;
@@ -202,30 +205,60 @@ export async function listFolder(abs: string, roots: string[], scan = FOLDER_SCA
   if (isSecretFolder(abs)) throw new ReadError("denied", `read denied: ${abs}`);
   const real = await scopedPath(abs, roots, [], true);
   if (isSecretFolder(real)) throw new ReadError("denied", `read denied: ${abs}`);
-  const dir = await fs.promises.opendir(real).catch((e: NodeJS.ErrnoException) => {
-    throw new ReadError(e.code === "EACCES" ? "denied" : "not_found");
-  });
-  const found: { name: string; dir: boolean }[] = [];
+  const found: { name: string; dir: boolean; link: boolean }[] = [];
   let more = false;
-  for await (const e of dir) {
+  for await (const e of folderEntries(real)) {
     if (e.name.startsWith(".") || isSecretPath(path.join(real, e.name))) continue;
-    const target = e.isSymbolicLink() ? await fs.promises.realpath(path.join(real, e.name)).catch(() => undefined) : undefined;
+    const target = e.isSymbolicLink() ? await fsOn.realpath(path.join(real, e.name)).catch(() => undefined) : undefined;
     if (target && isSecretFolder(target)) continue;
     if (found.length >= scan) {
       more = true;
       break;
     }
-    const dirLink = target !== undefined && (await fs.promises.stat(target).then((s) => s.isDirectory(), () => false));
-    found.push({ name: e.name, dir: e.isDirectory() || dirLink });
+    const dirLink = target !== undefined && (await fsOn.stat(target).then((s) => s.isDirectory(), () => false));
+    found.push({ name: e.name, dir: e.isDirectory() || dirLink, link: e.isSymbolicLink() });
   }
   found.sort((a, b) => Number(b.dir) - Number(a.dir) || NAME_ORDER.compare(a.name, b.name));
-  const entries = await Promise.all(
-    found.slice(0, FOLDER_MAX).map(async (e) => {
-      const st = await fs.promises.stat(path.join(real, e.name)).catch(() => undefined);
-      return { ...e, size: st?.isFile() ? st.size : 0, mtime: st ? Math.round(st.mtimeMs) : 0 };
+  const shown = found.slice(0, FOLDER_MAX);
+  const stats = await statsOf(
+    shown.map((e) => path.join(real, e.name)),
+    shown.map((e) => e.link),
+  );
+  const entries = shown.map(({ name, dir }, i) => {
+    const st = stats[i];
+    return { name, dir, size: st?.isFile() ? st.size : 0, mtime: st ? Math.round(st.mtimeMs) : 0 };
+  });
+  return { entries, more: more || found.length > FOLDER_MAX };
+}
+
+// The entries of the folder at the real path `real`: read as they come, or all at once through its mount's lane when it
+// lies on a remote one; ReadError when it does not open.
+export async function* folderEntries(real: string): AsyncGenerator<fs.Dirent> {
+  const failed = (e: unknown): never => {
+    const code = (e as NodeJS.ErrnoException).code;
+    throw new ReadError(e instanceof PathSlow ? "path_slow" : code === "EACCES" ? "denied" : code === "ENOTDIR" ? "invalid" : "not_found");
+  };
+  if (remoteAt(real)) {
+    yield* await fsOn.entries(real).catch(failed);
+    return;
+  }
+  yield* await fs.promises.opendir(real).catch(failed);
+}
+
+// The stats of what lies at the paths `reals` in a real folder, at once, a link's of where it leads (links[i]); those on a
+// remote mount one by one through its lane until STATS_MS pass, the rest left without one.
+export async function statsOf(reals: string[], links: boolean[] = []): Promise<(fs.Stats | undefined)[]> {
+  const out: (fs.Stats | undefined)[] = new Array(reals.length).fill(undefined);
+  const remote: number[] = [];
+  await Promise.all(
+    reals.map(async (p, i) => {
+      if (links[i] ? remoteMount(p) : remoteAt(p)) remote.push(i);
+      else out[i] = await fs.promises.stat(p).catch(() => undefined);
     }),
   );
-  return { entries, more: more || found.length > FOLDER_MAX };
+  const until = Date.now() + STATS_MS;
+  for (const i of remote) if (Date.now() < until && !pathSlow(reals[i])) out[i] = await fsOn.stat(reals[i]).catch(() => undefined);
+  return out;
 }
 
 // Reads a file the broker checked itself: at most `max` bytes of a regular file inside the roots or one of `files`,
@@ -241,13 +274,13 @@ export async function readDirect(
   if (isSecretPath(abs)) throw new ReadError("denied", `read denied: ${abs}`);
   const real = await scopedPath(abs, roots, files);
   if (isSecretPath(real) || (allow && !allow(real))) throw new ReadError("denied", `read denied: ${abs}`);
-  const fh = await fs.promises.open(real, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK).catch(() => {
-    throw new ReadError("not_found");
+  const fh = await onPath(real, () => fs.promises.open(real, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK)).catch((e: unknown) => {
+    throw new ReadError(e instanceof PathSlow ? "path_slow" : "not_found");
   });
   try {
     const opened = await fs.promises.readlink(`/proc/self/fd/${fh.fd}`).catch(() => "");
     if (!opened || isSecretPath(opened) || !(await inScope(opened, roots, files)) || (allow && !allow(opened))) throw new ReadError("denied", `read denied: ${abs}`);
-    const st = await fh.stat();
+    const st = await onPath(real, () => fh.stat());
     if (!st.isFile()) throw new ReadError("not_found");
     const want = Math.min(st.size, max);
     const data = Buffer.alloc(want);
@@ -277,6 +310,7 @@ export function fileContents(r: Record<string, unknown> | undefined): FileConten
 // Claude Code reports a refusal or a missing file as an error message.
 export function readFailure(e: unknown): ReadError {
   if (e instanceof ReadError) return e;
+  if (e instanceof PathSlow) return new ReadError("path_slow", e.message);
   const msg = e instanceof Error ? e.message : String(e);
   if (/denied|not allowed|permission/i.test(msg)) return new ReadError("denied", msg);
   if (/ENOENT|not found|no such file|does not exist|not a (regular )?file|EISDIR/i.test(msg)) return new ReadError("not_found", msg);
@@ -396,8 +430,9 @@ export function additionalDirectories(userSettings: string, cwd: string): string
   return [...new Set(settingsFiles(userSettings, cwd).flatMap(read))];
 }
 
-// The same, read off the main thread, for a folder that may lie on a mount that stops answering.
+// The same, read off the main thread and through a remote mount's lane, for a folder that may lie on a mount that stops
+// answering.
 export async function additionalDirectoriesOf(userSettings: string, cwd: string): Promise<string[]> {
-  const read = (f: string) => fs.promises.readFile(f, "utf8").then((text) => dirsIn(text, cwd), () => []);
+  const read = (f: string) => onPath(f, () => fs.promises.readFile(f, "utf8")).then((text) => dirsIn(text, cwd), () => []);
   return [...new Set((await Promise.all(settingsFiles(userSettings, cwd).map(read))).flat())];
 }

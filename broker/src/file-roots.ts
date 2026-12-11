@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { paths } from "./paths.ts";
+import { folderReal, knownFolder, pathSlow, realOf, remoteMount } from "./sessions/folder-state.ts";
 import { inside, isSecretPath } from "./sessions/secret-paths.ts";
 
 // Which folders may be opened whole: a fileRoots entry, a folder added from the phone, and the folder an HTML page
@@ -8,8 +9,8 @@ import { inside, isSecretPath } from "./sessions/secret-paths.ts";
 
 // Why a folder cannot be one: not an absolute path; /, the home folder or a folder holding it; Claude Code's folder
 // (which holds every session's transcript) or ccrc's config, state or data folder, in one or holding one; a secret
-// folder (.ssh and the like); not there; not a folder.
-export type FolderRefusal = "relative" | "root" | "home" | "holds_home" | "claude" | "ccrc" | "secret" | "missing" | "not_folder";
+// folder (.ssh and the like); not there; not a folder; on a mount that does not answer, so not judged by what it is.
+export type FolderRefusal = "relative" | "root" | "home" | "holds_home" | "claude" | "ccrc" | "secret" | "missing" | "not_folder" | "slow";
 
 export const REFUSAL_TEXT: Record<FolderRefusal, string> = {
   relative: "not an absolute path",
@@ -21,6 +22,7 @@ export const REFUSAL_TEXT: Record<FolderRefusal, string> = {
   secret: "a folder of secrets",
   missing: "not there",
   not_folder: "not a folder",
+  slow: "not responding",
 };
 
 interface Kept {
@@ -94,19 +96,24 @@ export function folderRefusal(folder: string, home = paths.home): FolderRefusal 
   return refusalOf(p, h, kept) ?? refusalOf(real(p), real(h), kept);
 }
 
-// Why a fileRoots entry is left out where it is used; undefined when it is used. A folder not there yet is used.
+// Why a fileRoots entry is left out where it is used; undefined when it is used. A folder not there yet is used. One on
+// a remote mount is judged here by its path alone, and by the folder it really is each time files open from it
+// (folderReach).
 export function entryRefusal(entry: string, home = paths.home): FolderRefusal | undefined {
   const p = fileRootPath(entry, home);
-  return p ? folderRefusal(p, home) : "relative";
+  if (!p) return "relative";
+  return remoteMount(p) ? writtenRefusal(entry, home) : folderRefusal(p, home);
 }
 
 // How a fileRoots entry stands where it is used: unused and why, byLink when only the folder it really is gets it
-// refused, missing when it is used but no folder is there.
-export function entryStanding(entry: string, home = paths.home): { unused?: FolderRefusal; byLink?: true; missing?: true } {
+// refused, missing when it is used but no folder is there, slow when its mount was last found not answering.
+export function entryStanding(entry: string, home = paths.home): { unused?: FolderRefusal; byLink?: true; missing?: true; slow?: true } {
   const unused = entryRefusal(entry, home);
   if (unused) return unused !== "relative" && !writtenRefusal(entry, home) ? { unused, byLink: true } : { unused };
+  const p = fileRootPath(entry, home)!;
+  if (remoteMount(p)) return pathSlow(p) ? { slow: true } : knownFolder(p) ? {} : { missing: true };
   try {
-    return fs.statSync(fileRootPath(entry, home)!).isDirectory() ? {} : { missing: true };
+    return fs.statSync(p).isDirectory() ? {} : { missing: true };
   } catch {
     return { missing: true };
   }
@@ -120,10 +127,19 @@ export function fileRootUnused(entry: string, home = paths.home): string | undef
 }
 
 // A folder the phone asks to add: refused as fileRootUnused would leave it out, or when it is not there or not a folder.
-// The path to keep is the one written, with ~, . and .. resolved and no trailing slash.
-export function newRootCheck(entry: string, home = paths.home): { path: string } | { refused: FolderRefusal } {
+// The path to keep is the one written, with ~, . and .. resolved and no trailing slash. One on a remote mount is judged
+// by the folder it really is, read now through the mount's lane, and refused as slow when that does not answer.
+export async function newRootCheck(entry: string, home = paths.home): Promise<{ path: string } | { refused: FolderRefusal }> {
   const p = fileRootPath(entry, home);
   if (!p) return { refused: "relative" };
+  if (remoteMount(p)) {
+    const written = writtenRefusal(entry, home);
+    if (written) return { refused: written };
+    const f = await folderReal(p);
+    if (f.state !== "ok") return { refused: f.state === "file" ? "not_folder" : f.state };
+    const why = refusalOf(f.real, real(path.resolve(home)), keptFolders());
+    return why ? { refused: why } : { path: p };
+  }
   const r = folderRefusal(p, home);
   if (r) return { refused: r };
   let st: fs.Stats;
@@ -141,7 +157,20 @@ export function fileRootEntry(p: string, home = paths.home): string {
   return inside(p, h) ? `~/${path.relative(h, p)}` : p;
 }
 
-// Whether a page Claude sent reads its whole folder: not when the folder is one a file root could not be.
+// How a folder a session reaches opens (the folder of a page Claude sent, of a file it touched, the folder it last
+// worked in): whole, or only its own files when it is one a file root could not be (wide); slow when it lies on a
+// mount that does not answer, whose real folder cannot be judged.
+export async function folderReach(folder: string): Promise<"whole" | "wide" | "slow"> {
+  if (!remoteMount(folder)) return folderRefusal(folder) ? "wide" : "whole";
+  const p = path.resolve(folder);
+  const kept = keptFolders();
+  if (refusalOf(p, path.resolve(paths.home), kept)) return "wide";
+  const r = await realOf(p);
+  if (r === "slow") return "slow";
+  return refusalOf(r === "missing" ? p : r, real(path.resolve(paths.home)), kept) ? "wide" : "whole";
+}
+
+// Whether such a folder opens only its own files: a wide one, and one whose mount does not answer.
 export async function wideFolder(folder: string): Promise<boolean> {
-  return folderRefusal(folder) !== undefined;
+  return (await folderReach(folder)) !== "whole";
 }

@@ -127,7 +127,7 @@ export class SettingsChanges {
     try {
       if (e.area === "claude") return this.undoClaude(req, e, now);
       if (e.area === "passkey") return this.undoPasskey(req, e, now);
-      if (e.key === "fileRoots") return this.undoFileRoots(req, reply, e, now);
+      if (e.key === "fileRoots") return await this.undoFileRoots(req, reply, e, now);
       return this.undoSwitch(req, e, now);
     } catch (err) {
       if (err instanceof Refused) return reply.code(err.status).send(err.body);
@@ -166,14 +166,14 @@ export class SettingsChanges {
 
   // Taking back a removal adds the folders again, with the checks of adding one: a remote device confirms with a recent
   // passkey, and a folder that no longer passes is refused.
-  private undoFileRoots(req: FastifyRequest, reply: FastifyReply, e: HistoryEntry, now: number) {
+  private async undoFileRoots(req: FastifyRequest, reply: FastifyReply, e: HistoryEntry, now: number) {
     const current = this.lookCcrc(now).fileRoots;
     if (!rootsStand(e, current)) throw new Refused(409, { error: "changed", key: "fileRoots" });
     const back = e.removed ?? [];
     if (back.length) {
       if (stepUpRequired(this.d, req, reply)) return reply;
       for (const entry of back) {
-        const checked = newRootCheck(entry);
+        const checked = await newRootCheck(entry);
         if ("refused" in checked) throw new Refused(422, { error: "refused", reason: checked.refused, entry });
       }
     }

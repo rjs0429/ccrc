@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { DisplayItem, SentFile } from "../protocol.ts";
+import { PathSlow, fsOn, onPath } from "./folder-state.ts";
 import { isSecretPath } from "./secret-paths.ts";
 
 const FILES_MAX = 20;
@@ -150,7 +151,7 @@ export class SentIndex {
   }
 }
 
-export type SentErrorCode = "not_sent" | "denied" | "gone" | "too_large";
+export type SentErrorCode = "not_sent" | "denied" | "gone" | "too_large" | "path_slow";
 
 export class SentError extends Error {
   readonly code: SentErrorCode;
@@ -174,16 +175,15 @@ export interface OpenedSent {
 export async function openSent(file: SentFile, max: number, at?: number): Promise<OpenedSent> {
   if (file.error !== undefined || !path.isAbsolute(file.path) || file.path.includes("\0")) throw new SentError("not_sent");
   if (isSecretPath(file.path)) throw new SentError("denied");
-  const real = await fs.promises.realpath(file.path).catch(() => {
-    throw new SentError("gone");
-  });
+  const gone = (e: unknown): never => {
+    throw new SentError(e instanceof PathSlow ? "path_slow" : "gone");
+  };
+  const real = await fsOn.realpath(file.path).catch(gone);
   if (isSecretPath(real)) throw new SentError("denied");
   const flags = fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK;
-  const fh = await fs.promises.open(real, flags).catch(() => {
-    throw new SentError("gone");
-  });
+  const fh = await onPath(real, () => fs.promises.open(real, flags)).catch(gone);
   try {
-    const st = await fh.stat();
+    const st = await onPath(real, () => fh.stat()).catch(gone);
     if (!st.isFile()) throw new SentError("gone");
     if (st.size > max) throw new SentError("too_large");
     const changed = st.size !== file.size || (at !== undefined && st.mtimeMs > at + CHANGED_AFTER_MS);

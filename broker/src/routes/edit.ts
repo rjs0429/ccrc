@@ -1,7 +1,7 @@
 import path from "node:path";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { FileWatch } from "../file-watch.ts";
-import { PLACES, placeLog, stepUpOpens, type Access, type Place } from "../file-scope.ts";
+import { PLACES, placeLog, refuseAccess, stepUpOpens, type Access, type NoAccess, type Place } from "../file-scope.ts";
 import { MAX_EDIT_BYTES, type FileChangedReply, type FileEdit, type VersionWhy } from "../protocol.ts";
 import { LOGGED_PATH_MAX } from "../sessions/file-read.ts";
 import { ChangedOnDisk, EDIT_STATUS, EditError, openText, saveText } from "../sessions/file-write.ts";
@@ -36,8 +36,8 @@ export function editFailure(d: Pick<RouteDeps, "passkeys">, reply: FastifyReply,
 }
 
 export interface EditDeps {
-  // The rule for a request at a place; undefined for a session not known.
-  access: (place: Place, device: string) => Promise<Access | undefined>;
+  // The rule for a request at a place, or why there is none.
+  access: (place: Place, device: string) => Promise<Access | NoAccess>;
 }
 
 // The editor at a place: a file opened for editing and saved over itself, and the watch on files a window edits. What
@@ -61,7 +61,11 @@ export async function registerEdit(app: FastifyInstance, d: RouteDeps, x: EditDe
     }
     return false;
   };
-  const watch = new FileWatch({ access: x.access, claudeWrote, post: (c) => d.hub?.fileChanged(c) });
+  const watched = async (place: Place, device: string) => {
+    const a = await x.access(place, device);
+    return typeof a === "string" ? undefined : a;
+  };
+  const watch = new FileWatch({ access: watched, claudeWrote, post: (c) => d.hub?.fileChanged(c) });
   if (d.hub) d.hub.files = watch;
 
   const fail = (reply: FastifyReply, a: Access, e: unknown, p: string): FastifyReply => editFailure(d, reply, a, e, p);
@@ -73,7 +77,7 @@ export async function registerEdit(app: FastifyInstance, d: RouteDeps, x: EditDe
       if (!p) return reply.code(400).send({ error: "invalid" });
       const place = placeOf(req);
       const a = await x.access(place, req.device);
-      if (!a) return reply.code(404).send({ error: "unknown_session" });
+      if (typeof a === "string") return refuseAccess(reply, a);
       const log = (outcome: string) => d.audit.log("file_read", { device: req.device, ...placeLog(place), path: p.slice(0, LOGGED_PATH_MAX), outcome, edit: true, via: "broker" });
       try {
         const o = await openText(a, p);
@@ -98,7 +102,7 @@ export async function registerEdit(app: FastifyInstance, d: RouteDeps, x: EditDe
         if (!p || typeof base !== "string" || !SHA.test(base) || typeof text !== "string" || !SAVE_WHY.includes(why as VersionWhy)) return reply.code(400).send({ error: "invalid" });
         const place = placeOf(req);
         const a = await x.access(place, req.device);
-        if (!a) return reply.code(404).send({ error: "unknown_session" });
+        if (typeof a === "string") return refuseAccess(reply, a);
         const log = (outcome: string, size?: number) =>
           d.audit.log("file_save", { device: req.device, ...placeLog(place), path: p.slice(0, LOGGED_PATH_MAX), outcome, ...(size !== undefined ? { size } : {}) });
         try {

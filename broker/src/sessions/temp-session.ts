@@ -6,6 +6,7 @@ import path from "node:path";
 import type { McpServerConfig, Settings } from "@anthropic-ai/claude-agent-sdk";
 import { claudeSignInDir, paths, tempPaths } from "../paths.ts";
 import type { StartSettings, TempAvailability, TempChip, TempFolder, TempInfo, TempMark, TempRead, TempRules } from "../protocol.ts";
+import { PathSlow, fsOn, onPath as onLane, remoteMount } from "./folder-state.ts";
 import { projectDirName } from "./history.ts";
 import { isSecretPath } from "./secret-paths.ts";
 import { startSettingsOf } from "./start-store.ts";
@@ -387,21 +388,68 @@ function folderInstructions(folder: string): { dir: string; file: string }[] {
   return unique(dirs).flatMap((d) => [path.join(d, "CLAUDE.md"), path.join(d, ".claude", "CLAUDE.md")].map((file) => ({ dir: d, file })));
 }
 
-function copyMemoryFolder(from: string, to: string, budget: { left: number }, index: string[], scope: CopyScope): void {
-  let entries: fs.Dirent[];
-  try {
-    entries = fs.readdirSync(from, { withFileTypes: true });
-  } catch {
-    return;
+// The memory folder Claude Code keeps for a folder.
+const memoryDir = (folder: string): string => path.join(paths.claudeProjectsDir, projectDirName(folder), "memory");
+
+// A memory folder's files read ahead off the main thread, from its real folder, or "slow" for one on a mount that does
+// not answer.
+export type MemoryRead = { real: string; files: { name: string; text: string }[] } | "slow";
+
+// The memory folders of `folders` that lie on a remote mount, read through its lane: each regular file of at most
+// COPY_FILE_MAX right in the folder, opened without following a link. Local ones are read as the session is laid out.
+export async function remoteMemory(folders: TempFolder[]): Promise<Map<string, MemoryRead>> {
+  const out = new Map<string, MemoryRead>();
+  for (const f of folders) {
+    const dir = memoryDir(f.path);
+    if (out.has(dir) || !remoteMount(dir)) continue;
+    let real = dir;
+    try {
+      real = await fsOn.realpath(dir);
+      const files: { name: string; text: string }[] = [];
+      for (const e of await fsOn.entries(real)) {
+        const p = path.join(real, e.name);
+        if (!e.isFile()) continue;
+        const text = await onLane(p, async () => {
+          const fh = await fs.promises.open(p, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+          try {
+            const st = await fh.stat();
+            return st.isFile() && st.size <= COPY_FILE_MAX ? (await fh.readFile()).toString("utf8") : undefined;
+          } finally {
+            await fh.close();
+          }
+        }).catch((err: unknown) => {
+          if (err instanceof PathSlow) throw err;
+          return undefined;
+        });
+        if (text !== undefined) files.push({ name: e.name, text });
+      }
+      out.set(dir, { real, files });
+    } catch (err) {
+      out.set(dir, err instanceof PathSlow ? "slow" : { real, files: [] });
+    }
+  }
+  return out;
+}
+
+function copyMemoryFolder(from: string, to: string, budget: { left: number }, index: string[], scope: CopyScope, read?: { name: string; text: string }[]): void {
+  let files: { name: string; text: string | undefined }[];
+  if (read) files = read.map((r) => ({ name: r.name, text: scope.refuse(path.join(from, r.name)) ? undefined : r.text }));
+  else {
+    try {
+      files = fs
+        .readdirSync(from, { withFileTypes: true })
+        .filter((e) => e.isFile())
+        .map((e) => ({ name: e.name, text: readSmall(path.join(from, e.name), { roots: [from], refuse: scope.refuse }) }));
+    } catch {
+      return;
+    }
   }
   fs.mkdirSync(to, { recursive: true, mode: 0o700 });
-  for (const e of entries) {
-    if (!e.isFile()) continue;
-    const text = readSmall(path.join(from, e.name), { roots: [from], refuse: scope.refuse });
+  for (const { name, text } of files) {
     if (text === undefined || text.length > budget.left) continue;
     budget.left -= text.length;
-    if (e.name === "MEMORY.md") index.push(text.trim());
-    else if (!fs.existsSync(path.join(to, e.name))) fs.writeFileSync(path.join(to, e.name), text, { mode: 0o600 });
+    if (name === "MEMORY.md") index.push(text.trim());
+    else if (!fs.existsSync(path.join(to, name))) fs.writeFileSync(path.join(to, name), text, { mode: 0o600 });
   }
 }
 
@@ -414,7 +462,7 @@ export async function gitHiddenFolders(rules: TempRules): Promise<string[]> {
     );
   const hidden: string[] = [];
   for (const f of rules.folders) {
-    if (!(await fs.promises.lstat(path.join(f.path, ".git")).catch(() => undefined))?.isDirectory()) continue;
+    if (!(await fsOn.lstat(path.join(f.path, ".git")).catch(() => undefined))?.isDirectory()) continue;
     const files = await list(f.path);
     if (files.some((rel) => isSecretPath(path.join(f.path, rel)) || blockedBy(path.join(f.path, rel), rules.blocked))) hidden.push(f.path);
   }
@@ -591,8 +639,9 @@ export class TempSessions {
   }
 
   // Lays the session's folder out: its own folders, the user's display settings, its rules and the copies of
-  // instructions and memory they ask for as its instructions, the layers' folders and the policy file.
-  make(id: string, rules: TempRules, start?: StartSettings): TempEntry {
+  // instructions and memory they ask for as its instructions, the layers' folders and the policy file. `memory`: the
+  // memory folders on a remote mount, read ahead (remoteMemory); one not there is not copied.
+  make(id: string, rules: TempRules, start?: StartSettings, memory?: Map<string, MemoryRead>): TempEntry {
     if (!ID.test(id)) throw new TempError("invalid session id");
     const base = ownBase(this.base(rules.place));
     const root = path.join(base, id);
@@ -602,7 +651,7 @@ export class TempSessions {
       const limit = Math.max(LIMIT.least, Math.min(LIMIT[rules.place], Math.floor(free / 2)));
       const e = this.entry(id, root, rules, Date.now(), limit, startSettingsOf(start));
       for (const d of [e.work, e.claude, e.tmp, ...e.layers.flatMap((l) => [l.upper, l.work])]) fs.mkdirSync(d, { recursive: true, mode: 0o700 });
-      this.writeClaudeFolder(e);
+      this.writeClaudeFolder(e, memory);
       fs.writeFileSync(path.join(root, POLICY), this.policy(e), { mode: 0o600 });
       this.entries.set(id, e);
       setTempClaudeDir(id, e.claude);
@@ -637,7 +686,7 @@ export class TempSessions {
     }
   }
 
-  private writeClaudeFolder(e: TempEntry): void {
+  private writeClaudeFolder(e: TempEntry, memory?: Map<string, MemoryRead>): void {
     const user = (() => {
       try {
         return JSON.parse(fs.readFileSync(path.join(paths.claudeConfigDir, "settings.json"), "utf8")) as { language?: unknown; promptSuggestionEnabled?: unknown };
@@ -651,13 +700,13 @@ export class TempSessions {
     };
     fs.writeFileSync(path.join(e.claude, "settings.json"), JSON.stringify(kept) + "\n", { mode: 0o600 });
     const parts = [guidance(e)];
-    if (e.rules.memory === "copy") parts.push(...this.copies(e));
+    if (e.rules.memory === "copy") parts.push(...this.copies(e, memory));
     fs.writeFileSync(path.join(e.claude, "CLAUDE.md"), parts.join("\n"), { mode: 0o600 });
   }
 
   // The user's instructions and the folders' instructions and memory, as copies: each read only where it is meant to
   // lie, never through a link, and never a secret, a blocked file or a record of Claude Code's sessions.
-  private copies(e: TempEntry): string[] {
+  private copies(e: TempEntry, read?: Map<string, MemoryRead>): string[] {
     const signIn = claudeSignInDir().dir;
     const kept = alwaysBlocked(signIn);
     const named = (p: string) => isSecretPath(p) || blockedBy(p, e.rules.blocked);
@@ -686,7 +735,12 @@ export class TempSessions {
     const index: string[] = [];
     const to = path.join(e.claude, "projects", projectDirName(e.cwd), "memory");
     const memory: CopyScope = { roots: [], refuse: (p) => isSecretPath(p) || blockedBy(p, e.rules.blocked.filter((b) => b !== "memory/")) };
-    for (const f of e.rules.folders) copyMemoryFolder(realOrSelf(path.join(paths.claudeProjectsDir, projectDirName(f.path), "memory")), to, budget, index, memory);
+    for (const f of e.rules.folders) {
+      const dir = memoryDir(f.path);
+      const ahead = read?.get(dir);
+      if (ahead && ahead !== "slow") copyMemoryFolder(ahead.real, to, budget, index, memory, ahead.files);
+      else if (!ahead && !remoteMount(dir)) copyMemoryFolder(realOrSelf(dir), to, budget, index, memory);
+    }
     if (index.length) fs.writeFileSync(path.join(to, "MEMORY.md"), index.join("\n\n") + "\n", { mode: 0o600 });
     return out;
   }

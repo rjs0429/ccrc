@@ -23,4 +23,6 @@ if [ -z "$NODE" ]; then
   echo "ccrc needs Node.js 22.18 or newer: set CCRC_NODE, link a Node.js folder as $DATA/node, or put one on PATH" >&2
   exit 1
 fi
+# A call on a network mount that stops answering holds one of Node's file threads until the mount answers.
+export UV_THREADPOOL_SIZE="${UV_THREADPOOL_SIZE:-16}"
 exec "$NODE" "$ROOT/broker/src/main.ts" "$@"

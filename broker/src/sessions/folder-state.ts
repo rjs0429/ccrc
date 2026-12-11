@@ -2,14 +2,16 @@ import fs from "node:fs";
 import path from "node:path";
 
 // A folder on a network, FUSE or automounted file system can stop answering; a call on it then holds its thread (the
-// broker's own when synchronous) until the mount answers. Such a folder is looked at off the main thread, one call per
-// mount at a time, each given CHECK_MS; a mount whose call ran past that is slow until the call comes back with an
-// answer (a result, or an error of ANSWERS), and for SLOW_MS when it fails otherwise (EIO of a soft mount).
+// broker's own when synchronous) until the mount answers. Such a path is called off the main thread, one call per mount
+// at a time, each given CHECK_MS from its start; a mount whose call ran past that is slow, its calls not made, until the
+// call comes back with an answer (a result, or an error of ANSWERS), and for SLOW_MS when it fails otherwise (EIO).
 
 export type FolderState = "ok" | "missing" | "slow";
 
 const MOUNTS_MS = 5000;
 const CHECK_MS = 1500;
+// A call that waited this long for its turn counts as slow by itself, its mount left as it is.
+const WAIT_MS = 5000;
 const SLOW_MS = 60_000;
 const KNOWN_MS = 10_000;
 const KNOWN_MAX = 2000;
@@ -46,11 +48,28 @@ export const mountPoints = (): Set<string> => new Set(mounts().all);
 
 const under = (p: string, at: string) => at === "/" || p === at || p.startsWith(`${at}/`);
 
+// Whether a file system is mounted at the real path `real` or under it; `now` reads the table again first, for a step
+// that removes or moves what lies there.
+export function holdsMount(real: string, now = false): boolean {
+  if (now) table = undefined;
+  return mounts().all.some((at) => at !== "/" && under(at, real));
+}
+
 function mountAt(abs: string): string | undefined {
   let found: string | undefined;
   for (const at of mounts().remote) if (under(abs, at) && (found === undefined || at.length < found.length)) found = at;
   return found;
 }
+
+// The remote mount a real path (one with no links on its way) lies on, by the table alone.
+export const remoteAt = (real: string): string | undefined => (mounts().remote.length ? mountAt(real) : undefined);
+
+// The remote mounts mounted under a real path, by the table alone.
+export const remoteUnder = (real: string): string[] => mounts().remote.filter((at) => at !== real && under(at, real));
+
+// git pathspecs leaving out the remote mounts under the real folder `real`: git run there neither opens nor stats them,
+// as a call on one that stops answering holds git, unkillable, until it answers.
+export const gitAway = (real: string): string[] => remoteUnder(real).map((at) => `:(exclude,literal)${path.relative(real, at)}`);
 
 function keep<V>(map: Map<string, V>, key: string, v: V): void {
   map.delete(key);
@@ -113,10 +132,13 @@ export function remoteMount(p: string): string | undefined {
   return mount;
 }
 
+const SLOW = Symbol("slow");
+type Laned<T> = { v: T } | { e: Error } | typeof SLOW;
+
 interface Job {
   read: () => Promise<unknown>;
-  done: (v: unknown) => void;
-  started: boolean;
+  limit: number;
+  done: (r: Laned<unknown>) => void;
   over: boolean;
   timer?: NodeJS.Timeout;
 }
@@ -130,50 +152,108 @@ interface Lane {
 
 const lanes = new Map<string, Lane>();
 
+const slowNow = (l: Lane): boolean => l.stuck || Date.now() < l.slowUntil;
+
+function finish(job: Job, r: Laned<unknown>): void {
+  if (job.over) return;
+  job.over = true;
+  clearTimeout(job.timer);
+  job.done(r);
+}
+
 function next(lane: Lane): void {
   while (!lane.busy && lane.queue.length) {
     const job = lane.queue.shift()!;
     if (job.over) continue;
-    lane.busy = job.started = true;
-    const end = (v: unknown) => {
-      if (lane.stuck && (!(v instanceof Error) || ANSWERS.has((v as NodeJS.ErrnoException).code ?? ""))) lane.slowUntil = 0;
+    clearTimeout(job.timer);
+    lane.busy = true;
+    job.timer = setTimeout(() => {
+      finish(job, SLOW);
+      lane.stuck = true;
+      lane.slowUntil = Date.now() + SLOW_MS;
+      for (const j of lane.queue.splice(0)) finish(j, SLOW);
+    }, job.limit);
+    const end = (r: { v: unknown } | { e: Error }) => {
+      if (lane.stuck && ("v" in r || ANSWERS.has((r.e as NodeJS.ErrnoException).code ?? ""))) lane.slowUntil = 0;
       lane.busy = lane.stuck = false;
-      clearTimeout(job.timer);
-      if (!job.over) {
-        job.over = true;
-        job.done(v);
-      }
+      finish(job, r);
       next(lane);
     };
-    job.read().then(end, (e: unknown) => end(e instanceof Error ? e : Error(String(e))));
+    let call: Promise<unknown>;
+    try {
+      call = job.read();
+    } catch (e) {
+      call = Promise.reject(e);
+    }
+    call.then(
+      (v) => end({ v }),
+      (e: unknown) => end({ e: e instanceof Error ? e : Error(String(e)) }),
+    );
   }
 }
 
-// read run alone on the mount's lane, or "slow": at once while the mount is slow, else once CHECK_MS pass.
-function onLane<T>(mount: string, read: () => Promise<T>): Promise<T | Error | "slow"> {
+// read run alone on the mount's lane, given `limit` from its start; SLOW at once while the mount is slow.
+function onLane<T>(mount: string, read: () => Promise<T>, limit = CHECK_MS): Promise<Laned<T>> {
   let lane = lanes.get(mount);
   if (!lane) lanes.set(mount, (lane = { busy: false, stuck: false, slowUntil: 0, queue: [] }));
   const l = lane;
-  if (l.stuck || Date.now() < l.slowUntil) return Promise.resolve("slow");
+  if (slowNow(l)) return Promise.resolve(SLOW);
   return new Promise((resolve) => {
-    const job: Job = { read, done: (v) => resolve(v as T | Error), started: false, over: false };
-    job.timer = setTimeout(() => {
-      if (job.over) return;
-      job.over = true;
-      resolve("slow");
-      if (!job.started) return;
-      l.stuck = true;
-      l.slowUntil = Date.now() + SLOW_MS;
-      for (const j of l.queue.splice(0)) {
-        if (j.over) continue;
-        j.over = true;
-        clearTimeout(j.timer);
-        j.done("slow");
-      }
-    }, CHECK_MS);
+    const job: Job = { read, limit, done: (r) => resolve(r as Laned<T>), over: false };
+    job.timer = setTimeout(() => finish(job, SLOW), WAIT_MS);
     l.queue.push(job);
     next(l);
   });
+}
+
+// A call on a path whose mount does not answer.
+export class PathSlow extends Error {
+  readonly mount: string;
+
+  constructor(mount: string) {
+    super(`folder is not responding: ${mount}`);
+    this.mount = mount;
+  }
+}
+
+// call, made on the lane of the remote mount p lies on, which throws PathSlow while that mount does not answer; made as
+// it is for any other path. limit: how long it may take before the mount counts as slow.
+export async function onPath<T>(p: string, call: () => Promise<T>, limit = CHECK_MS): Promise<T> {
+  const mount = remoteMount(p);
+  if (!mount) return call();
+  const got = await onLane(mount, call, limit);
+  if (got === SLOW) throw new PathSlow(mount);
+  if ("e" in got) throw got.e;
+  return got.v;
+}
+
+// How long a call that reads a whole folder or file on a remote mount may take before the mount counts as slow.
+export const LONG_MS = 10_000;
+
+// fs.promises' calls on a path, made through onPath.
+export const fsOn = {
+  realpath: (p: string) => onPath(p, () => fs.promises.realpath(p)),
+  stat: (p: string) => onPath(p, () => fs.promises.stat(p)),
+  lstat: (p: string) => onPath(p, () => fs.promises.lstat(p)),
+  access: (p: string, mode?: number) => onPath(p, () => fs.promises.access(p, mode)),
+  entries: (p: string) => onPath(p, () => fs.promises.readdir(p, { withFileTypes: true }), LONG_MS),
+};
+
+// Whether p lies on a remote mount its lane last found not answering, without a call.
+export function pathSlow(p: string): boolean {
+  const mount = remoteMount(p);
+  const l = mount ? lanes.get(mount) : undefined;
+  return Boolean(l && slowNow(l));
+}
+
+// p's real path, through its mount's lane when it lies on a remote one: "missing" when it cannot be had, "slow" when its
+// mount does not answer.
+export async function realOf(p: string): Promise<string | "missing" | "slow"> {
+  try {
+    return await onPath(p, () => fs.promises.realpath(p));
+  } catch (e) {
+    return e instanceof PathSlow ? "slow" : "missing";
+  }
 }
 
 function isFolderNow(dir: string): boolean {
@@ -192,7 +272,7 @@ export async function folderState(dir: string): Promise<FolderState> {
   const mount = remoteMount(dir);
   if (!mount) return isFolderNow(dir) ? "ok" : "missing";
   const got = await onLane(mount, async () => (await fs.promises.stat(dir)).isDirectory());
-  const state = got === "slow" ? "slow" : got === true ? "ok" : "missing";
+  const state = got === SLOW ? "slow" : "v" in got && got.v ? "ok" : "missing";
   keep(known, dir, { state, at: Date.now() });
   return state;
 }
@@ -230,9 +310,9 @@ export async function folderReal(p: string): Promise<{ state: "ok"; real: string
     const real = await fs.promises.realpath(w.rest);
     return { real, folder: (await fs.promises.stat(real)).isDirectory() };
   });
-  if (got === "slow") return { state: "slow" };
-  if (got instanceof Error) return { state: "missing" };
-  return got.folder ? { state: "ok", real: got.real } : { state: "file" };
+  if (got === SLOW) return { state: "slow" };
+  if ("e" in got) return { state: "missing" };
+  return got.v.folder ? { state: "ok", real: got.v.real } : { state: "file" };
 }
 
 // p's real path, through its mount's lane when it lies on a remote one; p itself when that cannot be had.
@@ -245,13 +325,14 @@ export async function realPath(p: string): Promise<string> {
       return path.resolve(p);
     }
   }
-  const got = await onLane(mount, () => fs.promises.realpath(p));
-  return typeof got === "string" && got !== "slow" ? got : path.resolve(p);
+  const real = await realOf(p);
+  return real === "missing" || real === "slow" ? path.resolve(p) : real;
 }
 
 // Whether p exists, through its mount's lane when it lies on a remote one; false when that cannot be had.
 export async function pathExists(p: string): Promise<boolean> {
   const mount = remoteMount(p);
   if (!mount) return fs.existsSync(p);
-  return (await onLane(mount, async () => Boolean(await fs.promises.stat(p)))) === true;
+  const got = await onLane(mount, async () => Boolean(await fs.promises.stat(p)));
+  return got !== SLOW && "v" in got && got.v;
 }

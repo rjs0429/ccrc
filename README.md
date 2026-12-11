@@ -607,6 +607,7 @@ conversations and how many it keeps, Claude Code's own settings) are changed in 
 | `CCRC_TERM_UNIT` | What the names of the terminal host's systemd scopes start with (default `ccrc-term`, as in `ccrc-term-<suffix>.scope`) |
 | `CCRC_TERMINAL` | Set by ccrc in a terminal's shell: the terminal's id |
 | `CCRC_LOG_LEVEL` | Broker request log level (default `info`; the service unit sets `warn`) |
+| `UV_THREADPOOL_SIZE` | Node's file threads for `ccrc` (default `16`); a network or FUSE mount that stops answering holds one until it answers |
 | `CCRC_REPO_URL`, `CCRC_NODE_DIST` | `install.sh` only: repository and Node.js download source |
 
 When `CCRC_CONFIG_DIR`, `CCRC_STATE_DIR`, `CCRC_DATA_DIR`, `CLAUDE_CONFIG_DIR` or `CCRC_VSCODE_EXTENSIONS_DIR` is set
@@ -633,7 +634,7 @@ while setup runs, setup writes it into the service unit too.
 | `~/.local/state/ccrc/update-check.json` | The last new-release check |
 | `~/.local/state/ccrc/install.log`, `wrapper.log` | Logs of `install.sh` and the wrapper (no conversation content); past 1 MB `wrapper.log` moves to `wrapper.log.1` |
 | `~/.local/state/ccrc/uploads/` | Phone attachments, kept 24 hours. Those taken out before sending, and the copies a photo leaves when it is made smaller, are removed at once; those sent to a temporary session, once sent |
-| `~/.local/state/ccrc/trash/` | What the phone deleted, each in a folder of its own: the thing itself and `meta.json` (where it was, its kind, size or counts, when, from which device). Removed after 7 days, when the broker starts and every hour, links in it as links |
+| `~/.local/state/ccrc/trash/` | What the phone deleted, each in a folder of its own: the thing itself and `meta.json` (where it was, its kind, size or counts, when, from which device). Removed after 7 days, when the broker starts and every hour, links in it as links, on its own file system only; one with a mount in it stays until that is unmounted |
 | `~/.local/state/ccrc/file-history/` | What files held before ccrc wrote them: a folder per file, named by the SHA-256 of its real path, with `index.json` (the path, and each version's time, size, cause and device) and the versions. 20 a file within 30 days and 100 MB in all, the oldest going first; a rename takes them along, a deletion leaves them to expire |
 | `~/.local/state/ccrc/settings-history.jsonl`, `settings-seen.json` | Settings history: each change of the Claude Code settings the phone shows, of the ccrc settings it sets (file folders, the VS Code switches) and of passkeys, from which device or found made on the laptop, with the values before and after. No `env` values or other keys; passkeys by device name only. The newest 300 within 180 days are kept. `settings-seen.json` holds the values last seen, to tell the laptop's changes |
 | `~/.local/state/ccrc/*.json`, `turns/`, `cli/`, `doctor/` | Working state: archived, unread, muted and hidden sessions, hidden and muted folders, sessions brought back from VS Code's archive, recent remote activity, start settings, model and context window lists, the last compatibility check, cut-off turns |
@@ -754,36 +755,40 @@ elsewhere: it says so and leaves it.
 - **Managing files.** The phone makes, renames, deletes and brings back files and folders, and shows and restores a
   file's earlier versions, only where the editing rule above lets it write (the whole home folder under the same
   conditions), judging the path asked for and the real one, both names of a rename, and a deletion as a change. A
-  folder is renamed or deleted only when nothing in it, looked through without following links (200,000 entries within
-  5 seconds), is secret or lies in a place the phone never writes, also under the name it would take; the refusal
-  tells that such a thing is in it, not where. Never renamed or deleted: the folders files open from (the session's
-  folders, `fileRoots`, the folders new sessions start in), the home folder, a folder a Claude Code session runs in
-  now, a folder holding one of them, `.git` and a folder with `.git` right in it (a repository's or worktree's own
-  folder); nothing is made, renamed or deleted in a temporary session, and a name that is or would become secret
-  (`a.txt` to `.env`, or back) is refused. A link is renamed or deleted as the link itself, in a real folder the rule
-  opens, but one named `.git`, `.claude` or `.vscode` stays, as does a folder holding one, and where such a link leads
-  to a repository or to settings not made yet, nothing is made or moved there. The broker holds the folder open and
-  works through it: a new thing never replaces one there and gets the permissions your umask leaves, a rename stays in
-  its folder and refuses a name taken, even a moment before (a file moves as a hard link the name refuses, a folder
+  folder is renamed or deleted only when nothing in it, looked through without following links or entering another
+  file system (200,000 entries within 5 seconds), is secret or lies in a place the phone never writes, also under the
+  name it would take; the refusal tells that such a thing is in it, not where. Never renamed or deleted: the folders
+  files open from (the session's folders, `fileRoots`, the folders new sessions start in), the home folder, a folder a
+  Claude Code session runs in now, a folder holding one of them, `.git`, a folder with `.git` right in it (a
+  repository's or worktree's own folder), and a mount point or a folder holding one, which is not brought back from
+  the trash either; nothing is made, renamed or deleted in a temporary session, and a name that is or would become
+  secret (`a.txt` to `.env`, or back) is refused. A link is renamed or deleted as the link itself, in a real folder the
+  rule opens, but one named `.git`, `.claude` or `.vscode` stays, as does a folder holding one, and where such a link
+  leads to a repository or to settings not made yet, nothing is made or moved there. The broker holds the folder open
+  and works through it: a new thing never replaces one there and gets the permissions your umask leaves, a rename stays
+  in its folder and refuses a name taken, even a moment before (a file moves as a hard link the name refuses, a folder
   into an empty one made under the name), and a deletion moves the thing into the trash (`~/.local/state/ccrc/trash`,
   0700) by one rename, never a copy, so a thing on another file system is not deleted. What is deleted goes after 7
-  days, links as links. A thing brought back takes a free name when its own is taken and makes its folders again only
-  inside a folder files open from. Before ccrc writes a file it keeps what the file held (20 versions a file, 30 days,
-  100 MB in all) by the file's real path, so a rename takes them along and a deletion leaves them to expire; changes
-  made elsewhere are not kept. The committed version of a file git tracks is read by object name with `git cat-file`:
-  no hooks, fsmonitor, filters or textconv, no fetch and no optional locks. The trash and the history are ccrc's
-  state, which the file viewer never opens, and they show only what lies, or lay, where the place's rule opens for
-  that device now; bringing something back is judged again. Only on a file system without hard links is a file made
-  under a name between the check and a rename or a restore replaced; what appears in a folder after it was looked
-  through goes with it. The audit log records each with its path, size or counts and outcome, never contents.
+  days, links as links, never leaving its own file system. A thing brought back takes a free name when its own is
+  taken and makes its folders again only inside a folder files open from. Before ccrc writes a file it keeps what the
+  file held (20 versions a file, 30 days, 100 MB in all) by the file's real path, so a rename takes them along and a
+  deletion leaves them to expire; changes made elsewhere are not kept. The committed version of a file git tracks is
+  read by object name with `git cat-file`: no hooks, fsmonitor, filters or textconv, no fetch and no optional locks.
+  The trash and the history are ccrc's state, which the file viewer never opens, and they show only what lies, or lay,
+  where the place's rule opens for that device now; bringing something back is judged again. Only on a file system
+  without hard links is a file made under a name between the check and a rename or a restore replaced; what appears
+  in a folder after it was looked through goes with it. The audit log records each with its path, size or counts and
+  outcome, never contents.
 - **File roots from the phone.** The phone adds a `fileRoots` folder only after a recent passkey (above) and only
   when, as written and as the folder it really is (links followed, `..` resolved), it is a folder that exists and is
   not `/`, the home folder or one holding it, Claude Code's folder or ccrc's config, state or data folder, in one or
   holding one, nor a secret folder; the reason for a refusal shows under the entry line. The path as written is
   judged before the passkey is asked for, the folder on disk after. The broker judges each entry again whenever it
-  opens a file, so a link swapped afterwards for a wide folder only leaves the entry out. The change is written into
-  `config.json` in place of the list the file holds at that moment, with the other keys as they are, and only while
-  the file still reads as it did, so an edit made on the machine meanwhile stays.
+  opens a file, so a link swapped afterwards for a wide folder only leaves the entry out; one on a network or FUSE
+  mount is judged by its path where it is only listed, opens nothing while the mount does not answer, and is refused
+  as not responding when added then. The change is written into `config.json` in place of the list the file holds at
+  that moment, with the other keys as they are, and only while the file still reads as it did, so an edit made on the
+  machine meanwhile stays.
 - **HTML pages.** A page opens in a sandboxed frame whose origin is opaque, so it reaches no cookie, storage or screen
   of the app and cannot move the app elsewhere (Safari still lets it step the app back through its history, as the
   back gesture does); it runs its scripts but opens no window or dialog and starts no download. It is served from

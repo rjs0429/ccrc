@@ -2,6 +2,7 @@ import { execFile, spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
+import { PathSlow, fsOn, gitAway, remoteAt } from "./folder-state.ts";
 import { isSecretPath } from "./secret-paths.ts";
 
 const execFileAsync = promisify(execFile);
@@ -63,21 +64,23 @@ export function heldListings(): number {
 // The files git knows in the folder (tracked and not ignored), or a bounded walk outside git. A repository
 // counts only when its work tree holds the folder, as its config may place the work tree anywhere.
 export async function listFiles(cwd: string): Promise<string[]> {
-  return ((await inWorkTree(cwd)) ? await gitFiles(cwd) : undefined) ?? walk(cwd);
+  if (!(await inWorkTree(cwd))) return walk(cwd);
+  const real = await fsOn.realpath(cwd).catch(() => undefined);
+  return (real ? await gitFiles(cwd, gitAway(real)) : undefined) ?? walk(cwd);
 }
 
 async function inWorkTree(cwd: string): Promise<boolean> {
   try {
     const { stdout } = await execFileAsync("git", ["-c", "core.fsmonitor=false", "-C", cwd, "rev-parse", "--show-toplevel"], { timeout: GIT_TIMEOUT_MS });
     const top = stdout.trim();
-    const rel = path.relative(top, await fs.promises.realpath(cwd));
+    const rel = path.relative(top, await fsOn.realpath(cwd));
     return top !== "" && rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
   } catch {
     return false;
   }
 }
 
-function gitFiles(cwd: string): Promise<string[] | undefined> {
+function gitFiles(cwd: string, away: string[]): Promise<string[] | undefined> {
   return new Promise((resolve) => {
     const files = new Set<string>();
     let rest = "";
@@ -89,7 +92,7 @@ function gitFiles(cwd: string): Promise<string[] | undefined> {
       child.kill();
       resolve(ok || files.size ? [...files] : undefined);
     };
-    const child = spawn("git", ["-c", "core.fsmonitor=false", "-C", cwd, "ls-files", "-co", "--exclude-standard", "-z"], { stdio: ["ignore", "pipe", "ignore"] });
+    const child = spawn("git", ["-c", "core.fsmonitor=false", "-C", cwd, "ls-files", "-co", "--exclude-standard", "-z", "--", ".", ...away], { stdio: ["ignore", "pipe", "ignore"] });
     const timer = setTimeout(() => finish(false), GIT_TIMEOUT_MS);
     child.stdout.setEncoding("utf8");
     child.stdout.on("data", (chunk: string) => {
@@ -105,9 +108,13 @@ function gitFiles(cwd: string): Promise<string[] | undefined> {
   });
 }
 
-// Breadth first, so the shallow files are in when the limit cuts the walk short. Links are not followed.
+// Breadth first, so the shallow files are in when the limit cuts the walk short. Links are not followed, and neither
+// is another remote mount mounted in the folder; one the folder lies on is read through its lane, as far as it answers.
 async function walk(cwd: string): Promise<string[]> {
   const files: string[] = [];
+  const real = await fsOn.realpath(cwd).catch(() => undefined);
+  if (!real) return files;
+  const own = remoteAt(real);
   let seen = 0;
   let level = [""];
   for (let depth = 0; depth < MAX_DEPTH && level.length; depth++) {
@@ -115,15 +122,16 @@ async function walk(cwd: string): Promise<string[]> {
     for (const dir of level) {
       let entries: fs.Dirent[];
       try {
-        entries = await fs.promises.readdir(path.join(cwd, dir), { withFileTypes: true });
-      } catch {
+        entries = own ? await fsOn.entries(path.join(real, dir)) : await fs.promises.readdir(path.join(real, dir), { withFileTypes: true });
+      } catch (e) {
+        if (e instanceof PathSlow) return files;
         continue;
       }
       for (const e of entries) {
         if (++seen > MAX_FILES) return files;
         const rel = dir ? `${dir}/${e.name}` : e.name;
         if (e.isDirectory()) {
-          if (!SKIP_DIRS.has(e.name)) next.push(rel);
+          if (!SKIP_DIRS.has(e.name) && remoteAt(path.join(real, rel)) === own) next.push(rel);
         } else if (e.isFile()) files.push(rel);
       }
     }
@@ -132,11 +140,15 @@ async function walk(cwd: string): Promise<string[]> {
   return files;
 }
 
+// The latest files by their time; none of a folder on a remote mount, whose times would each take a call there.
 async function recentFiles(cwd: string, files: string[]): Promise<string[]> {
+  const real = await fsOn.realpath(cwd).catch(() => cwd);
+  if (remoteAt(real)) return files.slice(0, RESULTS);
+  files = files.filter((f) => !remoteAt(path.join(real, f)));
   const times: { file: string; mtime: number }[] = [];
   for (let i = 0; i < files.length; i += 256) {
     const batch = files.slice(i, i + 256);
-    const stats = await Promise.all(batch.map((f) => fs.promises.lstat(path.join(cwd, f)).catch(() => undefined)));
+    const stats = await Promise.all(batch.map((f) => fs.promises.lstat(path.join(real, f)).catch(() => undefined)));
     batch.forEach((file, j) => {
       const st = stats[j];
       if (st && !st.isDirectory()) times.push({ file, mtime: st.mtimeMs });

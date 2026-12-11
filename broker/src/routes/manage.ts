@@ -1,7 +1,7 @@
 import path from "node:path";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { FileWatch } from "../file-watch.ts";
-import { PLACES, placeLog, type Access, type Place } from "../file-scope.ts";
+import { PLACES, placeLog, refuseAccess, type Access, type NoAccess, type Place } from "../file-scope.ts";
 import type { FileVersions, ItemDone, ItemSurvey, TrashItem, TrashList, VersionText } from "../protocol.ts";
 import { changedLines } from "../sessions/diff3.ts";
 import { LOGGED_PATH_MAX } from "../sessions/file-read.ts";
@@ -40,8 +40,8 @@ async function versionOf(real: string, id: string): Promise<{ size: number; data
 }
 
 export interface ManageDeps {
-  // The rule for a request at a place; undefined for a session not known.
-  access: (place: Place, device: string) => Promise<Access | undefined>;
+  // The rule for a request at a place, or why there is none.
+  access: (place: Place, device: string) => Promise<Access | NoAccess>;
   watch: FileWatch;
 }
 
@@ -57,8 +57,9 @@ export async function registerManage(app: FastifyInstance, d: RouteDeps, x: Mana
       reply.header("Cache-Control", "no-store");
       const place = placeOf(req);
       const a = await x.access(place, req.device);
-      if (!a) reply.code(404).send({ error: "unknown_session" });
-      return a && { place, a };
+      if (typeof a !== "string") return { place, a };
+      refuseAccess(reply, a);
+      return undefined;
     };
     const logOf = (req: FastifyRequest, place: Place, event: "file_read" | "file_create" | "file_rename" | "file_delete" | "file_restore") => (fields: Record<string, unknown>) =>
       d.audit.log(event, { device: req.device, ...placeLog(place), ...fields });
@@ -73,7 +74,7 @@ export async function registerManage(app: FastifyInstance, d: RouteDeps, x: Mana
       const p = path.join(folder, name);
       const log = logOf(req, at.place, "file_create");
       try {
-        const made = await makeItem(guard(at.a), folder, name, kind);
+        const made = await makeItem(await guard(at.a), folder, name, kind);
         log({ path: logged(p), kind, ...OK });
         const out: ItemDone = { path: made.path, name };
         return out;
@@ -92,7 +93,7 @@ export async function registerManage(app: FastifyInstance, d: RouteDeps, x: Mana
       const to = path.join(path.dirname(p), name);
       const log = logOf(req, at.place, "file_rename");
       try {
-        const done = await renameItem(guard(at.a), p, name);
+        const done = await renameItem(await guard(at.a), p, name);
         log({ path: logged(p), to: logged(to), kind: done.kind, ...OK });
         x.watch.moved(p, done.real);
         const out: ItemDone = { path: done.path, name };
@@ -110,7 +111,7 @@ export async function registerManage(app: FastifyInstance, d: RouteDeps, x: Mana
       if (!at) return reply;
       const log = logOf(req, at.place, "file_read");
       try {
-        const s: ItemSurvey = await surveyItem(guard(at.a), p);
+        const s: ItemSurvey = await surveyItem(await guard(at.a), p);
         log({ path: logged(p), list: true, entries: (s.files ?? 0) + (s.folders ?? 0), ...OK });
         return s;
       } catch (e) {
@@ -126,7 +127,7 @@ export async function registerManage(app: FastifyInstance, d: RouteDeps, x: Mana
       if (!at) return reply;
       const log = logOf(req, at.place, "file_delete");
       try {
-        const done = await trashItem(guard(at.a), p, req.device);
+        const done = await trashItem(await guard(at.a), p, req.device);
         log({ path: logged(p), kind: done.item.kind, ...sized(done.item), ...OK });
         x.watch.moved(p, done.real);
         const out: ItemDone = { path: p, name: path.basename(p), id: done.item.id };
@@ -154,7 +155,7 @@ export async function registerManage(app: FastifyInstance, d: RouteDeps, x: Mana
       if (!at) return reply;
       const log = logOf(req, at.place, "file_restore");
       try {
-        const done = await restoreItem(guard(at.a), id);
+        const done = await restoreItem(await guard(at.a), id);
         log({ path: logged(done.item.path), ...(done.path !== done.item.path ? { to: logged(done.path) } : {}), kind: done.item.kind, ...sized(done.item), ...OK });
         const out: ItemDone = { path: done.path, name: done.name };
         return out;

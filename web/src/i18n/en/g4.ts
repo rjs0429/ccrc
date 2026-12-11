@@ -127,6 +127,7 @@ export const g4: Record<string, string> = {
   "git 전체": "All in git",
   "세션 폴더가 없습니다.": "The session folder is gone.",
   "세션 폴더가 응답하지 않습니다.": "The session folder isn't responding.",
+  "폴더가 응답하지 않습니다.": "The folder isn't responding.",
   "git 명령이 실패했습니다.": "git couldn't read it.",
   "이 세션 폴더에서 찾은 저장소가 아닙니다.": "Not a repository found in the session folder.",
   "커밋이 많아 시간 안에 읽지 못했습니다. 노트북의 저장소에서 git commit-graph write --reachable을 실행하면 빨라집니다.":
@@ -430,6 +431,7 @@ export const g4: Record<string, string> = {
   "쓰기 권한이 없습니다.": "You don't have permission to write here.",
   "파일을 여는 폴더와 그 위 폴더는 휴대폰에서 변경하지 않습니다.": "The folders files open from, and the folders above them, aren't changed from the phone.",
   "git 저장소 폴더는 휴대폰에서 삭제하거나 이름을 변경하지 않습니다.": "Git repository folders aren't deleted or renamed from the phone.",
+  "마운트 지점이거나 마운트 지점을 포함한 폴더는 휴대폰에서 변경하지 않습니다.": "Mount points, and folders holding one, aren't changed from the phone.",
   "같은 이름이 이미 있습니다.": "Something with that name is already there.",
   "사용할 수 없는 이름입니다.": "That name can't be used.",
   "찾을 수 없습니다. 그동안 이동되었거나 삭제되었을 수 있습니다.": "Not found. It may have been moved or deleted in the meantime.",
