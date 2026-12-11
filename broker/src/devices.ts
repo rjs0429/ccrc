@@ -16,8 +16,16 @@ interface TailscaleStatus {
 }
 
 const LOOPBACK = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
+const LOOPBACK_NAMES = new Set(["localhost", "127.0.0.1", "::1"]);
 const REFRESH_MS = 60_000;
 const MISS_REFRESH_MS = 10_000;
+const HOST = /^(?:\[([0-9a-f:.]+)\]|([a-z0-9.-]+))(?::\d{1,5})?$/i;
+
+// The name a Host header gives, lowercased, without brackets or a final dot; undefined for one that is not a host.
+function hostName(host: string | undefined): string | undefined {
+  const m = HOST.exec(host ?? "");
+  return m ? normalizeIp(m[1] ?? m[2]).replace(/\.$/, "") : undefined;
+}
 
 // The device name of a request this machine makes itself. No tailnet machine is let in by it, whatever the lists say.
 export const LOCAL_DEVICE = "local";
@@ -63,6 +71,11 @@ export class DeviceGate {
   private status: () => Promise<TailscaleStatus>;
   private ipToName = new Map<string, string>();
   private refreshedAt = 0;
+  // This machine's MagicDNS name and tailnet addresses, from the last look at `tailscale status` that gave them: a
+  // look that fails or names none keeps them.
+  private self = new Set<string>();
+  private lookedAt = 0;
+  private looking?: Promise<void>;
 
   constructor(names: string[], allowLocal: boolean, status = runTailscaleStatus) {
     this.names = new Set(names.map((n) => n.toLowerCase()));
@@ -83,7 +96,13 @@ export class DeviceGate {
     return Boolean(remoteAddress && LOOPBACK.has(remoteAddress)) && !(Array.isArray(forwardedFor) ? forwardedFor.join("") : forwardedFor);
   }
 
-  async refresh(): Promise<void> {
+  refresh(): Promise<void> {
+    this.looking ??= this.look().finally(() => (this.looking = undefined));
+    return this.looking;
+  }
+
+  private async look(): Promise<void> {
+    this.lookedAt = Date.now();
     const st = await this.status();
     const map = new Map<string, string>();
     for (const node of [st.Self, ...Object.values(st.Peer ?? {})]) {
@@ -95,6 +114,22 @@ export class DeviceGate {
     }
     this.ipToName = map;
     this.refreshedAt = Date.now();
+    const self = [st.Self?.DNSName ?? "", ...(st.Self?.TailscaleIPs ?? [])].map((n) => normalizeIp(n).replace(/\.$/, "")).filter(Boolean);
+    if (self.length) this.self = new Set(self);
+  }
+
+  // Whether a request's Host names this machine: loopback by any port, or its tailnet name or address.
+  namesThis(host: string | undefined): boolean {
+    const name = hostName(host);
+    return name !== undefined && (LOOPBACK_NAMES.has(name) || this.self.has(name));
+  }
+
+  // The same, with `tailscale status` looked at again for a name not known once the last look is MISS_REFRESH_MS old.
+  async knownHost(host: string | undefined): Promise<boolean> {
+    if (this.namesThis(host)) return true;
+    if (hostName(host) === undefined || Date.now() - this.lookedAt < MISS_REFRESH_MS) return false;
+    await this.refresh().catch(() => {});
+    return this.namesThis(host);
   }
 
   async check(remoteAddress: string | undefined, forwardedFor: string | string[] | undefined): Promise<DeviceCheck> {

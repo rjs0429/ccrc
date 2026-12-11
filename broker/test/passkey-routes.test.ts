@@ -22,11 +22,14 @@ const PHONE = { host: HOST, origin: ORIGIN, "x-forwarded-for": "100.64.0.2" };
 const TABLET = { host: HOST, origin: ORIGIN, "x-forwarded-for": "100.64.0.3" };
 const LOCAL = { origin: "http://localhost:80" };
 const PASSWORD = "correct horse battery";
-const status = async () => ({
-  Peer: { a: { DNSName: "phone.example.ts.net.", TailscaleIPs: ["100.64.0.2"] }, b: { DNSName: "tablet.example.ts.net.", TailscaleIPs: ["100.64.0.3"] } },
-});
-
 async function setup() {
+  // The machine's name in the tailnet, which a test may change as a rename does.
+  const self = { name: HOST };
+  const status = async () => ({
+    Self: { DNSName: `${self.name}.`, TailscaleIPs: ["100.64.0.1"] },
+    Peer: { a: { DNSName: "phone.example.ts.net.", TailscaleIPs: ["100.64.0.2"] }, b: { DNSName: "tablet.example.ts.net.", TailscaleIPs: ["100.64.0.3"] } },
+  });
+  const gate = new DeviceGate(["phone", "tablet"], true, status);
   const store = tempStore();
   const leases = new Leases(store, 60 * 24);
   const dir = tempDir();
@@ -36,7 +39,7 @@ async function setup() {
   const app = await buildServer({
     store,
     leases,
-    gate: new DeviceGate(["phone", "tablet"], true, status),
+    gate,
     audit: new Audit(auditFile),
     manager,
     hub: { attach() {} } as unknown as Hub,
@@ -56,7 +59,11 @@ async function setup() {
           .filter(Boolean)
           .map((l) => JSON.parse(l) as Record<string, unknown>)
       : [];
-  return { app, store, leases, passkeys, audits };
+  const rename = async (name: string) => {
+    self.name = name;
+    await gate.refresh();
+  };
+  return { app, store, leases, passkeys, audits, rename };
 }
 
 const cookieOf = (res: { headers: Record<string, unknown> }) => String(res.headers["set-cookie"] ?? "").split(";")[0];
@@ -175,6 +182,7 @@ test("a device with no passkey of its own registers one for a host no passkey is
   const ph = { ...PHONE, cookie: phone.cookie };
   const options = (await t.app.inject({ method: "POST", url: "/api/passkeys/register/options", headers: ph, payload: { password: PASSWORD } })).json().options;
   await t.app.inject({ method: "POST", url: "/api/passkeys/register", headers: ph, payload: { credential: new Authenticator().create(options, ORIGIN) } });
+  await t.rename("other.example.ts.net");
   const other = { ...TABLET, host: "other.example.ts.net", origin: "https://other.example.ts.net" };
   const tablet = await login(t.app, other);
   const vo = await t.app.inject({ method: "POST", url: "/api/passkeys/verify/options", headers: { ...other, cookie: tablet.cookie }, payload: {} });

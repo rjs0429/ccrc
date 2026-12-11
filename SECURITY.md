@@ -25,7 +25,8 @@ as a patch version with a GitHub security advisory.
 ## Scope
 
 In scope: the broker, the phone web app, the VS Code wrapper, `install.sh`, `ccrc setup`, `ccrc update` and
-`ccrc uninstall`. For example: getting past the device allowlist, the login or its passkey confirmation, adding a
+`ccrc uninstall`. For example: getting past the device allowlist, the login or its passkey confirmation, an answer
+to a request whose Host is not one of this machine's names ("Login" in the README's security model), adding a
 `fileRoots` folder from a remote device without a recent passkey, or adding one the rules refuse, reading or listing
 files the file rule does not open ("Files" in the README's security model) or secret files (also where a link of the
 home folder's secrets leads), opening the whole home

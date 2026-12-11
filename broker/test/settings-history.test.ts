@@ -73,6 +73,7 @@ async function setup() {
     setContinueAfterVscode: (on: boolean) => void (state.continueAfterVscode = on),
   } as unknown as SessionManager;
   const status = async () => ({
+    Self: { DNSName: `${HOST}.`, TailscaleIPs: ["100.64.0.1"] },
     Peer: { a: { DNSName: "phone.example.ts.net.", TailscaleIPs: ["100.64.0.2"] }, b: { DNSName: "tablet.example.ts.net.", TailscaleIPs: ["100.64.0.3"] } },
   });
   const history = new SettingsHistory();

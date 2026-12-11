@@ -143,6 +143,8 @@ function webBuild(webDir: string): () => string | undefined {
 
 const COMPRESS_MIN = 1024;
 const FRAMED = /^(i?frame|embed|object)$/;
+// How often the log tells of requests refused for their host name.
+const HOST_LOG_MS = 60_000;
 const brotli = promisify(zlib.brotliCompress);
 const gzip = promisify(zlib.gzip);
 
@@ -174,6 +176,20 @@ export async function buildServer(d: ServerDeps) {
   app.decorateRequest("device", "");
 
   d.hub.webBuild ??= webBuild(d.webDir);
+
+  // A request must name this machine (DeviceGate.knownHost): a page whose own name was made to lead here does not.
+  let hostLogged = 0;
+  let hostsRefused = 0;
+  app.addHook("onRequest", async (req, reply) => {
+    if (await d.gate.knownHost(req.headers.host)) return;
+    hostsRefused++;
+    if (Date.now() - hostLogged >= HOST_LOG_MS) {
+      req.log.warn({ host: String(req.headers.host ?? "").slice(0, 200), refused: hostsRefused }, "refused requests for a host name that is not this machine's");
+      hostLogged = Date.now();
+      hostsRefused = 0;
+    }
+    return reply.code(403).header("connection", "close").type("text/plain").send("Forbidden: not a name of this machine");
+  });
 
   app.addHook("onRequest", async (req, reply) => {
     // The installer and `ccrc update` ask for the version on this machine whether or not allowLocal lets it in.

@@ -13,6 +13,10 @@ your version and the new one, and the lines under "Breaking" separately.
 - Logins sent at the same moment now each count toward the lock after five failed logins, and passwords are checked
   one at a time, so many logins at once no longer slow the broker's other requests. A login that finds eight checks
   waiting is refused as locked without one.
+- The broker now answers only requests whose Host names this machine: `localhost`, `127.0.0.1` or `[::1]` on any
+  port, or its MagicDNS name or tailnet address as `tailscale status` gives them; any other gets HTTP 403, so a web
+  page whose own name was made to lead to this machine gets nothing. A proxy other than `tailscale serve` that passes
+  on another host name is refused too.
 
 ## [0.11.4] - 2026-12-11
 
