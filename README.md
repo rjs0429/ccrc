@@ -517,8 +517,9 @@ ccrc uninstall [--purge] [--yes] [--dry-run]
 In this order: removes `claudeCode.claudeProcessWrapper` from VS Code's settings (after a backup; VS Code could not
 start Claude Code if the wrapper went first), stops and removes `ccrc.service`, turns off its `tailscale serve`, ends
 the terminal host with the terminals it holds, removes
-the folders of temporary sessions (`$XDG_RUNTIME_DIR/ccrc/temp`, `/tmp/ccrc-<uid>/temp`), and removes
-`~/.local/share/ccrc` with the installed versions and the `~/.local/bin/ccrc` link. `--purge` also removes
+the folders of temporary sessions (`$XDG_RUNTIME_DIR/ccrc/temp`, `/tmp/ccrc-<uid>/temp`) and the search index
+(`~/.local/state/ccrc/search`), and removes `~/.local/share/ccrc` with the installed versions and the
+`~/.local/bin/ccrc` link. `--purge` also removes
 settings (`~/.config/ccrc`) and state (`~/.local/state/ccrc`, with the backups, the trash and the file history); the
 copy of VS Code's settings is then kept next to `settings.json` instead. Without it, the notes say where what the phone
 deleted and the earlier versions of files stay, when there are any. Tailscale, Node.js on the system and Claude Code
@@ -636,6 +637,7 @@ while setup runs, setup writes it into the service unit too.
 | `~/.local/state/ccrc/uploads/` | Phone attachments, kept 24 hours. Those taken out before sending, and the copies a photo leaves when it is made smaller, are removed at once; those sent to a temporary session, once sent |
 | `~/.local/state/ccrc/trash/` | What the phone deleted, each in a folder of its own: the thing itself and `meta.json` (where it was, its kind, size or counts, when, from which device). Removed after 7 days, when the broker starts and every hour, links in it as links |
 | `~/.local/state/ccrc/file-history/` | What files held before ccrc wrote them: a folder per file, named by the SHA-256 of its real path, with `index.json` (the path, and each version's time, size, cause and device) and the versions. 20 a file within 30 days and 100 MB in all, the oldest going first; a rename takes them along, a deletion leaves them to expire |
+| `~/.local/state/ccrc/search/index.jsonl` | The search index, kept so that a start reads only the transcripts changed since: of each searched conversation the text search looks through (what you and Claude wrote, no tool output or thinking), its latest part. Temporary sessions are never in it; a transcript that is gone, or a session hidden, leaves it the next time it is saved (when the broker has read the transcripts after a start, every hour if it changed, and when the broker stops). Read again from the transcripts when it is missing or of another version. 0600 in a 0700 folder; `ccrc uninstall` removes it, `--purge` or not |
 | `~/.local/state/ccrc/settings-history.jsonl`, `settings-seen.json` | Settings history: each change of the Claude Code settings the phone shows, of the ccrc settings it sets (file folders, the VS Code switches) and of passkeys, from which device or found made on the laptop, with the values before and after. No `env` values or other keys; passkeys by device name only. The newest 300 within 180 days are kept. `settings-seen.json` holds the values last seen, to tell the laptop's changes |
 | `~/.local/state/ccrc/*.json`, `turns/`, `cli/`, `doctor/` | Working state: archived, unread, muted and hidden sessions, hidden and muted folders, sessions brought back from VS Code's archive, recent remote activity, start settings, model and context window lists, the last compatibility check, cut-off turns |
 | `~/.local/state/ccrc/term-host.json` | The running terminal host: its process, the version folder it runs from, its protocol, socket and systemd scope; removed when it ends |

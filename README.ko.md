@@ -255,7 +255,7 @@ ccrc rollback              # 마지막 업데이트 전 버전으로
 ccrc uninstall [--purge] [--yes] [--dry-run]
 ```
 
-이 순서로 지운다. VS Code 설정에서 `claudeCode.claudeProcessWrapper` 를 지우고(백업한 뒤. 래퍼가 먼저 사라지면 VS Code 가 Claude Code 를 띄우지 못한다), `ccrc.service` 를 멈추고 지우고, 그 `tailscale serve` 를 끄고, 터미널 호스트를 그 터미널과 함께 끝내고, 임시 세션 폴더(`$XDG_RUNTIME_DIR/ccrc/temp`, `/tmp/ccrc-<uid>/temp`)를 지우고, 설치된 버전이 든 `~/.local/share/ccrc` 와 `~/.local/bin/ccrc` 링크를 지운다. `--purge` 는 설정(`~/.config/ccrc`)과 상태(`~/.local/state/ccrc`, 백업·휴지통·파일 기록 포함)도 지운다. 이때 VS Code 설정의 백업은 `settings.json` 옆에 남긴다. `--purge` 가 없으면 휴대폰에서 지운 것과 파일의 이전 판이 있을 때 어디에 남는지 알린다. Tailscale, 시스템의 Node.js, Claude Code 는 건드리지 않는다.
+이 순서로 지운다. VS Code 설정에서 `claudeCode.claudeProcessWrapper` 를 지우고(백업한 뒤. 래퍼가 먼저 사라지면 VS Code 가 Claude Code 를 띄우지 못한다), `ccrc.service` 를 멈추고 지우고, 그 `tailscale serve` 를 끄고, 터미널 호스트를 그 터미널과 함께 끝내고, 임시 세션 폴더(`$XDG_RUNTIME_DIR/ccrc/temp`, `/tmp/ccrc-<uid>/temp`)와 검색 색인(`~/.local/state/ccrc/search`)을 지우고, 설치된 버전이 든 `~/.local/share/ccrc` 와 `~/.local/bin/ccrc` 링크를 지운다. `--purge` 는 설정(`~/.config/ccrc`)과 상태(`~/.local/state/ccrc`, 백업·휴지통·파일 기록 포함)도 지운다. 이때 VS Code 설정의 백업은 `settings.json` 옆에 남긴다. `--purge` 가 없으면 휴대폰에서 지운 것과 파일의 이전 판이 있을 때 어디에 남는지 알린다. Tailscale, 시스템의 Node.js, Claude Code 는 건드리지 않는다.
 
 - 설치본을 가리키는 VS Code 설정이나 서비스만 지운다. 개발용 체크아웃을 돌리고 있어서 남긴 것이 있으면 `~/.local/share/ccrc/node` 도 남긴다. 그 체크아웃이 거기서 Node.js 를 찾기 때문이다.
 - `/`, 홈 폴더, `~/.config`, `~/.local`, `~/.local/share`, `~/.local/state`, `~/.cache`(또는 대신 정한 `XDG_*` 폴더), 이 중 하나를 품은 폴더는 절대 건드리지 않는다.
@@ -361,6 +361,7 @@ setup 이 돌 때 `CCRC_CONFIG_DIR`, `CCRC_STATE_DIR`, `CCRC_DATA_DIR`, `CLAUDE_
 | `~/.local/state/ccrc/uploads/` | 휴대폰 첨부. 24시간 둔다. 보내기 전에 뺀 첨부와 사진을 작게 다시 만들며 밀려난 사본은 바로 지우고, 임시 세션에 보낸 첨부는 보내자마자 지운다 |
 | `~/.local/state/ccrc/trash/` | 휴대폰에서 지운 것. 하나마다 제 폴더에 그것 자체와 `meta.json`(있던 곳, 종류, 크기나 든 개수, 지운 때, 지운 기기)을 둔다. 7일이 지나면 브로커가 시작할 때와 한 시간마다 지우고, 안의 링크는 링크로 지운다 |
 | `~/.local/state/ccrc/file-history/` | ccrc 가 쓰기 전 파일 내용. 파일마다 실제 경로의 SHA-256 이름 폴더에 `index.json`(경로, 판마다 때·크기·까닭·기기)과 판들을 둔다. 파일마다 30일 안의 20개, 모두 합쳐 100MB 까지 두고 오래된 것부터 지운다. 이름을 바꾸면 따라가고, 지우면 기한까지 남는다 |
+| `~/.local/state/ccrc/search/index.jsonl` | 검색 색인. 시작할 때 그 뒤 바뀐 대화 기록만 읽도록 둔다. 검색하는 대화마다 검색이 보는 글(나와 Claude 가 쓴 글, 도구 출력과 생각은 빼고)의 최근 부분이다. 임시 세션은 들어가지 않고, 사라진 기록이나 숨긴 세션은 다음 저장 때 빠진다(시작 뒤 브로커가 대화 기록을 다 읽었을 때, 바뀐 것이 있으면 한 시간마다, 브로커가 끝날 때). 없거나 다른 판이면 대화 기록에서 다시 읽는다. 0700 폴더 안의 0600 파일이고, `ccrc uninstall` 은 `--purge` 와 상관없이 지운다 |
 | `~/.local/state/ccrc/settings-history.jsonl`, `settings-seen.json` | 설정 변경 기록: 휴대폰이 보이는 Claude Code 설정, 휴대폰이 바꾸는 ccrc 설정(파일 열 폴더, VS Code 스위치), 패스키가 바뀔 때마다 어느 기기에서 바꿨는지(노트북에서 바뀐 것은 그렇다고), 전 값과 후 값. `env` 값과 다른 키는 남기지 않고, 패스키는 기기 이름만 남긴다. 180일 안의 가장 새 300개를 둔다. `settings-seen.json` 은 노트북에서 바뀐 것을 가리려고 마지막으로 본 값을 둔다 |
 | `~/.local/state/ccrc/*.json`, `turns/`, `cli/`, `doctor/` | 작업 상태: 보관한 세션, 읽지 않은 세션, 알림을 끈 세션, 숨긴 세션과 폴더, 알림을 끈 폴더, VS Code 보관에서 꺼낸 세션, 최근 원격 활동, 시작 설정, 모델과 context window 목록, 마지막 호환성 점검, 끊긴 턴 |
 | `~/.local/state/ccrc/term-host.json` | 돌고 있는 터미널 호스트: 프로세스, 코드가 있는 버전 폴더, 프로토콜, 소켓, systemd scope. 호스트가 끝나면 지운다 |

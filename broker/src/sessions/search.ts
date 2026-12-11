@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import readline from "node:readline";
 import { setImmediate as yieldNow, setTimeout as pause } from "node:timers/promises";
 import { paths } from "../paths.ts";
 import type { SessionSummary } from "../protocol.ts";
@@ -32,6 +33,9 @@ const SEP = "\u0000";
 // Read buffers kept between files; a search and warming can read two files at once.
 const SPARE_MAX = 2;
 const spare: Buffer[] = [];
+// The saved index's format, named in its first line with the limits its text was cut to; an index of another is not
+// used. Raise it when what an entry holds or how a transcript's text is taken changes.
+const INDEX_VERSION = 1;
 
 const TYPE = Buffer.from('"type":"');
 const USER = Buffer.from('user"');
@@ -216,6 +220,27 @@ function snippetOf(e: Entry, i: number, res: RegExp[]): SearchSnippet {
   return { itemId: e.ids[i], role: e.roles[i], at: e.ats[i], text, marks: marksIn(text, res), cutStart: from > 0, cutEnd: to < msg.length, ...earlier };
 }
 
+// A line of the saved index as the transcript it is of and its entry; nothing for a line of another shape.
+function savedEntry(line: string): { file: string; entry: Entry } | undefined {
+  let v: unknown;
+  try {
+    v = JSON.parse(line);
+  } catch {
+    return undefined;
+  }
+  if (!v || typeof v !== "object" || Array.isArray(v)) return undefined;
+  const { f, size, mtimeMs, offset, head, text, starts, ids, roles, ats, earlier } = v as Record<string, unknown>;
+  if (typeof f !== "string" || !path.isAbsolute(f) || typeof head !== "string" || typeof text !== "string") return undefined;
+  if (![size, mtimeMs, offset].every((x) => typeof x === "number" && Number.isFinite(x))) return undefined;
+  if (!Array.isArray(ids) || !ids.every((x) => typeof x === "string")) return undefined;
+  const all = (a: unknown, ok: (x: unknown) => boolean): boolean => Array.isArray(a) && a.length === ids.length && a.every(ok);
+  if (!all(starts, (x) => Number.isSafeInteger(x) && (x as number) >= 0 && (x as number) <= text.length)) return undefined;
+  if (!all(roles, (x) => x === "user" || x === "assistant") || !all(earlier, (x) => typeof x === "boolean")) return undefined;
+  if (!all(ats, (x) => x === null || (typeof x === "number" && Number.isFinite(x)))) return undefined;
+  const entry = { size, mtimeMs, offset, head, text, starts, ids, roles, ats: (ats as (number | null)[]).map((x) => x ?? undefined), earlier } as Entry;
+  return { file: f, entry };
+}
+
 function messageAt(starts: number[], offset: number): number {
   let lo = 0;
   let hi = starts.length - 1;
@@ -228,7 +253,9 @@ function messageAt(starts: number[], offset: number): number {
 }
 
 // Searches the titles and the conversation text of sessions. Transcripts are read when a search first
-// needs them and again only when they change, appended files from where the last read stopped.
+// needs them and again only when they change, appended files from where the last read stopped. With an index file
+// the entries are kept there between starts, so a start reads only the transcripts changed since; temporary sessions
+// are never searched, so their text is never in it.
 export class SessionSearch {
   private entries = new Map<string, Entry>();
   private reading = new Map<string, Promise<Entry | undefined>>();
@@ -237,10 +264,101 @@ export class SessionSearch {
   private warming = false;
   private limits: SearchLimits;
   private root: string;
+  private indexFile?: string;
+  private loading?: Promise<void>;
+  private saving?: Promise<void>;
+  // Whether the entries differ from those the index file holds.
+  private dirty = false;
 
-  constructor(limits: Partial<SearchLimits> = {}, root = paths.claudeProjectsDir) {
+  constructor(limits: Partial<SearchLimits> = {}, root = paths.claudeProjectsDir, indexFile?: string) {
     this.limits = { ...LIMITS, ...limits };
     this.root = root;
+    this.indexFile = indexFile;
+  }
+
+  private header(): string {
+    return JSON.stringify({ v: INDEX_VERSION, messageChars: this.limits.messageChars, transcriptChars: this.limits.transcriptChars });
+  }
+
+  // Reads the index file once, newest entries first up to the total; an entry whose transcript is gone, a line of
+  // another shape and a file of another format or limits are left out.
+  load(): Promise<void> {
+    this.loading ??= this.readIndex().catch(() => undefined);
+    return this.loading;
+  }
+
+  private async readIndex(): Promise<void> {
+    const file = this.indexFile;
+    if (!file) return;
+    const dir = path.dirname(file);
+    const left = (await fs.promises.readdir(dir).catch(() => [] as string[])).filter((n) => n.startsWith(`${path.basename(file)}.`) && n.endsWith(".tmp"));
+    for (const n of left) await fs.promises.rm(path.join(dir, n), { force: true }).catch(() => undefined);
+    const input = fs.createReadStream(file, { encoding: "utf8" });
+    const lines = readline.createInterface({ input, crlfDelay: Infinity });
+    let first = true;
+    let chars = this.stats.chars;
+    try {
+      for await (const line of lines) {
+        if (first) {
+          first = false;
+          if (line === this.header()) continue;
+          this.dirty = true;
+          break;
+        }
+        const got = savedEntry(line);
+        if (!got || !(await fs.promises.stat(got.file).catch(() => undefined))) {
+          this.dirty = true;
+          continue;
+        }
+        if (this.entries.has(got.file)) continue;
+        if (chars + got.entry.text.length > this.limits.totalChars) {
+          this.dirty = true;
+          break;
+        }
+        this.entries.set(got.file, got.entry);
+        chars += got.entry.text.length;
+      }
+    } finally {
+      lines.close();
+      input.destroy();
+    }
+  }
+
+  // Writes the entries to the index file when they changed or a transcript of one is gone (dropped first): newest
+  // first, readable by this user only, through a rename; a failed write leaves the file as it was.
+  save(): Promise<void> {
+    this.saving ??= this.writeIndex().finally(() => (this.saving = undefined));
+    return this.saving;
+  }
+
+  private async writeIndex(): Promise<void> {
+    const file = this.indexFile;
+    if (!file) return;
+    await this.load();
+    for (const f of [...this.entries.keys()]) {
+      if (await fs.promises.stat(f).catch(() => undefined)) continue;
+      this.entries.delete(f);
+      this.dirty = true;
+    }
+    if (!this.dirty) return;
+    this.dirty = false;
+    const tmp = `${file}.${process.pid}.tmp`;
+    try {
+      await fs.promises.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
+      await fs.promises.chmod(path.dirname(file), 0o700);
+      const fh = await fs.promises.open(tmp, "w", 0o600);
+      try {
+        await fh.chmod(0o600);
+        await fh.write(`${this.header()}\n`);
+        for (const [f, e] of [...this.entries].sort((a, b) => b[1].mtimeMs - a[1].mtimeMs)) await fh.write(`${JSON.stringify({ f, ...e })}\n`);
+      } finally {
+        await fh.close();
+      }
+      await fs.promises.rename(tmp, file);
+    } catch {
+      this.dirty = true;
+      await fs.promises.rm(tmp, { force: true }).catch(() => undefined);
+    }
   }
 
   get stats(): { transcripts: number; chars: number } {
@@ -255,6 +373,7 @@ export class SessionSearch {
     const res = terms.map((t) => new RegExp(escape(t), "giu"));
     const max = Math.max(1, Math.min(SEARCH_LIMIT_MAX, Math.floor(limit) || DEFAULT_RESULTS));
     const deadline = Date.now() + this.limits.budgetMs;
+    await this.load();
     const files = await this.locate(sessions);
     const ordered = [...sessions].sort((a, b) => b.lastModified - a.lastModified);
     const titled: SearchResult[] = [];
@@ -307,10 +426,10 @@ export class SessionSearch {
     };
   }
 
-  // Transcript files by session id; a session found in several project folders uses the one named
-  // after its working directory.
+  // Transcript files by session id, temporary sessions left out; a session found in several project folders uses the
+  // one named after its working directory.
   private async locate(sessions: SessionSummary[]): Promise<Map<string, string>> {
-    const wanted = new Map(sessions.map((s) => [s.id, s.cwd]));
+    const wanted = new Map(sessions.filter((s) => !s.temp).map((s) => [s.id, s.cwd]));
     const out = new Map<string, string>();
     let dirs: string[] = [];
     try {
@@ -361,14 +480,17 @@ export class SessionSearch {
   }
 
   // Reads the transcripts of these sessions ahead of any search, newest first and one file at a time with a
-  // pause between files. A file that could push older ones out of the index is left for a search to read.
+  // pause between files; those unchanged since the index file was saved are not read. A file that could push older
+  // ones out of the index is left for a search to read. Other sessions' entries go.
   async prewarm(sessions: SessionSummary[]): Promise<void> {
+    await this.load();
     const files = await this.locate(sessions);
     for (const s of [...sessions].sort((a, b) => b.lastModified - a.lastModified)) {
       const file = files.get(s.id);
       if (file) this.ahead.add(file);
     }
     await this.warm();
+    this.forget(new Set(files.values()));
   }
 
   // Files a search left for later come before those read ahead.
@@ -429,6 +551,7 @@ export class SessionSearch {
       const entry = append ? this.extend(prev, messages) : this.build(messages);
       Object.assign(entry, { size: st.size, mtimeMs: st.mtimeMs, offset: consumed, head });
       this.entries.set(file, entry);
+      this.dirty = true;
       this.trim(file);
       return entry;
     } finally {
@@ -492,12 +615,17 @@ export class SessionSearch {
     for (const [f, e] of byAge) {
       if (total <= this.limits.totalChars) break;
       this.entries.delete(f);
+      this.dirty = true;
       total -= e.text.length;
     }
   }
 
   private forget(listed: Set<string>): void {
-    for (const f of this.entries.keys()) if (!listed.has(f)) this.entries.delete(f);
+    for (const f of this.entries.keys()) {
+      if (listed.has(f)) continue;
+      this.entries.delete(f);
+      this.dirty = true;
+    }
     for (const f of this.queue) if (!listed.has(f)) this.queue.delete(f);
   }
 }

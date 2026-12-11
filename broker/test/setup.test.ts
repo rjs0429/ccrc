@@ -1318,6 +1318,20 @@ test("uninstall --purge takes the list's marks out of a state folder of another 
   assert.deepEqual(fs.readdirSync(mine), ["notes.txt"], u.lines.join("\n"));
 });
 
+test("uninstall removes the search index, a copy of conversation text, also without --purge", async () => {
+  const m = machine(readyWorld());
+  installed(m);
+  const index = path.join(m.at.stateDir, "search", "index.jsonl");
+  fs.mkdirSync(path.dirname(index), { recursive: true });
+  fs.writeFileSync(index, "{}\n");
+  fs.writeFileSync(path.join(m.at.stateDir, "unread.json"), "{}\n");
+  const u = uninstallCtx(m, { noSystem: true });
+  assert.equal(await runUninstall(u.ctx), true, u.lines.join("\n"));
+  assert.ok(!fs.existsSync(path.dirname(index)), u.lines.join("\n"));
+  assert.ok(fs.existsSync(path.join(m.at.stateDir, "unread.json")), "the rest of the state stays");
+  assert.match(u.lines.join("\n"), /search index, a copy of conversation text/);
+});
+
 test("uninstall --purge takes the copies of files the broker could not read out of a config folder of another name", async () => {
   const m = machine(readyWorld());
   installed(m);

@@ -46,6 +46,10 @@ which its Claude has.
 The recent passkey guards only the phone's settings API: with the same login, a Claude session told to run
 `ccrc config set` (or to edit `config.json`) changes `fileRoots` without one, as it can change any file you can.
 
+The search index is in scope too ("Files and folders" in the README): the copy of conversation text the broker keeps in
+its state folder being readable by another local user, holding a temporary session's text, or keeping a conversation's
+text past the save that follows its transcript going away or its session being hidden.
+
 Terminals are in scope too: using one while `terminal` is off, from a device `allowedDevices` or `terminalDevices`
 leaves out, from a window other than the one in use, after the login ended, or from a remote device without a recent
 passkey; turning `terminal` on through the phone's API; a terminal's input or output reaching the audit log or another

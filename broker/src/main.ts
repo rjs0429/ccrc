@@ -39,6 +39,7 @@ import { Push } from "./push/index.ts";
 import { pushFileNote } from "./push/subscriptions.ts";
 import { PUSH_TEXT } from "./push/text.ts";
 import { RemoteActivity } from "./remote-activity.ts";
+import { searched } from "./routes/search.ts";
 import { run as runCommand } from "./run.ts";
 import { buildServer } from "./server.ts";
 import { inBrokerService } from "./service-cgroup.ts";
@@ -193,13 +194,19 @@ async function serve(): Promise<void> {
     if (passkeysChanged()) hub.loginChanged();
   });
 
-  const search = new SessionSearch();
+  const search = new SessionSearch({}, paths.claudeProjectsDir, paths.searchIndexFile);
   const history = new SettingsHistory();
   const app = await buildServer({ store, leases, gate, audit, manager, hub, uploads, push, doctor, updates, search, passkeys, history, terminals, webDir: paths.webDir, logLevel: process.env.CCRC_LOG_LEVEL });
   await app.listen({ host: config.host, port: config.port });
-  // The first search after a start finds the transcripts already read.
-  const warm = async () => search.prewarm(await manager.list());
+  // The first search after a start finds the transcripts already read: those of the saved index at once, the others
+  // once warming has read them. The index is saved after warming, every SWEEP_MS when it changed, and on the way out.
+  void search.load();
+  const warm = async () => {
+    await search.prewarm((await manager.list()).filter(searched));
+    await search.save();
+  };
   setTimeout(() => void warm().catch(() => undefined), WARM_DELAY_MS).unref();
+  setInterval(() => void search.save().catch(() => undefined), SWEEP_MS).unref();
 
   let stopping = false;
   const stop = async () => {
@@ -213,6 +220,7 @@ async function serve(): Promise<void> {
     await links.close();
     await manager.closeAll();
     await app.close();
+    await search.save().catch(() => undefined);
     process.exit(0);
   };
   process.on("SIGTERM", stop);

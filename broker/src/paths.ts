@@ -90,6 +90,10 @@ export const paths = {
   get fileHistoryDir(): string {
     return path.join(this.stateDir, "file-history");
   },
+  // The search index: the conversation text search reads, kept between starts (sessions/search.ts).
+  get searchIndexFile(): string {
+    return path.join(this.stateDir, "search", "index.jsonl");
+  },
   // The terminal host's pid, code folder and protocol while it runs, and its log (term/host.ts).
   get termHostFile(): string {
     return path.join(this.stateDir, "term-host.json");
