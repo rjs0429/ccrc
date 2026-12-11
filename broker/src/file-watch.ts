@@ -4,6 +4,7 @@ import { HOME_PLACE, type Access, type Place } from "./file-scope.ts";
 import { WATCH_MAX, type FileBase, type FileChange, type WatchedFile } from "./protocol.ts";
 import { changedLines } from "./sessions/diff3.ts";
 import { EditError, fold, openText, writable } from "./sessions/file-write.ts";
+import { PathSlow, fsOn, remoteMount } from "./sessions/folder-state.ts";
 import { inside } from "./sessions/secret-paths.ts";
 
 // Polled rather than watched with inotify, whose watches the laptop runs short of.
@@ -34,6 +35,9 @@ interface Watch {
   busy?: boolean;
   again?: boolean;
   listener: () => void;
+  // A file on a remote mount: polled through its mount's lane, `seen` what the last look found.
+  poll?: NodeJS.Timeout;
+  seen?: string;
 }
 
 const keyOf = (f: WatchedFile) => `${f.sessionId ?? ""}\n${f.path}`;
@@ -89,7 +93,7 @@ export class FileWatch {
   // The window went to the background: polling stops until it is in front again, when each file is looked at at once.
   pause(): void {
     this.paused = true;
-    for (const w of this.watches.values()) fs.unwatchFile(w.real, w.listener);
+    for (const w of this.watches.values()) this.halt(w);
   }
 
   resume(): void {
@@ -133,11 +137,32 @@ export class FileWatch {
   }
 
   private start(w: Watch): void {
-    fs.watchFile(w.real, { interval: WATCH_MS, persistent: false }, w.listener);
+    if (!remoteMount(w.real)) {
+      fs.watchFile(w.real, { interval: WATCH_MS, persistent: false }, w.listener);
+      return;
+    }
+    clearInterval(w.poll);
+    w.poll = setInterval(() => {
+      void fsOn.stat(w.real).then(
+        (st) => `${st.ino}:${st.size}:${st.mtimeMs}`,
+        (e: unknown) => (e instanceof PathSlow ? w.seen : "none"),
+      ).then((now) => {
+        if (w.seen !== undefined && now !== w.seen) w.listener();
+        w.seen = now;
+      });
+    }, WATCH_MS);
+    w.poll.unref();
+  }
+
+  private halt(w: Watch): void {
+    if (w.poll) {
+      clearInterval(w.poll);
+      w.poll = undefined;
+    } else fs.unwatchFile(w.real, w.listener);
   }
 
   private stop(w: Watch): void {
-    fs.unwatchFile(w.real, w.listener);
+    this.halt(w);
     if (this.watches.get(w.key) === w) this.watches.delete(w.key);
   }
 

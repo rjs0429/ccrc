@@ -26,8 +26,10 @@ import {
   scopedPath,
   servedType,
   withinRoots,
+  type Resolved,
 } from "../sessions/file-read.ts";
 import { openText } from "../sessions/file-write.ts";
+import { PathSlow, fsOn } from "../sessions/folder-state.ts";
 import { registerEdit } from "./edit.ts";
 import { registerExplorer } from "./explorer.ts";
 import { registerManage } from "./manage.ts";
@@ -73,20 +75,26 @@ export interface Read {
 
 export type ReadFile = (a: Access, abs: string, max: number, binary: boolean) => Promise<Read>;
 
-async function sizeOf(p: string): Promise<number | undefined> {
-  try {
-    const st = await fs.promises.stat(p);
-    return st.isFile() ? st.size : undefined;
-  } catch {
+// What p leads to, through its mount's lane; undefined when nothing is there. Throws PathSlow.
+const statOf = (p: string): Promise<fs.Stats | undefined> =>
+  fsOn.stat(p).catch((e: unknown) => {
+    if (e instanceof PathSlow) throw e;
     return undefined;
-  }
+  });
+
+async function sizeOf(p: string): Promise<number | undefined> {
+  const st = await statOf(p);
+  return st?.isFile() ? st.size : undefined;
 }
 
 // The session's Claude Code process reads a file in the session's folders when one is running; otherwise the broker
 // does, within the same folders. A file only the file roots or a sent file's folder hold is read by the broker. Secret
-// files are refused either way.
+// files are refused either way, and a file on a mount that does not answer is not asked for.
 const readFile: ReadFile = async (a, abs, max, binary) => {
-  const real = await fs.promises.realpath(abs).catch(() => abs);
+  const real = await fsOn.realpath(abs).catch((e: unknown) => {
+    if (e instanceof PathSlow) throw e;
+    return abs;
+  });
   if (isSecretPath(abs) || isSecretPath(real)) throw new ReadError("denied", `read denied: ${abs}`);
   const layer = a.session ? undefined : a.layers?.find((l) => abs.startsWith(`${l.folder}/`));
   if (layer) {
@@ -193,17 +201,26 @@ export async function registerFiles(app: FastifyInstance, d: RouteDeps): Promise
       const base = typeof req.query.base === "string" && path.isAbsolute(req.query.base) ? [path.normalize(req.query.base)] : [];
       const bases = [...new Set([...base, ...a.bases])];
       if (!bases.length && !path.isAbsolute(target.path)) return reply.code(400).send({ error: "invalid" });
-      const found = await resolveLink(target.path, bases, a.roots.slice(0, 1));
+      const meant = path.resolve(bases[0] ?? "/", target.path);
+      let found: Resolved | undefined;
+      let folder = false;
+      try {
+        found = await resolveLink(target.path, bases, a.roots.slice(0, 1));
+        folder = Boolean(found && (await statOf(found.abs))?.isDirectory());
+      } catch (e) {
+        const code = readFailure(e).code;
+        log(meant, code);
+        return linkFailure(reply, a, code, found?.abs ?? meant);
+      }
       if (!found) {
-        const meant = path.resolve(bases[0] ?? "/", target.path);
         const code = lexicallyIn(a, meant) ? "not_found" : "denied";
         log(meant, code);
         return linkFailure(reply, a, code, meant);
       }
       let abs = found.abs;
-      if ((await fs.promises.stat(abs).catch(() => undefined))?.isDirectory()) {
+      if (folder) {
         const index = path.join(abs, "index.html");
-        if ((await sizeOf(index)) === undefined) {
+        if ((await sizeOf(index).catch(() => undefined)) === undefined) {
           try {
             const list = await listFolder(abs, a.roots);
             log(abs, "ok", "broker", { folder: true });
@@ -226,7 +243,7 @@ export async function registerFiles(app: FastifyInstance, d: RouteDeps): Promise
         }
         abs = index;
       }
-      const size = (await sizeOf(abs)) ?? 0;
+      const size = (await sizeOf(abs).catch(() => undefined)) ?? 0;
       let kind = kindOf(abs);
       const binary = kind === "image" || kind === "pdf" || kind === "binary";
       try {

@@ -1308,8 +1308,11 @@ export class SessionManager extends EventEmitter {
     if (op.startsWith("temp_") || (this.temps.has(sessionId) && (TEMP_REFUSED.has(op) || op === "mark_unread"))) return this.tempCall(sessionId, op, args);
     if (this.temps.has(sessionId) && TEMP_RUNNING_ONLY.has(op) && !this.liveSession(sessionId)) throw Error("not for a temporary session that is not running");
     switch (op) {
-      case "files":
-        return searchFiles(await this.cwdOf(sessionId), typeof args.query === "string" ? args.query : "");
+      case "files": {
+        const cwd = await this.cwdOf(sessionId);
+        if ((await folderState(cwd)) === "slow") return [];
+        return searchFiles(cwd, typeof args.query === "string" ? args.query : "");
+      }
       case "commands": {
         const s = this.controlled(sessionId);
         const cwd = await this.cwdOf(sessionId);

@@ -607,6 +607,7 @@ conversations and how many it keeps, Claude Code's own settings) are changed in 
 | `CCRC_TERM_UNIT` | What the names of the terminal host's systemd scopes start with (default `ccrc-term`, as in `ccrc-term-<suffix>.scope`) |
 | `CCRC_TERMINAL` | Set by ccrc in a terminal's shell: the terminal's id |
 | `CCRC_LOG_LEVEL` | Broker request log level (default `info`; the service unit sets `warn`) |
+| `UV_THREADPOOL_SIZE` | Node's file threads for `ccrc` (default `16`); a network or FUSE mount that stops answering holds one until it answers |
 | `CCRC_REPO_URL`, `CCRC_NODE_DIST` | `install.sh` only: repository and Node.js download source |
 
 When `CCRC_CONFIG_DIR`, `CCRC_STATE_DIR`, `CCRC_DATA_DIR`, `CLAUDE_CONFIG_DIR` or `CCRC_VSCODE_EXTENSIONS_DIR` is set

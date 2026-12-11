@@ -8,6 +8,7 @@ import { MAX_EDIT_BYTES, type FileBase, type VersionWhy } from "../protocol.ts";
 import { unitFile } from "../setup/service.ts";
 import { fileHistory } from "./file-history.ts";
 import { ReadError, lexicallyWithin, scopedPath } from "./file-read.ts";
+import { PathSlow, fsOn, onPath, realOf, remoteMount } from "./folder-state.ts";
 import { inside, isSecretPath } from "./secret-paths.ts";
 
 // Why the phone may read a file but never write it: a secret, git's own files, ccrc's own folders, or settings that
@@ -135,8 +136,31 @@ export function nameRefusal(parent: string | undefined, name: string): WriteRefu
 // wherever it leads.
 export const linkNameRefusal = (name: string): WriteRefusal | undefined => NAMED.find(([first]) => first === name)?.[2];
 
+// What the names NAMED lists lead to from a folder on a remote mount, read through its lane: where they are, and all of
+// the folder for one that is a link to what is not there. Throws PathSlow for a mount that does not answer.
+async function remoteTargets(d: string): Promise<[string, WriteRefusal][]> {
+  const found: [string, WriteRefusal][] = [];
+  const slow = (): never => {
+    throw new PathSlow(remoteMount(d) ?? d);
+  };
+  const realD = await realOf(d);
+  if (realD === "slow") slow();
+  for (const [first, under, why] of NAMED) {
+    const st = await fsOn.lstat(path.join(d, first)).catch((e: unknown) => (e instanceof PathSlow ? slow() : undefined));
+    if (!st) continue;
+    for (const rest of under) {
+      const real = await realOf(path.join(d, first, rest));
+      if (real === "slow") slow();
+      if (real !== "missing") found.push([fold(real), why]);
+      else if (st.isSymbolicLink()) found.push([fold(realD === "missing" ? d : realD), why]);
+    }
+  }
+  return found;
+}
+
 // The refusal rule for one request: the refused places are read once, and what each folder's names lead to once.
-// near: folders whose settings links count besides those above a path (a session's own folders).
+// near: folders whose settings links count besides those above a path (a session's own folders). Folders on a remote
+// mount are read ahead by load(); a check that reaches one not read throws PathSlow.
 export class Refusals {
   private readonly folders: [string, WriteRefusal][] = refusedFolders();
   private readonly targets = new Map<string, [string, WriteRefusal][]>();
@@ -146,11 +170,17 @@ export class Refusals {
     this.near = near;
   }
 
+  // Reads ahead the folders on a remote mount that the checks of `paths` look at.
+  async load(...paths: string[]): Promise<void> {
+    for (const p of paths) for (const d of this.dirs(p)) if (!this.targets.has(d) && remoteMount(d)) this.targets.set(d, await remoteTargets(d));
+  }
+
   // The real paths, folded, that the names NAMED lists lead to from the folder `d`: where they are, or where a link on
   // the way has them made. Links that cannot be followed to an end refuse all of `d`.
   private targetsOf(d: string): [string, WriteRefusal][] {
     let found = this.targets.get(d);
     if (found) return found;
+    if (remoteMount(d)) throw new PathSlow(remoteMount(d)!);
     found = [];
     for (const [first, under, why] of NAMED) {
       if (!fs.lstatSync(path.join(d, first), { throwIfNoEntry: false })) continue;
@@ -169,12 +199,17 @@ export class Refusals {
     return found;
   }
 
-  // What those names lead to from a folder above `p` or in `near`.
-  private reached(p: string): [string, WriteRefusal][] {
+  // The folders above `p` and those in `near`.
+  private dirs(p: string): Set<string> {
     const dirs = new Set(this.near);
     let up = p;
     while (up !== path.dirname(up)) dirs.add((up = path.dirname(up)));
-    return [...dirs].flatMap((d) => this.targetsOf(d));
+    return dirs;
+  }
+
+  // What those names lead to from a folder above `p` or in `near`.
+  private reached(p: string): [string, WriteRefusal][] {
+    return [...this.dirs(p)].flatMap((d) => this.targetsOf(d));
   }
 
   private refusalOf(p: string): WriteRefusal | undefined {
@@ -213,6 +248,13 @@ export class Refusals {
 // when it is not. near: folders whose settings links count besides those above the file (a session's own folders).
 export function writeRefusal(p: string, real?: string, near: readonly string[] = []): WriteRefusal | undefined {
   return new Refusals(near).of(p, real);
+}
+
+// The same, with what folders on a remote mount hold read ahead through their lanes.
+async function refusalAt(p: string, real?: string, near: readonly string[] = []): Promise<WriteRefusal | undefined> {
+  const r = new Refusals(near);
+  await r.load(p, ...(real ? [real] : []));
+  return r.of(p, real);
 }
 
 export interface Decoded {
@@ -263,18 +305,24 @@ export async function writable(a: Access, abs: string): Promise<{ real: string; 
     real = await scopedPath(abs, a.roots, a.files);
   } catch (e) {
     const code = e instanceof ReadError ? e.code : "failed";
+    if (code === "path_slow") throw new EditError("path_slow");
     throw new EditError(code === "not_found" && lexicallyWithin(abs, a.roots, a.files) ? "not_found" : "denied");
   }
-  const why = writeRefusal(abs, real, a.roots);
+  const why = await refusalAt(abs, real, a.roots).catch((e: unknown) => {
+    throw failure(e);
+  });
   if (why === "secret") throw new EditError("denied");
   if (why) throw new EditError("read_only", why);
-  const st = await fs.promises.lstat(real).catch(() => undefined);
+  const st = await fsOn.lstat(real).catch((e: unknown) => {
+    if (e instanceof PathSlow) throw failure(e);
+    return undefined;
+  });
   if (!st?.isFile()) throw new EditError("not_found");
   try {
-    await fs.promises.access(real, fs.constants.W_OK);
-    await fs.promises.access(path.dirname(real), fs.constants.W_OK);
-  } catch {
-    throw new EditError("read_only", "permission");
+    await fsOn.access(real, fs.constants.W_OK);
+    await fsOn.access(path.dirname(real), fs.constants.W_OK);
+  } catch (e) {
+    throw e instanceof PathSlow ? failure(e) : new EditError("read_only", "permission");
   }
   return { real, st };
 }
@@ -282,16 +330,16 @@ export async function writable(a: Access, abs: string): Promise<{ real: string; 
 // At most MAX_EDIT_BYTES of a regular file, opened without following a link at its end or waiting on a pipe, checked
 // again by the path the kernel names for what it opened.
 async function readAll(a: Access, real: string): Promise<{ data: Buffer; st: fs.Stats }> {
-  const fh = await fs.promises.open(real, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK).catch((e: NodeJS.ErrnoException) => {
-    throw new EditError(e.code === "ENOENT" ? "not_found" : e.code === "ELOOP" ? "denied" : "failed");
+  const fh = await onPath(real, () => fs.promises.open(real, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK)).catch((e: NodeJS.ErrnoException) => {
+    throw e instanceof PathSlow ? failure(e) : new EditError(e.code === "ENOENT" ? "not_found" : e.code === "ELOOP" ? "denied" : "failed");
   });
   try {
     const opened = await fs.promises.readlink(`/proc/self/fd/${fh.fd}`).catch(() => "");
-    if (opened !== real || writeRefusal(opened, undefined, a.roots)) throw new EditError("denied");
+    if (opened !== real || (await refusalAt(opened, undefined, a.roots).catch((e: unknown) => Promise.reject(failure(e))))) throw new EditError("denied");
     await scopedPath(opened, a.roots, a.files).catch(() => {
       throw new EditError("denied");
     });
-    const st = await fh.stat();
+    const st = await onPath(real, () => fh.stat());
     if (!st.isFile()) throw new EditError("not_found");
     if (st.size > MAX_EDIT_BYTES) throw new EditError("too_large");
     const data = Buffer.alloc(MAX_EDIT_BYTES + 1);
@@ -335,6 +383,7 @@ export const saveIo = {
 
 function failure(e: unknown): Error {
   if (e instanceof EditError || e instanceof ChangedOnDisk) return e;
+  if (e instanceof PathSlow) return new EditError("path_slow");
   const code = (e as NodeJS.ErrnoException).code;
   if (code === "ENOENT") return new EditError("not_found");
   if (code === "ELOOP" || code === "ENOTDIR") return new EditError("denied");
@@ -356,7 +405,7 @@ export async function saveText(a: Access, abs: string, base: string, text: strin
   const data = encode(text, how);
   if (data.length > MAX_EDIT_BYTES) throw new EditError("too_large");
   const dir = path.dirname(real);
-  const folder = await fs.promises.open(dir, fs.constants.O_RDONLY | fs.constants.O_DIRECTORY | fs.constants.O_NOFOLLOW).catch((e: unknown) => {
+  const folder = await onPath(dir, () => fs.promises.open(dir, fs.constants.O_RDONLY | fs.constants.O_DIRECTORY | fs.constants.O_NOFOLLOW)).catch((e: unknown) => {
     throw failure(e);
   });
   const at = (name: string) => `/proc/self/fd/${folder.fd}/${name}`;
@@ -365,14 +414,14 @@ export async function saveText(a: Access, abs: string, base: string, text: strin
   let kept: string | undefined;
   try {
     if ((await fs.promises.readlink(`/proc/self/fd/${folder.fd}`)) !== dir) throw new EditError("denied");
-    fh = await fs.promises.open(tmp, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_NOFOLLOW, 0o600);
+    fh = await onPath(dir, () => fs.promises.open(tmp, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_NOFOLLOW, 0o600));
     await fh.chmod(st.mode & 0o777);
     await saveIo.write(fh, data);
     await fh.sync();
     if (!data.equals(now.data)) kept = await fileHistory.keep(real, now.data, why, device).catch(() => undefined);
     const latest = await onDisk(a, real);
     if (!latest.data.equals(now.data)) throw new ChangedOnDisk(latest.disk);
-    await saveIo.rename(tmp, at(path.basename(real)));
+    await onPath(dir, () => saveIo.rename(tmp, at(path.basename(real))));
     await folder.sync().catch(() => {});
     return { real, base: baseOf(data, await fh.stat()) };
   } catch (e) {

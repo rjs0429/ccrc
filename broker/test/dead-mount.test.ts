@@ -8,9 +8,9 @@ import { monitorEventLoopDelay } from "node:perf_hooks";
 import { after, test } from "node:test";
 import Fastify, { type FastifyReply, type FastifyRequest } from "fastify";
 
-// Two folders here are listed as sshfs mounts. Every file call under "dead" hangs: a synchronous one holds the thread for
-// HOLD_MS and is noted, an asynchronous one never answers. The fake CLI and a git ahead of the real one on PATH note
-// where they were started.
+// Three folders here are listed as sshfs mounts. Every file call under "dead" and "box/mnt" hangs: a synchronous one holds
+// the thread for HOLD_MS and is noted, an asynchronous one never answers. The fake CLI and a git ahead of the real one
+// on PATH note where they were started.
 const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "ccrc-dead-")));
 process.env.HOME = home;
 process.env.CLAUDE_CONFIG_DIR = path.join(home, ".claude");
@@ -33,15 +33,21 @@ const LINKED = "3c4d5e6f-7081-4c9d-aebf-2a3b4c5d6e7f";
 const HERE = "4d5e6f70-8192-4dae-bfc0-3b4c5d6e7f80";
 const GONE = "5e6f7081-92a3-4ebf-80d1-4c5d6e7f8091";
 const TOUCH = "6f708192-a3b4-4c0d-91e2-5d6e7f8091a2";
+const PARENT = "708192a3-b4c5-4d1e-a2f3-6e7f8091a2b3";
 const deadProj = path.join(dead, "proj");
 const deadOther = path.join(dead, "other");
 const linkedProj = path.join(home, "link", "proj");
 const here = path.join(home, "here");
 const liveGone = path.join(live, "gone");
 const touch = path.join(home, "touch");
-for (const d of [deadProj, deadOther, here, live, touch]) fs.mkdirSync(d, { recursive: true });
+const box = path.join(home, "box");
+const boxMnt = path.join(box, "mnt");
+const deads = [dead, boxMnt];
+for (const d of [deadProj, deadOther, here, live, touch, path.join(boxMnt, "sub")]) fs.mkdirSync(d, { recursive: true });
 fs.symlinkSync(dead, path.join(home, "link"));
 fs.writeFileSync(path.join(deadProj, "a.txt"), "on the mount\n");
+fs.writeFileSync(path.join(box, "b.txt"), "beside the mount\n");
+fs.writeFileSync(path.join(boxMnt, "x.txt"), "in the mount\n");
 fs.writeFileSync(path.join(touch, "b.txt"), "local\n");
 fs.writeFileSync(path.join(touch, "page.html"), '<!doctype html><link rel="stylesheet" href="style.css"><p>page</p>');
 fs.writeFileSync(path.join(touch, "style.css"), "p { color: red }");
@@ -67,6 +73,7 @@ writeTranscript(DEAD, deadProj);
 writeTranscript(DEAD2, deadOther);
 writeTranscript(LINKED, linkedProj);
 writeTranscript(HERE, here);
+writeTranscript(PARENT, box);
 
 // A session started in a local folder whose Claude Code read a file on the mount and last worked there.
 function writeTouched(): void {
@@ -99,9 +106,9 @@ function reaches(arg: unknown, follow: boolean): string | undefined {
   try {
     real = follow ? realpath(abs) : path.join(realpath(path.dirname(abs)), path.basename(abs));
   } catch {}
-  return under(abs, dead) || under(real, dead) ? abs : undefined;
+  return deads.some((d) => under(abs, d) || under(real, d)) ? abs : undefined;
 }
-const mounted = [dead, live].map((at, i) => `${9000 + i} 1 0:${90 + i} / ${at} rw,nosuid,nodev,relatime shared:${9000 + i} - fuse.sshfs host-a:/srv rw,user_id=1000,group_id=1000\n`).join("");
+const mounted = [dead, live, boxMnt].map((at, i) => `${9000 + i} 1 0:${90 + i} / ${at} rw,nosuid,nodev,relatime shared:${9000 + i} - fuse.sshfs host-a:/srv rw,user_id=1000,group_id=1000\n`).join("");
 function hook(on: object, name: string, follow: boolean, kind: "sync" | "promise" | "callback"): void {
   const o = on as Record<string, unknown>;
   const orig = o[name] as (...a: unknown[]) => unknown;
@@ -295,4 +302,55 @@ test("a folder on a remote mount opens whole by its real folder: not when that i
   assert.equal(await folderReach(path.join(live, "to-claude")), "wide");
   assert.equal(await folderReach(deadProj), "slow");
   assert.equal(held.length, was);
+});
+
+test("a local folder holding a mount that stops answering lists at once, and what lies on the mount says so without waiting", async () => {
+  const manager = new SessionManager(config);
+  manager.windowProbe = async () => undefined;
+  const send = await sessionRoutes(manager);
+  const at = `/api/sessions/${PARENT}`;
+  const q = encodeURIComponent;
+  const onBox = () => hanging.filter((h) => h.includes(boxMnt)).length;
+  const was = held.length;
+  const delay = monitorEventLoopDelay({ resolution: 10 });
+  delay.enable();
+  const t = Date.now();
+  for (let i = 0; i < 20; i++) {
+    const list = await within(send(`${at}/files/list?path=${q(box)}`));
+    assert.equal(list.status, 200);
+    const mnt = (list.body.entries as { name: string; dir: boolean; fixed?: true; mtime: number }[]).find((e) => e.name === "mnt");
+    assert.deepEqual([mnt?.dir, mnt?.fixed, mnt?.mtime], [true, true, 0], "the mount point: a folder row with no date and no menu");
+    assert.deepEqual(await within(manager.call(PARENT, "files", { query: "" })), ["b.txt"], "the '@' files beside the mount");
+  }
+  const x = path.join(boxMnt, "x.txt");
+  const zero = "0".repeat(64);
+  const routes: [string, "GET" | "POST" | "PUT", object?][] = [
+    [`${at}/files/list?path=${q(boxMnt)}`, "GET"],
+    [`${at}/files/list?path=${q(path.join(boxMnt, "sub"))}`, "GET"],
+    [`${at}/files/search?path=${q(boxMnt)}&q=x`, "GET"],
+    [`${at}/file?href=${q(x)}`, "GET"],
+    [`${at}/file/raw?path=${q(x)}`, "GET"],
+    [`${at}/file/view`, "POST", { path: path.join(boxMnt, "p.html") }],
+    [`${at}/file/edit?path=${q(x)}`, "GET"],
+    [`${at}/file/edit?path=${q(x)}`, "PUT", { base: zero, text: "y" }],
+    [`${at}/files/new`, "POST", { folder: boxMnt, name: "n.txt", kind: "file" }],
+    [`${at}/files/rename`, "POST", { path: x, name: "y.txt" }],
+    [`${at}/files/item?path=${q(x)}`, "GET"],
+    [`${at}/files/delete`, "POST", { path: x }],
+    [`${at}/file/history?path=${q(x)}`, "GET"],
+  ];
+  for (const [url, method, body] of routes) {
+    const r = await within(send(url, method, body));
+    assert.deepEqual([r.status, r.body.error], [503, "path_slow"], `${method} ${url}`);
+  }
+  assert.deepEqual(await within(manager.call(DEAD, "files", { query: "" })), [], "no '@' files from a folder that does not answer");
+  delay.disable();
+  assert.ok(Date.now() - t < 4000, `the requests took ${Date.now() - t} ms`);
+  assert.equal(held.length, was, `no synchronous call reached a mount: ${held.slice(was).join(", ")}`);
+  assert.ok(delay.max / 1e6 < HOLD_MS / 2, `the event loop was held ${Math.round(delay.max / 1e6)} ms`);
+  assert.ok(onBox() <= 1, `calls waiting on the mount: ${hanging.filter((h) => h.includes(boxMnt)).join(", ")}`);
+  const s = Date.now();
+  await within(fs.promises.stat(path.join(box, "b.txt")), 1000);
+  assert.ok(Date.now() - s < 200, "a local file answers at once: no file thread waits on the mounts");
+  await manager.closeAll();
 });

@@ -3,8 +3,9 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Access } from "./file-scope.ts";
 import { LIST_PAGE, LIST_SCAN, SEARCH_MAX, SEARCH_MS, type FileHit, type FileSearch, type FolderListing, type ListEntry } from "./protocol.ts";
-import { ReadError, inside, isSecretFolder, isSecretPath, scopedPath } from "./sessions/file-read.ts";
+import { ReadError, folderEntries, inside, isSecretFolder, isSecretPath, scopedPath, statsOf } from "./sessions/file-read.ts";
 import { indexedFiles, rankFiles } from "./sessions/files.ts";
+import { PathSlow, fsOn, onPath } from "./sessions/folder-state.ts";
 import { SAFE, git, gitEnv, ownFilters } from "./sessions/worktrees.ts";
 
 const GIT_MS = 3000;
@@ -32,8 +33,9 @@ interface RealScope {
 
 const secret = (p: string, dir: boolean): boolean => (dir ? isSecretFolder(p) : isSecretPath(p));
 
+// The real paths of what opens here; one on a mount that does not answer is left out.
 async function realScope(a: Access): Promise<RealScope> {
-  const real = async (list: string[]) => (await Promise.all(list.map((p) => fs.promises.realpath(p).catch(() => undefined)))).filter((p): p is string => p !== undefined);
+  const real = async (list: string[]) => (await Promise.all(list.map((p) => fsOn.realpath(p).catch(() => undefined)))).filter((p): p is string => p !== undefined);
   return { roots: await real(a.roots), files: await real(a.files) };
 }
 
@@ -48,16 +50,14 @@ async function openFolder(abs: string, a: Access): Promise<string> {
 }
 
 // A page of a folder's entries (FolderListing). Secret files and folders, links to them and .git are left out; a link
-// that leads outside what opens here, or nowhere, shows as away.
+// that leads outside what opens here, nowhere, or to a mount that does not answer, shows as away.
 export async function listPage(abs: string, a: Access, from = 0): Promise<FolderListing> {
   const real = await openFolder(abs, a);
-  const dir = await fs.promises.opendir(real).catch((e: NodeJS.ErrnoException) => {
-    throw new ReadError(e.code === "EACCES" ? "denied" : e.code === "ENOTDIR" ? "invalid" : "not_found");
-  });
+  const names = folderEntries(real);
   const scope = await realScope(a);
   const found: Found[] = [];
   let capped = false;
-  for await (const e of dir) {
+  for await (const e of names) {
     if (e.name === ".git" || secret(path.join(real, e.name), e.isDirectory()) || secret(path.join(abs, e.name), e.isDirectory())) continue;
     if (found.length >= LIST_SCAN) {
       capped = true;
@@ -67,15 +67,15 @@ export async function listPage(abs: string, a: Access, from = 0): Promise<Folder
       found.push({ name: e.name, dir: e.isDirectory(), link: false, away: false });
       continue;
     }
-    const target = await fs.promises.realpath(path.join(real, e.name)).catch(() => undefined);
-    const st = target ? await fs.promises.stat(target).catch(() => undefined) : undefined;
+    const target = await fsOn.realpath(path.join(real, e.name)).catch(() => undefined);
+    const st = target ? await fsOn.stat(target).catch(() => undefined) : undefined;
     const isDir = Boolean(st?.isDirectory());
     if (target && (secret(target, isDir) || secret(path.join(abs, e.name), isDir))) continue;
     found.push({ name: e.name, dir: isDir, link: true, away: !st || !opens(scope, target!, isDir) });
   }
   found.sort((x, y) => Number(y.dir) - Number(x.dir) || NAMES.compare(x.name, y.name));
   const page = found.slice(from, from + LIST_PAGE);
-  const [stats, marks] = await Promise.all([Promise.all(page.map((f) => fs.promises.stat(path.join(real, f.name)).catch(() => undefined))), gitMarks(real, page)]);
+  const [stats, marks] = await Promise.all([statsOf(page.map((f) => path.join(real, f.name))), gitMarks(real, page)]);
   const entries = page.map((f, i): ListEntry => {
     const st = stats[i];
     const mark = marks.ignored.has(f.name) ? undefined : (marks.marks.get(f.name) ?? marks.all);
@@ -185,7 +185,7 @@ interface Raw {
 // neither its path nor the real file it leads to is secret and that file lies in what opens here.
 export async function searchFolder(abs: string, a: Access, q: string, mode: "name" | "text"): Promise<FileSearch> {
   const real = await openFolder(abs, a);
-  if (!(await fs.promises.stat(real)).isDirectory()) throw new ReadError("invalid");
+  if (!(await fsOn.stat(real)).isDirectory()) throw new ReadError("invalid");
   const deadline = Date.now() + SEARCH_MS;
   const found = mode === "name" ? await byName(real, q) : (await inWorkTree(real)) ? await grep(real, q, deadline) : await scan(real, q, deadline);
   const scope = await realScope(a);
@@ -195,7 +195,7 @@ export async function searchFolder(abs: string, a: Access, q: string, mode: "nam
     const h = found.hits[i];
     const p = path.join(real, h.rel);
     if (secret(p, false) || secret(path.join(abs, h.rel), false) || h.rel.split("/").includes(".git")) continue;
-    const target = await fs.promises.realpath(p).catch(() => undefined);
+    const target = await fsOn.realpath(p).catch(() => undefined);
     if (!target || secret(target, true) || !opens(scope, target, false)) continue;
     hits.push({ path: path.join(abs, h.rel), ...(h.line !== undefined ? { line: h.line } : {}), ...(h.text !== undefined ? { text: h.text } : {}) });
   }
@@ -270,15 +270,16 @@ async function scan(real: string, q: string, deadline: number): Promise<Hits> {
     if (isSecretPath(p)) continue;
     let data: Buffer;
     try {
-      const fh = await fs.promises.open(p, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+      const fh = await onPath(p, () => fs.promises.open(p, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK));
       try {
-        const st = await fh.stat();
+        const st = await onPath(p, () => fh.stat());
         if (!st.isFile() || st.size > SCAN_FILE_BYTES) continue;
         data = await fh.readFile();
       } finally {
         await fh.close();
       }
-    } catch {
+    } catch (e) {
+      if (e instanceof PathSlow) return { hits, slow: true };
       continue;
     }
     read += data.length;

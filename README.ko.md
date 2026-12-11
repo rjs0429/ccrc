@@ -333,6 +333,7 @@ ccrc uninstall [--purge] [--yes] [--dry-run]
 | `CCRC_TERM_UNIT` | 터미널 호스트의 systemd scope 이름 앞부분(기본 `ccrc-term`, `ccrc-term-<suffix>.scope` 처럼) |
 | `CCRC_TERMINAL` | ccrc 가 터미널의 셸에 넣는 터미널 id |
 | `CCRC_LOG_LEVEL` | 브로커 요청 로그 수준(기본 `info`. 서비스 유닛은 `warn` 으로 둔다) |
+| `UV_THREADPOOL_SIZE` | `ccrc` 가 쓰는 Node 의 파일 스레드 수(기본 `16`). 응답하지 않는 네트워크·FUSE 마운트는 답할 때까지 하나씩 붙잡는다 |
 | `CCRC_REPO_URL`, `CCRC_NODE_DIST` | `install.sh` 전용: 설치할 저장소와 Node.js 를 내려받을 곳 |
 
 setup 이 돌 때 `CCRC_CONFIG_DIR`, `CCRC_STATE_DIR`, `CCRC_DATA_DIR`, `CLAUDE_CONFIG_DIR`, `CCRC_VSCODE_EXTENSIONS_DIR` 가 정해져 있으면 서비스 유닛에도 써 둔다.

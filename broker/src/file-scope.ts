@@ -6,7 +6,7 @@ import { paths } from "./paths.ts";
 import type { FilePlaces } from "./protocol.ts";
 import type { SessionCore } from "./sessions/core.ts";
 import { additionalDirectoriesOf, isSecretFolder } from "./sessions/file-read.ts";
-import { PathSlow, folderState, pathSlow } from "./sessions/folder-state.ts";
+import { PathSlow, folderState, pathSlow, remoteMount } from "./sessions/folder-state.ts";
 import { inside, isSecretPath } from "./sessions/secret-paths.ts";
 import type { Layer } from "./sessions/temp-layers.ts";
 import { touchedFiles } from "./sessions/touched.ts";
@@ -271,12 +271,14 @@ export async function placeFolders(d: ScopeDeps, place: Place, device: string): 
 }
 
 // Whether a path refused for lying outside the folders would open once the device confirms its passkey: it is the home
-// folder or lies in it, which the device may open whole after that, and is not secret.
+// folder or lies in it, which the device may open whole after that, and is not secret. One on a remote mount is judged
+// by its path alone.
 export function stepUpOpens(a: Access, p: string): boolean {
   if (a.home !== "due" || isSecretFolder(p)) return false;
   const inHome = (q: string, home: string) => q === home || inside(q, home);
   const home = path.resolve(paths.home);
   if (inHome(path.resolve(p), home)) return true;
+  if (remoteMount(p)) return false;
   try {
     return inHome(fs.realpathSync(p), fs.realpathSync(home));
   } catch {

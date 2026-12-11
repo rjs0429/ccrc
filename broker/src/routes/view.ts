@@ -21,7 +21,7 @@ import {
   scopedPath,
   viewType,
 } from "../sessions/file-read.ts";
-import { realOf } from "../sessions/folder-state.ts";
+import { PathSlow, fsOn, realOf } from "../sessions/folder-state.ts";
 import type { ReadFile } from "./files.ts";
 import { stepUpReply } from "./passkeys.ts";
 import { rawHeaders } from "./raw.ts";
@@ -414,7 +414,10 @@ export async function registerView(app: FastifyInstance, d: RouteDeps, v: ViewDe
     }
     try {
       if (isSecretPath(abs)) throw new ReadError("denied");
-      const st = await fs.promises.stat(abs).catch(() => undefined);
+      const st = await fsOn.stat(abs).catch((e: unknown) => {
+        if (e instanceof PathSlow) throw e;
+        return undefined;
+      });
       if (st?.isDirectory()) {
         if (!inPage(await scopedPath(abs, a.roots, a.files, true), k.page, true)) throw new ReadError("denied");
         if (!wanted.folder) return reply.code(302).header("Location", `${encodeURIComponent(path.basename(abs))}/`).send();
@@ -423,7 +426,7 @@ export async function registerView(app: FastifyInstance, d: RouteDeps, v: ViewDe
       const real = await scopedPath(abs, a.roots, a.files);
       if (!inPage(real, k.page)) throw new ReadError("denied");
       if (isSecretPath(real)) throw new ReadError("denied");
-      if ((await fs.promises.stat(real)).size > MAX_BINARY_BYTES) throw new ReadError("too_large");
+      if ((await fsOn.stat(real)).size > MAX_BINARY_BYTES) throw new ReadError("too_large");
       const type = viewType(abs);
       const html = type === "text/html";
       if (html && mode.window) {

@@ -61,6 +61,9 @@ function mountAt(abs: string): string | undefined {
   return found;
 }
 
+// The remote mount a real path (one with no links on its way) lies on, by the table alone.
+export const remoteAt = (real: string): string | undefined => (mounts().remote.length ? mountAt(real) : undefined);
+
 function keep<V>(map: Map<string, V>, key: string, v: V): void {
   map.delete(key);
   map.set(key, v);
@@ -210,6 +213,18 @@ export async function onPath<T>(p: string, call: () => Promise<T>, limit = CHECK
   if ("e" in got) throw got.e;
   return got.v;
 }
+
+// How long a call that reads a whole folder or file on a remote mount may take before the mount counts as slow.
+export const LONG_MS = 10_000;
+
+// fs.promises' calls on a path, made through onPath.
+export const fsOn = {
+  realpath: (p: string) => onPath(p, () => fs.promises.realpath(p)),
+  stat: (p: string) => onPath(p, () => fs.promises.stat(p)),
+  lstat: (p: string) => onPath(p, () => fs.promises.lstat(p)),
+  access: (p: string, mode?: number) => onPath(p, () => fs.promises.access(p, mode)),
+  entries: (p: string) => onPath(p, () => fs.promises.readdir(p, { withFileTypes: true }), LONG_MS),
+};
 
 // Whether p lies on a remote mount its lane last found not answering, without a call.
 export function pathSlow(p: string): boolean {

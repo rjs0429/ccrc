@@ -11,7 +11,7 @@ import type { RouteDeps } from "./types.ts";
 
 const ID = /^[A-Za-z0-9_-]{1,128}$/;
 const INDEX = /^\d{1,2}$/;
-const STATUS: Record<string, number> = { unknown_session: 404, not_found: 404, not_sent: 404, gone: 404, denied: 403, too_large: 413, failed: 502 };
+const STATUS: Record<string, number> = { unknown_session: 404, not_found: 404, not_sent: 404, gone: 404, denied: 403, too_large: 413, path_slow: 503, failed: 502 };
 // The browser may keep a thumbnail but asks again each time, so a signed-out device gets nothing from its cache.
 const KEPT = "private, no-cache";
 

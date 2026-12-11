@@ -106,6 +106,13 @@ test("bin/ccrc takes the first Node 22.18 or newer of CCRC_NODE, the install's o
   assert.match(none.stderr, /needs Node\.js 22\.18 or newer/);
 });
 
+test("bin/ccrc gives Node 16 file threads unless UV_THREADPOOL_SIZE names a number", () => {
+  const node = path.join(tempDir(), "node");
+  fs.writeFileSync(node, `#!/bin/sh\n[ "$1" = -e ] && exit 0\necho "threads=$UV_THREADPOOL_SIZE"\n`, { mode: 0o755 });
+  assert.equal(runCcrc({ CCRC_NODE: node, CCRC_DATA_DIR: tempDir() }, ["version"]).stdout, "threads=16\n");
+  assert.equal(runCcrc({ CCRC_NODE: node, CCRC_DATA_DIR: tempDir(), UV_THREADPOOL_SIZE: "6" }, ["version"]).stdout, "threads=6\n");
+});
+
 test("an install's bin/ccrc falls back on the Node its install info names; the wrapper without a Node runs Claude Code directly", () => {
   const dir = tempDir();
   const log = path.join(dir, "used");
