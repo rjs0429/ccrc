@@ -13,7 +13,7 @@ const SDK_ENTRYPOINT = "sdk-ts";
 const SDK_FIELD = `"entrypoint":"${SDK_ENTRYPOINT}"`;
 const OWN_FIELD = `"entrypoint":"${ENTRYPOINT}"`;
 const PEEK = 64 * 1024;
-const SESSION_ID =/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 // The environment of a broker session's Claude Code. Artifacts and drafted feedback stay off unless the
 // environment asks for them, as they are under an SDK entrypoint; the user agent names ccrc as the SDK's client app.
