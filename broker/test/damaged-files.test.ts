@@ -168,7 +168,7 @@ test("the login state and push file of every release since 0.7.0 are read as the
     "no key yet": { subscriptions: [] },
     "before the turn-end choice": { vapid: keys, subscriptions: [sub(1, { vscodeDelaySec: 30, turnDone: true, details: false })] },
     "0.7": { vapid: keys, subscriptions: [sub(2, { vscodeDelaySec: 30, turnEnd: "remote", details: false })] },
-    "0.8 and later": { vapid: keys, subscriptions: [sub(3, { vscodeDelaySec: 0, turnEnd: "always", details: true, claude: true, lang: "en" }, { origin: "https://laptop.example.ts.net:8443" }), sub(4, { vscodeDelaySec: 120, turnEnd: "off", details: false, claude: false, lang: "ko" })] },
+    "0.8 and later": { vapid: keys, subscriptions: [sub(3, { vscodeDelaySec: 0, turnEnd: "all", details: true, claude: true, lang: "en" }, { origin: "https://laptop.example.ts.net:8443" }), sub(4, { vscodeDelaySec: 120, turnEnd: "off", details: false, claude: false, lang: "ko" })] },
   };
   for (const [name, state] of Object.entries(pushes)) {
     const folder = path.join(dir, name);
