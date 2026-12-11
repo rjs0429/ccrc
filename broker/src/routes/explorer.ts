@@ -3,7 +3,7 @@ import type { FastifyInstance, FastifyReply } from "fastify";
 import { listPage, searchFolder } from "../explorer.ts";
 import { PLACES, noAccessOf, placeFolders, placeLog, refuseAccess, stepUpOpens, type Access, type NoAccess, type Place, type ScopeDeps } from "../file-scope.ts";
 import { LIST_SCAN } from "../protocol.ts";
-import { LOGGED_PATH_MAX, READ_STATUS, lexicallyWithin, readFailure } from "../sessions/file-read.ts";
+import { LOGGED_PATH_MAX, READ_STATUS, lexicallyWithin, readFailure, tooDeep } from "../sessions/file-read.ts";
 import { guardOf, markListing } from "../sessions/file-items.ts";
 import { stepUpReply } from "./passkeys.ts";
 import type { RouteDeps } from "./types.ts";
@@ -45,6 +45,7 @@ export async function registerExplorer(app: FastifyInstance, d: RouteDeps, x: Ex
       const p = absolute(req.query.path);
       const from = req.query.from === undefined ? 0 : Number(req.query.from);
       if (!p || !Number.isInteger(from) || from < 0 || from > LIST_SCAN) return reply.code(400).send({ error: "invalid" });
+      if (tooDeep(p)) return reply.code(400).send({ error: "too_deep" });
       const place = placeOf(req);
       const a = await x.access(place, req.device);
       if (typeof a === "string") return refuseAccess(reply, a);
@@ -67,6 +68,7 @@ export async function registerExplorer(app: FastifyInstance, d: RouteDeps, x: Ex
       const q = typeof req.query.q === "string" ? req.query.q.trim() : "";
       const mode = req.query.mode === undefined || req.query.mode === "name" ? "name" : req.query.mode === "text" ? "text" : undefined;
       if (!p || !q || q.length > QUERY_MAX || /[\0\n\r]/.test(q) || !mode) return reply.code(400).send({ error: "invalid" });
+      if (tooDeep(p)) return reply.code(400).send({ error: "too_deep" });
       const place = placeOf(req);
       const a = await x.access(place, req.device);
       if (typeof a === "string") return refuseAccess(reply, a);

@@ -20,8 +20,9 @@ export type WriteRefusal = "secret" | "git" | "ccrc" | "claude" | "vscode";
 export type Refusal = WriteRefusal | "temp" | "permission" | "root" | "repo" | "mount";
 
 // exists: the name is taken; cross_device: the trash lies on another file system; too_many: a folder holds more than
-// can be looked through; path_slow: a folder it needs lies on a mount that does not answer.
-export type EditErrorCode = "invalid" | "not_found" | "denied" | "read_only" | "too_large" | "not_text" | "exists" | "cross_device" | "too_many" | "path_slow" | "failed";
+// can be looked through; path_slow: a folder it needs lies on a mount that does not answer; too_deep: the path has
+// more than PATH_PARTS_MAX parts.
+export type EditErrorCode = "invalid" | "not_found" | "denied" | "read_only" | "too_large" | "not_text" | "exists" | "cross_device" | "too_many" | "path_slow" | "too_deep" | "failed";
 
 export const EDIT_STATUS: Record<EditErrorCode, number> = {
   invalid: 400,
@@ -34,6 +35,7 @@ export const EDIT_STATUS: Record<EditErrorCode, number> = {
   cross_device: 409,
   too_many: 409,
   path_slow: 503,
+  too_deep: 400,
   failed: 500,
 };
 

@@ -4,7 +4,7 @@ import type { Access } from "../file-scope.ts";
 import { paths } from "../paths.ts";
 import { ITEM_SHOW, type FolderListing, type ItemKind, type ItemSurvey, type ListEntry, type TrashItem } from "../protocol.ts";
 import { fileHistory } from "./file-history.ts";
-import { ReadError, folderEntries, scopedPath } from "./file-read.ts";
+import { ReadError, folderEntries, scopedPath, tooDeep } from "./file-read.ts";
 import { EditError, Refusals, fold, linkNameRefusal, nameRefusal, realIfThere, secret, type Refusal } from "./file-write.ts";
 import { PathSlow, fsOn, holdsMount, onPath, pathSlow, realOf, remoteAt, remoteMount } from "./folder-state.ts";
 import { nameProblem } from "./item-name.ts";
@@ -354,6 +354,7 @@ async function madeFolder(g: Guard, dir: string): Promise<string> {
 export async function restoreItem(g: Guard, id: string): Promise<{ item: TrashItem; path: string; name: string }> {
   const item = await trash.get(id);
   if (!item) throw new EditError("not_found");
+  if (tooDeep(item.path)) throw new EditError("too_deep");
   if (g.a.temp || g.a.layers) throw new EditError("read_only", "temp");
   if (!shows(g.a, item.path)) throw new EditError("denied");
   sure(g);

@@ -3,7 +3,7 @@ import type { FastifyInstance, FastifyReply } from "fastify";
 import { FileWatch } from "../file-watch.ts";
 import { PLACES, placeLog, refuseAccess, stepUpOpens, type Access, type NoAccess, type Place } from "../file-scope.ts";
 import { MAX_EDIT_BYTES, type FileChangedReply, type FileEdit, type VersionWhy } from "../protocol.ts";
-import { LOGGED_PATH_MAX } from "../sessions/file-read.ts";
+import { LOGGED_PATH_MAX, tooDeep } from "../sessions/file-read.ts";
 import { ChangedOnDisk, EDIT_STATUS, EditError, openText, saveText } from "../sessions/file-write.ts";
 import { touchedFiles } from "../sessions/touched.ts";
 import { stepUpReply } from "./passkeys.ts";
@@ -75,6 +75,7 @@ export async function registerEdit(app: FastifyInstance, d: RouteDeps, x: EditDe
       reply.header("Cache-Control", "no-store");
       const p = absolute(req.query.path);
       if (!p) return reply.code(400).send({ error: "invalid" });
+      if (tooDeep(p)) return reply.code(400).send({ error: "too_deep" });
       const place = placeOf(req);
       const a = await x.access(place, req.device);
       if (typeof a === "string") return refuseAccess(reply, a);
@@ -100,6 +101,7 @@ export async function registerEdit(app: FastifyInstance, d: RouteDeps, x: EditDe
         const text = req.body?.text;
         const why = req.body?.why ?? "save";
         if (!p || typeof base !== "string" || !SHA.test(base) || typeof text !== "string" || !SAVE_WHY.includes(why as VersionWhy)) return reply.code(400).send({ error: "invalid" });
+        if (tooDeep(p)) return reply.code(400).send({ error: "too_deep" });
         const place = placeOf(req);
         const a = await x.access(place, req.device);
         if (typeof a === "string") return refuseAccess(reply, a);

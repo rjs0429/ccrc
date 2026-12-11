@@ -27,6 +27,7 @@ import {
 import { RemoteActivity } from "./remote-activity.ts";
 import { messageBlocks } from "./sessions/attachments.ts";
 import type { ContentBlock, SideProgress } from "./sessions/core.ts";
+import { tooDeep } from "./sessions/file-read.ts";
 import { Follows } from "./sessions/follow.ts";
 import type { SessionManager } from "./sessions/manager.ts";
 import { HISTORY_CHANGED } from "./sessions/pages.ts";
@@ -809,6 +810,7 @@ export class Hub {
       if (typeof args.muted !== "boolean") throw Error("invalid request");
       return this.manager.setFolderMuted(cwd, args.muted);
     }
+    if (tooDeep(cwd)) throw Error("invalid request");
     let dir: string;
     try {
       dir = await this.manager.resolveFolder(cwd);

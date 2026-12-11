@@ -4,7 +4,7 @@ import type { FileWatch } from "../file-watch.ts";
 import { PLACES, placeLog, refuseAccess, type Access, type NoAccess, type Place } from "../file-scope.ts";
 import type { FileVersions, ItemDone, ItemSurvey, TrashItem, TrashList, VersionText } from "../protocol.ts";
 import { changedLines } from "../sessions/diff3.ts";
-import { LOGGED_PATH_MAX } from "../sessions/file-read.ts";
+import { LOGGED_PATH_MAX, tooDeep } from "../sessions/file-read.ts";
 import { VERSION_ID, fileHistory, headVersion } from "../sessions/file-history.ts";
 import { guardOf, makeItem, renameItem, restoreItem, shows, surveyItem, trashItem, trashList } from "../sessions/file-items.ts";
 import { ChangedOnDisk, EditError, decode, openText, saveText } from "../sessions/file-write.ts";
@@ -69,9 +69,10 @@ export async function registerManage(app: FastifyInstance, d: RouteDeps, x: Mana
       const name = named(req.body?.name);
       const kind = req.body?.kind;
       if (!folder || !name || (kind !== "file" && kind !== "folder")) return reply.code(400).send({ error: "invalid" });
+      const p = path.join(folder, name);
+      if (tooDeep(p)) return reply.code(400).send({ error: "too_deep" });
       const at = await accessOf(req, reply);
       if (!at) return reply;
-      const p = path.join(folder, name);
       const log = logOf(req, at.place, "file_create");
       try {
         const made = await makeItem(await guard(at.a), folder, name, kind);
@@ -88,6 +89,7 @@ export async function registerManage(app: FastifyInstance, d: RouteDeps, x: Mana
       const p = absolute(req.body?.path);
       const name = named(req.body?.name);
       if (!p || !name) return reply.code(400).send({ error: "invalid" });
+      if (tooDeep(p)) return reply.code(400).send({ error: "too_deep" });
       const at = await accessOf(req, reply);
       if (!at) return reply;
       const to = path.join(path.dirname(p), name);
@@ -107,6 +109,7 @@ export async function registerManage(app: FastifyInstance, d: RouteDeps, x: Mana
     app.get<{ Querystring: { path?: unknown } }>(`${prefix}/files/item`, auth, async (req, reply) => {
       const p = absolute(req.query.path);
       if (!p) return reply.code(400).send({ error: "invalid" });
+      if (tooDeep(p)) return reply.code(400).send({ error: "too_deep" });
       const at = await accessOf(req, reply);
       if (!at) return reply;
       const log = logOf(req, at.place, "file_read");
@@ -123,6 +126,7 @@ export async function registerManage(app: FastifyInstance, d: RouteDeps, x: Mana
     app.post<{ Body: { path?: unknown } }>(`${prefix}/files/delete`, post, async (req, reply) => {
       const p = absolute(req.body?.path);
       if (!p) return reply.code(400).send({ error: "invalid" });
+      if (tooDeep(p)) return reply.code(400).send({ error: "too_deep" });
       const at = await accessOf(req, reply);
       if (!at) return reply;
       const log = logOf(req, at.place, "file_delete");
@@ -169,6 +173,7 @@ export async function registerManage(app: FastifyInstance, d: RouteDeps, x: Mana
     app.get<{ Querystring: { path?: unknown } }>(`${prefix}/file/history`, auth, async (req, reply) => {
       const p = absolute(req.query.path);
       if (!p) return reply.code(400).send({ error: "invalid" });
+      if (tooDeep(p)) return reply.code(400).send({ error: "too_deep" });
       const at = await accessOf(req, reply);
       if (!at) return reply;
       const log = logOf(req, at.place, "file_read");
@@ -197,6 +202,7 @@ export async function registerManage(app: FastifyInstance, d: RouteDeps, x: Mana
       const p = absolute(req.query.path);
       const id = versionId(req.query.id);
       if (!p || !id) return reply.code(400).send({ error: "invalid" });
+      if (tooDeep(p)) return reply.code(400).send({ error: "too_deep" });
       const at = await accessOf(req, reply);
       if (!at) return reply;
       const log = logOf(req, at.place, "file_read");
@@ -219,6 +225,7 @@ export async function registerManage(app: FastifyInstance, d: RouteDeps, x: Mana
       const id = versionId(req.body?.id);
       const base = req.body?.base;
       if (!p || !id || typeof base !== "string" || !SHA.test(base)) return reply.code(400).send({ error: "invalid" });
+      if (tooDeep(p)) return reply.code(400).send({ error: "too_deep" });
       const at = await accessOf(req, reply);
       if (!at) return reply;
       const log = logOf(req, at.place, "file_restore");

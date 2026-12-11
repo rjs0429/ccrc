@@ -721,7 +721,8 @@ elsewhere: it says so and leaves it.
   opens alone. On a device that may open a terminal now (`terminal` on, a device [terminals](#terminals) let in,
   and a remote one within `stepUpMinutes` of its passkey) the whole home folder opens too; past `stepUpMinutes` the phone
   confirms the passkey first. A temporary session opens its own folders and those it was given only. Anything else
-  answers "denied", whether it exists or not. While a session runs, its Claude Code reads the files in its own folders
+  answers "denied", whether it exists or not, and a path of more than 128 parts "too deep", in the explorer, the
+  viewer, the editor and file management alike. While a session runs, its Claude Code reads the files in its own folders
   under its own read rules; the broker reads the rest and checks again the file it opened. A link to a folder opens
   its `index.html`, or else the folder in the explorer; the full-screen viewer of a sheet or a temporary session lists
   it instead (hidden and secret entries left out, 1,000 at most). The explorer lists dot files but not `.git`, 2,000 at

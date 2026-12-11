@@ -19,6 +19,7 @@ import {
   lexicallyWithin,
   readFailure,
   scopedPath,
+  tooDeep,
   viewType,
 } from "../sessions/file-read.ts";
 import { PathSlow, fsOn, realOf } from "../sessions/folder-state.ts";
@@ -150,6 +151,7 @@ const ERROR_WORDS: Record<string, string> = {
   invalid: "That is not a file path.",
   folder_slow: "The session folder isn't responding.",
   path_slow: "The folder isn't responding.",
+  too_deep: "The path is too deep to open (over 128 levels).",
 };
 
 // What a page's frame or window shows in place of a page that did not come; the app hears why.
@@ -330,6 +332,7 @@ export async function registerView(app: FastifyInstance, d: RouteDeps, v: ViewDe
       const badSent = b.sent !== undefined && !sent;
       const badWithin = b.sent === undefined && b.within !== undefined && !within;
       if (badSent || badWithin || (!sent && !p)) return reply.code(400).send({ error: "invalid" });
+      if (p && tooDeep(p)) return reply.code(400).send({ error: "too_deep" });
       let parts: ScopeParts;
       try {
         parts = await v.parts(place);
@@ -402,6 +405,7 @@ export async function registerView(app: FastifyInstance, d: RouteDeps, v: ViewDe
     const rest = req.url.slice(VIEW_PREFIX.length + req.params.key.length).split(/[?#]/)[0];
     const wanted = viewPath(rest);
     if (!origin || !wanted) return refuse(req, reply, "invalid");
+    if (tooDeep(wanted.abs)) return refuse(req, reply, "too_deep");
     const mode = asked(req);
     let abs = wanted.abs;
     let a: Access;

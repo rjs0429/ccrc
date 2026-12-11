@@ -18,12 +18,15 @@ const FOLDER_SCAN = 20_000;
 const STATS_MS = 2000;
 const NAME_ORDER = new Intl.Collator(undefined, { numeric: true });
 
-// path_slow: the path lies on a mount that does not answer.
-export type ReadErrorCode = "invalid" | "not_found" | "denied" | "too_large" | "path_slow" | "failed";
+// path_slow: the path lies on a mount that does not answer; too_deep: it has more than PATH_PARTS_MAX parts.
+export type ReadErrorCode = "invalid" | "not_found" | "denied" | "too_large" | "path_slow" | "too_deep" | "failed";
 
-export const READ_STATUS: Record<ReadErrorCode, number> = { invalid: 400, not_found: 404, denied: 403, too_large: 413, path_slow: 503, failed: 502 };
+export const READ_STATUS: Record<ReadErrorCode, number> = { invalid: 400, not_found: 404, denied: 403, too_large: 413, path_slow: 503, too_deep: 400, failed: 502 };
 // The most of a path an audit line keeps.
 export const LOGGED_PATH_MAX = 1024;
+// The most parts a path the phone names may have, as the checks of a path look at each folder above it.
+export const PATH_PARTS_MAX = 128;
+export const tooDeep = (p: string): boolean => p.split("/").filter(Boolean).length > PATH_PARTS_MAX;
 
 export class ReadError extends Error {
   readonly code: ReadErrorCode;
@@ -128,11 +131,11 @@ async function isFileOrFolder(p: string): Promise<boolean> {
 
 // Finds the file or folder a link means. Relative links try each base in turn; when none has it, the
 // leading ./ and ../ are dropped, and then a file under a root whose path ends with the link's last
-// segments counts if it is the only one.
+// segments counts if it is the only one. A path too deep for the checks counts for nothing.
 export async function resolveLink(p: string, bases: string[], roots: string[], index = indexedFiles): Promise<Resolved | undefined> {
   const absolute = path.isAbsolute(p);
   for (const t of absolute ? [path.resolve(p)] : bases.map((b) => path.resolve(b, p))) {
-    if (await isFileOrFolder(t)) return { abs: t };
+    if (!tooDeep(t) && (await isFileOrFolder(t))) return { abs: t };
   }
   const segs = p.split(/[\\/]+/).filter(Boolean);
   if (!absolute) {
@@ -141,7 +144,7 @@ export async function resolveLink(p: string, bases: string[], roots: string[], i
     if (i > 0 && i < segs.length) {
       for (const b of bases) {
         const t = path.join(b, ...segs.slice(i));
-        if (await isFileOrFolder(t)) return { abs: t, fallback: "parent" };
+        if (!tooDeep(t) && (await isFileOrFolder(t))) return { abs: t, fallback: "parent" };
       }
     }
   }
@@ -158,7 +161,7 @@ export async function resolveLink(p: string, bases: string[], roots: string[], i
     if (found.size > 1) return undefined;
     if (found.size === 1) {
       const abs = [...found][0];
-      return (await isFile(abs)) ? { abs, fallback: "suffix" } : undefined;
+      return !tooDeep(abs) && (await isFile(abs)) ? { abs, fallback: "suffix" } : undefined;
     }
   }
   return undefined;

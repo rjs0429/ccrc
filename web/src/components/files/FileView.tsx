@@ -53,6 +53,7 @@ const ERROR_TEXT: Record<string, string> = {
   unknown_session: k("세션을 찾을 수 없습니다."),
   folder_slow: k("세션 폴더가 응답하지 않습니다."),
   path_slow: k("폴더가 응답하지 않습니다."),
+  too_deep: k("경로가 너무 깊어(128단계 초과) 열 수 없습니다."),
   offline: k("노트북에 연결되어 있어야 표시됩니다."),
   step_up_required: k("홈 폴더의 파일은 패스키로 다시 확인해야 열립니다."),
 };
@@ -69,7 +70,7 @@ function loadErrorText(error: string, sent: boolean): string {
 
 // Errors the same request gives again; any other (no connection, no answer, the laptop's own failure, a passkey not
 // confirmed) is offered a retry.
-const FINAL = new Set(["not_found", "denied", "too_large", "invalid", "not_text", "read_only", "unknown_session", "gone", "not_sent", "too_many", "exists", "cross_device"]);
+const FINAL = new Set(["not_found", "denied", "too_large", "invalid", "not_text", "read_only", "unknown_session", "gone", "not_sent", "too_many", "exists", "cross_device", "too_deep"]);
 export const retryable = (error: string): boolean => !FINAL.has(error);
 
 export function RetryButton({ onClick }: { onClick: () => void }) {

@@ -32,6 +32,7 @@ const OPEN_ERROR: Record<string, string> = {
   unknown_session: k("세션을 찾을 수 없습니다."),
   folder_slow: k("세션 폴더가 응답하지 않습니다."),
   path_slow: k("폴더가 응답하지 않습니다."),
+  too_deep: k("경로가 너무 깊어(128단계 초과) 수정할 수 없습니다."),
   offline: k("노트북에 연결되어 있어야 수정할 수 있습니다."),
   step_up_required: k("홈 폴더의 파일은 패스키로 다시 확인해야 수정할 수 있습니다."),
 };

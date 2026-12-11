@@ -14,6 +14,9 @@ your version and the new one, and the lines under "Breaking" separately.
   open for good and kept the broker from stopping until systemd killed it, so `ccrc update` reported the restart as
   failed and went back to the earlier version. A request whose body stops coming for a minute is now dropped, one that
   keeps coming however slowly is not, and a stop waits at most five seconds for requests in flight.
+- On a machine with a network or FUSE mount, opening a path nested hundreds of folders deep (one a runaway script
+  made, say) in the files tab, the viewer or the editor froze the whole broker for seconds, and for minutes past a
+  thousand. A path of more than 128 parts is now refused at once, with a line saying it is too deep.
 
 ### Security
 

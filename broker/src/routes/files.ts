@@ -25,6 +25,7 @@ import {
   resolveLink,
   scopedPath,
   servedType,
+  tooDeep,
   withinRoots,
   type Resolved,
 } from "../sessions/file-read.ts";
@@ -202,6 +203,10 @@ export async function registerFiles(app: FastifyInstance, d: RouteDeps): Promise
       const bases = [...new Set([...base, ...a.bases])];
       if (!bases.length && !path.isAbsolute(target.path)) return reply.code(400).send({ error: "invalid" });
       const meant = path.resolve(bases[0] ?? "/", target.path);
+      if (tooDeep(meant) || base.some(tooDeep)) {
+        log(meant, "too_deep");
+        return linkFailure(reply, a, "too_deep", meant);
+      }
       let found: Resolved | undefined;
       let folder = false;
       try {
@@ -325,6 +330,7 @@ export async function registerFiles(app: FastifyInstance, d: RouteDeps): Promise
       const p = absolute(req.query.path);
       const within = withinOf(req.query.within);
       if (!p || within.bad) return reply.code(400).header("Cache-Control", "no-store").send({ error: "invalid" });
+      if (tooDeep(p)) return reply.code(400).header("Cache-Control", "no-store").send({ error: "too_deep" });
       return serveRaw(req, reply, placeOf(req), p, req.query.download === "1", within.ref ? { within: true } : {}, within.ref);
     });
 
@@ -337,6 +343,7 @@ export async function registerFiles(app: FastifyInstance, d: RouteDeps): Promise
       const p = req.body?.sent === undefined && !ex ? absolute(req.body?.path) : undefined;
       const within = p && req.body?.within !== undefined ? sentRef(req.body.within) : undefined;
       if ((!p && !ref && !ex) || (p && req.body?.within !== undefined && !within)) return reply.code(400).send({ error: "invalid" });
+      if (p && tooDeep(p)) return reply.code(400).send({ error: "too_deep" });
       const a = await access(place, req.device, within);
       if (typeof a === "string") return refuseAccess(reply, a);
       const lease = d.leases.current();
