@@ -765,7 +765,8 @@ elsewhere: it says so and leaves it.
   looks again at where the folder it holds is, and writes nothing in a folder moved since its check (into `.claude`,
   say); a folder moved in the instant between that look and the rename still takes the save along. A change made
   between that last check and the rename is lost, and a broker stopped in the middle of a save may leave its temporary
-  file (`.ccrc-save-*.tmp`) beside the file, which the next save in that folder removes once it is an hour old.
+  file (`.ccrc-save-*.tmp`) beside the file, which the next save in that folder removes once it is an hour old
+  (not on a network mount).
   Replacing the file also breaks its hard links (their other names keep the old text), and the file becomes yours with
   none of the old one's extended attributes or ACLs. The audit log records each save with its path, size and outcome,
   never the text.
