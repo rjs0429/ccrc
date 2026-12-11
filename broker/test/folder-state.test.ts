@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { folderReach } from "../src/file-roots.ts";
-import { folderState, knownFolder, pathSlow, remoteMount } from "../src/sessions/folder-state.ts";
+import { folderState, knownFolder, onPath, pathSlow, remoteMount } from "../src/sessions/folder-state.ts";
 import { tempDir } from "./helpers.ts";
 
 // Folders here are listed as sshfs mounts. A stat or realpath under one held by hold() waits until released, then
@@ -99,6 +99,22 @@ test("a call's limit counts from its start, so calls waiting their turn on a bus
   const states = await Promise.all([1, 2, 3, 4].map(() => folderState(proj)));
   assert.deepEqual(states, ["ok", "ok", "ok", "ok"], `after ${Date.now() - at} ms`);
   assert.equal(pathSlow(proj), false);
+});
+
+test("a call that throws as it starts fails alone, and its mount goes on answering", async () => {
+  const proj = path.join(busy, "proj");
+  await assert.rejects(
+    onPath(proj, () => {
+      throw Error("bad call");
+    }),
+    { message: "bad call" },
+  );
+  const at = Date.now();
+  assert.equal(await folderState(proj), "ok");
+  assert.ok(Date.now() - at < 1400, `the next call waited ${Date.now() - at} ms`);
+  await sleep(1600);
+  assert.equal(pathSlow(proj), false, "the mount is not taken for slow");
+  assert.equal(await folderState(proj), "ok");
 });
 
 test("a folder on a mount that does not answer is slow to judge, and opens whole again once the mount answers", async () => {

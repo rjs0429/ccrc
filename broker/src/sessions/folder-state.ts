@@ -172,7 +172,13 @@ function next(lane: Lane): void {
       finish(job, r);
       next(lane);
     };
-    job.read().then(
+    let call: Promise<unknown>;
+    try {
+      call = job.read();
+    } catch (e) {
+      call = Promise.reject(e);
+    }
+    call.then(
       (v) => end({ v }),
       (e: unknown) => end({ e: e instanceof Error ? e : Error(String(e)) }),
     );
