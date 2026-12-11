@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { paths } from "../paths.ts";
 import { TRASH_DAYS, type ItemKind, type TrashItem } from "../protocol.ts";
+import { holdsMount } from "./folder-state.ts";
 
 const DAY_MS = 86_400_000;
 const META = "meta.json";
@@ -63,32 +64,62 @@ export async function moveNew(from: string, to: string, folder: boolean): Promis
   });
 }
 
-// Gives the user write access to the folder at `dir` and the folders in it, links not followed, so a read-only folder
-// (a module cache, say) can be emptied.
-async function openUp(dir: string): Promise<void> {
-  const fh = await fs.promises.open(dir, DIR_FLAGS).catch(() => undefined);
-  if (!fh) return;
+// Empties the folder held by `fh` (real path `real`), opening each folder in it without following a link and giving the
+// user write access first, so a read-only one (a module cache, say) empties too. A folder something is mounted on, or of
+// another device than `dev`, stays with what it holds and the folders holding it. Whether it is empty.
+async function empty(fh: fs.promises.FileHandle, real: string, dev: number): Promise<boolean> {
+  await fh.chmod(((await fh.stat()).mode & 0o7777) | 0o700).catch(() => {});
+  const entries = await fs.promises.readdir(at(fh, ""), { withFileTypes: true }).catch(() => undefined);
+  if (!entries) return false;
+  let all = true;
+  for (const e of entries) {
+    const name = at(fh, e.name);
+    if (!e.isDirectory()) {
+      const gone = await fs.promises.unlink(name).then(
+        () => true,
+        (err: NodeJS.ErrnoException) => (err.code === "ENOENT" ? true : err.code === "EISDIR" ? undefined : false),
+      );
+      if (gone !== undefined) {
+        all &&= gone;
+        continue;
+      }
+    }
+    const sub = path.join(real, e.name);
+    const child = holdsMount(sub) ? undefined : await fs.promises.open(name, DIR_FLAGS).catch(() => undefined);
+    if (!child) {
+      all = false;
+      continue;
+    }
+    let emptied = false;
+    try {
+      emptied = (await child.stat()).dev === dev && (await empty(child, sub, dev));
+    } finally {
+      await child.close();
+    }
+    all &&= emptied && (await fs.promises.rmdir(name).then(() => true, () => false));
+  }
+  return all;
+}
+
+// Removes the folder at the real path `where` with what it holds, on its own file system only; nothing at all while a
+// file system is mounted in it.
+async function remove(where: string): Promise<boolean> {
+  if (holdsMount(where, true)) return false;
+  const fh = await fs.promises.open(where, DIR_FLAGS).catch(() => undefined);
+  if (!fh) return false;
+  let emptied = false;
   try {
-    await fh.chmod(((await fh.stat()).mode & 0o7777) | 0o700);
-  } catch {
-    return;
+    emptied = await empty(fh, where, (await fh.stat()).dev);
   } finally {
     await fh.close();
   }
-  for (const e of await fs.promises.readdir(dir, { withFileTypes: true }).catch(() => [])) if (e.isDirectory()) await openUp(path.join(dir, e.name));
-}
-
-async function remove(where: string): Promise<boolean> {
-  const rm = () => fs.promises.rm(where, { recursive: true, force: true }).then(() => true, () => false);
-  if (await rm()) return true;
-  await openUp(where);
-  return rm();
+  return emptied && fs.promises.rmdir(where).then(() => true, () => false);
 }
 
 // What the phone deleted, each in a folder of its own (0700) under the trash: the thing itself, moved there by one
 // rename, as `item`, and `meta.json` with where it was, what it was, its size or how many files and folders it held,
 // when and from which device. Nothing is copied: a thing on another file system than the trash is not deleted.
-// After TRASH_DAYS it is removed, links in it removed as links.
+// After TRASH_DAYS it is removed, links in it removed as links, never what another file system mounted in it holds.
 export class Trash {
   private readonly dirOf: () => string;
   now: () => number;
@@ -196,13 +227,14 @@ export class Trash {
   async sweep(): Promise<number> {
     const dir = this.dirOf();
     const names = await fs.promises.readdir(dir).catch(() => [] as string[]);
+    const real = await fs.promises.realpath(dir).catch(() => dir);
     const since = this.now() - TRASH_DAYS * DAY_MS;
     let removed = 0;
     for (const id of names) {
       if (!TRASH_ID.test(id)) continue;
       const when = (await this.get(id))?.at ?? (await fs.promises.lstat(path.join(dir, id)).catch(() => undefined))?.mtimeMs;
       if (when === undefined || when > since) continue;
-      if (await remove(path.join(dir, id))) removed++;
+      if (await remove(path.join(real, id))) removed++;
     }
     return removed;
   }

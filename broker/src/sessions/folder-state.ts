@@ -46,6 +46,13 @@ export const mountPoints = (): Set<string> => new Set(mounts().all);
 
 const under = (p: string, at: string) => at === "/" || p === at || p.startsWith(`${at}/`);
 
+// Whether a file system is mounted at the real path `real` or under it; `now` reads the table again first, for a step
+// that removes or moves what lies there.
+export function holdsMount(real: string, now = false): boolean {
+  if (now) table = undefined;
+  return mounts().all.some((at) => at !== "/" && under(at, real));
+}
+
 function mountAt(abs: string): string | undefined {
   let found: string | undefined;
   for (const at of mounts().remote) if (under(abs, at) && (found === undefined || at.length < found.length)) found = at;

@@ -8,6 +8,15 @@ your version and the new one, and the lines under "Breaking" separately.
 
 ## [Unreleased]
 
+### Fixed
+
+- Deleting from the phone a folder that held a mounted file system (an sshfs or NFS folder, say) moved the mount into
+  ccrc's trash, and emptying the trash a week later reached into it: unable to remove the mount, it gave every folder
+  on it write permission (on an sshfs mount, the remote server's folders) and tried again at each emptying. The look
+  through a folder before a deletion also read the whole mounted file system. A mount point, and a folder holding one,
+  is now neither deleted, renamed nor brought back from the phone, that look does not enter another file system, and
+  emptying the trash never leaves the file system of what it removes.
+
 ## [0.11.3] - 2026-12-11
 
 ### Fixed

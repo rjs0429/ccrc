@@ -14,8 +14,9 @@ import { inside, isSecretPath } from "./secret-paths.ts";
 // decide how Claude Code starts and what it may do (Claude Code's and VS Code's), which only the laptop changes.
 export type WriteRefusal = "secret" | "git" | "ccrc" | "claude" | "vscode";
 
-// root: a folder files open from, or one holding it; repo: a folder with .git right in it.
-export type Refusal = WriteRefusal | "temp" | "permission" | "root" | "repo";
+// root: a folder files open from, or one holding it; repo: a folder with .git right in it; mount: a folder another file
+// system is mounted on, or one holding such a folder.
+export type Refusal = WriteRefusal | "temp" | "permission" | "root" | "repo" | "mount";
 
 // exists: the name is taken; cross_device: the trash lies on another file system; too_many: a folder holds more than
 // can be looked through.

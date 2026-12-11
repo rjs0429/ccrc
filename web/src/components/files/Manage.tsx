@@ -27,6 +27,7 @@ const REFUSED: Record<string, string> = {
   permission: k("쓰기 권한이 없습니다."),
   root: k("파일을 여는 폴더와 그 위 폴더는 휴대폰에서 변경하지 않습니다."),
   repo: k("git 저장소 폴더는 휴대폰에서 삭제하거나 이름을 변경하지 않습니다."),
+  mount: k("마운트 지점이거나 마운트 지점을 포함한 폴더는 휴대폰에서 변경하지 않습니다."),
 };
 
 const FAILED: Record<string, string> = {

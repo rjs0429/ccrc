@@ -6,6 +6,7 @@ import { ITEM_SHOW, type FolderListing, type ItemKind, type ItemSurvey, type Lis
 import { fileHistory } from "./file-history.ts";
 import { ReadError, scopedPath } from "./file-read.ts";
 import { EditError, Refusals, fold, linkNameRefusal, nameRefusal, realIfThere, secret, type Refusal } from "./file-write.ts";
+import { holdsMount } from "./folder-state.ts";
 import { nameProblem } from "./item-name.ts";
 import { liveProcesses } from "./live.ts";
 import { inside } from "./secret-paths.ts";
@@ -102,8 +103,8 @@ const secretAs = (p: string, folder: boolean): boolean => secret(p) || (folder &
 const lower = (name: string) => name.normalize("NFC").toLowerCase();
 
 // A thing the phone may rename or delete: in a folder of this place, by both its paths neither secret (refused as a
-// thing outside is) nor in a refused place, not kept, not a folder with .git right in it, and not a folder holding a
-// refused place. A link is the link itself, but one named as a repository or a settings folder stays.
+// thing outside is) nor in a refused place, not kept, no mount point nor holding one, not a folder with .git right in
+// it or holding a refused place. A link is the link itself, but one named as a repository or a settings folder stays.
 async function itemAt(g: Guard, abs: string): Promise<Item> {
   const name = path.basename(abs);
   if (!path.isAbsolute(abs) || abs.includes("\0") || abs === "/" || nameProblem(name)) throw new EditError("invalid");
@@ -112,6 +113,7 @@ async function itemAt(g: Guard, abs: string): Promise<Item> {
   const parent = await folderIn(g.a, path.dirname(abs));
   const real = path.join(parent, name);
   if (secret(real)) throw new EditError("denied");
+  if (holdsMount(real, true)) throw new EditError("read_only", "mount");
   const st = await fs.promises.lstat(real).catch(() => undefined);
   if (!st) throw new EditError("not_found");
   const kind = kindOf(st);
@@ -152,10 +154,11 @@ interface Survey {
 // A look through the folder at `real` without following links: how many files and folders it holds, up to `max`
 // entries within `ms`, and the first name in it refused by itself (a secret, .git, Claude Code's or VS Code's
 // settings, a link named as their folders), a secret by where it shows: under each of `shown`. A folder that does not
-// open is refused for its permission.
+// open is refused for its permission, and one on another file system (mounted there) is not entered.
 async function survey(real: string, shown: string[], max: number, ms: number): Promise<Survey> {
   const out: Survey = { files: 0, folders: 0, more: false };
   const until = Date.now() + ms;
+  const dev = (await fs.promises.lstat(real).catch(() => undefined))?.dev;
   const stack: [string, string, string[]][] = [[real, "", shown.map((s) => lower(path.basename(s)))]];
   while (stack.length) {
     const [dir, rel, dirNames] = stack.pop()!;
@@ -174,8 +177,10 @@ async function survey(real: string, shown: string[], max: number, ms: number): P
         : (dirNames.map((n) => nameRefusal(n, name)).find(Boolean) ?? (e.isSymbolicLink() ? linkNameRefusal(name) : undefined));
       if (why) return { ...out, why };
       if (e.isDirectory()) {
+        const sub = path.join(dir, e.name);
+        if (holdsMount(sub) || (await fs.promises.lstat(sub).catch(() => undefined))?.dev !== dev) return { ...out, why: "mount" };
         out.folders++;
-        stack.push([path.join(dir, e.name), r, [name]]);
+        stack.push([sub, r, [name]]);
       } else out.files++;
     }
   }
@@ -320,6 +325,7 @@ export async function restoreItem(g: Guard, id: string): Promise<{ item: TrashIt
   const st = await fs.promises.lstat(trash.itemPath(id)).catch(() => undefined);
   if (!st) throw new EditError("not_found");
   const kind = kindOf(st);
+  if (kind === "folder" && holdsMount(await fs.promises.realpath(trash.itemPath(id)).catch(() => trash.itemPath(id)), true)) throw new EditError("read_only", "mount");
   const parent = await madeFolder(g, dir);
   if (kind === "folder") await checkInside(trash.itemPath(id), [item.path]);
   const fh = await hold(parent);
@@ -361,7 +367,9 @@ function fixedEntry(g: Guard, abs: string, real: string, e: ListEntry): boolean 
   const r = path.join(real, e.name);
   if (nameProblem(e.name) || secret(p) || secret(r) || g.refusals.of(p, r) || holdsKept(g, p, r)) return true;
   if (e.link && linkNameRefusal(lower(e.name))) return true;
-  if (!e.dir || e.link) return false;
+  if (e.link) return false;
+  if (holdsMount(r)) return true;
+  if (!e.dir) return false;
   return Boolean(fs.lstatSync(path.join(r, ".git"), { throwIfNoEntry: false })) || Boolean(g.refusals.holds(p, r));
 }
 
