@@ -3,7 +3,7 @@ import path from "node:path";
 import { paths } from "../paths.ts";
 import { FOLDER_MAX, type FileKind, type FolderEntry } from "../protocol.ts";
 import { indexedFiles } from "./files.ts";
-import { PathSlow, fsOn, onPath, pathSlow, remoteAt } from "./folder-state.ts";
+import { PathSlow, fsOn, onPath, pathSlow, remoteAt, remoteMount } from "./folder-state.ts";
 import { inside, isSecretPath } from "./secret-paths.ts";
 
 export { inside, isSecretPath };
@@ -205,7 +205,7 @@ export async function listFolder(abs: string, roots: string[], scan = FOLDER_SCA
   if (isSecretFolder(abs)) throw new ReadError("denied", `read denied: ${abs}`);
   const real = await scopedPath(abs, roots, [], true);
   if (isSecretFolder(real)) throw new ReadError("denied", `read denied: ${abs}`);
-  const found: { name: string; dir: boolean }[] = [];
+  const found: { name: string; dir: boolean; link: boolean }[] = [];
   let more = false;
   for await (const e of folderEntries(real)) {
     if (e.name.startsWith(".") || isSecretPath(path.join(real, e.name))) continue;
@@ -216,13 +216,17 @@ export async function listFolder(abs: string, roots: string[], scan = FOLDER_SCA
       break;
     }
     const dirLink = target !== undefined && (await fsOn.stat(target).then((s) => s.isDirectory(), () => false));
-    found.push({ name: e.name, dir: e.isDirectory() || dirLink });
+    found.push({ name: e.name, dir: e.isDirectory() || dirLink, link: e.isSymbolicLink() });
   }
   found.sort((a, b) => Number(b.dir) - Number(a.dir) || NAME_ORDER.compare(a.name, b.name));
-  const stats = await statsOf(found.slice(0, FOLDER_MAX).map((e) => path.join(real, e.name)));
-  const entries = found.slice(0, FOLDER_MAX).map((e, i) => {
+  const shown = found.slice(0, FOLDER_MAX);
+  const stats = await statsOf(
+    shown.map((e) => path.join(real, e.name)),
+    shown.map((e) => e.link),
+  );
+  const entries = shown.map(({ name, dir }, i) => {
     const st = stats[i];
-    return { ...e, size: st?.isFile() ? st.size : 0, mtime: st ? Math.round(st.mtimeMs) : 0 };
+    return { name, dir, size: st?.isFile() ? st.size : 0, mtime: st ? Math.round(st.mtimeMs) : 0 };
   });
   return { entries, more: more || found.length > FOLDER_MAX };
 }
@@ -241,14 +245,14 @@ export async function* folderEntries(real: string): AsyncGenerator<fs.Dirent> {
   yield* await fs.promises.opendir(real).catch(failed);
 }
 
-// The stats of what lies at the real paths `reals`, at once; those on a remote mount one by one through its lane until
-// STATS_MS pass, the rest left without one.
-export async function statsOf(reals: string[]): Promise<(fs.Stats | undefined)[]> {
+// The stats of what lies at the paths `reals` in a real folder, at once, a link's of where it leads (links[i]); those on a
+// remote mount one by one through its lane until STATS_MS pass, the rest left without one.
+export async function statsOf(reals: string[], links: boolean[] = []): Promise<(fs.Stats | undefined)[]> {
   const out: (fs.Stats | undefined)[] = new Array(reals.length).fill(undefined);
   const remote: number[] = [];
   await Promise.all(
     reals.map(async (p, i) => {
-      if (remoteAt(p)) remote.push(i);
+      if (links[i] ? remoteMount(p) : remoteAt(p)) remote.push(i);
       else out[i] = await fs.promises.stat(p).catch(() => undefined);
     }),
   );

@@ -75,7 +75,13 @@ export async function listPage(abs: string, a: Access, from = 0): Promise<Folder
   }
   found.sort((x, y) => Number(y.dir) - Number(x.dir) || NAMES.compare(x.name, y.name));
   const page = found.slice(from, from + LIST_PAGE);
-  const [stats, marks] = await Promise.all([statsOf(page.map((f) => path.join(real, f.name))), gitMarks(real, page)]);
+  const [stats, marks] = await Promise.all([
+    statsOf(
+      page.map((f) => path.join(real, f.name)),
+      page.map((f) => f.link),
+    ),
+    gitMarks(real, page),
+  ]);
   const entries = page.map((f, i): ListEntry => {
     const st = stats[i];
     const mark = marks.ignored.has(f.name) ? undefined : (marks.marks.get(f.name) ?? marks.all);

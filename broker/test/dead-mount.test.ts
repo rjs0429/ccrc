@@ -380,6 +380,32 @@ test("file roots on a remote mount are judged by their real folder at each reque
   await manager.closeAll();
 });
 
+test("a local folder with a link onto a mount that stops answering lists at once, the link shown as leading nowhere", async () => {
+  const LINKS = "8192a3b4-c5d6-4e2f-b304-7f8091a2b3c4";
+  const folder = path.join(home, "with-link");
+  fs.mkdirSync(folder);
+  fs.symlinkSync(path.join(dead, "files"), path.join(folder, "data"));
+  fs.symlinkSync(path.join(deadProj, "a.txt"), path.join(folder, "a-link.txt"));
+  fs.writeFileSync(path.join(folder, "c.txt"), "local\n");
+  writeTranscript(LINKS, folder);
+  const manager = new SessionManager(config);
+  manager.windowProbe = async () => undefined;
+  const send = await sessionRoutes(manager);
+  const at = `/api/sessions/${LINKS}`;
+  const q = encodeURIComponent;
+  const was = held.length;
+  const t = Date.now();
+  const list = await within(send(`${at}/files/list?path=${q(folder)}`));
+  assert.equal(list.status, 200);
+  const rows = Object.fromEntries((list.body.entries as { name: string; away?: true }[]).map((e) => [e.name, e.away === true]));
+  assert.deepEqual(rows, { data: true, "a-link.txt": true, "c.txt": false });
+  const shown = await within(send(`${at}/file?href=${q(folder)}`));
+  assert.deepEqual([shown.status, (shown.body.entries as { name: string }[] | undefined)?.map((e) => e.name).sort()], [200, ["a-link.txt", "c.txt", "data"]], "the folder shown from a link");
+  assert.ok(Date.now() - t < 2500, `the requests took ${Date.now() - t} ms`);
+  assert.equal(held.length, was, `no synchronous call reached the mount: ${held.slice(was).join(", ")}`);
+  await manager.closeAll();
+});
+
 test("a local folder whose .claude leads onto a mount that stops answering changes nothing, without a synchronous call there", async () => {
   const CFG = "92a3b4c5-d6e7-4f30-8415-8091a2b3c4d5";
   const folder = path.join(home, "cfg-linked");

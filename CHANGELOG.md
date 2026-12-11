@@ -25,11 +25,11 @@ your version and the new one, and the lines under "Breaking" separately.
   at a time, and left out of what the session opens while their mount does not answer: the session's own files open
   at once, and when the folder it last worked in is on that mount, the phone changes no files in the session until the
   mount answers. A check that waited its turn behind others on a busy mount also no longer counts as not responding.
-- A local session folder holding such a mount (an sshfs folder inside a project, say) never finished its listing in
-  the files tab while the mount did not answer, and each try held another of the broker's file threads; once four were
-  held, the session list, opening a conversation, uploads and notifications waited too. "@" file suggestions did the
-  same, every 30 seconds. The listing now answers at once, the mount point a folder row with no date and no menu;
-  opening it, or a folder, file, link, search, edit or change on a mount that does not answer, says that the folder
+- A local session folder holding such a mount (an sshfs folder inside a project, say), or a link onto one, never
+  finished its listing in the files tab while the mount did not answer, and each try held another of the broker's
+  file threads; once four were held, the session list, opening a conversation, uploads and notifications waited too.
+  "@" file suggestions did the same, every 30 seconds. The listing now answers at once, the mount point a folder row
+  with no date and no menu and a link onto it a link that does not open; opening it, or a folder, file, link, search, edit or change on a mount that does not answer, says that the folder
   isn't responding, with Retry, while every call on a mount waits its turn behind the one before. "@" suggestions
   leave such mounts out, and offer nothing for a session whose folder does not answer. The broker now starts with 16
   file threads instead of 4 (`UV_THREADPOOL_SIZE` is kept when set).
