@@ -1,4 +1,6 @@
 import fs from "node:fs";
+import type { IncomingMessage } from "node:http";
+import net from "node:net";
 import path from "node:path";
 import { promisify } from "node:util";
 import zlib from "node:zlib";
@@ -85,6 +87,44 @@ export interface ServerDeps {
   history?: SettingsHistory;
   // The terminals; without them /api/terminals does not answer and /ws/term closes.
   terminals?: TermService;
+  // How long a request's body may stop coming before its connection is dropped; BODY_STALL_MS unless given.
+  bodyStallMs?: number;
+}
+
+// A request body that stops coming for this long ends its connection; one that keeps coming, however slowly, does not.
+const BODY_STALL_MS = 60_000;
+
+// Drops the connection of a request whose body stopped coming for `ms`, with what came of the body.
+function dropStalled(raw: IncomingMessage, ms: number): void {
+  const body = Number(raw.headers["content-length"]) > 0 || raw.headers["transfer-encoding"] !== undefined;
+  const socket = raw.socket;
+  if (!body || raw.complete || !(socket instanceof net.Socket)) return;
+  let read = socket.bytesRead;
+  let at = Date.now();
+  const timer = setInterval(() => {
+    if (raw.complete || socket.destroyed) return clearInterval(timer);
+    if (socket.bytesRead !== read) {
+      read = socket.bytesRead;
+      at = Date.now();
+    } else if (Date.now() - at >= ms) {
+      clearInterval(timer);
+      socket.destroy();
+    }
+  }, Math.max(Math.round(ms / 6), 20));
+  timer.unref();
+}
+
+// Closes the server, waiting up to `ms` for requests in flight; past that their connections are dropped, and it
+// resolves a second later at most whatever is left.
+export async function closeServer(app: { close(): PromiseLike<unknown>; server: { closeAllConnections(): void } }, ms: number): Promise<void> {
+  const closed = Promise.resolve(app.close()).then(
+    () => true,
+    () => true,
+  );
+  const within = (t: number) => Promise.race([closed, new Promise<false>((r) => setTimeout(() => r(false), t).unref())]);
+  if (await within(ms)) return;
+  app.server.closeAllConnections();
+  await within(1000);
 }
 
 
@@ -181,6 +221,7 @@ export async function buildServer(d: ServerDeps) {
   let hostLogged = 0;
   let hostsRefused = 0;
   app.addHook("onRequest", async (req, reply) => {
+    dropStalled(req.raw, d.bodyStallMs ?? BODY_STALL_MS);
     if (await d.gate.knownHost(req.headers.host)) return;
     hostsRefused++;
     if (Date.now() - hostLogged >= HOST_LOG_MS) {

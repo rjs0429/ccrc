@@ -8,6 +8,13 @@ your version and the new one, and the lines under "Breaking" separately.
 
 ## [Unreleased]
 
+### Fixed
+
+- An upload or a save whose phone stopped sending in the middle (gone to sleep, out of signal) kept its connection
+  open for good and kept the broker from stopping until systemd killed it, so `ccrc update` reported the restart as
+  failed and went back to the earlier version. A request whose body stops coming for a minute is now dropped, one that
+  keeps coming however slowly is not, and a stop waits at most five seconds for requests in flight.
+
 ### Security
 
 - Logins sent at the same moment now each count toward the lock after five failed logins, and passwords are checked

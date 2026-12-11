@@ -41,7 +41,7 @@ import { PUSH_TEXT } from "./push/text.ts";
 import { RemoteActivity } from "./remote-activity.ts";
 import { searched } from "./routes/search.ts";
 import { run as runCommand } from "./run.ts";
-import { buildServer } from "./server.ts";
+import { buildServer, closeServer } from "./server.ts";
 import { inBrokerService } from "./service-cgroup.ts";
 import { retagTranscripts } from "./sessions/entrypoint.ts";
 import { sweepKept } from "./sessions/file-items.ts";
@@ -63,6 +63,8 @@ import { TurnStore } from "./wrapper/turns.ts";
 const WARM_DELAY_MS = 5000;
 // How often the trash and the file history drop what is past its days.
 const SWEEP_MS = 3_600_000;
+// How long a stop waits for requests in flight (an upload, a save) before it drops their connections.
+const CLOSE_MS = 5000;
 const LOGIN_TODO = "no phone can log in until the login is set again with ccrc passwd on this machine";
 
 const USAGE = `usage: ccrc <command>
@@ -220,7 +222,7 @@ async function serve(): Promise<void> {
     updates.close();
     await links.close();
     await manager.closeAll();
-    await app.close();
+    await closeServer(app, CLOSE_MS);
     await search.save().catch(() => undefined);
     process.exit(0);
   };
