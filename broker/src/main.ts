@@ -199,14 +199,15 @@ async function serve(): Promise<void> {
   const app = await buildServer({ store, leases, gate, audit, manager, hub, uploads, push, doctor, updates, search, passkeys, history, terminals, webDir: paths.webDir, logLevel: process.env.CCRC_LOG_LEVEL });
   await app.listen({ host: config.host, port: config.port });
   // The first search after a start finds the transcripts already read: those of the saved index at once, the others
-  // once warming has read them. The index is saved after warming, every SWEEP_MS when it changed, and on the way out.
+  // once warming has read them. Warming follows the sessions searched after a start and every SWEEP_MS, so one hidden
+  // or gone leaves the index within that; the index is saved after each, and on the way out.
   void search.load();
   const warm = async () => {
     await search.prewarm((await manager.list()).filter(searched));
     await search.save();
   };
   setTimeout(() => void warm().catch(() => undefined), WARM_DELAY_MS).unref();
-  setInterval(() => void search.save().catch(() => undefined), SWEEP_MS).unref();
+  setInterval(() => void warm().catch(() => undefined), SWEEP_MS).unref();
 
   let stopping = false;
   const stop = async () => {

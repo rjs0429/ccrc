@@ -38,7 +38,7 @@ your version and the new one, and the lines under "Breaking" separately.
   looks through is now kept in `~/.local/state/ccrc/search/index.jsonl`, and a start reads only the conversations
   changed since, from where it stopped; a search right after a start finds everything. The index is a copy of
   conversation text, readable by you alone. Temporary sessions are never in it, a conversation gone or hidden leaves it
-  at its next save, and `ccrc uninstall` removes it.
+  within the hour, and `ccrc uninstall` removes it.
 
 ## [0.11.3] - 2026-12-11
 

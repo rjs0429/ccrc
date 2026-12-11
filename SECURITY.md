@@ -48,7 +48,7 @@ The recent passkey guards only the phone's settings API: with the same login, a 
 
 The search index is in scope too ("Files and folders" in the README): the copy of conversation text the broker keeps in
 its state folder being readable by another local user, holding a temporary session's text, or keeping a conversation's
-text past the save that follows its transcript going away or its session being hidden.
+text, while the broker runs, more than an hour after its transcript went away or the conversation was hidden.
 
 Terminals are in scope too: using one while `terminal` is off, from a device `allowedDevices` or `terminalDevices`
 leaves out, from a window other than the one in use, after the login ended, or from a remote device without a recent
