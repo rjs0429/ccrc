@@ -6,6 +6,8 @@ ccrc 의 주요 변경을 여기에 적는다. 형식은 [Keep a Changelog](http
 
 ## [Unreleased]
 
+## [0.11.5] - 2026-12-12
+
 ### 고침
 
 - 휴대폰이 업로드나 저장을 보내다 멈추면(잠들거나 신호가 끊기면) 그 연결이 끝없이 열려 있었고, systemd 가 죽일 때까지 브로커가 끝나지 않아 `ccrc update` 가 재시작을 실패로 보고 이전 판으로 되돌렸다. 이제 몸이 1분 동안 오지 않는 요청은 끊고, 느리더라도 계속 오는 요청은 끊지 않으며, 브로커를 끌 때 처리 중인 요청은 5초까지만 기다린다.
@@ -613,7 +615,8 @@ ccrc 의 주요 변경을 여기에 적는다. 형식은 [Keep a Changelog](http
 - 쉬는 브로커 세션 프로세스는 15분 뒤 닫는다. 메시지 내용 없는 감사 로그. 라이트·다크 테마.
 - `ccrc serve | passwd | status | logout` 과 `deploy/install-service.sh`.
 
-[Unreleased]: https://github.com/rjs0429/ccrc/compare/v0.11.4...HEAD
+[Unreleased]: https://github.com/rjs0429/ccrc/compare/v0.11.5...HEAD
+[0.11.5]: https://github.com/rjs0429/ccrc/compare/v0.11.4...v0.11.5
 [0.11.4]: https://github.com/rjs0429/ccrc/compare/v0.11.3...v0.11.4
 [0.11.3]: https://github.com/rjs0429/ccrc/compare/v0.11.2...v0.11.3
 [0.11.2]: https://github.com/rjs0429/ccrc/compare/v0.11.1...v0.11.2
