@@ -22,6 +22,9 @@ your version and the new one, and the lines under "Breaking" separately.
 - Putting back an earlier version from a file's history wrote its text again in the line ends the file had then, so a
   version with mixed line ends or lone carriage returns never came back as it was. It now puts back the version's
   bytes as they were.
+- A save cut off by the broker's end (a crash, `kill -9`, a power cut) left its temporary file (`.ccrc-save-*.tmp`)
+  beside the file for good, in the files tab and in `git status`. The next save in that folder now removes such files
+  once they are an hour old.
 
 ### Security
 

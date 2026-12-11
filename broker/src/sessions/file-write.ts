@@ -413,6 +413,30 @@ async function onDisk(a: Access, real: string): Promise<{ data: Buffer; disk?: {
   return { data, ...(d ? { disk: { text: d.text, base: baseOf(data, st) } } : {}) };
 }
 
+const TEMP_NAME = /^\.ccrc-save-[0-9a-f]{12}\.tmp$/;
+const TEMP_STALE_MS = 3_600_000;
+const TEMP_SCAN = 20_000;
+const SWEPT_MAX = 500;
+const swept = new Map<string, number>();
+
+// Removes from the local folder held by `folder` the temporary files of saves a stopped broker left: regular files of
+// this user named as a save names them, an hour old. A folder is looked through once an hour at most.
+async function sweepTemps(folder: fs.promises.FileHandle, dir: string): Promise<void> {
+  const now = Date.now();
+  if (now - (swept.get(dir) ?? 0) < TEMP_STALE_MS || remoteMount(dir)) return;
+  swept.delete(dir);
+  swept.set(dir, now);
+  for (const old of [...swept.keys()].slice(0, -SWEPT_MAX)) swept.delete(old);
+  const at = (name: string) => `/proc/self/fd/${folder.fd}/${name}`;
+  let seen = 0;
+  for await (const e of await fs.promises.opendir(at(""))) {
+    if (++seen > TEMP_SCAN) break;
+    if (!TEMP_NAME.test(e.name)) continue;
+    const st = await fs.promises.lstat(at(e.name)).catch(() => undefined);
+    if (st?.isFile() && st.uid === process.getuid?.() && now - st.mtimeMs >= TEMP_STALE_MS) await fs.promises.unlink(at(e.name)).catch(() => {});
+  }
+}
+
 // The steps a save takes on disk, which a test may make fail.
 export const saveIo = {
   write: (fh: fs.promises.FileHandle, data: Buffer) => fh.writeFile(data),
@@ -477,6 +501,7 @@ async function saveWith(a: Access, abs: string, base: string, why: VersionWhy, d
     if (!(await heldAt(folder, dir))) throw new EditError("denied");
     await onPath(dir, () => saveIo.rename(tmp, at(path.basename(real))));
     await folder.sync().catch(() => {});
+    await sweepTemps(folder, dir).catch(() => {});
     return { real, base: baseOf(data, await fh.stat()) };
   } catch (e) {
     if (fh) await fs.promises.unlink(tmp).catch(() => {});

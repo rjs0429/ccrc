@@ -441,6 +441,18 @@ test("a save whose folder is moved into a place the phone never writes before th
   assert.equal(fs.readFileSync(path.join(conf, "settings.json"), "utf8"), before);
 });
 
+test("a save removes the hour-old temporary files stopped saves left in its folder, nothing else", async () => {
+  const start = tree({ "f.txt": "before\n", ".ccrc-save-0123456789ab.tmp": "left", ".ccrc-save-ba9876543210.tmp": "new", ".ccrc-save-zz.tmp": "x" });
+  fs.mkdirSync(path.join(start, ".ccrc-save-bbbbbbbbbbbb.tmp"));
+  fs.symlinkSync("f.txt", path.join(start, ".ccrc-save-aaaaaaaaaaaa.tmp"));
+  const hourAgo = new Date(Date.now() - 3_700_000);
+  for (const n of [".ccrc-save-0123456789ab.tmp", ".ccrc-save-zz.tmp", ".ccrc-save-bbbbbbbbbbbb.tmp"]) fs.utimesSync(path.join(start, n), hourAgo, hourAgo);
+  fs.lutimesSync(path.join(start, ".ccrc-save-aaaaaaaaaaaa.tmp"), hourAgo, hourAgo);
+  const s = await server({ start });
+  assert.equal((await s.save(path.join(start, "f.txt"), sha("before\n"), "after\n")).statusCode, 200);
+  assert.deepEqual(fs.readdirSync(start).sort(), [".ccrc-save-aaaaaaaaaaaa.tmp", ".ccrc-save-ba9876543210.tmp", ".ccrc-save-bbbbbbbbbbbb.tmp", ".ccrc-save-zz.tmp", "f.txt"]);
+});
+
 test("the home folder edits on the terms it opens on, a temporary session's files only show", async () => {
   const notes = tree({ "notes.md": "home\n" }, home);
   const start = tree({ "a.md": "a\n" });
