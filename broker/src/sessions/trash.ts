@@ -64,15 +64,16 @@ export async function moveNew(from: string, to: string, folder: boolean): Promis
   });
 }
 
-// Empties the folder held by `fh` (real path `real`), opening each folder in it without following a link and giving the
-// user write access first, so a read-only one (a module cache, say) empties too. A folder something is mounted on, or of
-// another device than `dev`, stays with what it holds and the folders holding it. Whether it is empty.
-async function empty(fh: fs.promises.FileHandle, real: string, dev: number): Promise<boolean> {
+// Empties the folder held by `fh` (real path `real`) but for the name `keep`, opening each folder in it without following
+// a link and giving the user write access first, so a read-only one (a module cache, say) empties too. A folder something
+// is mounted on, or of another device than `dev`, stays with what it holds and the folders holding it. Whether it is empty.
+async function empty(fh: fs.promises.FileHandle, real: string, dev: number, keep?: string): Promise<boolean> {
   await fh.chmod(((await fh.stat()).mode & 0o7777) | 0o700).catch(() => {});
   const entries = await fs.promises.readdir(at(fh, ""), { withFileTypes: true }).catch(() => undefined);
   if (!entries) return false;
   let all = true;
   for (const e of entries) {
+    if (e.name === keep) continue;
     const name = at(fh, e.name);
     if (!e.isDirectory()) {
       const gone = await fs.promises.unlink(name).then(
@@ -101,15 +102,20 @@ async function empty(fh: fs.promises.FileHandle, real: string, dev: number): Pro
   return all;
 }
 
-// Removes the folder at the real path `where` with what it holds, on its own file system only; nothing at all while a
-// file system is mounted in it.
+// Removes the item folder at the real path `where` with what it holds, on its own file system only, its meta.json last so
+// an item that stays in part stays listed; nothing at all while a file system is mounted in it.
 async function remove(where: string): Promise<boolean> {
   if (holdsMount(where, true)) return false;
   const fh = await fs.promises.open(where, DIR_FLAGS).catch(() => undefined);
   if (!fh) return false;
   let emptied = false;
   try {
-    emptied = await empty(fh, where, (await fh.stat()).dev);
+    emptied =
+      (await empty(fh, where, (await fh.stat()).dev, META)) &&
+      (await fs.promises.unlink(at(fh, META)).then(
+        () => true,
+        (e: NodeJS.ErrnoException) => e.code === "ENOENT",
+      ));
   } finally {
     await fh.close();
   }

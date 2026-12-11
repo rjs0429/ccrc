@@ -16,6 +16,8 @@ your version and the new one, and the lines under "Breaking" separately.
   through a folder before a deletion also read the whole mounted file system. A mount point, and a folder holding one,
   is now neither deleted, renamed nor brought back from the phone, that look does not enter another file system, and
   emptying the trash never leaves the file system of what it removes.
+- An item the trash could not empty in full (one holding a folder it may not enter, say) left the trash list at once
+  and was tried again only a week later. It now stays listed until it is gone, and is tried again at the next emptying.
 - In a session whose folder lies on a mount that stopped answering, only the files tab's first screen said so; a
   folder, a search, a file link, an HTML page, the editor, the trash and a file's history said "Session not found",
   with no Retry. They now say that the session folder isn't responding, with Retry.
