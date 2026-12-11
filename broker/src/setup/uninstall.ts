@@ -57,7 +57,7 @@ const OWN: Record<Kind, { names: string[]; patterns: RegExp[] }> = {
   },
   config: {
     names: ["config.json", "state.json", "push.json", "passkeys.json", "anthropic-api-key"],
-    patterns: [/^(config\.json|state\.json|push\.json|passkeys\.json|anthropic-api-key)\.\d+\.tmp$/],
+    patterns: [/^(config\.json|state\.json|push\.json|passkeys\.json|anthropic-api-key)\.\d+\.tmp$/, /^(state|push)\.json\.damaged-\d{8}T\d{6}Z$/],
   },
   state: {
     names: [
