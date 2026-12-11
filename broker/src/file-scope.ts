@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import type { FastifyRequest } from "fastify";
+import type { FastifyReply, FastifyRequest } from "fastify";
 import { folderRefusal, wideFolder } from "./file-roots.ts";
 import { paths } from "./paths.ts";
 import type { FilePlaces } from "./protocol.ts";
@@ -124,6 +124,13 @@ async function touchedScope(transcript: string | undefined): Promise<{ folders: 
 }
 
 export class FolderSlow extends Error {}
+
+// Why a request at a place has no rule: the session is not known, or its folder lies on a mount that does not answer.
+export type NoAccess = "unknown_session" | "folder_slow";
+
+export const noAccessOf = (e: unknown): NoAccess => (e instanceof FolderSlow ? "folder_slow" : "unknown_session");
+
+export const refuseAccess = (reply: FastifyReply, why: NoAccess): FastifyReply => reply.code(why === "folder_slow" ? 503 : 404).send({ error: why });
 
 // A session's part of the rule; throws for a session not known, and FolderSlow for one whose folder lies on a mount that
 // does not answer, before the synchronous reads below reach it.

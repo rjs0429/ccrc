@@ -1,7 +1,7 @@
 import path from "node:path";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { FileWatch } from "../file-watch.ts";
-import { PLACES, placeLog, type Access, type Place } from "../file-scope.ts";
+import { PLACES, placeLog, refuseAccess, type Access, type NoAccess, type Place } from "../file-scope.ts";
 import type { FileVersions, ItemDone, ItemSurvey, TrashItem, TrashList, VersionText } from "../protocol.ts";
 import { changedLines } from "../sessions/diff3.ts";
 import { LOGGED_PATH_MAX } from "../sessions/file-read.ts";
@@ -40,8 +40,8 @@ async function versionOf(real: string, id: string): Promise<{ size: number; data
 }
 
 export interface ManageDeps {
-  // The rule for a request at a place; undefined for a session not known.
-  access: (place: Place, device: string) => Promise<Access | undefined>;
+  // The rule for a request at a place, or why there is none.
+  access: (place: Place, device: string) => Promise<Access | NoAccess>;
   watch: FileWatch;
 }
 
@@ -57,8 +57,9 @@ export async function registerManage(app: FastifyInstance, d: RouteDeps, x: Mana
       reply.header("Cache-Control", "no-store");
       const place = placeOf(req);
       const a = await x.access(place, req.device);
-      if (!a) reply.code(404).send({ error: "unknown_session" });
-      return a && { place, a };
+      if (typeof a !== "string") return { place, a };
+      refuseAccess(reply, a);
+      return undefined;
     };
     const logOf = (req: FastifyRequest, place: Place, event: "file_read" | "file_create" | "file_rename" | "file_delete" | "file_restore") => (fields: Record<string, unknown>) =>
       d.audit.log(event, { device: req.device, ...placeLog(place), ...fields });

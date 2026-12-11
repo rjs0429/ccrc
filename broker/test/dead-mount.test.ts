@@ -43,7 +43,7 @@ fs.symlinkSync(dead, path.join(home, "link"));
 const { SessionManager } = await import("../src/sessions/manager.ts");
 const { projectDirName } = await import("../src/sessions/history.ts");
 const { registerGit } = await import("../src/routes/git.ts");
-const { registerExplorer } = await import("../src/routes/explorer.ts");
+const { registerFiles } = await import("../src/routes/files.ts");
 type RouteDeps = import("../src/routes/types.ts").RouteDeps;
 type Audit = import("../src/audit.ts").Audit;
 
@@ -114,13 +114,18 @@ after(() => {
 
 async function sessionRoutes(manager: InstanceType<typeof SessionManager>) {
   const app = Fastify({ logger: false });
+  app.decorateRequest("device", "");
+  app.addHook("onRequest", async (req) => {
+    req.device = "local";
+  });
   const audit = { log: () => {} } as unknown as Audit;
   const requireAuth = async (_req: FastifyRequest, _reply: FastifyReply) => {};
   const settings = path.join(home, ".claude", "settings.json");
-  await registerGit(app, { audit, requireAuth, manager, claudeSettings: { file: settings } } as unknown as RouteDeps);
-  await registerExplorer(app, { audit, requireAuth, manager } as unknown as RouteDeps, { scope: { manager, claudeSettings: () => settings }, access: async () => undefined });
-  return async (url: string) => {
-    const res = await app.inject({ method: "GET", url });
+  const deps = { audit, requireAuth, manager, claudeSettings: { file: settings }, leases: { current: () => ({ tokenHash: "lease-1" }) }, passkeys: { stepUpMinutes: 7, due: () => false } };
+  await registerGit(app, deps as unknown as RouteDeps);
+  await registerFiles(app, deps as unknown as RouteDeps);
+  return async (url: string, method: "GET" | "POST" | "PUT" = "GET", payload?: object) => {
+    const res = await app.inject({ method, url, ...(payload ? { payload, headers: { "content-type": "application/json" } } : {}) });
     return { status: res.statusCode, body: res.json() as Record<string, unknown> };
   };
 }
@@ -181,5 +186,42 @@ test("a session's folder gone from a mount that answers is found missing in the 
   assert.equal((await manager.snapshot(GONE)).state.folderMissing, true);
   await assert.rejects(manager.call(GONE, "resume", {}), { message: `working folder is missing: ${liveGone}` });
   assert.equal(started(), false);
+  await manager.closeAll();
+});
+
+test("every file route of a session whose folder's mount stops answering says so at once", async () => {
+  const manager = new SessionManager(config);
+  manager.windowProbe = async () => undefined;
+  const send = await sessionRoutes(manager);
+  const at = `/api/sessions/${DEAD}`;
+  const f = path.join(deadProj, "a.txt");
+  const q = encodeURIComponent;
+  const zero = "0".repeat(64);
+  const routes: [string, "GET" | "POST" | "PUT", object?][] = [
+    [`${at}/files/places`, "GET"],
+    [`${at}/files/list?path=${q(deadProj)}`, "GET"],
+    [`${at}/files/search?path=${q(deadProj)}&q=a`, "GET"],
+    [`${at}/file?href=${q(f)}`, "GET"],
+    [`${at}/file/raw?path=${q(f)}`, "GET"],
+    [`${at}/file/ticket`, "POST", { path: f }],
+    [`${at}/file/view`, "POST", { path: path.join(deadProj, "page.html") }],
+    [`${at}/file/edit?path=${q(f)}`, "GET"],
+    [`${at}/file/edit?path=${q(f)}`, "PUT", { base: zero, text: "x" }],
+    [`${at}/files/new`, "POST", { folder: deadProj, name: "n.txt", kind: "file" }],
+    [`${at}/files/rename`, "POST", { path: f, name: "b.txt" }],
+    [`${at}/files/item?path=${q(f)}`, "GET"],
+    [`${at}/files/delete`, "POST", { path: f }],
+    [`${at}/files/trash`, "GET"],
+    [`${at}/files/restore`, "POST", { id: "abc123-0000beef" }],
+    [`${at}/file/history?path=${q(f)}`, "GET"],
+    [`${at}/file/history/version?path=${q(f)}&id=head`, "GET"],
+    [`${at}/file/history/restore`, "POST", { path: f, id: "head", base: zero }],
+  ];
+  const was = held.length;
+  const t = Date.now();
+  for (const [url, method, body] of routes) assert.deepEqual(await send(url, method, body), { status: 503, body: { error: "folder_slow" } }, `${method} ${url}`);
+  assert.ok(Date.now() - t < 2500, `the file routes took ${Date.now() - t} ms`);
+  assert.equal(held.length, was, "no synchronous call reached the mount");
+  assert.equal((await send(`/api/sessions/${HERE}/files/list?path=${q(here)}`)).status, 200, "a local session's files open as before");
   await manager.closeAll();
 });

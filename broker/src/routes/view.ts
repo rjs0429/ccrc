@@ -6,7 +6,7 @@ import zlib from "node:zlib";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { DeviceGate } from "../devices.ts";
 import { wideFolder } from "../file-roots.ts";
-import { PLACES, placeLog, samePlace, stepUpOpens, type Access, type Place, type ScopeParts } from "../file-scope.ts";
+import { PLACES, noAccessOf, placeLog, refuseAccess, samePlace, stepUpOpens, type Access, type Place, type ScopeParts } from "../file-scope.ts";
 import { VIEW_PREFIX, VIEW_SANDBOX } from "../protocol.ts";
 import {
   LOGGED_PATH_MAX,
@@ -329,8 +329,8 @@ export async function registerView(app: FastifyInstance, d: RouteDeps, v: ViewDe
       let parts: ScopeParts;
       try {
         parts = await v.parts(place);
-      } catch {
-        return reply.code(404).send({ error: "unknown_session" });
+      } catch (e) {
+        return refuseAccess(reply, noAccessOf(e));
       }
       const ref = sent ?? within;
       const scope = ref && session ? await v.sent.scope(session, ref) : undefined;

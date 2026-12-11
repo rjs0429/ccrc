@@ -1,7 +1,7 @@
 import path from "node:path";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { listPage, searchFolder } from "../explorer.ts";
-import { FolderSlow, PLACES, placeFolders, placeLog, stepUpOpens, type Access, type Place, type ScopeDeps } from "../file-scope.ts";
+import { PLACES, noAccessOf, placeFolders, placeLog, refuseAccess, stepUpOpens, type Access, type NoAccess, type Place, type ScopeDeps } from "../file-scope.ts";
 import { LIST_SCAN } from "../protocol.ts";
 import { LOGGED_PATH_MAX, READ_STATUS, lexicallyWithin, readFailure } from "../sessions/file-read.ts";
 import { guardOf, markListing } from "../sessions/file-items.ts";
@@ -12,8 +12,8 @@ const QUERY_MAX = 256;
 
 export interface ExplorerDeps {
   scope: ScopeDeps;
-  // The rule for a request at a place; undefined for a session not known.
-  access: (place: Place, device: string) => Promise<Access | undefined>;
+  // The rule for a request at a place, or why there is none.
+  access: (place: Place, device: string) => Promise<Access | NoAccess>;
 }
 
 const absolute = (v: unknown): string | undefined => (typeof v === "string" && path.isAbsolute(v) && !v.includes("\0") ? path.normalize(v) : undefined);
@@ -36,7 +36,7 @@ export async function registerExplorer(app: FastifyInstance, d: RouteDeps, x: Ex
       try {
         return await placeFolders(x.scope, placeOf(req), req.device);
       } catch (e) {
-        return e instanceof FolderSlow ? reply.code(503).send({ error: "folder_slow" }) : reply.code(404).send({ error: "unknown_session" });
+        return refuseAccess(reply, noAccessOf(e));
       }
     });
 
@@ -47,7 +47,7 @@ export async function registerExplorer(app: FastifyInstance, d: RouteDeps, x: Ex
       if (!p || !Number.isInteger(from) || from < 0 || from > LIST_SCAN) return reply.code(400).send({ error: "invalid" });
       const place = placeOf(req);
       const a = await x.access(place, req.device);
-      if (!a) return reply.code(404).send({ error: "unknown_session" });
+      if (typeof a === "string") return refuseAccess(reply, a);
       const log = (outcome: string, extra: Record<string, unknown> = {}) =>
         d.audit.log("file_read", { device: req.device, ...placeLog(place), path: p.slice(0, LOGGED_PATH_MAX), outcome, list: true, ...extra });
       try {
@@ -69,7 +69,7 @@ export async function registerExplorer(app: FastifyInstance, d: RouteDeps, x: Ex
       if (!p || !q || q.length > QUERY_MAX || /[\0\n\r]/.test(q) || !mode) return reply.code(400).send({ error: "invalid" });
       const place = placeOf(req);
       const a = await x.access(place, req.device);
-      if (!a) return reply.code(404).send({ error: "unknown_session" });
+      if (typeof a === "string") return refuseAccess(reply, a);
       const log = (outcome: string, extra: Record<string, unknown> = {}) =>
         d.audit.log("file_read", { device: req.device, ...placeLog(place), path: p.slice(0, LOGGED_PATH_MAX), outcome, search: mode, ...extra });
       try {
