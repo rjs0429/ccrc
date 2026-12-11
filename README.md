@@ -670,8 +670,10 @@ elsewhere: it says so and leaves it.
   request off as coming through `tailscale serve`, so `allowLocal: false` does not keep out other users of the
   machine; the login does.
 - **Login.** An ID and password, stored as an Argon2id hash. After five failed logins, logins lock for 5 minutes,
-  doubling up to an hour, also across restarts. The session cookie is HttpOnly, Secure and SameSite=Strict;
-  POST requests and WebSockets have their Origin checked, and pages carry a Content Security Policy.
+  doubling up to an hour, also across restarts; logins sent at once count one by one. Passwords are checked one at a
+  time, and a login that finds eight checks waiting is refused as locked without one. The session cookie is HttpOnly,
+  Secure and SameSite=Strict; POST requests and WebSockets have their Origin checked, and pages carry a Content
+  Security Policy.
 - **One remote login at a time.** Signing in on another device or window asks first and then ends the other login.
   The login ends after `leaseIdleMinutes` without activity.
 - **Passkey (optional).** A phone can register a passkey (WebAuthn, user verification required, so Face ID or the

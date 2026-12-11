@@ -35,6 +35,48 @@ test("five failures lock the login, and the lock grows", async () => {
   assert.deepEqual(store.state.lockout, { failures: 0, lockedUntil: 0 });
 });
 
+test("wrong logins sent at once each count, and the right password is then locked out", async () => {
+  const store = tempStore();
+  await setCredentials(store, "owner", "correct horse battery");
+  const t0 = 2_000_000;
+  const tries = await Promise.all(Array.from({ length: 12 }, (_, i) => checkCredentials(store, "owner", `nope-nope-${i}`, t0)));
+  assert.ok(tries.every((r) => !r.ok));
+  assert.equal(store.state.lockout.failures, 12);
+  assert.ok(store.state.lockout.lockedUntil > t0);
+  const right = await checkCredentials(store, "owner", "correct horse battery", t0 + 1000);
+  assert.equal(right.ok === false && right.reason, "locked");
+});
+
+test("past the line of checks a login is refused at once, without a check", async () => {
+  const store = tempStore();
+  await setCredentials(store, "owner", "correct horse battery");
+  const t0 = 3_000_000;
+  const tries = Array.from({ length: 20 }, (_, i) => checkCredentials(store, "owner", `nope-nope-${i}`, t0));
+  const first = await Promise.race(tries);
+  assert.deepEqual(first, { ok: false, reason: "locked", retryAfterSec: 1 }, "a try past the line answers before any check ends");
+  const all = await Promise.all(tries);
+  assert.equal(all.filter((r) => !r.ok && r.reason === "locked" && r.retryAfterSec === 1).length, 12);
+  assert.equal(store.state.lockout.failures, 20);
+});
+
+test("the right password clears the failures before it, not those of tries waiting behind it", async () => {
+  const store = tempStore();
+  await setCredentials(store, "owner", "correct horse battery");
+  const t0 = 4_000_000;
+  await checkCredentials(store, "owner", "nope-nope-nope", t0);
+  const [right, ...wrong] = await Promise.all([
+    checkCredentials(store, "owner", "correct horse battery", t0),
+    checkCredentials(store, "owner", "nope-nope-1", t0),
+    checkCredentials(store, "owner", "nope-nope-2", t0),
+  ]);
+  assert.deepEqual(right, { ok: true });
+  assert.deepEqual(wrong, [
+    { ok: false, reason: "invalid" },
+    { ok: false, reason: "invalid" },
+  ]);
+  assert.deepEqual(store.state.lockout, { failures: 2, lockedUntil: 0 });
+});
+
 test("lockout survives a restart", async () => {
   const file = path.join(tempDir(), "state.json");
   const store = new Store(file);

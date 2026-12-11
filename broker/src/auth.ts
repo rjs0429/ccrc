@@ -7,6 +7,9 @@ const HASH_OPTIONS = { memoryCost: 19456, timeCost: 2, parallelism: 1 };
 const FREE_FAILURES = 5;
 const BASE_LOCK_MS = 5 * 60_000;
 const MAX_LOCK_MS = 60 * 60_000;
+// Password checks run one at a time, as each holds one of the threads file reads share; a try that finds this many
+// ahead of it is refused without a check.
+const LINE_MAX = 8;
 
 export const ID_PATTERN = /^[A-Za-z0-9._-]{3,32}$/;
 export const MIN_PASSWORD_LENGTH = 10;
@@ -25,29 +28,54 @@ function sameText(a: string, b: string): boolean {
 
 export type LoginCheck = { ok: true } | { ok: false; reason: "not_configured" | "invalid" | "locked"; retryAfterSec?: number };
 
-// Verifies ID and password with lockout. A wrong ID still costs one hash check.
+const lockedFor = (until: number, now: number): LoginCheck => ({ ok: false, reason: "locked", retryAfterSec: Math.ceil((until - now) / 1000) });
+
+// The checks of one store's logins: the last one in line, and how many are in it, the one running included.
+const lines = new WeakMap<Store, { last: Promise<unknown>; size: number }>();
+
+// Verifies ID and password with lockout. Each try counts as a failure before its check, so tries sent at once each
+// count; the right password clears the failures but those of tries still in line. A wrong ID still costs one check.
 export async function checkCredentials(store: Store, id: string, password: string, now = Date.now()): Promise<LoginCheck> {
   store.reload();
   const { user, lockout } = store.state;
   if (!user) return { ok: false, reason: "not_configured" };
-  if (lockout.lockedUntil > now) return { ok: false, reason: "locked", retryAfterSec: Math.ceil((lockout.lockedUntil - now) / 1000) };
-
-  const idMatches = sameText(id, user.id);
-  dummyHash ??= hashPassword("ccrc-dummy-password");
-  const passwordMatches = await verify(idMatches ? user.passwordHash : await dummyHash, password);
-  if (idMatches && passwordMatches) {
-    store.state.lockout = { failures: 0, lockedUntil: 0 };
-    store.save();
-    return { ok: true };
-  }
-
-  const failures = lockout.failures + 1;
-  const extra = failures - FREE_FAILURES;
-  const lockedUntil = extra >= 0 ? now + Math.min(BASE_LOCK_MS * 2 ** extra, MAX_LOCK_MS) : 0;
-  store.state.lockout = { failures, lockedUntil };
+  if (lockout.lockedUntil > now) return lockedFor(lockout.lockedUntil, now);
+  store.state.lockout = { failures: lockout.failures + 1, lockedUntil: lockout.lockedUntil };
   store.save();
-  if (lockedUntil) return { ok: false, reason: "locked", retryAfterSec: Math.ceil((lockedUntil - now) / 1000) };
-  return { ok: false, reason: "invalid" };
+
+  let line = lines.get(store);
+  if (!line) lines.set(store, (line = { last: Promise.resolve(), size: 0 }));
+  if (line.size >= LINE_MAX) return lockedFor(now + 1000, now);
+  const held = line;
+  held.size++;
+  const run = held.last.then(async (): Promise<LoginCheck> => {
+    store.reload();
+    const at = store.state.lockout;
+    const known = store.state.user;
+    if (at.lockedUntil > now) return lockedFor(at.lockedUntil, now);
+    if (!known) return { ok: false, reason: "not_configured" };
+    const idMatches = sameText(id, known.id);
+    dummyHash ??= hashPassword("ccrc-dummy-password");
+    const passwordMatches = await verify(idMatches ? known.passwordHash : await dummyHash, password);
+    store.reload();
+    if (idMatches && passwordMatches) {
+      store.state.lockout = { failures: held.size - 1, lockedUntil: 0 };
+      store.save();
+      return { ok: true };
+    }
+    const failures = store.state.lockout.failures;
+    const extra = failures - FREE_FAILURES;
+    const lockedUntil = extra >= 0 ? now + Math.min(BASE_LOCK_MS * 2 ** extra, MAX_LOCK_MS) : 0;
+    store.state.lockout = { failures, lockedUntil };
+    store.save();
+    return lockedUntil ? lockedFor(lockedUntil, now) : { ok: false, reason: "invalid" };
+  });
+  held.last = run.catch(() => undefined);
+  try {
+    return await run;
+  } finally {
+    held.size--;
+  }
 }
 
 // Reads the credentials file again after it changed while the broker runs (`ccrc passwd`, `ccrc logout`): whether the

@@ -8,6 +8,12 @@ your version and the new one, and the lines under "Breaking" separately.
 
 ## [Unreleased]
 
+### Security
+
+- Logins sent at the same moment now each count toward the lock after five failed logins, and passwords are checked
+  one at a time, so many logins at once no longer slow the broker's other requests. A login that finds eight checks
+  waiting is refused as locked without one.
+
 ## [0.11.4] - 2026-12-11
 
 ### Fixed
