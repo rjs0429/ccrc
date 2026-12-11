@@ -310,7 +310,7 @@ test("dry-run on a new machine runs only reading commands and writes nothing", a
   assert.match(text, /\[todo\] tailscale-install/);
   assert.match(text, /curl -fsSL https:\/\/tailscale\.com\/install\.sh \| sh/);
   assert.match(text, /ExecStart=.*current\/bin\/ccrc serve/);
-  assert.ok(text.includes(path.join(m.at.home, ".claude", "projects")));
+  assert.ok(!text.includes(path.join(m.at.home, ".claude", "projects")), "the broker leaves transcripts alone as it starts; ccrc update retags them");
 });
 
 test("a full run on a new machine does every step, and a second run finds nothing to do", async () => {
@@ -393,7 +393,7 @@ test("a machine set up before needs nothing, and keeps its settings", async () =
   // A config of no format version, as 0.6 wrote it, with terminals chosen off: broker sessions stay on Claude Code's own
   // login.
   fs.writeFileSync(m.at.configFile, JSON.stringify({ allowedDevices: ["phone"], roots: ["/home/user/src"], terminal: false }));
-  fs.writeFileSync(m.at.credentialsFile, JSON.stringify({ user: { id: "me" }, lockout: { failures: 0, lockedUntil: 0 } }));
+  fs.writeFileSync(m.at.credentialsFile, JSON.stringify({ user: { id: "me", passwordHash: "x", changedAt: "now" }, lockout: { failures: 0, lockedUntil: 0 } }));
   fs.writeFileSync(path.join(m.at.vscodeUserDir, "User", "settings.json"), JSON.stringify({ [WRAPPER_SETTING]: m.at.wrapper }));
   fs.writeFileSync(path.join(m.at.configDir, "push.json"), JSON.stringify({ subscriptions: [{ endpoint: "https://push.example.com/1", keys: {} }] }));
   const unitFile = path.join(m.at.xdgConfigHome, "systemd", "user", "ccrc.service");
@@ -1313,6 +1313,32 @@ test("uninstall --purge takes the list's marks out of a state folder of another 
   for (const n of ["archived.json", "unread.json", "muted.json", "hidden.json", "hidden-folders.json", "muted-folders.json", "notes.txt"]) fs.writeFileSync(path.join(mine, n), "{}\n");
   for (const d of ["trash/a-00000000", "file-history/0a"]) fs.mkdirSync(path.join(mine, d), { recursive: true });
   m.at = { ...m.at, stateDir: mine };
+  const u = uninstallCtx(m, { purge: true, noSystem: true });
+  assert.equal(await runUninstall(u.ctx), true, u.lines.join("\n"));
+  assert.deepEqual(fs.readdirSync(mine), ["notes.txt"], u.lines.join("\n"));
+});
+
+test("uninstall removes the search index, a copy of conversation text, also without --purge", async () => {
+  const m = machine(readyWorld());
+  installed(m);
+  const index = path.join(m.at.stateDir, "search", "index.jsonl");
+  fs.mkdirSync(path.dirname(index), { recursive: true });
+  fs.writeFileSync(index, "{}\n");
+  fs.writeFileSync(path.join(m.at.stateDir, "unread.json"), "{}\n");
+  const u = uninstallCtx(m, { noSystem: true });
+  assert.equal(await runUninstall(u.ctx), true, u.lines.join("\n"));
+  assert.ok(!fs.existsSync(path.dirname(index)), u.lines.join("\n"));
+  assert.ok(fs.existsSync(path.join(m.at.stateDir, "unread.json")), "the rest of the state stays");
+  assert.match(u.lines.join("\n"), /search index, a copy of conversation text/);
+});
+
+test("uninstall --purge takes the copies of files the broker could not read out of a config folder of another name", async () => {
+  const m = machine(readyWorld());
+  installed(m);
+  const mine = path.join(m.at.home, "apps-config");
+  fs.mkdirSync(mine, { recursive: true });
+  for (const n of ["config.json", "state.json.damaged-20261211T031500Z", "push.json.damaged-20261211T031501Z", "notes.txt"]) fs.writeFileSync(path.join(mine, n), "{}\n");
+  m.at = { ...m.at, configDir: mine };
   const u = uninstallCtx(m, { purge: true, noSystem: true });
   assert.equal(await runUninstall(u.ctx), true, u.lines.join("\n"));
   assert.deepEqual(fs.readdirSync(mine), ["notes.txt"], u.lines.join("\n"));

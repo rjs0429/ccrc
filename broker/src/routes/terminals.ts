@@ -1,6 +1,7 @@
 import os from "node:os";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { DEFAULT_STEP_UP_MINUTES } from "../passkeys.ts";
+import { folderState } from "../sessions/folder-state.ts";
 import { HostUnavailable, type HostAnswer } from "../term/client.ts";
 import { TERM_ID, TERM_SESSION, type TermError } from "../term/protocol.ts";
 import { termNameOk, termSize, type TermRefusal, type TermService } from "../term/service.ts";
@@ -17,9 +18,16 @@ type Req = FastifyRequest<Route>;
 // The terminals. Every change names the page in `w` and is taken only from the window in use on a device terminals are
 // on for. From a remote device, opening a terminal, starting its shell again and getting ready to connect to /ws/term
 // ask for a recent passkey (403 step_up_required with minutes, as stepUpRequired answers); closing and renaming do not.
+// A shell starts in a folder only once the broker found it answering: the host looks at the folder on its one thread,
+// which a mount that does not answer would hold with every terminal (503 folder_slow).
 export async function registerTerminals(app: FastifyInstance, d: RouteDeps & { terminals: TermService }): Promise<void> {
   const t = d.terminals;
   const auth = { preHandler: d.requireAuth };
+  const slow = async (cwd: string | undefined, reply: FastifyReply): Promise<boolean> => {
+    if (cwd === undefined || (await folderState(cwd)) !== "slow") return false;
+    reply.code(503).send({ error: "folder_slow" });
+    return true;
+  };
   const refused = (req: Req, reply: FastifyReply, op: string, stepUp: boolean): boolean => {
     const why = t.refusal(req.device, req.body?.w, stepUp, op);
     if (why === "step_up") reply.code(403).send({ error: "step_up_required", minutes: d.passkeys?.stepUpMinutes ?? DEFAULT_STEP_UP_MINUTES });
@@ -55,6 +63,7 @@ export async function registerTerminals(app: FastifyInstance, d: RouteDeps & { t
     if (b.session !== undefined && (typeof b.session !== "string" || !TERM_SESSION.test(b.session))) return reply.code(400).send({ error: "invalid" });
     const name = typeof b.name === "string" && b.name ? { name: b.name } : {};
     const session = typeof b.session === "string" ? { session: b.session.toLowerCase() } : {};
+    if (await slow(cwd, reply)) return reply;
     return answer(reply, () => t.ask({ t: "create", cwd, ...size, ...name, ...session, device: req.device }, true));
   });
 
@@ -79,6 +88,7 @@ export async function registerTerminals(app: FastifyInstance, d: RouteDeps & { t
     if (!id) return reply;
     const size = termSize(req.body ?? {});
     if (!size) return reply.code(400).send({ error: "invalid" });
+    if (await slow(t.cwdOf(id), reply)) return reply;
     return answer(reply, () => t.ask({ t: "restart", id, ...size, device: req.device }, false));
   });
 

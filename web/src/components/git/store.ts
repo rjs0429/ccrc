@@ -184,7 +184,8 @@ export async function loadMore(id: string, repo: string): Promise<void> {
   }
 }
 
-// Reads the graph again when its refs or HEADs moved; the uncommitted count follows either way.
+// Reads the graph again when its refs or HEADs moved; the uncommitted count follows either way. A look that fails
+// leaves the graph on show with the failure above it, until a look or read succeeds.
 export async function checkGraph(id: string, repo: string): Promise<void> {
   const g = graphOf(id, repo);
   if (g.busy) return;
@@ -194,8 +195,10 @@ export async function checkGraph(id: string, repo: string): Promise<void> {
     const now = graphOf(id, repo);
     if (now.busy || now.log !== g.log) return;
     if (s.state !== g.log.state || s.key !== g.log.key) return loadGraph(id, repo);
-    if (s.uncommitted !== g.log.uncommitted) put(id, repo, { log: { ...g.log, uncommitted: s.uncommitted } });
+    put(id, repo, { error: undefined, ...(s.uncommitted !== g.log.uncommitted ? { log: { ...g.log, uncommitted: s.uncommitted } } : {}) });
   } catch (e) {
+    const now = graphOf(id, repo);
+    if (!now.busy && now.log === g.log && !(e instanceof Error && e.message === "unknown_repo")) put(id, repo, { error: gitError(e) });
     gone(id, repo, e);
   }
 }

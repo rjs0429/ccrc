@@ -14,7 +14,7 @@ import { ToolScroll } from "../frame/ToolFrame.tsx";
 import { useStepUp } from "../StepUp.tsx";
 import { Icon, Row, Sheet, Skeleton, SkeletonBlock, SkeletonRows, screenRows } from "../ui.tsx";
 import { useLongPress } from "../useLongPress.ts";
-import { LoadError, dirName, pathHref, shown } from "./FileView.tsx";
+import { LoadError, dirName, pathHref, retryable, shown } from "./FileView.tsx";
 import { VersionsSheet } from "./History.tsx";
 import { DeleteFolderSheet, ItemMenu, NameSheet, TrashSheet, failureOf, failureText, manage, type RowChange } from "./Manage.tsx";
 import { closeUnder, keepListing, keepScroll, keptListing, movedPath, type Entry, type OpenFile } from "./store.ts";
@@ -25,6 +25,10 @@ const at = (folder: string, name: string) => `${folder === "/" ? "" : folder}/${
 export const baseName = (p: string) => p.split("/").filter(Boolean).pop() ?? p;
 
 const errorOf = (e: unknown): string => (!(e instanceof ApiError) ? "offline" : typeof e.body.error === "string" ? e.body.error : "failed");
+
+// What was read before shows under a failure a retry may mend, but not under one that says it no longer holds, nor
+// under a passkey not confirmed again, which guards what was read.
+const keepsRead = (error: string | undefined): boolean => !error || (retryable(error) && error !== "step_up_required");
 
 // A page's own header line: its name, its path, what it can do, and on a wide window's panel the way back.
 export function PageHead({ title, path, back, children }: { title: string; path?: string; back?: () => void; children?: ReactNode }) {
@@ -210,8 +214,9 @@ export function Places(props: {
       live = false;
     };
   }, [api, round]);
-  const box = useKeptScroll(key, entry, Boolean(places));
-  const none = places && !places.folders.length && !places.more.length;
+  const listed = keepsRead(error) ? places : undefined;
+  const box = useKeptScroll(key, entry, Boolean(listed));
+  const none = listed && !listed.folders.length && !listed.more.length;
   return (
     <>
       <PageHead title={t("파일")} back={props.back} />
@@ -240,17 +245,17 @@ export function Places(props: {
           </Group>
         )}
         {!places && !error && <RowsOutline />}
-        {error && !places && <LoadError error={error} where={home ? t("홈") : cwd} onRetry={() => setRound((r) => r + 1)} />}
-        {places && places.folders.length > 0 && (
+        {error && <LoadError error={error} where={home ? t("홈") : cwd} onRetry={() => setRound((r) => r + 1)} />}
+        {listed && listed.folders.length > 0 && (
           <Group title={home ? t("세션 폴더") : t("이 세션의 폴더")}>
-            {places.folders.map((f) => (
+            {listed.folders.map((f) => (
               <PlaceRow key={f.path} path={f.path} label={t(KIND_TEXT[f.kind])} onOpen={() => props.onFolder(f.path)} />
             ))}
           </Group>
         )}
-        {places && places.more.length > 0 && (
+        {listed && listed.more.length > 0 && (
           <Group title={t("그 밖의 폴더")}>
-            {places.more.map((f) => (
+            {listed.more.map((f) => (
               <PlaceRow key={f.path} path={f.path} label={t(KIND_TEXT[f.kind])} detail={f.due ? t("패스키 확인 후 열림") : undefined} onOpen={() => props.onFolder(f.path)} />
             ))}
           </Group>
@@ -275,9 +280,10 @@ function placed(l: FolderListing, e: ListEntry): FolderListing {
 
 type Naming = { kind: "new" } | { kind: "rename"; entry: ListEntry };
 
-// A folder's entries, a page at a time; what it held when last listed shows at once while it is listed again. Files
-// and folders are made here (New, when the folder takes them), and renamed, deleted and their history shown from a
-// row's actions; each change stays on its row with its undo while the page shows.
+// A folder's entries, a page at a time; what it held when last listed shows at once while it is listed again, and
+// below a failure that a retry may mend. Files and folders are made here (New, when the folder takes them), and
+// renamed, deleted and their history shown from a row's actions; each change stays on its row with its undo while the
+// page shows.
 export function Folder(props: {
   placeKey: string;
   api: string;
@@ -471,7 +477,7 @@ export function Folder(props: {
             }}
           />
         )}
-        {listing && !error && (
+        {listing && keepsRead(error) && (
           <div data-folder-page={path} data-total={listing.total}>
             {listing.entries.map((e) => {
               const c = changes.get(e.name);

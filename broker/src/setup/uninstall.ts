@@ -57,7 +57,7 @@ const OWN: Record<Kind, { names: string[]; patterns: RegExp[] }> = {
   },
   config: {
     names: ["config.json", "state.json", "push.json", "passkeys.json", "anthropic-api-key"],
-    patterns: [/^(config\.json|state\.json|push\.json|passkeys\.json|anthropic-api-key)\.\d+\.tmp$/],
+    patterns: [/^(config\.json|state\.json|push\.json|passkeys\.json|anthropic-api-key)\.\d+\.tmp$/, /^(state|push)\.json\.damaged-\d{8}T\d{6}Z$/],
   },
   state: {
     names: [
@@ -67,6 +67,7 @@ const OWN: Record<Kind, { names: string[]; patterns: RegExp[] }> = {
       "uploads",
       "trash",
       "file-history",
+      "search",
       "turns",
       "cli",
       "doctor",
@@ -251,6 +252,9 @@ export async function runUninstall(ctx: UninstallCtx): Promise<boolean> {
     removeDir(at.stateDir, "state", "state and logs");
   } else {
     notes.push(`Settings and state stay in ${at.configDir} and ${at.stateDir} (--purge removes them).`);
+    // The search index is a copy of conversation text that the broker makes again from the transcripts.
+    const index = path.join(at.stateDir, "search");
+    if (fs.existsSync(index) && safeToRemove(at.stateDir, at.home)) actions.push({ title: `remove ${index} (the search index, a copy of conversation text)`, act: async () => fs.rmSync(index, { recursive: true, force: true }) });
     const trash = path.join(at.stateDir, "trash");
     const history = path.join(at.stateDir, "file-history");
     if (entries(trash).length) notes.push(`What was deleted from the phone stays in ${trash} (--purge removes it).`);

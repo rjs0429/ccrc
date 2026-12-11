@@ -73,10 +73,10 @@ export class Push {
 
   constructor(dir: string, opts: PushOptions = {}) {
     this.dir = dir;
-    this.store = new PushStore(dir);
+    this.log = opts.log ?? ((line) => console.error(line));
+    this.store = new PushStore(dir, { log: this.log });
     this.allow = opts.allow ?? isPushService;
     this.timing = { ...TIMING, ...opts.timing };
-    this.log = opts.log ?? ((line) => console.error(line));
   }
 
   // Whether a notification can reach the device: one of its subscriptions whose last send did not fail.

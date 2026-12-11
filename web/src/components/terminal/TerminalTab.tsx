@@ -69,6 +69,8 @@ function failText(e: unknown): string {
       return t("터미널 프로그램이 아직 준비되지 않았습니다. 잠시 후 다시 시도하세요.");
     case "bad_cwd":
       return t("이 폴더에서 열 수 없습니다");
+    case "folder_slow":
+      return t("폴더가 응답하지 않습니다");
     case "spawn_failed":
       return t("셸을 시작하지 못했습니다");
     case "terminal_off":

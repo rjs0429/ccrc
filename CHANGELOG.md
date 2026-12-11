@@ -50,6 +50,35 @@ your version and the new one, and the lines under "Breaking" separately.
   main thread. Such a folder is now judged by its path where it is only listed, and by the folder it really is,
   looked up through the mount's check, each time files open from it. While its mount does not answer it opens
   nothing, its row in Settings says so, and adding one then is refused for not responding.
+- When the login state (`~/.config/ccrc/state.json`) or the Web Push file (`push.json`) could not be read (cut short,
+  not JSON, unreadable), the broker stopped as it started and the service started it again every 5 seconds, without
+  naming the file; `ccrc status`, `ccrc logout` and `ccrc passwd` stopped with the same error. The broker now moves
+  such a file aside as `<file>.damaged-<time>`, logs one line, and starts without it. Without the login state no phone
+  can log in until `ccrc passwd` sets the login again on the laptop; without the Web Push file the broker makes new
+  keys, and each phone turns notifications on again. `ccrc status` names the file and what to do, and `ccrc passwd`
+  moves it aside itself.
+- Each time the broker started, it read the whole transcript of every session it had ever started (hundreds of
+  megabytes after a few months) before it listened, looking for those of brokers before 0.5, which VS Code hides.
+  `ccrc migrate`, which `ccrc update` runs, now does this once per update, and reads only the start and end of a
+  transcript, where VS Code looks.
+- Opening a terminal in a folder on a network or FUSE mount that had stopped answering, or starting a shell again
+  whose last folder was there, froze the terminal program, and every terminal with it, until the mount answered; the
+  phone said after 10 seconds that the terminal program was not ready. The broker now checks the folder first, as it
+  does for sessions, and the phone says that the folder is not responding.
+- In the changes sheet's "All in git" view, a late answer for the repository the Git tab showed before could replace
+  the changes of the one it shows now, or say "Not a repository found in the session folder." Only the answer to the
+  last read counts now, and the changes of the repository left go at once.
+- When the Git tab looked at its repository again (opened again, or at the end of a turn) and the look failed, the
+  graph read before stayed with no word of it, and so did the folders on the files tab's first screen; a folder's
+  listing read before went, leaving the failure alone. Each failure now shows above what was read before, with Try
+  again; that stays, but for a folder that is gone or refused, or the home folder asking for the passkey again.
+- After each start (a reboot, an update) the broker read every conversation in Claude Code's projects folder from
+  start to end to have search ready: several gigabytes after a few months, which kept the disk busy for tens of
+  seconds and pushed other programs' files out of memory, and a search in the first seconds said it was still
+  reading. The text search looks through is now kept in `~/.local/state/ccrc/search/index.jsonl`, and a start reads
+  only the conversations changed since, from where it stopped; a search right after a start finds everything. The
+  index is a copy of conversation text, readable by you alone. Temporary sessions are never in it, a conversation gone
+  or hidden leaves it within the hour, and `ccrc uninstall` removes it.
 
 ## [0.11.3] - 2026-12-11
 

@@ -14,10 +14,12 @@ import {
   applyMigrations,
   brokerSessionsOf,
   checkConfig,
+  damagedLine,
   loadConfig,
   newConfig,
   paths,
   readConfig,
+  setAsideCopy,
   writeConfig,
   type Config,
 } from "./config.ts";
@@ -34,8 +36,10 @@ import { migrateConfigFile } from "./migrate.ts";
 import { DEFAULT_HOURS, DEFAULT_STEP_UP_MINUTES, Passkeys, passkeysWatch } from "./passkeys.ts";
 import { watchProcessErrors } from "./process-errors.ts";
 import { Push } from "./push/index.ts";
+import { pushFileNote } from "./push/subscriptions.ts";
 import { PUSH_TEXT } from "./push/text.ts";
 import { RemoteActivity } from "./remote-activity.ts";
+import { searched } from "./routes/search.ts";
 import { run as runCommand } from "./run.ts";
 import { buildServer } from "./server.ts";
 import { inBrokerService } from "./service-cgroup.ts";
@@ -59,6 +63,7 @@ import { TurnStore } from "./wrapper/turns.ts";
 const WARM_DELAY_MS = 5000;
 // How often the trash and the file history drop what is past its days.
 const SWEEP_MS = 3_600_000;
+const LOGIN_TODO = "no phone can log in until the login is set again with ccrc passwd on this machine";
 
 const USAGE = `usage: ccrc <command>
   serve                       run the broker
@@ -70,7 +75,8 @@ const USAGE = `usage: ccrc <command>
   config get [key]            show the config, or one key of it
   config set <key> <value>    change a key; a value that is not JSON is taken as a string, on and off as true and false
   config set-api-key          store the Anthropic API key for brokerSessions "apiKey" (typed hidden, or from stdin)
-  migrate [--json]            bring config.json to this version's format (serve does this too)
+  migrate [--json]            bring config.json to this version's format (serve does this too), and let VS Code list
+                              the sessions of brokers before 0.5 (ccrc update runs it)
   update [--check] [--to <version>] [--channel stable|rc] [--yes] [--from <repository>[@<ref>]]
                               install a newer release beside this one and switch to it, or go back on failure
   rollback [--yes]            go back to the version before the last update
@@ -80,16 +86,20 @@ const USAGE = `usage: ccrc <command>
   uninstall [--purge]         remove the install, VS Code's setting first (uninstall --help)
   term-host                   run the terminal host (serve starts it when a window opens a terminal)`;
 
-// With --json, one line for `ccrc update`: the files changed, as "config/<path>", and the message.
+// With --json, one line for `ccrc update`: the files changed, as "config/<path>", and the message. The transcripts it
+// rewrites are not among the files, as a rollback puts back config and state alone.
 function migrate(): void {
   const json = process.argv.slice(3).includes("--json");
   const r = migrateConfigFile();
-  const message = !r
+  const retagged = retagTranscripts();
+  const config = !r
     ? `No config yet at ${paths.configFile}; the broker makes one when it starts.`
     : !r.backupDir
       ? `Config is already of format ${r.to}.`
       : `Config moved from format ${r.from} to ${r.to}; the earlier file is in ${r.backupDir}`;
-  if (!json) return console.log(message);
+  if (!json) return console.log([config, ...retagged.map((t) => `${t.file} now lists in VS Code (original in ${t.backup})`)].join("\n"));
+  const n = retagged.length;
+  const message = n ? `${config} ${n === 1 ? "1 transcript" : `${n} transcripts`} of broker sessions before 0.5 now list${n === 1 ? "s" : ""} in VS Code (originals in ${path.dirname(retagged[0].backup)}).` : config;
   const changed = r?.backupDir ? [`config/${path.relative(paths.configDir, paths.configFile)}`] : [];
   console.log(JSON.stringify({ changed, message }));
 }
@@ -100,11 +110,11 @@ async function serve(): Promise<void> {
   if (migrated?.backupDir) console.log(`ccrc: config moved from format ${migrated.from} to ${migrated.to} (earlier file in ${migrated.backupDir})`);
   const config = loadConfig();
   const store = new Store();
+  if (store.damaged) console.log(damagedLine(paths.credentialsFile, store.damaged, LOGIN_TODO));
   const leases = new Leases(store, config.leaseIdleMinutes);
   const audit = new Audit();
   new TurnStore({ dir: path.join(paths.stateDir, "turns") }).prune();
   if (inBrokerService()) void ensureOomPolicy({ xdgConfigHome: paths.xdgConfigHome, run: runCommand, log: (line) => console.log(line) }).catch(() => {});
-  for (const r of retagTranscripts()) console.log(`ccrc: ${r.file} now lists in VS Code (original in ${r.backup})`);
   const manager = new SessionManager(config, audit);
   manager.pruneArchived();
   await manager.loadTemps();
@@ -184,13 +194,20 @@ async function serve(): Promise<void> {
     if (passkeysChanged()) hub.loginChanged();
   });
 
-  const search = new SessionSearch();
+  const search = new SessionSearch({}, paths.claudeProjectsDir, paths.searchIndexFile);
   const history = new SettingsHistory();
   const app = await buildServer({ store, leases, gate, audit, manager, hub, uploads, push, doctor, updates, search, passkeys, history, terminals, webDir: paths.webDir, logLevel: process.env.CCRC_LOG_LEVEL });
   await app.listen({ host: config.host, port: config.port });
-  // The first search after a start finds the transcripts already read.
-  const warm = async () => search.prewarm(await manager.list());
+  // The first search after a start finds the transcripts already read: those of the saved index at once, the others
+  // once warming has read them. Warming follows the sessions searched after a start and every SWEEP_MS, so one hidden
+  // or gone leaves the index within that; the index is saved after each, and on the way out.
+  void search.load();
+  const warm = async () => {
+    await search.prewarm((await manager.list()).filter(searched));
+    await search.save();
+  };
   setTimeout(() => void warm().catch(() => undefined), WARM_DELAY_MS).unref();
+  setInterval(() => void warm().catch(() => undefined), SWEEP_MS).unref();
 
   let stopping = false;
   const stop = async () => {
@@ -204,6 +221,7 @@ async function serve(): Promise<void> {
     await links.close();
     await manager.closeAll();
     await app.close();
+    await search.save().catch(() => undefined);
     process.exit(0);
   };
   process.on("SIGTERM", stop);
@@ -245,6 +263,8 @@ function askHidden(prompt: string): Promise<string> {
 async function passwd(): Promise<void> {
   if (!process.stdin.isTTY) throw Error("run this command in a terminal");
   const store = new Store();
+  const { damaged } = store;
+  if (damaged) console.log(`${paths.credentialsFile} could not be read (${damaged.reason})${damaged.movedTo ? `; moved it to ${path.basename(damaged.movedTo)}` : ""}. Set the login again.`);
   const current = store.state.user?.id;
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
   const id = (await rl.question(current ? `ID [${current}]: ` : "ID: ")).trim() || current || "";
@@ -260,9 +280,18 @@ function brokerSessionsText(mode: string): string {
   return readApiKey() ? "apiKey (key set)" : `apiKey (no key; run: ccrc config set-api-key)`;
 }
 
+function loginText(store: Store): string {
+  const { user } = store.state;
+  if (store.damaged) return `${paths.credentialsFile} cannot be read (${store.damaged.reason}); run: ccrc passwd, which moves it aside`;
+  if (user) return `${user.id} (set ${user.changedAt})`;
+  const aside = setAsideCopy(paths.credentialsFile);
+  return `not set; run: ccrc passwd${aside ? ` (${path.join(paths.configDir, aside)} could not be read and was moved aside)` : ""}`;
+}
+
 function status(): void {
   const config = loadConfig();
-  const { user, lease, lockout } = new Store().state;
+  const store = new Store(paths.credentialsFile, false);
+  const { lease, lockout } = store.state;
   console.log(`version:     ${brokerVersion() ?? "unknown"} (${KIND_TEXT[installKind()]})`);
   console.log(`config:      ${paths.configFile}`);
   console.log(`listen:      http://${config.host}:${config.port}`);
@@ -271,8 +300,10 @@ function status(): void {
   if (namesLocal(config.allowedDevices) || namesLocal(config.terminalDevices)) console.log(`warning:     ${LOCAL_NAMED_DETAIL}`);
   console.log(`update:      ${config.updateCheck !== false ? updateStatus(brokerVersion()) : "not looked for (updateCheck is false)"}`);
   console.log(`broker sessions: ${brokerSessionsText(brokerSessionsOf(config))}`);
-  console.log(`login:       ${user ? `${user.id} (set ${user.changedAt})` : "not set; run: ccrc passwd"}`);
+  console.log(`login:       ${loginText(store)}`);
   console.log(`remote use:  ${lease ? `${lease.device}, last active ${new Date(lease.lastSeen).toLocaleString()}` : "none"}`);
+  const pushNote = pushFileNote(paths.configDir);
+  if (pushNote) console.log(`warning:     ${pushNote}`);
   console.log(`passkeys:    ${passkeysText(config.passkeyHours ?? DEFAULT_HOURS)}`);
   console.log(`file roots:  ${fileRootsText(config.fileRoots ?? []) || "(none; each session's own folders only)"}`);
   console.log(`terminals:   ${terminalsText(config)}`);
@@ -342,7 +373,8 @@ async function passkey(): Promise<void> {
 }
 
 function logout(): void {
-  const store = new Store();
+  const store = new Store(paths.credentialsFile, false);
+  if (store.damaged) throw Error(`${paths.credentialsFile} cannot be read (${store.damaged.reason}); run ccrc passwd, which moves it aside and sets the login again`);
   if (!store.state.lease) return console.log("No remote login.");
   delete store.state.lease;
   store.save();

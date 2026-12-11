@@ -278,14 +278,25 @@ function GitChangesTab({ sessionId, repo, cwd, onClose }: { sessionId: string; r
   const [loading, setLoading] = useState(true);
   const [open, setOpen] = useState<GitFileChange | null>(null);
   const [pick, setPick] = useState<Picked | null>(null);
+  // Only the answer to the last read counts: one for a repository the sheet has since left can come after.
+  const reads = useRef(0);
   const load = () => {
+    const n = ++reads.current;
     setLoading(true);
     setError(undefined);
     call(sessionId, "git_changes", repo ? { repo } : {}, GIT_WAIT_MS)
-      .then(setData, (e: Error) => setError(e.message === "unknown_repo" ? t("이 세션 폴더에서 찾은 저장소가 아닙니다.") : errorText(e.message)))
-      .finally(() => setLoading(false));
+      .then(
+        (d) => n === reads.current && setData(d),
+        (e: Error) => n === reads.current && setError(e.message === "unknown_repo" ? t("이 세션 폴더에서 찾은 저장소가 아닙니다.") : errorText(e.message)),
+      )
+      .finally(() => n === reads.current && setLoading(false));
   };
-  useEffect(load, [sessionId, repo]);
+  useEffect(() => {
+    setData(undefined);
+    setOpen(null);
+    setPick(null);
+    load();
+  }, [sessionId, repo]);
 
   const abs = (p: string) => (data?.root ? `${data.root}/${p}` : p);
   const shown = (p: string) => inside(abs(p), cwd) ?? p;

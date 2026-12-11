@@ -364,6 +364,31 @@ test("an update that does not come up goes back to the version before with the c
   assert.equal(current(stuck), path.join("versions", "v0.7.0"));
 });
 
+test("going back puts each config and state file back whole in a new file, never writing into the one a reader holds", async () => {
+  const w = installed(makeRepo());
+  w.broken = "v0.7.1";
+  const state = path.join(w.configDir, "state.json");
+  const before = '{"lockout":{"failures":0,"lockedUntil":0}}\n';
+  const meanwhile = '{"lockout":{"failures":1,"lockedUntil":0}}\n';
+  fs.writeFileSync(state, before, { mode: 0o600 });
+  let held: number | undefined;
+  const runner = w.deps.runner!;
+  w.deps.runner = async (cmd, args, o) => {
+    if (cmd === "systemctl" && args.includes("restart") && held === undefined) {
+      fs.writeFileSync(state, meanwhile);
+      held = fs.openSync(state, "r");
+    }
+    return runner(cmd, args, o);
+  };
+  assert.equal(await update({ yes: true }, w.deps), EXIT_ROLLED_BACK, output(w));
+  assert.equal(fs.readFileSync(state, "utf8"), before);
+  assert.equal(fs.statSync(state).mode & 0o777, 0o600);
+  const buf = Buffer.alloc(200);
+  assert.equal(buf.subarray(0, fs.readSync(held!, buf, 0, buf.length, 0)).toString(), meanwhile, "the file held open is left as it was");
+  fs.closeSync(held!);
+  assert.deepEqual(fs.readdirSync(w.configDir).filter((n) => n.endsWith(".tmp")), []);
+});
+
 test("rollback goes back to the version before the last update and undoes what its migrate step changed", async () => {
   const repo = makeRepo();
   const w = installed(repo);
