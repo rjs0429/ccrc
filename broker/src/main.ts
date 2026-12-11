@@ -14,10 +14,12 @@ import {
   applyMigrations,
   brokerSessionsOf,
   checkConfig,
+  damagedLine,
   loadConfig,
   newConfig,
   paths,
   readConfig,
+  setAsideCopy,
   writeConfig,
   type Config,
 } from "./config.ts";
@@ -34,6 +36,7 @@ import { migrateConfigFile } from "./migrate.ts";
 import { DEFAULT_HOURS, DEFAULT_STEP_UP_MINUTES, Passkeys, passkeysWatch } from "./passkeys.ts";
 import { watchProcessErrors } from "./process-errors.ts";
 import { Push } from "./push/index.ts";
+import { pushFileNote } from "./push/subscriptions.ts";
 import { PUSH_TEXT } from "./push/text.ts";
 import { RemoteActivity } from "./remote-activity.ts";
 import { run as runCommand } from "./run.ts";
@@ -59,6 +62,7 @@ import { TurnStore } from "./wrapper/turns.ts";
 const WARM_DELAY_MS = 5000;
 // How often the trash and the file history drop what is past its days.
 const SWEEP_MS = 3_600_000;
+const LOGIN_TODO = "no phone can log in until the login is set again with ccrc passwd on this machine";
 
 const USAGE = `usage: ccrc <command>
   serve                       run the broker
@@ -100,6 +104,7 @@ async function serve(): Promise<void> {
   if (migrated?.backupDir) console.log(`ccrc: config moved from format ${migrated.from} to ${migrated.to} (earlier file in ${migrated.backupDir})`);
   const config = loadConfig();
   const store = new Store();
+  if (store.damaged) console.log(damagedLine(paths.credentialsFile, store.damaged, LOGIN_TODO));
   const leases = new Leases(store, config.leaseIdleMinutes);
   const audit = new Audit();
   new TurnStore({ dir: path.join(paths.stateDir, "turns") }).prune();
@@ -245,6 +250,8 @@ function askHidden(prompt: string): Promise<string> {
 async function passwd(): Promise<void> {
   if (!process.stdin.isTTY) throw Error("run this command in a terminal");
   const store = new Store();
+  const { damaged } = store;
+  if (damaged) console.log(`${paths.credentialsFile} could not be read (${damaged.reason})${damaged.movedTo ? `; moved it to ${path.basename(damaged.movedTo)}` : ""}. Set the login again.`);
   const current = store.state.user?.id;
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
   const id = (await rl.question(current ? `ID [${current}]: ` : "ID: ")).trim() || current || "";
@@ -260,9 +267,18 @@ function brokerSessionsText(mode: string): string {
   return readApiKey() ? "apiKey (key set)" : `apiKey (no key; run: ccrc config set-api-key)`;
 }
 
+function loginText(store: Store): string {
+  const { user } = store.state;
+  if (store.damaged) return `${paths.credentialsFile} cannot be read (${store.damaged.reason}); run: ccrc passwd, which moves it aside`;
+  if (user) return `${user.id} (set ${user.changedAt})`;
+  const aside = setAsideCopy(paths.credentialsFile);
+  return `not set; run: ccrc passwd${aside ? ` (${path.join(paths.configDir, aside)} could not be read and was moved aside)` : ""}`;
+}
+
 function status(): void {
   const config = loadConfig();
-  const { user, lease, lockout } = new Store().state;
+  const store = new Store(paths.credentialsFile, false);
+  const { lease, lockout } = store.state;
   console.log(`version:     ${brokerVersion() ?? "unknown"} (${KIND_TEXT[installKind()]})`);
   console.log(`config:      ${paths.configFile}`);
   console.log(`listen:      http://${config.host}:${config.port}`);
@@ -271,8 +287,10 @@ function status(): void {
   if (namesLocal(config.allowedDevices) || namesLocal(config.terminalDevices)) console.log(`warning:     ${LOCAL_NAMED_DETAIL}`);
   console.log(`update:      ${config.updateCheck !== false ? updateStatus(brokerVersion()) : "not looked for (updateCheck is false)"}`);
   console.log(`broker sessions: ${brokerSessionsText(brokerSessionsOf(config))}`);
-  console.log(`login:       ${user ? `${user.id} (set ${user.changedAt})` : "not set; run: ccrc passwd"}`);
+  console.log(`login:       ${loginText(store)}`);
   console.log(`remote use:  ${lease ? `${lease.device}, last active ${new Date(lease.lastSeen).toLocaleString()}` : "none"}`);
+  const pushNote = pushFileNote(paths.configDir);
+  if (pushNote) console.log(`warning:     ${pushNote}`);
   console.log(`passkeys:    ${passkeysText(config.passkeyHours ?? DEFAULT_HOURS)}`);
   console.log(`file roots:  ${fileRootsText(config.fileRoots ?? []) || "(none; each session's own folders only)"}`);
   console.log(`terminals:   ${terminalsText(config)}`);
@@ -342,7 +360,8 @@ async function passkey(): Promise<void> {
 }
 
 function logout(): void {
-  const store = new Store();
+  const store = new Store(paths.credentialsFile, false);
+  if (store.damaged) throw Error(`${paths.credentialsFile} cannot be read (${store.damaged.reason}); run ccrc passwd, which moves it aside and sets the login again`);
   if (!store.state.lease) return console.log("No remote login.");
   delete store.state.lease;
   store.save();

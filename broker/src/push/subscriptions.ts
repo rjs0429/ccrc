@@ -1,7 +1,6 @@
-import fs from "node:fs";
 import path from "node:path";
 import { ECDH } from "node:crypto";
-import { writeFileAtomic } from "../config.ts";
+import { damagedLine, readOwnJson, setAsideCopy, writeFileAtomic } from "../config.ts";
 import { isLang } from "../lang.ts";
 import type { ClientKeys } from "./encrypt.ts";
 import { DEFAULT_PREFS, TURN_END_MODES, VSCODE_DELAYS, type PushPrefs, type TurnEndMode } from "./types.ts";
@@ -125,21 +124,39 @@ interface PushFile {
   subscriptions: Subscription[];
 }
 
-// The VAPID key pair and the subscribed devices, in <dir>/push.json readable by this user only.
+const DAMAGED_TODO = "turn notifications on again on each phone";
+
+const strings = (o: Record<string, unknown> | undefined, keys: string[]): boolean => o !== undefined && keys.every((k) => typeof o[k] === "string");
+
+// An object with a usable key pair when it has one, and a list of subscriptions; an entry that is no object is left
+// out when it is read.
+function pushShape(v: unknown): v is Partial<PushFile> {
+  const o = obj(v);
+  return o !== undefined && (o.vapid === undefined || strings(obj(o.vapid), ["publicKey", "privateKey"])) && (o.subscriptions === undefined || Array.isArray(o.subscriptions));
+}
+
+// The VAPID key pair and the subscribed devices, in <dir>/push.json readable by this user only. A file that cannot be
+// read is moved aside (unless setAside is false, for a look that changes nothing) and the store starts without it: a
+// new key pair, so each phone turns notifications on again.
 export class PushStore {
   readonly file: string;
   private data?: PushFile;
+  private o: { log?: (line: string) => void; setAside?: boolean };
 
-  constructor(dir: string) {
+  constructor(dir: string, o: { log?: (line: string) => void; setAside?: boolean } = {}) {
     this.file = path.join(dir, "push.json");
+    this.o = o;
   }
 
   private load(): PushFile {
     if (this.data) return this.data;
-    const raw = fs.existsSync(this.file) ? (JSON.parse(fs.readFileSync(this.file, "utf8")) as Partial<PushFile>) : {};
+    const setAside = this.o.setAside ?? true;
+    const r = readOwnJson(this.file, pushShape, setAside);
+    if (r.damaged && setAside) this.o.log?.(damagedLine(this.file, r.damaged, DAMAGED_TODO));
+    const raw = r.value ?? {};
     this.data = {
       vapid: raw.vapid,
-      subscriptions: (raw.subscriptions ?? []).map((s) => ({ ...s, prefs: storedPrefs(s.prefs) })),
+      subscriptions: (raw.subscriptions ?? []).filter((s) => obj(s) !== undefined).map((s) => ({ ...s, prefs: storedPrefs(s.prefs) })),
     };
     return this.data;
   }
@@ -182,4 +199,14 @@ export class PushStore {
     this.save();
     return sub;
   }
+}
+
+// What `ccrc status` says of <dir>/push.json: that it cannot be read, or that a copy was moved aside and no phone has
+// turned notifications on since; nothing when neither.
+export function pushFileNote(dir: string): string | undefined {
+  const file = path.join(dir, "push.json");
+  const r = readOwnJson(file, pushShape, false);
+  if (r.damaged) return `${file} cannot be read (${r.damaged.reason}); the broker moves it aside when it starts: then ${DAMAGED_TODO}`;
+  const aside = setAsideCopy(file);
+  return aside && !r.value?.subscriptions?.length ? `${path.join(dir, aside)} could not be read and was moved aside: ${DAMAGED_TODO}` : undefined;
 }

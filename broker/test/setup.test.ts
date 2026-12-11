@@ -393,7 +393,7 @@ test("a machine set up before needs nothing, and keeps its settings", async () =
   // A config of no format version, as 0.6 wrote it, with terminals chosen off: broker sessions stay on Claude Code's own
   // login.
   fs.writeFileSync(m.at.configFile, JSON.stringify({ allowedDevices: ["phone"], roots: ["/home/user/src"], terminal: false }));
-  fs.writeFileSync(m.at.credentialsFile, JSON.stringify({ user: { id: "me" }, lockout: { failures: 0, lockedUntil: 0 } }));
+  fs.writeFileSync(m.at.credentialsFile, JSON.stringify({ user: { id: "me", passwordHash: "x", changedAt: "now" }, lockout: { failures: 0, lockedUntil: 0 } }));
   fs.writeFileSync(path.join(m.at.vscodeUserDir, "User", "settings.json"), JSON.stringify({ [WRAPPER_SETTING]: m.at.wrapper }));
   fs.writeFileSync(path.join(m.at.configDir, "push.json"), JSON.stringify({ subscriptions: [{ endpoint: "https://push.example.com/1", keys: {} }] }));
   const unitFile = path.join(m.at.xdgConfigHome, "systemd", "user", "ccrc.service");

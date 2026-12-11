@@ -311,6 +311,64 @@ export function writeFileAtomic(file: string, data: string): void {
   fs.renameSync(tmp, file);
 }
 
+// A file of ccrc's own that could not be read: why, and the path it was moved to (none when it stayed in place).
+export interface Damaged {
+  reason: string;
+  movedTo?: string;
+}
+
+// Reads a JSON file of ccrc's own; nothing when there is none. One that cannot be read, is not JSON or is not of the
+// shape `valid` takes is moved to <file>.damaged-<UTC time> with setAside, so that its owner starts without it. The
+// reason never quotes the file, which can hold secrets.
+export function readOwnJson<T>(file: string, valid: (v: unknown) => v is T, setAside: boolean, now = new Date()): { value?: T; damaged?: Damaged } {
+  let reason: string;
+  try {
+    const text = fs.readFileSync(file, "utf8");
+    let v: unknown;
+    try {
+      v = JSON.parse(text);
+    } catch {
+      const { line, column } = lineColumn(text, jsonErrorAt(text));
+      throw Error(`not valid JSON at line ${line}, column ${column}`);
+    }
+    if (valid(v)) return { value: v };
+    reason = "not of the shape ccrc writes";
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    if (code === "ENOENT") return {};
+    reason = code ?? (e as Error).message;
+  }
+  if (!setAside) return { damaged: { reason } };
+  const movedTo = `${file}.damaged-${now.toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z")}`;
+  try {
+    fs.renameSync(file, movedTo);
+    return { damaged: { reason, movedTo } };
+  } catch {
+    return { damaged: { reason } };
+  }
+}
+
+// The line logged for a file its owner started without; todo: what the user does about it.
+export function damagedLine(file: string, d: Damaged, todo: string): string {
+  return d.movedTo
+    ? `ccrc: ${file} could not be read (${d.reason}); moved it to ${path.basename(d.movedTo)} and started without it: ${todo}`
+    : `ccrc: ${file} could not be read (${d.reason}) nor moved aside; started without it: ${todo}`;
+}
+
+// The name of the newest copy of the file that was moved aside, if any.
+export function setAsideCopy(file: string): string | undefined {
+  const prefix = `${path.basename(file)}.damaged-`;
+  try {
+    return fs
+      .readdirSync(path.dirname(file))
+      .filter((n) => n.startsWith(prefix))
+      .sort()
+      .at(-1);
+  } catch {
+    return undefined;
+  }
+}
+
 export function writeConfig(raw: Obj, file = paths.configFile): void {
   writeFileAtomic(file, JSON.stringify(raw, null, 2) + "\n");
 }

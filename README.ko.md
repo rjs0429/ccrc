@@ -349,6 +349,7 @@ setup 이 돌 때 `CCRC_CONFIG_DIR`, `CCRC_STATE_DIR`, `CCRC_DATA_DIR`, `CLAUDE_
 | `~/.config/ccrc/config.json` | 설정 |
 | `~/.config/ccrc/state.json` | 로그인 ID, Argon2id 비밀번호 해시, 현재 로그인, 잠금 |
 | `~/.config/ccrc/push.json` | Web Push 키와 구독 |
+| `~/.config/ccrc/state.json.damaged-<time>`, `push.json.damaged-<time>` | 읽을 수 없던 로그인 상태나 Web Push 파일. 브로커가 그 파일 없이 시작하도록 옆으로 옮겨 둔 것이다. 할 일은 `ccrc status` 가 알린다. 더 필요 없으면 지운다 |
 | `~/.config/ccrc/passkeys.json` | 휴대폰들의 패스키: 자격 증명 id 와 공개 키, 각 패스키를 만든 호스트 이름, 등록한 기기, 등록한 때와 마지막으로 쓴 때. 비밀은 없다. 첫 패스키를 등록할 때 만든다 |
 | `~/.config/ccrc/anthropic-api-key` | `brokerSessions: "apiKey"` 에 쓰는 API 키(0600) |
 | `~/.config/systemd/user/ccrc.service` | 서비스 |

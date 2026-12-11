@@ -18,6 +18,7 @@ import {
 import { migrateConfigFile } from "../migrate.ts";
 import { PushStore } from "../push/subscriptions.ts";
 import { SANDBOX_PROBE } from "../sessions/temp-layers.ts";
+import { Store } from "../store.ts";
 import { SUDO_CONSENT_HINT, askSudo, type Ctx, type Step } from "./engine.ts";
 import type { Choice } from "./io.ts";
 import { inServiceRefusal } from "../service-cgroup.ts";
@@ -314,9 +315,10 @@ const account: Step = {
   title: "ccrc login (ID and password)",
   human: true,
   async check(ctx) {
-    if (!fs.existsSync(ctx.at.credentialsFile)) return { ok: false, detail: "not set" };
-    const user = (JSON.parse(fs.readFileSync(ctx.at.credentialsFile, "utf8")) as { user?: { id?: string } }).user;
-    return user?.id ? { ok: true, detail: `ID ${user.id}` } : { ok: false, detail: "not set" };
+    const store = new Store(ctx.at.credentialsFile, false);
+    if (store.damaged) return { ok: false, detail: `${ctx.at.credentialsFile} cannot be read (${store.damaged.reason}); ccrc passwd moves it aside` };
+    const user = store.state.user;
+    return user ? { ok: true, detail: `ID ${user.id}` } : { ok: false, detail: "not set" };
   },
   plan: () => ["you choose the ID and password the phone signs in with (ccrc passwd)"],
   async apply(ctx) {
@@ -600,7 +602,7 @@ const phone: Step = {
   human: true,
   informs: true,
   async check(ctx) {
-    const n = new PushStore(ctx.at.configDir).list().length;
+    const n = new PushStore(ctx.at.configDir, { setAside: false }).list().length;
     return n ? { ok: true, detail: `notifications on for ${n} subscription${n > 1 ? "s" : ""}` } : { ok: false, detail: "no notifications yet" };
   },
   plan: () => ["show the phone's address (and a QR code when qrencode is installed) and what to do on the phone"],

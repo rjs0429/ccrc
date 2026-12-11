@@ -624,6 +624,7 @@ while setup runs, setup writes it into the service unit too.
 | `~/.config/ccrc/config.json` | Settings |
 | `~/.config/ccrc/state.json` | Login ID, Argon2id password hash, current login, lockout |
 | `~/.config/ccrc/push.json` | Web Push keys and subscriptions |
+| `~/.config/ccrc/state.json.damaged-<time>`, `push.json.damaged-<time>` | A login state or Web Push file that could not be read, moved aside so the broker starts without it; `ccrc status` says what to do. Delete it once you no longer need it |
 | `~/.config/ccrc/passkeys.json` | The phones' passkeys: credential ids and public keys, the host name each was made for, the device that registered it, and when it was registered and last used. No secrets; made when the first passkey is registered |
 | `~/.config/ccrc/anthropic-api-key` | The API key for `brokerSessions: "apiKey"` (0600) |
 | `~/.config/systemd/user/ccrc.service` | The service |

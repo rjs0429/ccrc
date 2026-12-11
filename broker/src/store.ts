@@ -1,5 +1,4 @@
-import fs from "node:fs";
-import { paths, writeFileAtomic } from "./config.ts";
+import { paths, readOwnJson, writeFileAtomic, type Damaged } from "./config.ts";
 
 export interface StoredUser {
   id: string;
@@ -24,20 +23,46 @@ export interface StoredState {
   lease?: StoredLease;
 }
 
+const isObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
+const has = (o: unknown, keys: string[], type: "string" | "number") => isObject(o) && keys.every((k) => typeof o[k] === type);
+
+// An object, with a login that can be checked when it has one.
+function stateShape(v: unknown): v is Record<string, unknown> {
+  return isObject(v) && (v.user === undefined || has(v.user, ["id", "passwordHash"], "string"));
+}
+
+// A lease or lockout of another shape is dropped: the phone logs in again, the failures count from none.
+function stateOf(v: Record<string, unknown> | undefined): StoredState {
+  const { user, lease, lockout, ...rest } = v ?? {};
+  return {
+    ...rest,
+    ...(user !== undefined ? { user: user as StoredUser } : {}),
+    lockout: has(lockout, ["failures", "lockedUntil"], "number") ? (lockout as StoredState["lockout"]) : { failures: 0, lockedUntil: 0 },
+    ...(has(lease, ["tokenHash", "device"], "string") && has(lease, ["lastSeen"], "number") ? { lease: lease as StoredLease } : {}),
+  };
+}
+
 export class Store {
   state: StoredState;
+  // Set when the file could not be read as the store was made. Without the file no login is set, so no phone can log
+  // in until `ccrc passwd` sets one on this machine.
+  readonly damaged?: Damaged;
   private file: string;
 
-  constructor(file = paths.credentialsFile) {
+  // setAside: a file that cannot be read is moved aside and the store starts without it, as the broker and
+  // `ccrc passwd` do; without it the file stays for a command that only reports it.
+  constructor(file = paths.credentialsFile, setAside = true) {
     this.file = file;
-    this.state = fs.existsSync(file)
-      ? (JSON.parse(fs.readFileSync(file, "utf8")) as StoredState)
-      : { lockout: { failures: 0, lockedUntil: 0 } };
+    const r = readOwnJson(file, stateShape, setAside);
+    this.state = stateOf(r.value);
+    this.damaged = r.damaged;
   }
 
-  // Credentials may change from the `ccrc passwd` command while the server runs.
+  // Credentials may change from the `ccrc passwd` command while the server runs. A file that cannot be read leaves the
+  // state as it was, and the next save writes it again.
   reload(): void {
-    if (fs.existsSync(this.file)) this.state = JSON.parse(fs.readFileSync(this.file, "utf8")) as StoredState;
+    const r = readOwnJson(this.file, stateShape, false);
+    if (r.value) this.state = stateOf(r.value);
   }
 
   save(): void {

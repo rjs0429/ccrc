@@ -6,6 +6,10 @@ ccrc 의 주요 변경을 여기에 적는다. 형식은 [Keep a Changelog](http
 
 ## [Unreleased]
 
+### 고침
+
+- 로그인 상태(`~/.config/ccrc/state.json`)나 Web Push 파일(`push.json`)을 읽을 수 없으면(잘림, JSON 아님, 읽기 권한 없음) 브로커가 시작하자마자 끝났고, 서비스가 5초마다 끝없이 다시 띄웠다. 기록 줄에 파일 이름도 없었고, `ccrc status`·`ccrc logout`·`ccrc passwd` 도 같은 오류로 끝났다. 이제 브로커는 그런 파일을 `<파일>.damaged-<시각>` 으로 옮기고 한 줄을 남긴 뒤 그 파일 없이 시작한다. 로그인 상태가 없으면 노트북에서 `ccrc passwd` 로 로그인을 다시 설정할 때까지 어느 휴대폰도 로그인할 수 없다. Web Push 파일이 없으면 브로커가 새 키를 만들고, 휴대폰마다 알림을 다시 켜야 한다. `ccrc status` 는 그 파일과 할 일을 알리고, `ccrc passwd` 는 그 파일을 스스로 옮긴다.
+
 ## [0.11.3] - 2026-12-11
 
 ### 고침

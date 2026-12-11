@@ -8,6 +8,16 @@ your version and the new one, and the lines under "Breaking" separately.
 
 ## [Unreleased]
 
+### Fixed
+
+- When the login state (`~/.config/ccrc/state.json`) or the Web Push file (`push.json`) could not be read (cut short,
+  not JSON, unreadable), the broker stopped as it started and the service started it again every 5 seconds, without
+  naming the file; `ccrc status`, `ccrc logout` and `ccrc passwd` stopped with the same error. The broker now moves
+  such a file aside as `<file>.damaged-<time>`, logs one line, and starts without it. Without the login state no phone
+  can log in until `ccrc passwd` sets the login again on the laptop; without the Web Push file the broker makes new
+  keys, and each phone turns notifications on again. `ccrc status` names the file and what to do, and `ccrc passwd`
+  moves it aside itself.
+
 ## [0.11.3] - 2026-12-11
 
 ### Fixed
