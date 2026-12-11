@@ -33,6 +33,9 @@ your version and the new one, and the lines under "Breaking" separately.
   isn't responding, with Retry, while every call on a mount waits its turn behind the one before. "@" suggestions
   leave such mounts out, and offer nothing for a session whose folder does not answer. The broker now starts with 16
   file threads instead of 4 (`UV_THREADPOOL_SIZE` is kept when set).
+- Changing a file from the phone (making, renaming, deleting or saving one) in a folder whose `.claude`, `.git` or
+  `.vscode` is a link onto such a mount froze the whole broker while the mount did not answer. Where those links lead
+  is now read through the mount's check, and such a change says that the folder isn't responding until it answers.
 - A temporary session that copies memory, given a folder whose Claude Code memory folder lies on such a mount, froze
   the broker as it started while that mount did not answer. That memory folder is now read through the mount's check
   before the session is laid out; when it does not answer the session starts without that memory, and its

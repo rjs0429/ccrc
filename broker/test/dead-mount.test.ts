@@ -379,3 +379,28 @@ test("file roots on a remote mount are judged by their real folder at each reque
   assert.equal(held.length, was, `no synchronous call reached a mount: ${held.slice(was).join(", ")}`);
   await manager.closeAll();
 });
+
+test("a local folder whose .claude leads onto a mount that stops answering changes nothing, without a synchronous call there", async () => {
+  const CFG = "92a3b4c5-d6e7-4f30-8415-8091a2b3c4d5";
+  const folder = path.join(home, "cfg-linked");
+  fs.mkdirSync(folder);
+  fs.mkdirSync(path.join(dead, "claude-cfg"));
+  fs.writeFileSync(path.join(dead, "claude-cfg", "settings.json"), "{}\n");
+  fs.symlinkSync(path.join(dead, "claude-cfg"), path.join(folder, ".claude"));
+  fs.writeFileSync(path.join(folder, "c.txt"), "local\n");
+  writeTranscript(CFG, folder);
+  const manager = new SessionManager(config);
+  manager.windowProbe = async () => undefined;
+  const send = await sessionRoutes(manager);
+  const at = `/api/sessions/${CFG}`;
+  const q = encodeURIComponent;
+  const was = held.length;
+  const t = Date.now();
+  assert.deepEqual(await within(send(`${at}/files/new`, "POST", { folder, name: "n.txt", kind: "file" })), { status: 503, body: { error: "path_slow" } });
+  assert.deepEqual(await within(send(`${at}/files/rename`, "POST", { path: path.join(folder, "c.txt"), name: "d.txt" })), { status: 503, body: { error: "path_slow" } });
+  assert.equal((await within(send(`${at}/file?href=${q(path.join(folder, "c.txt"))}`))).status, 200, "its files open");
+  assert.ok(Date.now() - t < 2500, `the requests took ${Date.now() - t} ms`);
+  assert.equal(held.length, was, `no synchronous call reached the mount: ${held.slice(was).join(", ")}`);
+  assert.ok(fs.existsSync(path.join(folder, "c.txt")) && !fs.existsSync(path.join(folder, "n.txt")));
+  await manager.closeAll();
+});

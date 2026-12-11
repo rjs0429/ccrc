@@ -136,31 +136,66 @@ export function nameRefusal(parent: string | undefined, name: string): WriteRefu
 // wherever it leads.
 export const linkNameRefusal = (name: string): WriteRefusal | undefined => NAMED.find(([first]) => first === name)?.[2];
 
-// What the names NAMED lists lead to from a folder on a remote mount, read through its lane: where they are, and all of
-// the folder for one that is a link to what is not there. Throws PathSlow for a mount that does not answer.
+// The remote mount a folder's names NAMED lists reach: the folder's own, or one a link among them leads onto.
+function namedMount(d: string): string | undefined {
+  return remoteMount(d) ?? NAMED.flatMap(([first, under]) => under.map((rest) => remoteMount(path.join(d, first, rest)))).find(Boolean);
+}
+
+// leadsTo, each step on a remote mount made through its lane. Throws PathSlow for a mount that does not answer.
+async function leadsToOn(p: string, left = { steps: 256 }): Promise<string | undefined> {
+  const real = await realOf(p);
+  if (real === "slow") throw new PathSlow(remoteMount(p) ?? p);
+  if (real !== "missing") return real;
+  const dir = path.dirname(p);
+  if (dir === p) return undefined;
+  if (--left.steps < 0) throw new Error("links too long");
+  const up = await leadsToOn(dir, left);
+  if (!up) return undefined;
+  const at = path.join(up, path.basename(p));
+  const st = await fsOn.lstat(at).catch((e: unknown) => {
+    if (e instanceof PathSlow) throw e;
+    return undefined;
+  });
+  if (!st) return at;
+  return st.isSymbolicLink() ? leadsToOn(path.resolve(up, await onPath(at, () => fs.promises.readlink(at))), left) : undefined;
+}
+
+// Refusals' targetsOf for a folder whose names reach a remote mount, read through its lane. Throws PathSlow for a mount
+// that does not answer.
 async function remoteTargets(d: string): Promise<[string, WriteRefusal][]> {
   const found: [string, WriteRefusal][] = [];
-  const slow = (): never => {
-    throw new PathSlow(remoteMount(d) ?? d);
-  };
   const realD = await realOf(d);
-  if (realD === "slow") slow();
+  if (realD === "slow") throw new PathSlow(namedMount(d) ?? d);
+  const base = realD === "missing" ? d : realD;
   for (const [first, under, why] of NAMED) {
-    const st = await fsOn.lstat(path.join(d, first)).catch((e: unknown) => (e instanceof PathSlow ? slow() : undefined));
-    if (!st) continue;
+    const there = await fsOn.lstat(path.join(d, first)).then(
+      () => true,
+      (e: unknown) => {
+        if (e instanceof PathSlow) throw e;
+        return false;
+      },
+    );
+    if (!there) continue;
     for (const rest of under) {
-      const real = await realOf(path.join(d, first, rest));
-      if (real === "slow") slow();
-      if (real !== "missing") found.push([fold(real), why]);
-      else if (st.isSymbolicLink()) found.push([fold(realD === "missing" ? d : realD), why]);
+      const p = path.join(d, first, rest);
+      const real = await realOf(p);
+      if (real === "slow") throw new PathSlow(namedMount(d) ?? d);
+      let to: string | undefined;
+      try {
+        to = real !== "missing" ? real : await leadsToOn(p);
+      } catch (e) {
+        if (e instanceof PathSlow) throw e;
+        to = base;
+      }
+      if (to && (real !== "missing" || to !== path.join(base, first, rest))) found.push([fold(to), why]);
     }
   }
   return found;
 }
 
 // The refusal rule for one request: the refused places are read once, and what each folder's names lead to once.
-// near: folders whose settings links count besides those above a path (a session's own folders). Folders on a remote
-// mount are read ahead by load(); a check that reaches one not read throws PathSlow.
+// near: folders whose settings links count besides those above a path (a session's own folders). Folders whose names
+// reach a remote mount are read ahead by load(); a check that reaches one not read throws PathSlow.
 export class Refusals {
   private readonly folders: [string, WriteRefusal][] = refusedFolders();
   private readonly targets = new Map<string, [string, WriteRefusal][]>();
@@ -170,9 +205,9 @@ export class Refusals {
     this.near = near;
   }
 
-  // Reads ahead the folders on a remote mount that the checks of `paths` look at.
+  // Reads ahead the folders whose names reach a remote mount that the checks of `paths` look at.
   async load(...paths: string[]): Promise<void> {
-    for (const p of paths) for (const d of this.dirs(p)) if (!this.targets.has(d) && remoteMount(d)) this.targets.set(d, await remoteTargets(d));
+    for (const p of paths) for (const d of this.dirs(p)) if (!this.targets.has(d) && namedMount(d)) this.targets.set(d, await remoteTargets(d));
   }
 
   // The real paths, folded, that the names NAMED lists lead to from the folder `d`: where they are, or where a link on
@@ -180,7 +215,8 @@ export class Refusals {
   private targetsOf(d: string): [string, WriteRefusal][] {
     let found = this.targets.get(d);
     if (found) return found;
-    if (remoteMount(d)) throw new PathSlow(remoteMount(d)!);
+    const mount = namedMount(d);
+    if (mount) throw new PathSlow(mount);
     found = [];
     for (const [first, under, why] of NAMED) {
       if (!fs.lstatSync(path.join(d, first), { throwIfNoEntry: false })) continue;
