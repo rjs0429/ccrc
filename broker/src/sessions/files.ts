@@ -2,7 +2,7 @@ import { execFile, spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
-import { PathSlow, fsOn, remoteAt } from "./folder-state.ts";
+import { PathSlow, fsOn, gitAway, remoteAt } from "./folder-state.ts";
 import { isSecretPath } from "./secret-paths.ts";
 
 const execFileAsync = promisify(execFile);
@@ -64,7 +64,9 @@ export function heldListings(): number {
 // The files git knows in the folder (tracked and not ignored), or a bounded walk outside git. A repository
 // counts only when its work tree holds the folder, as its config may place the work tree anywhere.
 export async function listFiles(cwd: string): Promise<string[]> {
-  return ((await inWorkTree(cwd)) ? await gitFiles(cwd) : undefined) ?? walk(cwd);
+  if (!(await inWorkTree(cwd))) return walk(cwd);
+  const real = await fsOn.realpath(cwd).catch(() => undefined);
+  return (real ? await gitFiles(cwd, gitAway(real)) : undefined) ?? walk(cwd);
 }
 
 async function inWorkTree(cwd: string): Promise<boolean> {
@@ -78,7 +80,7 @@ async function inWorkTree(cwd: string): Promise<boolean> {
   }
 }
 
-function gitFiles(cwd: string): Promise<string[] | undefined> {
+function gitFiles(cwd: string, away: string[]): Promise<string[] | undefined> {
   return new Promise((resolve) => {
     const files = new Set<string>();
     let rest = "";
@@ -90,7 +92,7 @@ function gitFiles(cwd: string): Promise<string[] | undefined> {
       child.kill();
       resolve(ok || files.size ? [...files] : undefined);
     };
-    const child = spawn("git", ["-c", "core.fsmonitor=false", "-C", cwd, "ls-files", "-co", "--exclude-standard", "-z"], { stdio: ["ignore", "pipe", "ignore"] });
+    const child = spawn("git", ["-c", "core.fsmonitor=false", "-C", cwd, "ls-files", "-co", "--exclude-standard", "-z", "--", ".", ...away], { stdio: ["ignore", "pipe", "ignore"] });
     const timer = setTimeout(() => finish(false), GIT_TIMEOUT_MS);
     child.stdout.setEncoding("utf8");
     child.stdout.on("data", (chunk: string) => {

@@ -64,6 +64,13 @@ function mountAt(abs: string): string | undefined {
 // The remote mount a real path (one with no links on its way) lies on, by the table alone.
 export const remoteAt = (real: string): string | undefined => (mounts().remote.length ? mountAt(real) : undefined);
 
+// The remote mounts mounted under a real path, by the table alone.
+export const remoteUnder = (real: string): string[] => mounts().remote.filter((at) => at !== real && under(at, real));
+
+// git pathspecs leaving out the remote mounts under the real folder `real`: git run there neither opens nor stats them,
+// as a call on one that stops answering holds git, unkillable, until it answers.
+export const gitAway = (real: string): string[] => remoteUnder(real).map((at) => `:(exclude,literal)${path.relative(real, at)}`);
+
 function keep<V>(map: Map<string, V>, key: string, v: V): void {
   map.delete(key);
   map.set(key, v);

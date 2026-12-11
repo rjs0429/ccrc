@@ -5,7 +5,7 @@ import type { Access } from "./file-scope.ts";
 import { LIST_PAGE, LIST_SCAN, SEARCH_MAX, SEARCH_MS, type FileHit, type FileSearch, type FolderListing, type ListEntry } from "./protocol.ts";
 import { ReadError, folderEntries, inside, isSecretFolder, isSecretPath, scopedPath, statsOf } from "./sessions/file-read.ts";
 import { indexedFiles, rankFiles } from "./sessions/files.ts";
-import { PathSlow, fsOn, onPath } from "./sessions/folder-state.ts";
+import { PathSlow, fsOn, gitAway, onPath, remoteUnder } from "./sessions/folder-state.ts";
 import { SAFE, git, gitEnv, ownFilters } from "./sessions/worktrees.ts";
 
 const GIT_MS = 3000;
@@ -116,8 +116,9 @@ async function gitMarks(real: string, page: Found[]): Promise<{ repo: boolean; m
   const top = await git(real, ["rev-parse", "--show-toplevel"], GIT_MS);
   const root = top.code === 0 ? top.out.trim() : "";
   if (!root) return { repo: false, marks, ignored: new Set() };
-  const status = ownFilters(real).then((off) => (off ? git(real, [...off, "status", "--porcelain=v1", "-z", "--untracked-files=normal", "--ignore-submodules=dirty", "--", "."], GIT_MS) : undefined));
-  const [st, ignored] = await Promise.all([status, ignoredNames(real, page.map((f) => f.name))]);
+  const away = remoteUnder(real).map((at) => path.relative(real, at));
+  const status = ownFilters(real).then((off) => (off ? git(real, [...off, "status", "--porcelain=v1", "-z", "--untracked-files=normal", "--ignore-submodules=dirty", "--", ".", ...gitAway(real)], GIT_MS) : undefined));
+  const [st, ignored] = await Promise.all([status, ignoredNames(real, page.map((f) => f.name).filter((n) => !away.includes(n)))]);
   let all: Mark | undefined;
   const records = st?.code === 0 ? st.out.split("\0") : [];
   for (let i = 0; i < records.length; i++) {
@@ -234,7 +235,7 @@ function grep(real: string, q: string, deadline: number): Promise<Hits> {
     const hits: Raw[] = [];
     let rest = "";
     let settled = false;
-    const child = spawn("git", [...SAFE, "-c", "core.quotePath=false", "-C", real, "--literal-pathspecs", "grep", "-n", "-I", "-i", "-F", "-z", "--untracked", "--no-color", "-e", q, "--", "."], {
+    const child = spawn("git", [...SAFE, "-c", "core.quotePath=false", "-C", real, "grep", "-n", "-I", "-i", "-F", "-z", "--untracked", "--no-color", "-e", q, "--", ".", ...gitAway(real)], {
       stdio: ["ignore", "pipe", "ignore"],
       env: gitEnv(),
     });

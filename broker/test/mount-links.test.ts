@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
@@ -38,14 +39,24 @@ fs.symlinkSync(outside, path.join(proj, "outdir"));
 fs.symlinkSync(path.join(home, ".claude"), path.join(proj, "lc"));
 // Claude Code reads a folder's settings through a link to a file not made yet.
 for (const d of [path.join(proj, "cfg"), local]) fs.symlinkSync("../notes.json", path.join(d, ".claude", "settings.json"));
+// A local git repository with "mnt", listed as an sshfs mount too, in its work tree.
+const repo = path.join(home, "repo");
+fs.mkdirSync(path.join(repo, "mnt"), { recursive: true });
+fs.writeFileSync(path.join(repo, "a.txt"), "tracked needle\n");
+fs.writeFileSync(path.join(repo, "mnt", "inside.txt"), "needle on the mount\n");
+const gitIn = (args: string[]) => execFileSync("git", ["-c", "user.name=T", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args], { cwd: repo, env: { ...process.env, GIT_CONFIG_NOSYSTEM: "1" } });
+gitIn(["init", "-q", "-b", "main"]);
+gitIn(["add", "a.txt"]);
+gitIn(["commit", "-q", "-m", "a"]);
+fs.writeFileSync(path.join(repo, "new.txt"), "not tracked\n");
 
 const fsx = fs as unknown as Record<string, (...a: unknown[]) => unknown>;
 const readFileSync = fsx.readFileSync!;
 fsx.readFileSync = (...a: unknown[]) => {
   const out = readFileSync(...a);
   if (a[0] !== "/proc/self/mountinfo") return out;
-  const line = `9400 1 0:94 / ${remote} rw,nosuid,nodev,relatime shared:1 - fuse.sshfs host-a:/srv rw,user_id=1000,group_id=1000\n`;
-  return typeof out === "string" ? out + line : Buffer.concat([out as Buffer, Buffer.from(line)]);
+  const lines = [remote, path.join(repo, "mnt")].map((at, i) => `${9400 + i} 1 0:${94 + i} / ${at} rw,nosuid,nodev,relatime shared:1 - fuse.sshfs host-a:/srv rw,user_id=1000,group_id=1000\n`).join("");
+  return typeof out === "string" ? out + lines : Buffer.concat([out as Buffer, Buffer.from(lines)]);
 };
 
 const statted: string[] = [];
@@ -67,7 +78,8 @@ type FileChange = import("../src/protocol.ts").FileChange;
 
 const ON_MOUNT = "00000000-0000-4000-8000-0000000000b1";
 const HERE = "00000000-0000-4000-8000-0000000000b2";
-const starts: Record<string, string> = { [ON_MOUNT]: proj, [HERE]: local };
+const IN_REPO = "00000000-0000-4000-8000-0000000000b3";
+const starts: Record<string, string> = { [ON_MOUNT]: proj, [HERE]: local, [IN_REPO]: repo };
 
 async function server() {
   const app = Fastify({ logger: false });
@@ -188,4 +200,15 @@ test("a settings link to a file not made yet refuses that file in a folder on a 
     assert.deepEqual([moved.status, moved.body.error, moved.body.reason], [403, "read_only", "claude"], `a file renamed to notes.json in ${folder}`);
     assert.equal(fs.existsSync(path.join(folder, "notes.json")), false);
   }
+});
+
+test("git leaves a remote mount in a repository's work tree out: the listing's marks, '@' files and the text search", async () => {
+  const send = await server();
+  const at = `/api/sessions/${IN_REPO}`;
+  const listed = (await send(`${at}/files/list?path=${q(repo)}`)).body as unknown as FolderListing;
+  const marks = Object.fromEntries(listed.entries.map((e) => [e.name, e.git ?? null]));
+  assert.deepEqual(marks, { mnt: null, "a.txt": null, "new.txt": "U" }, "git marks what is not tracked, but says nothing of the mount");
+  assert.deepEqual((await searchFiles(repo, "")).sort(), ["a.txt", "new.txt"], "'@' offers nothing on the mount");
+  const hits = (await send(`${at}/files/search?path=${q(repo)}&q=needle&mode=text`)).body as { hits?: { path: string }[] };
+  assert.deepEqual((hits.hits ?? []).map((h) => h.path), [path.join(repo, "a.txt")], "the text search reads nothing on the mount");
 });

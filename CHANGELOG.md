@@ -33,8 +33,10 @@ your version and the new one, and the lines under "Breaking" separately.
   "@" file suggestions did the same, every 30 seconds. The listing now answers at once, the mount point a folder row
   with no date and no menu and a link onto it a link that does not open; opening it, or a folder, file, link, search, edit or change on a mount that does not answer, says that the folder
   isn't responding, with Retry, while every call on a mount waits its turn behind the one before. "@" suggestions
-  leave such mounts out, and offer nothing for a session whose folder does not answer. The broker now starts with 16
-  file threads instead of 4 (`UV_THREADPOOL_SIZE` is kept when set).
+  leave such mounts out, and offer nothing for a session whose folder does not answer. In a git repository, git now
+  leaves such mounts out of the files tab's marks, "@" suggestions and the text search too: it waited on them, past
+  being stopped, until they answered. The broker now starts with 16 file threads instead of 4 (`UV_THREADPOOL_SIZE` is
+  kept when set).
 - Changing a file from the phone (making, renaming, deleting or saving one) in a folder whose `.claude`, `.git` or
   `.vscode` is a link onto such a mount froze the whole broker while the mount did not answer. Where those links lead
   is now read through the mount's check, and such a change says that the folder isn't responding until it answers.
