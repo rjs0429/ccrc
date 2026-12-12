@@ -15,6 +15,8 @@ import { Button, Icon } from "./ui.tsx";
 
 type Reply = (answer: Answer) => void;
 
+const COMMAND_TOOLS = new Set(["Bash", "PowerShell"]);
+
 interface QuestionInput {
   question: string;
   header?: string;
@@ -62,6 +64,11 @@ function PermissionCard({ request, reply, agent }: { request: PendingRequest; re
     <Card title={t("권한 요청")} sub={`${agent ? `${agent} · ` : ""}${what}`}>
       {request.title && <div className="text-sm">{request.title}</div>}
       {request.decisionReason && <div className="text-xs text-muted">{request.decisionReason}</div>}
+      {COMMAND_TOOLS.has(request.toolName) && request.input.dangerouslyDisableSandbox === true && (
+        <p className="rounded-xl bg-surface-2 px-3 py-2.5 text-sm font-medium text-warn" data-unsandboxed>
+          {t("이 명령은 샌드박스 밖에서 실행됩니다.")}
+        </p>
+      )}
       {host !== undefined ? (
         <div className="space-y-2" data-net-host={host}>
           <div className="selectable rounded-xl bg-surface-2 px-3 py-2.5 font-mono text-[13px] break-all">{shownName(host)}</div>
