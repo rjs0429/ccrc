@@ -34,6 +34,8 @@ your version and the new one, and the lines under "Breaking" separately.
 - With current Claude Code, which calls ExitPlanMode with no input and gives the plan only in the permission request
   and the result, an approved plan's card read "No plan" right after the approval, and so did the reopened
   conversation and the export. They now show the approved plan, taken from the call's result.
+- A subscription in `push.json` whose settings were `null` (as a hand edit can leave it) kept the broker from
+  starting. Settings that are not an object now read as the defaults.
 - A failed fetch or checkout in `ccrc update` read `git -c failed`; it now names the step (`git clone failed`,
   `git checkout failed`).
 - The English settings history said "1 backups".
@@ -45,9 +47,10 @@ your version and the new one, and the lines under "Breaking" separately.
   question, plan, MCP input, dialog) for 0.7 seconds after a card comes or goes, a card moves on the screen by
   anything but your own scroll, or the app comes back on screen, and dims the buttons meanwhile.
 - A command waiting for approval reached the phone cut at 2,000 characters while an approval ran all of it, so a card
-  could hide the end of what it approved. Bash, PowerShell and Monitor commands now reach the card whole up to 65,536
-  characters (other input is still shortened); a longer one shows in part with a note, and the phone can only deny it
-  (the broker refuses an allow for it). A VS Code session's can still be approved in VS Code.
+  could hide the end of what it approved. Bash, PowerShell and Monitor commands, and the Python code of VS Code's
+  notebook tool (`mcp__ide__executeCode`), now reach the card whole up to 65,536 characters (other input is still
+  shortened); a longer one shows in part with a note, and the phone can only deny it (the broker refuses an allow for
+  it). A VS Code session's can still be approved in VS Code.
 - A permission card for a command that asks to run outside the sandbox (`dangerouslyDisableSandbox`) now says so above
   the command, as VS Code's prompt does.
 - The phone's Claude Code settings screen added any folder to `additionalDirectories`, which every session opens whole
@@ -70,6 +73,9 @@ your version and the new one, and the lines under "Breaking" separately.
   `allowLocal` off) gets none, and its push subscriptions are removed at once and whenever the broker starts. Before,
   a lost or shut-out phone kept showing the titles of conversations on its lock screen whatever was done on the
   machine. A device let in again, or under a new name, turns notifications on anew.
+- Taking a device out of `allowedDevices` (or turning `allowLocal` off) now ends its login too, at once and whenever
+  the broker starts, closing the app windows it has open. Before, such a window kept getting the conversation and
+  could still start sessions and send messages until it closed.
 - `ccrc passwd` and `ccrc passkey reset` now end the current remote login, and `ccrc passkey remove` ends it when the
   removed passkey's device logged in or confirmed it. Before, someone who logged in with a stolen password kept the
   login, its open windows and its recent passkey after the owner changed the password and removed their passkey.
