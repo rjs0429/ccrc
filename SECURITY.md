@@ -34,8 +34,9 @@ home folder's secrets leads), opening the whole home
 folder from a device that may not open a terminal now or, remotely, without a recent passkey, an HTML page in the
 file viewer reaching the app's cookie, storage or API, reading outside its own folder (or beyond itself when that
 folder is or holds the home folder, or is,
-lies in or holds Claude Code's folder or one of ccrc's) or opening a window, switching a session to
-`bypassPermissions` remotely, or another local user reaching the wrapper socket. A page sending out what it can read in its own folder
+lies in or holds Claude Code's folder or one of ccrc's) or opening a window, getting the phone to approve a request or
+a command other than the one its card shows, switching a session to `bypassPermissions` remotely, or another local
+user reaching the wrapper socket. A page sending out what it can read in its own folder
 (through WebRTC, or a web link it fills in that you tap) is a known limit, described under "HTML pages" in the README.
 So is a hard link in a folder the file rule opens: it reads as a file of that folder, wherever its other names are.
 Making one takes write access to that folder and the same file system.
