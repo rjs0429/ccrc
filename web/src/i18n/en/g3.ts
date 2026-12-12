@@ -79,6 +79,7 @@ export const g3: Record<string, string> = {
   "Fast 모드를 켰습니다 (이번 세션만)": "Fast mode on (this session only)",
   "Fast 모드를 껐습니다": "Fast mode off",
   "/fast 다음에는 on이나 off만 입력할 수 있습니다": "/fast takes only on or off",
+  "메시지가 너무 깁니다 ({n}자까지). 긴 내용은 파일로 첨부하세요": "The message is too long ({n} characters at most). Attach long text as a file",
   "이 모델에서는 Fast 모드를 사용할 수 없습니다": "Fast mode isn't available for this model",
   "다른 세션 메시지로 보내기": "Send as a message from another session",
   "대기열에 추가할 메시지…": "Message to queue…",

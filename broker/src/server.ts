@@ -18,7 +18,7 @@ import type { UpdateCheck } from "./update-check.ts";
 import type { Hub, WindowTag } from "./hub.ts";
 import { tokenHash, type Leases } from "./lease.ts";
 import { PASSKEY_CLOSE, type Passkeys } from "./passkeys.ts";
-import { BUILD_META, PAGE_CAPS, PERMISSION_MODES, VIEW_PREFIX } from "./protocol.ts";
+import { BUILD_META, MAX_WS_BYTES, PAGE_CAPS, PERMISSION_MODES, VIEW_PREFIX } from "./protocol.ts";
 import type { Push } from "./push/index.ts";
 import { registerAttachments } from "./routes/attachments.ts";
 import { registerAudit } from "./routes/audit.ts";
@@ -216,7 +216,7 @@ export async function buildServer(d: ServerDeps) {
     bodyLimit: 256 * 1024,
   });
   await app.register(cookie);
-  await app.register(websocket, { options: { maxPayload: 512 * 1024, perMessageDeflate: { threshold: 1024 } } });
+  await app.register(websocket, { options: { maxPayload: MAX_WS_BYTES, perMessageDeflate: { threshold: 1024 } } });
   app.decorateRequest("device", "");
 
   d.hub.webBuild ??= webBuild(d.webDir);

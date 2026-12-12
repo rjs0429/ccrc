@@ -5,7 +5,7 @@ import { tNode } from "../../i18n/react.ts";
 import { errorText, shortPath } from "../../labels.ts";
 import { nav } from "../../nav.ts";
 import { rememberSent } from "../../sentPreviews.ts";
-import { call, toast, useApp } from "../../state.ts";
+import { call, toast, tooLongText, useApp } from "../../state.ts";
 import { openNewSession } from "../../screens/NewSession.tsx";
 import { saveDraft } from "../Composer.tsx";
 import { AttachmentChips } from "../composer/AttachmentChips.tsx";
@@ -124,6 +124,8 @@ export function ForkSheet({
 
   const go = (start: boolean) => {
     if (blocked || (start && !filled)) return;
+    const long = start ? tooLongText(text.trim()) : undefined;
+    if (long) return setError(long);
     setGoing(start ? "start" : "open");
     setError(undefined);
     const message = text.trim();

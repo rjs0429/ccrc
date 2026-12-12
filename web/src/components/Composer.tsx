@@ -7,7 +7,7 @@ import { Switch } from "../screens/settings/common.tsx";
 import { useLayerState } from "../nav.ts";
 import { usePrefs } from "../prefs.ts";
 import { rememberSent } from "../sentPreviews.ts";
-import { cancelSend, getState, holdReload, onSent, toast, useApp } from "../state.ts";
+import { cancelSend, getState, holdReload, onSent, toast, tooLongText, useApp } from "../state.ts";
 import { markFits, useFits } from "../viewport.ts";
 import { commandName, isDialogCommand, parseCommand } from "../../../broker/src/dialog-commands.ts";
 import { bareCommandSheet, withPhoneCommands } from "./commandSheets.ts";
@@ -589,6 +589,8 @@ export function Composer({
 
   const submit = () => {
     if (!canSend || disabledReason) return;
+    const long = tooLongText(text.trim());
+    if (long) return toast(long);
     if (peer) {
       if (!onSend(text.trim(), [])) return toast("not connected");
       setText("");

@@ -1245,6 +1245,11 @@ export interface LiveState {
   terminal?: string;
 }
 
+// The longest text a message, a new session's or a fork's first message or one to another session may have, as a
+// string's length counts it. A page's WebSocket message of more UTF-8 bytes than MAX_WS_BYTES closes its connection (1009).
+export const MAX_TEXT = 100_000;
+export const MAX_WS_BYTES = 512 * 1024;
+
 export type ClientMsg =
   | { t: "take_window" }
   // focus: an item to include, when it lies before the latest items a snapshot holds. from: the first item the phone

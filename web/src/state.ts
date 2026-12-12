@@ -1,6 +1,8 @@
 import { useSyncExternalStore } from "react";
 import {
   BUILD_META,
+  MAX_TEXT,
+  MAX_WS_BYTES,
   PAGE_CAPS,
   type CallMap,
   type CallOp,
@@ -17,6 +19,7 @@ import {
 } from "../../broker/src/protocol.ts";
 import type { TermOverview } from "../../broker/src/term/protocol.ts";
 import { api, ApiError, onPasskeyDue, type Me, type Options } from "./api.ts";
+import { num } from "./i18n/format.ts";
 import { t } from "./i18n/index.ts";
 import { isIos, lastTap, recentRequest, syncAttention, syncPushLang } from "./push.ts";
 import { joined, placed, streamed, streamText, trimmed, type Streamed } from "./chatItems.ts";
@@ -565,6 +568,13 @@ function sendMsg(o: Omit<Outgoing, "at" | "id"> & { id?: string }): ClientMsg {
   return { t: "send", sessionId: o.sessionId, text: o.text, ...(o.attachments.length ? { attachments: o.attachments } : {}), ...(o.id ? { id: o.id } : {}) };
 }
 
+const tooLong = () => t("메시지가 너무 깁니다 ({n}자까지). 긴 내용은 파일로 첨부하세요", { n: num(MAX_TEXT) });
+
+// Why a message is not sent: its text is longer than the broker takes.
+export function tooLongText(text: string): string | undefined {
+  return text.length > MAX_TEXT ? tooLong() : undefined;
+}
+
 // Sends a message to a session: false when it could not go, true when it went to a broker that does not confirm, else
 // its id, kept in `sending` until the broker took it; it goes again with the same id after each reconnect.
 export function sendMessage(sessionId: string, text: string, attachments: string[]): boolean | string {
@@ -653,6 +663,17 @@ function checkAlive(): void {
 
 window.setInterval(() => document.visibilityState === "visible" && caps.size > 0 && checkAlive(), PING_MS);
 
+// A message larger than the broker takes closes the connection with TOO_BIG: it is not sent again, and stays in its
+// composer saying why.
+const TOO_BIG = 1009;
+
+function dropTooBig(): void {
+  const big = (msg: ClientMsg) => new Blob([JSON.stringify(msg)]).size > MAX_WS_BYTES;
+  for (const o of state.sending ?? []) if (big(sendMsg(o))) settle(o.id, false);
+  if (startingSent && big(startingSent.msg)) startDone();
+  toast(tooLong());
+}
+
 // The connection closed, or stopped carrying anything: what waited on it fails, and the page connects again unless the
 // broker said why it ended it.
 function lost(ws: WebSocket, code?: number): void {
@@ -670,6 +691,7 @@ function lost(ws: WebSocket, code?: number): void {
   if (code === 4001) return loggedOut(state.loggedOutReason ?? "expired");
   if (code === 4003) return passkeyNeeded();
   if (code === 4000) return setState({ conn: "taken" });
+  if (code === TOO_BIG) dropTooBig();
   setState({ conn: "offline" });
   retryTimer = window.setTimeout(connect, Math.min(1000 * 2 ** retry++, 15000));
   void probe();

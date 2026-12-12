@@ -438,6 +438,7 @@ setup 이 돌 때 `CCRC_CONFIG_DIR`, `CCRC_STATE_DIR`, `CCRC_DATA_DIR`, `CLAUDE_
 - 앱의 언어는 앱 자신의 화면에만 적용된다. Claude, Claude Code, 세션이 쓴 글(답, 도구 출력, Claude Code 의 메시지, 세션 이름)은 쓴 그대로 보인다. 영어 알림은 사용 한도가 풀리는 시각을 미국식(4:00 PM)으로 쓴다. 브로커는 휴대폰의 언어는 알지만 지역은 모르기 때문이다.
 - systemd 가 있는 리눅스만 된다. macOS, WSL, VS Code Remote-SSH 는 안 된다(원격 창은 래퍼 설정을 비워야 한다. [VS Code](#vs-code) 참고). VS Code 설정은 `~/.config/Code` 에서, 확장은 `~/.vscode/extensions` 에서 찾는다. Microsoft 빌드가 두는 곳이다. Insiders, VSCodium, Code - OSS(Arch 의 `code` 패키지. Arch 에서는 `visual-studio-code-bin` 을 쓴다)는 안 된다. 다른 빌드면 setup 이 `vscode` 단계를 건너뛴다.
 - 컴퓨터 하나에 사용자 한 명, 원격 로그인은 한 번에 하나.
+- 휴대폰에서 보내는 메시지는 새 세션과 갈래의 첫 메시지도 100,000자까지다. 더 긴 글은 파일로 첨부한다.
 - 세션은 컴퓨터에서 돌기 때문에 컴퓨터가 켜져 있고 온라인이어야 한다. 그렇지 않을 때 휴대폰은 마지막으로 보여 준 대화의 읽기 전용 사본만 보여 준다. 터미널이나 다른 프로그램에서 연 세션은 휴대폰의 글을 다른 세션의 메시지로만 받는다. 그 세션의 요청, 모델, 모드, 턴은 그쪽에 남는다.
 - `apiKey` 모드에서 Claude 가 브로커 세션에서 실행하는 명령(예: Bash 도구)은 Claude Code 의 환경을 물려받으므로 키를 읽을 수 있다.
 - 승인할 명령이 65,536자를 넘으면 휴대폰에는 앞부분만 보이므로 휴대폰에서는 거부만 할 수 있다. VS Code 세션의 명령은 VS Code 에서 승인할 수 있고, 브로커 세션의 명령은 거부해야 한다(Claude 에게 나눠 실행하라고 한다).

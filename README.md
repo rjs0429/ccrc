@@ -993,6 +993,8 @@ Report vulnerabilities as described in [SECURITY.md](SECURITY.md).
   and its extensions in `~/.vscode/extensions`, as Microsoft's build keeps them: not Insiders, VSCodium or Code - OSS
   (Arch's `code` package; use `visual-studio-code-bin` there). With another build, setup skips the `vscode` step.
 - One user per machine and one remote login at a time.
+- A message from the phone, a new session's or a fork's first one too, holds up to 100,000 characters; attach longer
+  text as a file.
 - Sessions run on the machine, so it has to be on and online; while it is not, the phone shows only its read-only
   copy of the last conversations it showed. Sessions open in a terminal or another program take text from the phone
   only as messages from another session; their prompts, model, mode and turns stay there.

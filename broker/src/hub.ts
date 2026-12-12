@@ -7,6 +7,7 @@ import { missedNotes, phoneNotes } from "./phone-notes.ts";
 import {
   CALL_OPS,
   FOLDER_OPS,
+  MAX_TEXT,
   PERMISSION_MODES,
   PHONE_CAPS,
   SIDE_THREAD_BYTES,
@@ -37,7 +38,6 @@ import { cleanTitle } from "./titles.ts";
 import type { Uploads } from "./uploads.ts";
 import { WORKTREE_NAME_MAX } from "./worktree-names.ts";
 
-const MAX_TEXT = 100_000;
 const PING_MS = 30_000;
 const CHANGED_DEBOUNCE_MS = 300;
 const EFFORTS: EffortName[] = ["low", "medium", "high", "xhigh", "max"];
