@@ -465,9 +465,9 @@ ccrc rollback              # back to the version before the last update
 1. Finds the newest release tag (release candidates only with `--channel rc` or `updateChannel: "rc"`).
 2. Fetches it into `versions/<version>`, shows its CHANGELOG section (breaking changes separately), and asks.
    From 0.7.2 an install holds `.ccrc-allowed-signers`, and the tag's SSH signature must check out against it
-   (`git verify-tag`); an install that has lost the file stops before fetching. See
-   [Verifying a release](#verifying-a-release). A copy already in `versions/<version>` (left by `install.sh` or an
-   earlier update) is used only when it passes the same check, and fetched again otherwise.
+   (`git verify-tag`) before the tag's files are checked out; an install that has lost the file stops before
+   fetching. See [Verifying a release](#verifying-a-release). A copy already in `versions/<version>` (left by
+   `install.sh` or an earlier update) is used only when it passes the same check, and fetched again otherwise.
 3. Builds it beside the running version (`npm ci`, `npm run build`); the service keeps running meanwhile.
 4. Asks the running broker, on the wrappers' socket, which of its sessions are at work (a turn under way, a request
    waiting for an answer, a task running in the background): restarting the service stops them. It lists them with
@@ -1069,19 +1069,20 @@ also marks the tag Verified. If your git config sets `gpg.ssh.program` to a prog
 `-c gpg.ssh.program=ssh-keygen` to the command.
 
 `ccrc update` does this by itself from 0.7.2: an install of 0.7.2 or newer holds `.ccrc-allowed-signers`, and
-`ccrc update` checks the tag it fetched against the install's own copy of the file before building it, and stops when
-it does not pass. That copy is the one in the version `current` points at, else in the version running; when neither
-has it (it was removed, say), `ccrc update` stops instead of updating unchecked, and reinstalling with `install.sh`
-brings it back. The signature must check out, the tag must have been signed under the name it was fetched as (a
-signed older release offered under a newer name does not pass), and the copy must be at the commit the tag names. A
-copy of that version already in `versions/` gets the same check before it is used, and the tag is fetched again when
-the copy does not pass. git checks with the `ssh-keygen` on `PATH` and the file alone, whatever `gpg.ssh.program` or
-`gpg.minTrustLevel` your git config sets. An update from 0.7.1 or older to 0.7.2 is not checked, as those
-versions have no such file; check `v0.7.2` by hand as above if you want to. Without `ssh-keygen`, `ccrc update` on
-0.7.2 or newer cannot check and stops, with the command that installs it; `install.sh` installs it with the other base
-tools (and goes on with a warning when it stays missing), and `ccrc setup` warns when it is missing. An `ssh-keygen`
-older than OpenSSH 8.2 cannot check SSH signatures either: `ccrc update` stops saying so, and `ccrc setup` warns about
-it beforehand.
+`ccrc update` fetches the tag without its files and checks it against the install's own copy of the file before
+checking the files out and building them, and stops when it does not pass. That copy is the one in the version
+`current` points at, else in the version running; when neither has it (it was removed, say), `ccrc update` stops
+instead of updating unchecked, and reinstalling with `install.sh` brings it back. The signature must check out, the
+tag must have been signed under the name it was fetched as (a signed older release offered under a newer name does not
+pass), and the copy must be at the commit the tag names. A copy of that version already in `versions/` gets the same
+check before it is used, and the tag is fetched again when the copy does not pass. git checks with the `ssh-keygen` on
+`PATH` and the file alone, whatever `gpg.ssh.program` or `gpg.minTrustLevel` your git config sets; `ccrc update`
+leaves empty and relative entries (`.`, `node_modules/.bin`) out of `PATH` for everything it runs, so only its
+absolute folders count. An update from 0.7.1 or older to 0.7.2 is not checked, as those versions have no such file;
+check `v0.7.2` by hand as above if you want to. Without `ssh-keygen`, `ccrc update` on 0.7.2 or newer cannot check and
+stops, with the command that installs it; `install.sh` installs it with the other base tools (and goes on with a
+warning when it stays missing), and `ccrc setup` warns when it is missing. An `ssh-keygen` older than OpenSSH 8.2
+cannot check SSH signatures either: `ccrc update` stops saying so, and `ccrc setup` warns about it beforehand.
 
 ## License and Anthropic's terms
 

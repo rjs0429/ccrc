@@ -192,9 +192,21 @@ function signingKey(): { keys: string; key: string; signers: string } {
 function leaveCopy(w: World, from: string, version: string, source: string): string {
   const dir = path.join(w.dataDir, "versions", version);
   git(w.dataDir, "-c", "advice.detachedHead=false", "clone", "-q", "--branch", version, from, dir);
-  fs.mkdirSync(path.join(dir, "node_modules"));
+  fs.mkdirSync(path.join(dir, "node_modules"), { recursive: true });
   writeInstallInfo(dir, { version, commit: git(dir, "rev-parse", "HEAD"), source, node: process.execPath, installedAt: "2026-10-18T00:00:00Z" });
   return dir;
+}
+
+// Adds the release `version` with `files` to the repository and its bare copy, its tag signed with `key`.
+function addRelease(repo: Repo, version: string, key: string, files: Record<string, { text: string; mode?: number }>): void {
+  for (const [rel, { text, mode = 0o644 }] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(repo.work, rel)), { recursive: true });
+    fs.writeFileSync(path.join(repo.work, rel), text, { mode });
+  }
+  git(repo.work, "add", "-A", "-f");
+  git(repo.work, "commit", "-q", "-m", `Release ${version}`);
+  git(repo.work, "-c", "gpg.format=ssh", "-c", `user.signingkey=${key}`, "tag", "-s", "-m", version, version);
+  git(repo.work, "push", "-q", repo.bare, `refs/tags/${version}`);
 }
 
 const current = (w: World) => fs.readlinkSync(path.join(w.dataDir, "current"));
@@ -885,6 +897,58 @@ test("update --from installs local work without a signers file or a signed tag",
   assert.ok(fs.existsSync(path.join(w.dataDir, "versions", described, "extra.txt")));
   assert.ok(!w.calls.some((c) => c.includes("verify-tag")), w.calls.join("\n"));
   assert.doesNotMatch(output(w), /signature|signers/);
+});
+
+test("nothing of a fetched tag runs, and no git filter runs on its files, before its signature checks out, whatever PATH holds", async () => {
+  const ran = path.join(tempDir(), "ran");
+  // Answers git as ssh-keygen does for a good signature from the key the signers file lists.
+  const keygen = {
+    text: `#!/bin/sh\necho "$0 $1 $2" >> ${ran}\ncase "$2" in\n  find-principals) echo test@example.com ;;\n  verify) echo 'Good "git" signature for test@example.com with ED25519 key SHA256:x' ;;\nesac\n`,
+    mode: 0o755,
+  };
+  const repo = makeRepo();
+  addRelease(repo, "v0.7.2", signingKey().key, {
+    "ssh-keygen": keygen,
+    "node_modules/.bin/ssh-keygen": keygen,
+    ".gitattributes": { text: "*.txt filter=probe\n" },
+    "a.txt": { text: "a\n" },
+  });
+  // A filter in the user's git config, as `git lfs install` adds one, that the tag's .gitattributes asks for.
+  const smudge = path.join(tempDir(), "smudge");
+  fs.writeFileSync(smudge, `#!/bin/sh\necho "smudge $1" >> ${ran}\ncat\n`, { mode: 0o755 });
+  const gitconfig = path.join(tempDir(), "gitconfig");
+  fs.writeFileSync(gitconfig, `[filter "probe"]\n\tsmudge = ${smudge} %f\n`);
+  for (const [entry, copy] of [["", false], ["node_modules/.bin", false], [".", true]] as const) {
+    const w = installed(repo);
+    if (copy) leaveCopy(w, repo.bare, "v0.7.2", repo.bare);
+    w.deps.env = { ...GIT_ENV, GIT_CONFIG_GLOBAL: gitconfig, PATH: `${entry}:${process.env.PATH}` };
+    assert.equal(await update({ yes: true }, w.deps), 1, output(w));
+    assert.equal(fs.existsSync(ran) ? fs.readFileSync(ran, "utf8") : "", "", `PATH "${entry}:..."`);
+    assert.match(output(w), /^ccrc update: the signature of v0\.7\.2 does not check out against .*No principal matched\.$/m);
+    if (copy) assert.match(output(w), /Not using the copy already in versions\/v0\.7\.2: the signature of v0\.7\.2 does not check out/);
+    assert.equal(current(w), path.join("versions", "v0.7.0"));
+    assert.ok(!w.calls.some((c) => c.startsWith("npm")), w.calls.join("\n"));
+  }
+});
+
+test("an update runs everything with PATH's absolute folders only, and checks a tag's files out once it checks out", async () => {
+  const w = installed(makeRepo());
+  const paths: (string | undefined)[] = [];
+  const runner = w.deps.runner!;
+  w.deps.runner = (cmd, args, o) => {
+    paths.push(o?.env?.PATH);
+    return runner(cmd, args, o);
+  };
+  w.deps.env = { ...GIT_ENV, PATH: `:node_modules/.bin:${process.env.PATH}:.` };
+  assert.equal(await update({ yes: true }, w.deps), 0, output(w));
+  assert.equal(current(w), path.join("versions", "v0.7.1"));
+  assert.match(output(w), /The tag v0\.7\.1 is signed by a key in \.ccrc-allowed-signers\.\n\n## 0\.7\.1/, "the changelog of the files checked out");
+  assert.ok(fs.statSync(path.join(w.dataDir, "versions", "v0.7.1", "bin", "ccrc")).mode & 0o100);
+  assert.ok(paths.length > 0);
+  for (const p of paths) assert.ok(p?.split(":").every((dir) => path.isAbsolute(dir)), String(p));
+  const step = (re: RegExp) => w.calls.findIndex((c) => re.test(c));
+  assert.ok(step(/ clone --quiet --no-checkout --depth 1 --branch v0\.7\.1 /) >= 0, w.calls.join("\n"));
+  assert.ok(step(/ verify-tag refs\/tags\/v0\.7\.1$/) < step(/ checkout --quiet --detach HEAD$/), w.calls.join("\n"));
 });
 
 test("the repository's .ccrc-allowed-signers lists SSH keys for git signatures", (t) => {

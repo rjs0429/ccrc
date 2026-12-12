@@ -22,7 +22,7 @@ import { readUpdateCheck, updateCheckFile, writeUpdateCheck } from "./update-che
 
 export const SIGNERS_FILE = ".ccrc-allowed-signers";
 // git picks the verifier from the kind of signature, not from gpg.format: with the OpenPGP and X.509 programs `false`,
-// only an SSH signature passes, and the ssh-keygen on PATH (the one setup checks) and the signers file alone decide it,
+// only an SSH signature passes, and the ssh-keygen in PATH's absolute folders and the signers file alone decide it,
 // whatever gpg.ssh.program or gpg.minTrustLevel the user's git config sets.
 const SSH_ONLY_VERIFY = [
   "gpg.format=ssh",
@@ -130,6 +130,15 @@ function stamp(d: Date): string {
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const lastLine = (text: string) => [...new Set(text.trim().split("\n").filter(Boolean))].slice(-3).join(" / ").slice(0, 500);
+
+// The environment an update runs programs with: PATH keeps its absolute folders only, as an empty or relative entry
+// ("", ".", "node_modules/.bin") finds programs in the folder a command runs in, a fetched tree among them. With none
+// left there is no PATH, since an empty one also means the current folder.
+function absolutePath(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const { PATH, ...rest } = env;
+  const dirs = (PATH ?? "").split(path.delimiter).filter((dir) => path.isAbsolute(dir));
+  return dirs.length ? { ...rest, PATH: dirs.join(path.delimiter) } : rest;
+}
 
 class Updater {
   private d: UpdateDeps;
@@ -342,7 +351,7 @@ class Updater {
   }
 
   async build(dir: string): Promise<void> {
-    const env = { ...this.d.env, PATH: `${path.dirname(this.d.node)}${path.delimiter}${this.d.env.PATH ?? ""}` };
+    const env = absolutePath({ ...this.d.env, PATH: `${path.dirname(this.d.node)}${path.delimiter}${this.d.env.PATH ?? ""}` });
     for (const args of [["ci", "--no-audit", "--no-fund"], ["run", "build"]]) {
       this.d.log(`  npm ${args.join(" ")}`);
       const r = await this.d.runner("npm", args, { cwd: dir, env, timeoutMs: STEP_TIMEOUT_MS });
@@ -735,6 +744,7 @@ async function updateFrom(u: Updater, d: UpdateDeps, o: UpdateOptions): Promise<
 
 export async function update(o: UpdateOptions, deps: Partial<UpdateDeps> = {}): Promise<number> {
   const d = { ...defaultDeps(), ...deps };
+  d.env = absolutePath(d.env);
   const u = new Updater(d);
   try {
     if (!o.check && d.inService()) throw new UpdateError(inServiceRefusal("update"));
@@ -827,11 +837,13 @@ export async function update(o: UpdateOptions, deps: Partial<UpdateDeps> = {}): 
         fs.rmSync(tmp, { recursive: true, force: true });
         fs.mkdirSync(versionsDir(d.dataDir), { recursive: true });
         d.log(`Fetching ${target} from ${source}...`);
-        await u.git(["-c", "advice.detachedHead=false", "clone", "--quiet", "--depth", "1", "--branch", target, source, tmp]);
+        // Checking files out runs git's filters and hooks on them, so the tag's come out once its signature checks out.
+        await u.git(["-c", "advice.detachedHead=false", "clone", "--quiet", "--no-checkout", "--depth", "1", "--branch", target, source, tmp]);
       }
       try {
         if (!reuse) await u.verifyTag(tmp, target, signers);
         d.log(`The tag ${target} is signed by a key in ${SIGNERS_FILE}.`);
+        if (!reuse) await u.git(["-C", tmp, "-c", "advice.detachedHead=false", "checkout", "--quiet", "--detach", "HEAD"]);
         showChangelog(d.log, fetched, version, target);
         if (!(await confirm(d, o.yes, `Update ccrc from ${version} to ${target}?`))) {
           if (!reuse) fs.rmSync(tmp, { recursive: true, force: true });
