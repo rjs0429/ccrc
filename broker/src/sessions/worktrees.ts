@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import readline from "node:readline";
 import { claudeSettingsFile } from "../claude-settings.ts";
-import type { GitFolderInfo, WorktreeRemoved, WorktreeStatus } from "../protocol.ts";
+import type { GitFolderInfo, WorktreeRemoved, WorktreeSeen, WorktreeStatus } from "../protocol.ts";
 import { suggestWorktreeName, worktreeBranch, worktreeFolder, worktreeOf } from "../worktree-names.ts";
 import { folderState, realPath } from "./folder-state.ts";
 import { startTime } from "./live.ts";
@@ -280,13 +280,15 @@ export async function worktreeStatus(t: WorktreeTarget): Promise<WorktreeStatus>
 
 // Removes the worktree, unlocking Claude Code's lock when its process has ended; a lock someone else put stays and
 // so does the worktree. Changed files go only with `discard`, which commits only the worktree's own branch holds also
-// need; that branch is kept when it holds such commits and deleted otherwise. No other branch is touched.
-export async function removeWorktree(t: WorktreeTarget, discard: boolean): Promise<WorktreeRemoved> {
+// need; that branch is kept when it holds such commits and deleted otherwise. No other branch is touched. `seen`, the
+// counts the user agreed on, refuses a removal once they differ.
+export async function removeWorktree(t: WorktreeTarget, discard: boolean, seen?: WorktreeSeen): Promise<WorktreeRemoved> {
   const { st, keep } = await inspect(t);
   if (st.exists && !st.registered) throw Error(`not a registered worktree: ${t.path}`);
   if (st.lock && !st.lock.claude) throw Error(st.lock.reason ? `worktree is locked: ${st.lock.reason}` : "worktree is locked");
   if (st.lock?.alive) throw Error("worktree is in use");
   if (st.stranded) throw Error("worktree has commits on no branch");
+  if (seen !== undefined && (seen?.changed !== st.changed || seen.commits !== st.commits)) throw Error("worktree changed since it was shown");
   if ((st.changed || st.commits) && !discard) throw Error("worktree has work to keep");
   if (keep) {
     const r = await git(t.root, ["branch", "-f", t.branch, keep], STATUS_MS);

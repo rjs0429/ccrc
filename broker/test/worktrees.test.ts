@@ -244,6 +244,34 @@ test("a branch with commits no other branch or remote has stays", async () => {
   assert.deepEqual([gone.branchKept, gone.commits], [false, 0], "a pushed branch holds nothing only here");
 });
 
+test("a removal agreed on for the counts the sheet showed stays once the worktree has others", async () => {
+  const root = repo();
+  const wt = worktree(root, "seen");
+  fs.writeFileSync(path.join(wt, "a.txt"), "edited\n");
+  const st = await worktreeStatus(target(root, "seen"));
+  assert.deepEqual([st.changed, st.commits], [1, 0]);
+  fs.writeFileSync(path.join(wt, "notes.md"), "written while the sheet was open\n");
+  await assert.rejects(removeWorktree(target(root, "seen"), true, { changed: 1, commits: 0 }), /^Error: worktree changed since it was shown$/);
+  assert.ok(fs.existsSync(path.join(wt, "notes.md")));
+  git(wt, "add", "notes.md");
+  git(wt, "commit", "-qm", "notes");
+  await assert.rejects(removeWorktree(target(root, "seen"), true, { changed: 1, commits: 0 }), /worktree changed since it was shown/, "a commit made meanwhile");
+  await assert.rejects(removeWorktree(target(root, "seen"), true, { changed: 2, commits: 1 }), /worktree changed since it was shown/, "fewer files than shown");
+  await assert.rejects(removeWorktree(target(root, "seen"), true, null as never), /worktree changed since it was shown/);
+  await assert.rejects(removeWorktree(target(root, "seen"), false, { changed: 1, commits: 1 }), /worktree has work to keep/);
+  assert.ok(fs.existsSync(wt));
+  const done = await removeWorktree(target(root, "seen"), true, { changed: 1, commits: 1 });
+  assert.deepEqual([done.discarded, done.branchKept, done.commits], [1, true, 1]);
+  assert.equal(fs.existsSync(wt), false);
+
+  const clean = worktree(root, "clean-seen");
+  fs.writeFileSync(path.join(clean, "late.txt"), "new\n");
+  await assert.rejects(removeWorktree(target(root, "clean-seen"), false, { changed: 0, commits: 0 }), /worktree changed since it was shown/);
+  fs.rmSync(path.join(clean, "late.txt"));
+  await removeWorktree(target(root, "clean-seen"), false, { changed: 0, commits: 0 });
+  assert.equal(fs.existsSync(clean), false);
+});
+
 test("each new file counts, also those in a new folder git lists as one", async () => {
   const root = repo();
   const wt = worktree(root, "newdir");

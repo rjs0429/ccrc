@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import type { WorktreeRemoved, WorktreeStatus } from "../../../../broker/src/protocol.ts";
+import type { WorktreeRemoved, WorktreeSeen, WorktreeStatus } from "../../../../broker/src/protocol.ts";
 import { t } from "../../i18n/index.ts";
 import { errorText, hostLabel, shortPath } from "../../labels.ts";
 import { call, patchSession, toast } from "../../state.ts";
@@ -35,6 +35,9 @@ function atStake(st: WorktreeStatus): string[] {
     ...(st.commits ? [t("커밋 {n}개는 브랜치 {branch}에 유지합니다.", { n: st.commits, branch: st.branch ?? "" })] : []),
   ];
 }
+
+// The status the sheet showed, which the worktree must still have for a removal to go ahead.
+const seenOf = (st?: WorktreeStatus): { seen?: WorktreeSeen } => (st ? { seen: { changed: st.changed, commits: st.commits } } : {});
 
 function ownBranchText(r: WorktreeRemoved): string {
   if (!r.branch) return "";
@@ -145,7 +148,7 @@ export function WorktreeSheet({ sessionId, onClose }: { sessionId: string; onClo
   const remove = (discard: boolean) => {
     setBusy(true);
     setFailed(undefined);
-    call(sessionId, "worktree_remove", { discard }, REMOVE_WAIT_MS).then(
+    call(sessionId, "worktree_remove", { discard, ...seenOf(status) }, REMOVE_WAIT_MS).then(
       (r) => {
         setDone(r);
         setBusy(false);
@@ -221,7 +224,7 @@ export function WorktreeSheet({ sessionId, onClose }: { sessionId: string; onClo
 // work, keeping it when it does. A worktree that cannot go now is left for the session menu; one already gone leaves
 // nothing to ask, and the session is archived at once.
 export function ArchiveWorktree({ sessionId, onClose }: { sessionId: string; onClose: () => void }) {
-  const { status, error } = useStatus(sessionId);
+  const { status, error, reload } = useStatus(sessionId);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState<"archive" | "remove">();
   const [failed, setFailed] = useState<string>();
@@ -238,6 +241,7 @@ export function ArchiveWorktree({ sessionId, onClose }: { sessionId: string; onC
     setFailed(errorText(e.message));
     setBusy(undefined);
     setConfirming(false);
+    reload();
   };
   const keep = () => {
     setBusy("archive");
@@ -247,7 +251,7 @@ export function ArchiveWorktree({ sessionId, onClose }: { sessionId: string; onC
   const remove = (discard: boolean) => {
     setBusy("remove");
     setFailed(undefined);
-    call(sessionId, "worktree_remove", { discard }, REMOVE_WAIT_MS)
+    call(sessionId, "worktree_remove", { discard, ...seenOf(status) }, REMOVE_WAIT_MS)
       .then((r) => archive(r))
       .catch(fail);
   };

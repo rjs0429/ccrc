@@ -106,6 +106,7 @@ export const g1: Record<string, string> = {
   "다른 Claude Code가 이 worktree에서 실행 중이라 삭제할 수 없습니다": "Another Claude Code is running in this worktree, so it can't be removed",
   "직접 건 잠금이 있어 삭제하지 않았습니다": "Not removed: it has a lock you set",
   "변경된 파일이나 커밋이 생겼습니다. 다시 확인한 후 삭제하세요": "It has changed files or new commits. Check again before removing it",
+  "그동안 worktree가 변경되었습니다. 다시 확인한 후 삭제하세요": "The worktree changed meanwhile. Check again before removing it",
   "분리된 HEAD에만 있는 커밋이 있어 삭제하지 않았습니다. 브랜치를 만든 후 다시 시도하세요": "Not removed: it has commits only on a detached HEAD. Make a branch and try again",
   "git에 등록된 worktree가 아니라 삭제하지 않았습니다": "Not removed: git doesn't list it as a worktree",
   "git 명령이 실패했습니다: {error}": "A git command failed: {error}",

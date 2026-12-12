@@ -305,6 +305,10 @@ test("a session in a worktree resumes in it, and the phone's new_session carries
   assert.equal(recorded()[0].cwd, wt, "Claude Code goes back into its worktree");
   assert.equal(again.cwd, wt);
   await manager.release(started.sessionId);
+  say({ t: "call", id: 4, sessionId: started.sessionId, op: "worktree_remove", args: { discard: true, seen: { changed: 3, commits: 0 } } });
+  const stale = await until(() => sock.sent.find((m): m is Extract<ServerMsg, { t: "call_result" }> => m.t === "call_result" && m.id === 4), "refused as changed");
+  assert.deepEqual([stale.ok, stale.error], [false, "worktree changed since it was shown"], "the counts the phone showed travel with the removal");
+  assert.ok(fs.existsSync(wt));
   say({ t: "call", id: 1, sessionId: started.sessionId, op: "worktree_remove", args: { discard: false } });
   const result = await until(() => sock.sent.find((m): m is Extract<ServerMsg, { t: "call_result" }> => m.t === "call_result" && m.id === 1), "removed");
   assert.equal(result.ok, true, result.error);

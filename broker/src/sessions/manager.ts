@@ -44,6 +44,7 @@ import {
   type UsageInfo,
   type WorktreeChoice,
   type WorktreeRemoved,
+  type WorktreeSeen,
   type WorktreeStatus,
 } from "../protocol.ts";
 import { cleanTitle } from "../titles.ts";
@@ -1388,7 +1389,7 @@ export class SessionManager extends EventEmitter {
       case "worktree_status":
         return this.worktreeStatus(sessionId);
       case "worktree_remove":
-        return this.worktreeRemove(sessionId, args.discard === true);
+        return this.worktreeRemove(sessionId, args.discard === true, args.seen as WorktreeSeen | undefined);
       case "git_changes":
         return this.gitChanges(sessionId, typeof args.repo === "string" ? args.repo : "");
       case "agent_changes":
@@ -1483,11 +1484,11 @@ export class SessionManager extends EventEmitter {
   }
 
   // Only by the user's hand, and never while a process works in the worktree.
-  async worktreeRemove(sessionId: string, discard: boolean): Promise<WorktreeRemoved> {
+  async worktreeRemove(sessionId: string, discard: boolean, seen?: WorktreeSeen): Promise<WorktreeRemoved> {
     const t = await this.worktreeOfSession(sessionId);
     const running = this.worktreeUser(sessionId, t.path);
     if (running) throw Error(`worktree is in use in ${running}`);
-    const done = await removeWorktree(t, discard);
+    const done = await removeWorktree(t, discard, seen);
     this.catalog = undefined;
     this.emit("changed");
     await this.restate(sessionId).catch(() => {});

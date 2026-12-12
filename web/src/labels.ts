@@ -297,6 +297,7 @@ const ERRORS: [RegExp, string | ((m: RegExpMatchArray) => string)][] = [
   [/^worktree is in use$/, k("다른 Claude Code가 이 worktree에서 실행 중이라 삭제할 수 없습니다")],
   [/^worktree is locked(?:: (.+))?$/, (m) => `${t("직접 건 잠금이 있어 삭제하지 않았습니다")}${m[1] ? ` (${m[1]})` : ""}`],
   [/^worktree has work to keep$/, k("변경된 파일이나 커밋이 생겼습니다. 다시 확인한 후 삭제하세요")],
+  [/^worktree changed since it was shown$/, k("그동안 worktree가 변경되었습니다. 다시 확인한 후 삭제하세요")],
   [/^worktree has commits on no branch$/, k("분리된 HEAD에만 있는 커밋이 있어 삭제하지 않았습니다. 브랜치를 만든 후 다시 시도하세요")],
   [/^not a registered worktree: /, k("git에 등록된 worktree가 아니라 삭제하지 않았습니다")],
   [/^git [\w ]+ failed: ([\s\S]+)$/, (m) => t("git 명령이 실패했습니다: {error}", { error: m[1] })],

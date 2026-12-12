@@ -425,12 +425,19 @@ export interface WorktreeRemoved {
   checkedOut?: string;
 }
 
+// The counts of a worktree's status the user agreed on when removing it.
+export interface WorktreeSeen {
+  changed: number;
+  commits: number;
+}
+
 // The worktree calls: about a session's worktree, and (git) about a folder before a session starts in it.
 export interface CallMap {
   git: { args: Record<string, never>; data: GitFolderInfo };
   worktree_status: { args: Record<string, never>; data: WorktreeStatus };
-  // discard: the user agreed a second time to drop changed files, or to leave commits on a kept branch.
-  worktree_remove: { args: { discard: boolean }; data: WorktreeRemoved };
+  // discard: the user agreed a second time to drop changed files, or to leave commits on a kept branch. seen: what the
+  // status showed then; a worktree that differs now stays.
+  worktree_remove: { args: { discard: boolean; seen?: WorktreeSeen }; data: WorktreeRemoved };
 }
 
 // One of the plan's usage limits. kind: "session", "weekly_all", "weekly_scoped", ...; scope names the model
