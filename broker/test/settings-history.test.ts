@@ -422,7 +422,9 @@ test("a folder new to Claude Code's additional directories is added as a file ro
   assert.equal((await put([plain])).statusCode, 200, "registering a passkey confirms the login");
   assert.deepEqual(dirsOf(t.settings()), [plain]);
   assert.deepEqual((await put(["/"])).json().reason, "root", "a recent passkey does not let a wide folder in");
-  assert.deepEqual((await put([path.join(HOME, "work/gone")])).json().reason, "missing");
+  fs.writeFileSync(path.join(HOME, "work/file.txt"), "x");
+  assert.deepEqual((await put([path.join(HOME, "work/file.txt")])).json().reason, "not_folder");
+  assert.equal((await put([path.join(HOME, "work/gone")])).statusCode, 200, "a folder not made yet is judged by its path");
   fs.symlinkSync(HOME, path.join(ROOT, "to-home"));
   assert.deepEqual((await put([path.join(ROOT, "to-home")])).json().reason, "home", "judged by the folder a link leads to");
 
@@ -444,7 +446,7 @@ test("a folder new to Claude Code's additional directories is added as a file ro
     t.audits()
       .filter((a) => a.event === "file_root_refused")
       .map((a) => [a.device, a.reason, a.key]),
-    [...wide.map(([, reason]) => ["phone", reason, DIRS]), ["phone", "root", DIRS], ["phone", "missing", DIRS], ["phone", "home", DIRS], ["local", "home", DIRS]],
+    [...wide.map(([, reason]) => ["phone", reason, DIRS]), ["phone", "root", DIRS], ["phone", "not_folder", DIRS], ["phone", "home", DIRS], ["local", "home", DIRS]],
   );
 });
 

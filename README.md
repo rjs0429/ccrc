@@ -810,8 +810,9 @@ elsewhere: it says so and leaves it.
   as not responding when added then. The change is written into `config.json` in place of the list the file holds at
   that moment, with the other keys as they are, and only while the file still reads as it did, so an edit made on the
   machine meanwhile stays. Claude Code's `additionalDirectories`, which every session opens whole as its own folders,
-  take a folder from the settings screen (by a change, an undo or the first backup) under the same rules, the reason
-  for a refusal showing in the list's row; the folders already listed are left as they are.
+  take a folder from the settings screen (by a change, an undo or the first backup) under the same rules, except that
+  one not made yet is judged by its path; the reason for a refusal shows in the list's row, and the folders already
+  listed are left as they are.
 - **HTML pages.** A page opens in a sandboxed frame whose origin is opaque, so it reaches no cookie, storage or screen
   of the app and cannot move the app elsewhere (Safari still lets it step the app back through its history, as the
   back gesture does); it runs its scripts but opens no window or dialog and starts no download. It is served from

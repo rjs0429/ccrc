@@ -44,8 +44,8 @@ const view = (entries: string[]): FileRootView[] =>
 const folderOf = (entries: string[]) => new Set(entries.map((e) => fileRootPath(e)).filter((p) => p !== undefined));
 
 // Folders another setting opens whole in every session (`key`) are added as a file root is: refused by the path as
-// written, then a remote device confirms with a recent passkey, then refused by the folder each really is. True once
-// the refusal is sent.
+// written, then a remote device confirms with a recent passkey, then refused by the folder each really is; one not
+// made yet is judged by its path, as such a setting may name it before it is. True once the refusal is sent.
 export async function refuseNewRoots(d: Pick<RouteDeps, "passkeys" | "leases" | "audit">, req: FastifyRequest, reply: FastifyReply, key: string, entries: string[]): Promise<boolean> {
   if (!entries.length) return false;
   const refuse = (entry: string, reason: FolderRefusal) => {
@@ -60,7 +60,7 @@ export async function refuseNewRoots(d: Pick<RouteDeps, "passkeys" | "leases" | 
   if (stepUpRequired(d, req, reply)) return true;
   for (const entry of entries) {
     const checked = await newRootCheck(entry);
-    if ("refused" in checked) return refuse(entry, checked.refused);
+    if ("refused" in checked && checked.refused !== "missing") return refuse(entry, checked.refused);
   }
   return false;
 }
