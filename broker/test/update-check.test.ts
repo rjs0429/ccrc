@@ -222,6 +222,24 @@ test("a failed git ls-remote names the line that says why, not git's closing adv
   await assert.rejects(listTags(failing(long), "https://example.com/r.git"), (e: Error) => !/secret|user:/.test(e.message) && /https:\/\/\*\*\*@/.test(e.message));
 });
 
+test("what an update source answers reaches the log, update-check.json and ccrc status without control characters", async () => {
+  const ESC = "\x1b";
+  // A hostile ssh source's answer in the shape of GitHub's: a window title, a clipboard write, hidden text, a cleared
+  // screen, and a C1 control sequence introducer.
+  const answer = `ERROR: ${ESC}]0;ccrc\x07${ESC}]52;c;ZWNobw==\x07${ESC}[8mhidden${ESC}[0m${ESC}[2J\u009b2J Repository not found.\r\nfatal: Could not read from remote repository.\r\n`;
+  assert.equal(gitReason(answer), "ERROR: ?]0;ccrc??]52;c;ZWNobw==??[8mhidden?[0m?[2J?2J Repository not found.");
+  const s = setup({ source: "ssh://mirror.example.com/ccrc.git" });
+  s.setFail(answer);
+  await s.check.check();
+  const status = updateStatus("v0.7.0", s.stateDir);
+  assert.match(status, /: git ls-remote ssh:\/\/mirror\.example\.com\/ccrc\.git failed: fatal: ERROR: \?\]0;ccrc\?\?\]52;c;ZWNobw==\?\?\[8mhidden/);
+  for (const text of [status, s.check.info().error ?? "", s.lines.join("\n"), readUpdateCheck(s.file).error ?? ""]) assert.doesNotMatch(text, /[\x00-\x08\x0b-\x1f\x7f-\x9f]/);
+
+  // An error recorded by a version that kept it as it came.
+  fs.writeFileSync(s.file, JSON.stringify({ checkedAt: "2026-10-18T03:00:00Z", error: `failed: ${ESC}]0;x\x07${ESC}[2Jgone` }));
+  assert.match(updateStatus("v0.7.0", s.stateDir), /: failed: \?\]0;x\?\?\[2Jgone$/);
+});
+
 test("the update check keeps the useful line of a failed look", async () => {
   const s = setup({ source: "https://github.com/a/b.git" });
   await s.check.check();

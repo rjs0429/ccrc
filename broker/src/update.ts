@@ -5,7 +5,7 @@ import { installKind, readInstallInfo, versionsDir, writeInstallInfo, type Insta
 import type { WorkingSession } from "./link/protocol.ts";
 import { askWorking, workingLines } from "./link/working.ts";
 import { paths } from "./paths.ts";
-import { changelogSections, isNewer, latestTag, listTags, quietGitEnv, releaseUrl, updateSource, type UpdateChannel } from "./releases.ts";
+import { changelogSections, isNewer, latestTag, listTags, printable, quietGitEnv, releaseUrl, updateSource, type UpdateChannel } from "./releases.ts";
 import { run, type Runner } from "./run.ts";
 import { inBrokerService, inServiceRefusal } from "./service-cgroup.ts";
 import { whichOn } from "./setup/io.ts";
@@ -129,7 +129,7 @@ function stamp(d: Date): string {
 }
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
-const lastLine = (text: string) => [...new Set(text.trim().split("\n").filter(Boolean))].slice(-3).join(" / ").slice(0, 500);
+const lastLine = (text: string) => printable([...new Set(text.trim().split("\n").filter(Boolean))].slice(-3).join(" / ").slice(0, 500));
 
 // The environment an update runs programs with: PATH keeps its absolute folders only, as an empty or relative entry
 // ("", ".", "node_modules/.bin") finds programs in the folder a command runs in, a fetched tree among them. With none
@@ -958,7 +958,7 @@ export function updateStatus(version: string | undefined, stateDir = paths.state
   const s = readUpdateCheck(updateCheckFile(stateDir));
   if (!s.checkedAt) return "not looked for yet";
   const when = new Date(s.checkedAt).toLocaleString();
-  if (s.error && !s.latest) return `could not look (${when}): ${s.error}`;
+  if (s.error && !s.latest) return `could not look (${when}): ${printable(s.error)}`;
   if (s.latest && isNewer(s.latest, version)) return `${s.latest} available (seen ${when}); run: ccrc update`;
   return `none (latest ${s.latest ?? "-"}, seen ${when})`;
 }

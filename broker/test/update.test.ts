@@ -1054,6 +1054,16 @@ test("a migrate step that fails after making files leaves none of them", async (
   assert.equal(current(w), path.join("versions", "v0.7.0"));
 });
 
+test("a failed step's own words are shown without control characters", async () => {
+  const w = installed(makeRepo());
+  const runner = w.deps.runner!;
+  w.deps.runner = (cmd, args, o) =>
+    cmd === "git" && args.includes("clone") ? Promise.resolve({ code: 128, stdout: "", stderr: "remote: \x1b]0;title\x07\x1b[2Jcounting\r\nfatal: early EOF\r\n" }) : runner(cmd, args, o);
+  assert.equal(await update({ yes: true }, w.deps), 1, output(w));
+  assert.match(output(w), /^ccrc update: git \S+ failed: remote: \?\]0;title\?\?\[2Jcounting \/ fatal: early EOF$/m);
+  assert.doesNotMatch(output(w), /[\x00-\x08\x0b-\x1f\x7f-\x9f]/);
+});
+
 test("a rollback whose restart fails says the service is broken, not that nothing switched", async () => {
   const repo = makeRepo();
   const w = installed(repo);

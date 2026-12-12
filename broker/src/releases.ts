@@ -99,9 +99,15 @@ const GIT_REASONS = [
   /could not read username|authentication failed|permission denied|terminal prompts disabled|host key verification failed/i,
 ];
 
+// Another program's or a remote's text as ccrc prints it: control characters (C0 and C1, ESC and BEL among them) become
+// "?" and carriage returns go; tabs and line breaks stay.
+export function printable(text: string): string {
+  return text.replace(/\r/g, "").replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "?");
+}
+
 // The one line of a failed git command's stderr worth showing.
 export function gitReason(stderr: string): string | undefined {
-  const lines = stderr.split("\n").map((l) => l.trim()).filter(Boolean);
+  const lines = printable(stderr).split("\n").map((l) => l.trim()).filter(Boolean);
   for (const re of GIT_REASONS) {
     const hit = lines.find((l) => re.test(l));
     if (hit) return hit;
