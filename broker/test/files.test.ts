@@ -32,6 +32,32 @@ test("a repository whose work tree lies elsewhere does not list that tree", asyn
   assert.deepEqual(await listFiles(dir), ["readme.md"]);
 });
 
+test("listing a repository runs none of its programs: a sparse index naming a tree it lacks fetches nothing", async () => {
+  const dir = tree(["dir1/a.txt", "dir2/b.txt"]);
+  const marker = path.join(tempDir(), "ran");
+  const pack = path.join(tempDir(), "upload-pack.sh");
+  fs.writeFileSync(pack, `#!/bin/sh\ntouch "${marker}"\nexit 1\n`, { mode: 0o755 });
+  const env = { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null", GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" };
+  const git = (...a: string[]) => execFileSync("git", ["-c", "core.hooksPath=/dev/null", "-C", dir, ...a], { env, stdio: "pipe" }).toString().trim();
+  git("init", "-q");
+  git("add", "-A");
+  git("commit", "-qm", "c");
+  const remote: [string, string][] = [
+    ["core.repositoryformatversion", "1"],
+    ["extensions.partialClone", "origin"],
+    ["remote.origin.url", `file://${dir}`],
+    ["remote.origin.promisor", "true"],
+    ["remote.origin.uploadpack", pack],
+  ];
+  for (const [k, v] of remote) git("config", k, v);
+  git("sparse-checkout", "set", "--cone", "--sparse-index", "dir1");
+  const lacking = git("rev-parse", "HEAD:dir2");
+  fs.rmSync(path.join(dir, ".git", "objects", lacking.slice(0, 2), lacking.slice(2)));
+  const files = await listFiles(dir);
+  assert.ok(!fs.existsSync(marker), "the repository's upload-pack never ran");
+  assert.ok(files.includes("dir1/a.txt"), files.join(","));
+});
+
 test("outside git the walk skips build and dependency folders and stops at depth 8", async () => {
   const deep = `${"d/".repeat(8)}too-deep.txt`;
   const dir = tree(["a.txt", "lib/b.ts", "node_modules/x/index.js", "dist/c.js", ".venv/bin/python", "__pycache__/m.pyc", `${"d/".repeat(7)}deep.txt`, deep]);

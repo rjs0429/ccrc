@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import os from "node:os";
@@ -21,7 +22,7 @@ fs.mkdirSync(path.join(home, "run"), { mode: 0o700 });
 fs.mkdirSync(path.join(home, "disk"), { mode: 0o700 });
 
 const { SessionManager } = await import("../src/sessions/manager.ts");
-const { TempSessions, startupFileIn, tempRules, tempSettings, thisMachineAddress, toolFolders } = await import("../src/sessions/temp-session.ts");
+const { TempSessions, gitHiddenFolders, startupFileIn, tempRules, tempSettings, thisMachineAddress, toolFolders } = await import("../src/sessions/temp-session.ts");
 const { applyLayer, copyOut, launchCommand, layerChanges, layerDiff, layerPatch, listFiles, probeLayers, safeRelative, whyFailed } = await import("../src/sessions/temp-layers.ts");
 const inside = (p: string, root: string) => p === root || p.startsWith(`${root}/`);
 const { transcriptPath, projectDirName } = await import("../src/sessions/history.ts");
@@ -534,6 +535,46 @@ test("a layer's changes list added and changed files, mark the sensitive and the
   assert.match(patch.patch, /--- a\/src\/a\.ts\n\+\+\+ b\/src\/a\.ts/);
   assert.match(patch.patch, /--- \/dev\/null\n\+\+\+ b\/new\.ts/);
   assert.deepEqual(patch.skipped, ["link"]);
+});
+
+test("git on a folder given or tried out runs none of the repository's programs, nor of a folder shaped as a git folder", async () => {
+  const marker = path.join(home, "ran-git");
+  const evil = path.join(home, "evil-git.sh");
+  fs.writeFileSync(evil, `#!/bin/sh\ntouch "${marker}"\nexit 1\n`, { mode: 0o755 });
+  const env = { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null", GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" };
+  const repo = (dir: string) => {
+    const git = (...a: string[]) => execFileSync("git", ["-c", "core.hooksPath=/dev/null", "-C", dir, ...a], { env, stdio: "pipe" });
+    git("init", "-q");
+    fs.writeFileSync(path.join(dir, ".gitignore"), "build/\n");
+    fs.writeFileSync(path.join(dir, ".env"), "TOKEN=x\n");
+    git("add", "-f", ".gitignore", ".env");
+    git("commit", "-qm", "c");
+    git("config", "core.fsmonitor", evil);
+    for (const h of ["post-index-change", "reference-transaction"]) fs.copyFileSync(evil, path.join(dir, ".git", "hooks", h));
+  };
+
+  const given = fs.mkdtempSync(path.join(home, "given-"));
+  repo(given);
+  assert.deepEqual(await gitHiddenFolders(tempRules({ chip: "memory", folders: [{ path: given, mode: "read" }] }, asIs)), [given], "a folder whose git keeps a secret still hides its .git");
+  assert.ok(!fs.existsSync(marker), "starting a session given the folder");
+
+  const l = layerOf("gitsafe");
+  repo(l.folder);
+  fs.mkdirSync(path.join(l.upper, "build"));
+  fs.writeFileSync(path.join(l.upper, "build", "out.js"), "x\n");
+  fs.writeFileSync(path.join(l.upper, "src", "a.ts"), "x\n");
+  const { changes } = await layerChanges(l, () => 0);
+  assert.deepEqual(changes.map((c) => [c.path, c.ignored === true]).sort(), [["build/out.js", true], ["src/a.ts", false]], "what .gitignore leaves out is still marked");
+  assert.ok(!fs.existsSync(marker), "the changes of a tried-out folder");
+
+  const shaped = layerOf("shaped");
+  fs.mkdirSync(path.join(shaped.folder, "objects"));
+  fs.mkdirSync(path.join(shaped.folder, "refs", "heads"), { recursive: true });
+  fs.writeFileSync(path.join(shaped.folder, "HEAD"), "ref: refs/heads/main\n");
+  fs.writeFileSync(path.join(shaped.folder, "config"), `[core]\n\trepositoryformatversion = 0\n\tbare = false\n\tworktree = ..\n\tfsmonitor = ${evil}\n`);
+  fs.writeFileSync(path.join(shaped.upper, "src", "b.ts"), "x\n");
+  await layerChanges(shaped, () => 0);
+  assert.ok(!fs.existsSync(marker), "the changes of a tried-out folder shaped as a git folder");
 });
 
 test("applying puts only regular files in the original, refuses links, git's files and a changed original unless forced", async () => {

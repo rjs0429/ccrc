@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { TempChange, TempDiff, TempDone, TempFile, TempWhy } from "../protocol.ts";
+import { SAFE, gitEnv } from "./worktrees.ts";
 
 // One tried-out folder of a temporary session: the session sees `folder` as `folder` with `upper` laid over it, which
 // takes every change; `work` is the overlay's own scratch folder beside it.
@@ -409,7 +410,7 @@ export async function layerChanges(layer: Layer, since: Since, max = LIST_MAX): 
 function markIgnored(folder: string, changes: TempChange[]): Promise<void> {
   if (!changes.length) return Promise.resolve();
   return new Promise((resolve) => {
-    const child = execFile("git", ["-C", folder, "check-ignore", "-z", "--stdin"], { timeout: 10_000, maxBuffer: PATCH_MAX }, (_e, out) => {
+    const child = execFile("git", [...SAFE, "-C", folder, "check-ignore", "-z", "--stdin"], { timeout: 10_000, maxBuffer: PATCH_MAX, env: gitEnv() }, (_e, out) => {
       const ignored = new Set(String(out ?? "").split("\0").filter(Boolean));
       for (const c of changes) if (ignored.has(c.path)) c.ignored = true;
       resolve();

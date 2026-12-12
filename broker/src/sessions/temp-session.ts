@@ -12,6 +12,7 @@ import { isSecretPath } from "./secret-paths.ts";
 import { startSettingsOf } from "./start-store.ts";
 import { setTempClaudeDir } from "./temp-dirs.ts";
 import { launchCommand, probeLayers, probeSandbox, readUnder, removeTree, spaceOf, unlayerable, type Layer } from "./temp-layers.ts";
+import { SAFE, gitEnv } from "./worktrees.ts";
 
 export const FOLDERS_MAX = 8;
 const BLOCK_MAX = 32;
@@ -458,7 +459,7 @@ function copyMemoryFolder(from: string, to: string, budget: { left: number }, in
 export async function gitHiddenFolders(rules: TempRules): Promise<string[]> {
   const list = (dir: string) =>
     new Promise<string[]>((resolve) =>
-      execFile("git", ["-C", dir, "ls-files", "-z"], { timeout: GIT_LIST_MS, maxBuffer: 256 * MiB, encoding: "utf8" }, (e, out) => resolve(e ? [] : String(out).split("\0").filter(Boolean))),
+      execFile("git", [...SAFE, "-C", dir, "ls-files", "-z"], { timeout: GIT_LIST_MS, maxBuffer: 256 * MiB, encoding: "utf8", env: gitEnv() }, (e, out) => resolve(e ? [] : String(out).split("\0").filter(Boolean))),
     );
   const hidden: string[] = [];
   for (const f of rules.folders) {

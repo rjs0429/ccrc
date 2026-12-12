@@ -4,6 +4,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { PathSlow, fsOn, gitAway, remoteAt } from "./folder-state.ts";
 import { isSecretPath } from "./secret-paths.ts";
+import { SAFE, gitEnv } from "./worktrees.ts";
 
 const execFileAsync = promisify(execFile);
 
@@ -71,7 +72,7 @@ export async function listFiles(cwd: string): Promise<string[]> {
 
 async function inWorkTree(cwd: string): Promise<boolean> {
   try {
-    const { stdout } = await execFileAsync("git", ["-c", "core.fsmonitor=false", "-C", cwd, "rev-parse", "--show-toplevel"], { timeout: GIT_TIMEOUT_MS });
+    const { stdout } = await execFileAsync("git", [...SAFE, "-C", cwd, "rev-parse", "--show-toplevel"], { timeout: GIT_TIMEOUT_MS, env: gitEnv() });
     const top = stdout.trim();
     const rel = path.relative(top, await fsOn.realpath(cwd));
     return top !== "" && rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
@@ -92,7 +93,7 @@ function gitFiles(cwd: string, away: string[]): Promise<string[] | undefined> {
       child.kill();
       resolve(ok || files.size ? [...files] : undefined);
     };
-    const child = spawn("git", ["-c", "core.fsmonitor=false", "-C", cwd, "ls-files", "-co", "--exclude-standard", "-z", "--", ".", ...away], { stdio: ["ignore", "pipe", "ignore"] });
+    const child = spawn("git", [...SAFE, "-C", cwd, "ls-files", "-co", "--exclude-standard", "-z", "--", ".", ...away], { stdio: ["ignore", "pipe", "ignore"], env: gitEnv() });
     const timer = setTimeout(() => finish(false), GIT_TIMEOUT_MS);
     child.stdout.setEncoding("utf8");
     child.stdout.on("data", (chunk: string) => {
