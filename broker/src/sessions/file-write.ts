@@ -60,8 +60,18 @@ export class ChangedOnDisk extends Error {
   }
 }
 
-// Paths are compared with case and Unicode composition folded, as a file system may fold them.
-export const fold = (p: string) => path.resolve(p).normalize("NFC").toLowerCase();
+// Names and paths are compared folded as a file system that folds case may fold them: composition, full case folding
+// (ſ to s, ẞ to ss) and the characters it may ignore (a zero-width space).
+export const foldName = (s: string) =>
+  s
+    .replace(/\p{Default_Ignorable_Code_Point}/gu, "")
+    .normalize("NFC")
+    .toLowerCase()
+    .toUpperCase()
+    .toLowerCase()
+    .normalize("NFC");
+
+export const fold = (p: string) => foldName(path.resolve(p));
 
 export function realIfThere(p: string): string | undefined {
   try {

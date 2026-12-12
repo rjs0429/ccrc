@@ -5,7 +5,7 @@ import { paths } from "../paths.ts";
 import { ITEM_SHOW, type FolderListing, type ItemKind, type ItemSurvey, type ListEntry, type TrashItem } from "../protocol.ts";
 import { fileHistory } from "./file-history.ts";
 import { ReadError, folderEntries, scopedPath, tooDeep } from "./file-read.ts";
-import { EditError, Refusals, fold, heldAt, linkNameRefusal, nameRefusal, realIfThere, secret, type Refusal } from "./file-write.ts";
+import { EditError, Refusals, fold, foldName, heldAt, linkNameRefusal, nameRefusal, realIfThere, secret, type Refusal } from "./file-write.ts";
 import { PathSlow, fsOn, holdsMount, onPath, pathSlow, realOf, remoteAt, remoteMount } from "./folder-state.ts";
 import { nameProblem } from "./item-name.ts";
 import { liveProcesses } from "./live.ts";
@@ -115,7 +115,7 @@ const kindOf = (st: fs.Stats): ItemKind => (st.isSymbolicLink() ? "link" : st.is
 // A folder is secret when every file in it would be.
 const secretAs = (p: string, folder: boolean): boolean => secret(p) || (folder && secret(path.join(p, "_")));
 
-const lower = (name: string) => name.normalize("NFC").toLowerCase();
+const lower = foldName;
 
 // A thing the phone may rename or delete: in a folder of this place, by both its paths neither secret (refused as a
 // thing outside is) nor in a refused place, not kept, no mount point nor holding one, not a folder with .git right in

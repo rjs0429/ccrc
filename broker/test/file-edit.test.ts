@@ -331,6 +331,31 @@ test("ccrc's own folders, Claude Code's folder and VS Code's are never written, 
   assert.equal(writeRefusal(path.join(home, "proj", "a.md"), path.join(home, ".claude", "agents", "a.md")), "claude", "by the real path too");
 });
 
+test("names fold as a file system that folds case folds them: ſ, the Kelvin sign, ẞ, joiners and decomposed letters", () => {
+  const at = (rel: string) => path.join(home, "proj", rel);
+  const refused: [string, string][] = [
+    [".claude/ſettings.json", "claude"],
+    [".claude/ſettings.local.json", "claude"],
+    [".vſcode/ſettings.json", "vscode"],
+    ["app.code-workſpace", "vscode"],
+    [".claude/sett‍ings.json", "claude"],
+    [".gi​t/config", "git"],
+    [".Kube/config", "secret"],
+    [".ẞh/known_hosts", "secret"],
+  ];
+  for (const [rel, why] of refused) assert.equal(writeRefusal(at(rel)), why, rel);
+  process.env.CCRC_DATA_DIR = path.join(home, "자료");
+  try {
+    assert.equal(writeRefusal(path.join(home, "자료".normalize("NFD"), "versions", "a.js")), "ccrc", "a folder name in decomposed letters");
+    assert.equal(writeRefusal(path.join(home, "자‍료", "a.js")), "ccrc");
+  } finally {
+    delete process.env.CCRC_DATA_DIR;
+  }
+  for (const rel of ["notes.md", "straße.md", "ſtory.md", "설정.json".normalize("NFD"), "settings.json", ".claude/notes.md", ".claude/Ｓettings.json", "app.code-workspace.md"]) {
+    assert.equal(writeRefusal(at(rel)), undefined, rel);
+  }
+});
+
 test("a file that a refused place, a project's settings or its .git link to is refused as that place", async () => {
   const dot = tree({ "claude.json": "{}\n", "agents/a.md": "# a\n", "code.json": "{}\n", "keys.json": "{}\n", "proj-claude.json": "{}\n", "free.md": "free\n" });
   const start = tree({ "conf/claude.json": "{}\n", "conf/vscode.json": "{}\n", "gitdata/config": "[core]\n", "notes.md": "notes\n" });

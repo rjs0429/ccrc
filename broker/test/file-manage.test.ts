@@ -276,6 +276,23 @@ test("links named as a repository or a settings folder stay, and settings a link
   assert.deepEqual((await s2.make(path.join(start, "real"), "n.txt")).json(), { error: "read_only", reason: "vscode" }, "links that never end refuse the folder");
 });
 
+test("names a file system that folds case would take for a settings file, a repository or a secret are refused", async () => {
+  const start = tree({ ".claude/": "", ".vscode/notes.json": "{}", "conf/settings.json": "{}", "free/a.txt": "a" });
+  const s = await server({ start });
+  const refused = { error: "read_only" };
+  assert.deepEqual((await s.make(path.join(start, ".claude"), "ſettings.local.json")).json(), { ...refused, reason: "claude" });
+  assert.deepEqual((await s.make(start, "app.code-workſpace")).json(), { ...refused, reason: "vscode" });
+  assert.deepEqual((await s.make(start, ".gi‍t", "folder")).json(), { ...refused, reason: "git" });
+  assert.deepEqual((await s.make(start, ".ẞh", "folder")).json(), { ...refused, reason: "secret" });
+  assert.deepEqual((await s.rename(path.join(start, ".vscode", "notes.json"), "ſettings.json")).json(), { ...refused, reason: "vscode" });
+  fs.symlinkSync(path.join(start, "conf"), path.join(start, "lnk"));
+  assert.deepEqual((await s.rename(path.join(start, "lnk"), ".c​laude")).json(), { ...refused, reason: "claude" }, "a link named as a settings folder");
+  fs.symlinkSync("../conf", path.join(start, "free", ".vſcode"));
+  assert.deepEqual((await s.del(path.join(start, "free"))).json(), { ...refused, reason: "vscode" }, "a folder holding such a link");
+  for (const name of ["ſtory.md", "straße.md", "Ｓettings.json"]) assert.equal((await s.make(path.join(start, ".claude"), name)).statusCode, 200, name);
+  assert.deepEqual(fs.readdirSync(path.join(start, ".vscode")), ["notes.json"]);
+});
+
 test("a move never replaces: a file by a hard link a taken name refuses, a folder into one made under the name", async () => {
   const d = tree({ "a.txt": "a", "b.txt": "b", "f/x.txt": "x", "e/": "", "g/y.txt": "y" });
   const ino = fs.statSync(path.join(d, "a.txt")).ino;
