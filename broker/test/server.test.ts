@@ -36,11 +36,12 @@ async function setup(log?: { stream: NodeJS.WritableStream }, o: { allowLocal?: 
     vscodeChat: () => ({ contextUsageThreshold: 30, promptSuggestions: true, pinPrompt: false }),
   } as unknown as SessionManager;
   const hub = { attach() {} } as unknown as Hub;
+  const auditFile = path.join(tempDir(), "audit.jsonl");
   const app = await buildServer({
     store,
     leases,
     gate: new DeviceGate(["phone"], o.allowLocal ?? true, status),
-    audit: new Audit(path.join(tempDir(), "audit.jsonl")),
+    audit: new Audit(auditFile),
     manager,
     hub,
     uploads: new Uploads(tempDir()),
@@ -51,7 +52,7 @@ async function setup(log?: { stream: NodeJS.WritableStream }, o: { allowLocal?: 
     logStream: log?.stream,
     version: () => "v0.7.0-2-gabcdef1",
   });
-  return { app, store, leases };
+  return { app, store, leases, auditFile };
 }
 
 function cookieOf(res: { headers: Record<string, unknown> }): string {
@@ -135,6 +136,27 @@ test("unknown tailnet machines are refused before anything else", async () => {
   const { app } = await setup();
   const res = await app.inject({ method: "GET", url: "/api/me", headers: { "x-forwarded-for": "100.64.0.3" } });
   assert.equal(res.statusCode, 403);
+});
+
+test("an address's refused requests go to the audit log once a minute, with how many were refused", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
+  const { app, auditFile } = await setup();
+  const refuse = async (ip: string) => assert.equal((await app.inject({ method: "GET", url: "/api/me", headers: { "x-forwarded-for": ip } })).statusCode, 403);
+  const lines = () => fs.readFileSync(auditFile, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as { event: string; ip?: string; refused?: number });
+  for (let i = 0; i < 100; i++) await refuse("100.64.0.9");
+  await refuse("100.64.0.10");
+  assert.deepEqual(lines().map((l) => [l.event, l.ip, l.refused]), [["device_denied", "100.64.0.9", 1], ["device_denied", "100.64.0.10", 1]]);
+  t.mock.timers.tick(60_000);
+  await refuse("100.64.0.9");
+  assert.deepEqual(lines().at(-1), { ts: new Date().toISOString(), event: "device_denied", ip: "100.64.0.9", refused: 100 }, "the 99 held back and this one");
+
+  const many = Array.from({ length: 300 }, (_, i) => `100.64.${1 + (i >> 8)}.${i & 255}`);
+  for (const ip of many) await refuse(ip);
+  const before = lines().length;
+  await refuse(many[299]);
+  assert.equal(lines().length, before, "an address counted lately");
+  await refuse(many[0]);
+  assert.equal(lines().length, before + 1, "the oldest of more than the table keeps is told again");
 });
 
 test("ping answers the version without a login, to this machine even when allowLocal is off", async () => {

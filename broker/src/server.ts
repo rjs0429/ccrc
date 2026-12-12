@@ -185,6 +185,10 @@ const COMPRESS_MIN = 1024;
 const FRAMED = /^(i?frame|embed|object)$/;
 // How often the log tells of requests refused for their host name.
 const HOST_LOG_MS = 60_000;
+// How often the audit log tells of one address's requests refused for their device, and how many addresses it counts
+// at most, the least lately told going first.
+const DENIED_LOG_MS = 60_000;
+const DENIED_KEEP = 256;
 const brotli = promisify(zlib.brotliCompress);
 const gzip = promisify(zlib.gzip);
 
@@ -232,6 +236,8 @@ export async function buildServer(d: ServerDeps) {
     return reply.code(403).header("connection", "close").type("text/plain").send("Forbidden: not a name of this machine");
   });
 
+  // By address: when the audit log last told of its refusals, and how many came since.
+  const denied = new Map<string, { at: number; refused: number }>();
   app.addHook("onRequest", async (req, reply) => {
     // The installer and `ccrc update` ask for the version on this machine whether or not allowLocal lets it in.
     if (req.method === "GET" && req.url.split("?")[0] === "/api/ping" && DeviceGate.direct(req.socket.remoteAddress, req.headers["x-forwarded-for"])) {
@@ -240,7 +246,15 @@ export async function buildServer(d: ServerDeps) {
     }
     const check = await d.gate.check(req.socket.remoteAddress, req.headers["x-forwarded-for"], req.headers.host);
     if (!check.ok) {
-      d.audit.log("device_denied", { ip: check.ip });
+      const key = check.ip ?? "";
+      const told = denied.get(key);
+      if (told && Date.now() - told.at < DENIED_LOG_MS) told.refused++;
+      else {
+        d.audit.log("device_denied", { ip: check.ip, refused: (told?.refused ?? 0) + 1 });
+        denied.delete(key);
+        denied.set(key, { at: Date.now(), refused: 0 });
+        if (denied.size > DENIED_KEEP) denied.delete(denied.keys().next().value!);
+      }
       return reply.code(403).type("text/plain").send("Forbidden");
     }
     req.device = check.device;
