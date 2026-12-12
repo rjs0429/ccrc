@@ -978,7 +978,8 @@ export class SessionManager extends EventEmitter {
       if (!transcriptPath(req.id, s.cwd)) {
         for (const d of ["file-history", "session-env"]) fs.rmSync(path.join(paths.claudeConfigDir, d, req.id), { recursive: true, force: true });
         const t = made && (await folderState(made)) === "ok" ? worktreeTarget(made) : undefined;
-        if (t) await removeWorktree(t, false).catch(() => undefined);
+        // The worktree goes with what git ignores in it, as Claude Code copies some of that in, unless anything changed.
+        if (t) await removeWorktree(t, true, { changed: 0, commits: 0 }).catch(() => undefined);
       }
       throw Error(`fork failed: ${e instanceof Error ? e.message : String(e)}`);
     }

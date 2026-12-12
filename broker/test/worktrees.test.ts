@@ -272,6 +272,53 @@ test("a removal agreed on for the counts the sheet showed stays once the worktre
   assert.equal(fs.existsSync(clean), false);
 });
 
+test("what git ignores counts a folder once and a link not at all, and goes only when the user agreed", async () => {
+  const root = repo();
+  fs.appendFileSync(path.join(root, ".gitignore"), "out/\n.env\n*.log\nnode_modules\n");
+  git(root, "commit", "-qam", "ignore");
+  const shared = path.join(root, "node_modules");
+  fs.mkdirSync(path.join(shared, "p"), { recursive: true });
+  fs.writeFileSync(path.join(shared, "p", "i.js"), "1\n");
+  const wt = worktree(root, "ign");
+  fs.mkdirSync(path.join(wt, "out", "deep"), { recursive: true });
+  for (let i = 0; i < 40; i++) fs.writeFileSync(path.join(wt, "out", "deep", `r${i}.bin`), "x");
+  fs.writeFileSync(path.join(wt, ".env"), "TOKEN=example\n");
+  fs.mkdirSync(path.join(wt, "logs"));
+  fs.writeFileSync(path.join(wt, "logs", "train.log"), "epoch 1\n");
+  fs.writeFileSync(path.join(wt, "학습 기록.log"), "epoch 2\n");
+  fs.symlinkSync(shared, path.join(wt, "node_modules"));
+  let st = await worktreeStatus(target(root, "ign"));
+  assert.deepEqual([st.changed, st.commits, st.ignoredFiles, st.ignoredSample], [0, 0, 4, [".env", "logs/train.log", "out/"]]);
+  await assert.rejects(removeWorktree(target(root, "ign"), false), /worktree has work to keep/);
+  await assert.rejects(removeWorktree(target(root, "ign"), false, { changed: 0, commits: 0, ignoredFiles: 0 }), /worktree changed since it was shown/);
+  await assert.rejects(removeWorktree(target(root, "ign"), true, { changed: 0, commits: 0, ignoredFiles: 0 }), /worktree changed since it was shown/, "agreed on when there was none");
+  fs.rmSync(path.join(wt, ".env"));
+  fs.rmSync(path.join(wt, "out"), { recursive: true });
+  git(wt, "mv", "a.txt", "b c.txt");
+  st = await worktreeStatus(target(root, "ign"));
+  assert.deepEqual([st.changed, st.ignoredFiles, st.ignoredSample], [1, 2, ["logs/train.log", "학습 기록.log"]], "a rename counts once, and names come as they are");
+  git(wt, "mv", "b c.txt", "a.txt");
+  fs.writeFileSync(path.join(wt, "more.log"), "written since\n");
+  const done = await removeWorktree(target(root, "ign"), true, { changed: 0, commits: 0, ignoredFiles: 2 });
+  assert.deepEqual(done, { path: wt, branch: "worktree-ign", branchKept: false, commits: 0, discarded: 0 });
+  assert.equal(fs.existsSync(wt), false);
+  assert.ok(fs.existsSync(path.join(shared, "p", "i.js")), "a link goes by itself");
+
+  const linked = worktree(root, "linked");
+  fs.symlinkSync(shared, path.join(linked, "node_modules"));
+  assert.equal((await worktreeStatus(target(root, "linked"))).ignoredFiles, undefined, "a link alone is nothing to lose");
+  await removeWorktree(target(root, "linked"), false);
+  assert.equal(fs.existsSync(linked), false);
+
+  const made = worktree(root, "made");
+  fs.writeFileSync(path.join(made, ".env"), "copied in\n");
+  fs.writeFileSync(path.join(made, "a.txt"), "edited\n");
+  await assert.rejects(removeWorktree(target(root, "made"), true, { changed: 0, commits: 0 }), /worktree changed since it was shown/, "what a failed fork's cleanup asks keeps changed files");
+  fs.writeFileSync(path.join(made, "a.txt"), "a\n");
+  await removeWorktree(target(root, "made"), true, { changed: 0, commits: 0 });
+  assert.equal(fs.existsSync(made), false, "and takes what git ignores");
+});
+
 test("each new file counts, also those in a new folder git lists as one", async () => {
   const root = repo();
   const wt = worktree(root, "newdir");

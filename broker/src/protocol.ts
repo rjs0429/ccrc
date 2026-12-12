@@ -407,6 +407,10 @@ export interface WorktreeStatus {
   registered: boolean;
   changed: number;
   commits: number;
+  // What git ignores in it, which removal deletes too: a folder git ignores as a whole counts once, a link not at all;
+  // ignoredSample names the first few. Absent when there is nothing.
+  ignoredFiles?: number;
+  ignoredSample?: string[];
   // Commits only a detached HEAD holds that the own branch cannot take; removal waits until a branch holds them.
   stranded?: number;
   lock?: { claude: boolean; alive: boolean; reason?: string };
@@ -425,18 +429,20 @@ export interface WorktreeRemoved {
   checkedOut?: string;
 }
 
-// The counts of a worktree's status the user agreed on when removing it.
+// The counts of a worktree's status the user agreed on when removing it. ignoredFiles 0 also refuses a removal once git
+// ignores something in it; a count above 0 is not compared.
 export interface WorktreeSeen {
   changed: number;
   commits: number;
+  ignoredFiles?: number;
 }
 
 // The worktree calls: about a session's worktree, and (git) about a folder before a session starts in it.
 export interface CallMap {
   git: { args: Record<string, never>; data: GitFolderInfo };
   worktree_status: { args: Record<string, never>; data: WorktreeStatus };
-  // discard: the user agreed a second time to drop changed files, or to leave commits on a kept branch. seen: what the
-  // status showed then; a worktree that differs now stays.
+  // discard: the user agreed a second time to drop changed files and what git ignores, or to leave commits on a kept
+  // branch. seen: what the status showed then; a worktree that differs now stays.
   worktree_remove: { args: { discard: boolean; seen?: WorktreeSeen }; data: WorktreeRemoved };
 }
 

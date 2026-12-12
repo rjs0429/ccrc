@@ -248,6 +248,8 @@ export const g2: Record<string, string> = {
   "분리된 HEAD에만 있는 커밋 {n}개가 있어 삭제하지 않습니다. 브랜치를 만든 후 다시 시도하세요.":
     "It has {n|# commit|# commits} only on a detached HEAD, so it won't be removed. Make a branch and try again.",
   "변경된 파일 {n}개를 폐기합니다. 되돌릴 수 없습니다.": "Discards {n|# changed file|# changed files}. This can't be undone.",
+  "git이 무시하는 파일·폴더 {n}개도 함께 삭제됩니다 ({names}). 되돌릴 수 없습니다.":
+    "Also deletes {n|# file or folder|# files and folders} git ignores ({names}). This can't be undone.",
   "커밋 {n}개는 브랜치 {branch}에 유지합니다.": "Keeps {n|# commit|# commits} on the branch {branch}.",
   "브랜치는 유지했습니다 ({branch}, 커밋 {n}개)": "Kept the branch ({branch}, {n|# commit|# commits})",
   "브랜치는 유지했습니다 ({branch})": "Kept the branch ({branch})",
@@ -261,6 +263,7 @@ export const g2: Record<string, string> = {
   "변경된 파일": "Changed files",
   "{n}개": "{n}",
   "이 브랜치에만 있는 커밋": "Commits only on this branch",
+  "git이 무시하는 파일·폴더": "Ignored by git",
   잠금: "Lock",
   ".claude/worktrees/가 .gitignore에 없어 원래 폴더의 git status에 표시됩니다.": ".claude/worktrees/ isn't in .gitignore, so it shows in the original folder's git status.",
   "정말 삭제하시겠습니까?": "Really remove it?",

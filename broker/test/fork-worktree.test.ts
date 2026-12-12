@@ -286,6 +286,10 @@ test("a worktree made for a fork that then failed to start goes again, and its b
   const { manager, call, logged } = setup(t);
   const root = repo();
   fs.writeFileSync(path.join(root, ".fake-fail-start"), "");
+  // What git ignores and the new worktree gets, as Claude Code copies files .worktreeinclude names.
+  fs.appendFileSync(path.join(root, ".gitignore"), ".env\n");
+  git(root, "commit", "-qam", "ignore .env");
+  fs.writeFileSync(path.join(root, ".git", "hooks", "post-checkout"), "#!/bin/sh\necho TOKEN=example > .env\n", { mode: 0o755 });
   const src = randomUUID();
   transcript(src, root);
   const id = randomUUID();

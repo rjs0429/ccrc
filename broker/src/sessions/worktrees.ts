@@ -12,6 +12,7 @@ const INFO_MS = 2000;
 const STATUS_MS = 10_000;
 const REMOVE_MS = 60_000;
 const NAMES_MAX = 200;
+const IGNORED_SAMPLE = 3;
 // Repositories here are not vouched for: git runs without their hooks or fsmonitor command, reaches no remote (each
 // transport by name, as a repository's protocol.<name>.allow outranks protocol.allow), fetches nothing a partial
 // clone lacks, and never prompts.
@@ -234,6 +235,17 @@ async function branchExists(root: string, branch: string): Promise<boolean> {
   return (await git(root, ["rev-parse", "-q", "--verify", `refs/heads/${branch}`])).code === 0;
 }
 
+// Of the paths git status lists as ignored, those a removal loses: a link goes by itself and what it leads to stays.
+async function notLinks(dir: string, listed: string[]): Promise<string[]> {
+  const out: string[] = [];
+  for (let i = 0; i < listed.length; i += 256) {
+    const part = listed.slice(i, i + 256);
+    const links = await Promise.all(part.map((p) => !p.endsWith("/") && fs.promises.lstat(path.join(dir, p)).then((s) => s.isSymbolicLink(), () => false)));
+    out.push(...part.filter((_, j) => !links[j]));
+  }
+  return out;
+}
+
 // The status, and the detached HEAD the worktree's own branch is set to before removal so that commits no branch has
 // stay on it. That is done only when the branch holds nothing the HEAD lacks and no other branch or remote has.
 async function inspect(t: WorktreeTarget): Promise<{ st: WorktreeStatus; keep?: string }> {
@@ -243,12 +255,24 @@ async function inspect(t: WorktreeTarget): Promise<{ st: WorktreeStatus; keep?: 
   const reg = await registered(t);
   const own = await branchExists(t.root, t.branch);
   let changed = 0;
+  let ignoredPaths: string[] = [];
   if (exists && reg) {
     const off = await ownFilters(t.path);
     if (!off) throw Error("git config failed");
-    const r = await git(t.path, [...off, "status", "--porcelain", "--untracked-files=all", "--ignore-submodules=dirty"], STATUS_MS);
+    const r = await git(t.path, [...off, "status", "--porcelain", "-z", "--untracked-files=all", "--ignored=matching", "--ignore-submodules=dirty"], STATUS_MS);
     if (r.code !== 0) throw gitError(r, "git status failed");
-    changed = r.out.split("\n").filter(Boolean).length;
+    const listed: string[] = [];
+    const entries = r.out.split("\0");
+    for (let i = 0; i < entries.length; i++) {
+      const e = entries[i] ?? "";
+      if (e.startsWith("!! ")) listed.push(e.slice(3));
+      else if (e) {
+        changed++;
+        // A rename or a copy names the path it came from next.
+        if (/^(?:[RC].|.[RC]) /.test(e)) i++;
+      }
+    }
+    ignoredPaths = await notLinks(t.path, listed);
   }
   const detached = reg?.head && !reg.branch ? reg.head : undefined;
   const loose = detached ? await count(t.root, [detached, "--not", "--branches", "--remotes"]) : 0;
@@ -266,6 +290,7 @@ async function inspect(t: WorktreeTarget): Promise<{ st: WorktreeStatus; keep?: 
     registered: Boolean(reg),
     changed,
     commits,
+    ...(ignoredPaths.length ? { ignoredFiles: ignoredPaths.length, ignoredSample: ignoredPaths.slice(0, IGNORED_SAMPLE) } : {}),
     ...(loose && !keep ? { stranded: loose } : {}),
     ...(reg?.locked !== undefined ? { lock: lockOf(reg.locked) } : {}),
     ignored,
@@ -279,17 +304,19 @@ export async function worktreeStatus(t: WorktreeTarget): Promise<WorktreeStatus>
 }
 
 // Removes the worktree, unlocking Claude Code's lock when its process has ended; a lock someone else put stays and
-// so does the worktree. Changed files go only with `discard`, which commits only the worktree's own branch holds also
-// need; that branch is kept when it holds such commits and deleted otherwise. No other branch is touched. `seen`, the
-// counts the user agreed on, refuses a removal once they differ.
+// so does the worktree. Changed files and what git ignores go only with `discard`, which commits only the worktree's
+// own branch holds also need; that branch is kept when it holds such commits and deleted otherwise. No other branch is
+// touched. `seen`, the counts the user agreed on, refuses a removal once they differ.
 export async function removeWorktree(t: WorktreeTarget, discard: boolean, seen?: WorktreeSeen): Promise<WorktreeRemoved> {
   const { st, keep } = await inspect(t);
   if (st.exists && !st.registered) throw Error(`not a registered worktree: ${t.path}`);
   if (st.lock && !st.lock.claude) throw Error(st.lock.reason ? `worktree is locked: ${st.lock.reason}` : "worktree is locked");
   if (st.lock?.alive) throw Error("worktree is in use");
   if (st.stranded) throw Error("worktree has commits on no branch");
-  if (seen !== undefined && (seen?.changed !== st.changed || seen.commits !== st.commits)) throw Error("worktree changed since it was shown");
-  if ((st.changed || st.commits) && !discard) throw Error("worktree has work to keep");
+  if (seen !== undefined && (seen?.changed !== st.changed || seen.commits !== st.commits || (seen.ignoredFiles === 0 && st.ignoredFiles))) {
+    throw Error("worktree changed since it was shown");
+  }
+  if ((st.changed || st.commits || st.ignoredFiles) && !discard) throw Error("worktree has work to keep");
   if (keep) {
     const r = await git(t.root, ["branch", "-f", t.branch, keep], STATUS_MS);
     if (r.code !== 0) throw gitError(r, "git branch failed");

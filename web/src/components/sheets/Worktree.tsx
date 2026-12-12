@@ -28,16 +28,19 @@ function removeBlocked(st: WorktreeStatus): string | undefined {
 // Whether the cleanup in the session menu can remove it once what blocks it now is over.
 const removableLater = (st: WorktreeStatus) => Boolean(st.running || st.lock || st.stranded);
 
-// What a second confirmation has to say: changed files that go, and commits whose branch stays.
+// What a second confirmation has to say: changed files and what git ignores that go, and commits whose branch stays.
 function atStake(st: WorktreeStatus): string[] {
+  const names = [...(st.ignoredSample ?? []), ...((st.ignoredFiles ?? 0) > (st.ignoredSample?.length ?? 0) ? ["…"] : [])].join(", ");
   return [
     ...(st.changed ? [t("변경된 파일 {n}개를 폐기합니다. 되돌릴 수 없습니다.", { n: st.changed })] : []),
+    ...(st.ignoredFiles ? [t("git이 무시하는 파일·폴더 {n}개도 함께 삭제됩니다 ({names}). 되돌릴 수 없습니다.", { n: st.ignoredFiles, names })] : []),
     ...(st.commits ? [t("커밋 {n}개는 브랜치 {branch}에 유지합니다.", { n: st.commits, branch: st.branch ?? "" })] : []),
   ];
 }
 
 // The status the sheet showed, which the worktree must still have for a removal to go ahead.
-const seenOf = (st?: WorktreeStatus): { seen?: WorktreeSeen } => (st ? { seen: { changed: st.changed, commits: st.commits } } : {});
+const seenOf = (st?: WorktreeStatus): { seen?: WorktreeSeen } =>
+  st ? { seen: { changed: st.changed, commits: st.commits, ignoredFiles: st.ignoredFiles ?? 0 } } : {};
 
 function ownBranchText(r: WorktreeRemoved): string {
   if (!r.branch) return "";
@@ -99,6 +102,7 @@ function Summary({ st }: { st: WorktreeStatus }) {
         <div className="mt-3 divide-y divide-line rounded-xl bg-bg px-3" data-worktree-status>
           <Row label={t("변경된 파일")}>{st.changed ? t("{n}개", { n: st.changed }) : t("없음")}</Row>
           <Row label={t("이 브랜치에만 있는 커밋")}>{st.commits ? t("{n}개", { n: st.commits }) : t("없음")}</Row>
+          {st.ignoredFiles ? <Row label={t("git이 무시하는 파일·폴더")}>{t("{n}개", { n: st.ignoredFiles })}</Row> : null}
           <Row label={t("잠금")}>{lockText(st.lock)}</Row>
         </div>
       )}
@@ -115,7 +119,7 @@ function IgnoreNote({ st }: { st: WorktreeStatus }) {
   );
 }
 
-// The second confirmation, when changed files would go or commits stay on a branch.
+// The second confirmation, when changed files or what git ignores would go, or commits stay on a branch.
 function Confirm({ lines, label, busy, onCancel, onConfirm }: { lines: string[]; label: string; busy: boolean; onCancel: () => void; onConfirm: () => void }) {
   return (
     <div className="mt-4 rounded-xl border border-danger/40 px-3 py-3" data-worktree-confirm>
