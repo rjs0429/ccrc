@@ -8,7 +8,8 @@ function digest(token: string): Buffer {
   return createHash("sha256").update(token).digest();
 }
 
-// The one remote access grant for the whole system. Emits "revoked" with a reason.
+// The one remote access grant for the whole system. Emits "revoked" with a reason. Each save reads the file first, so
+// what commands (`ccrc passwd`, `ccrc logout`) wrote to it since stays.
 export class Leases extends EventEmitter {
   private store: Store;
   private idleMs: number;
@@ -50,6 +51,7 @@ export class Leases extends EventEmitter {
   }
 
   issue(device: string, now = Date.now()): string {
+    this.store.reload();
     if (this.stored()) this.revoke("taken_over");
     const token = randomBytes(32).toString("base64url");
     this.store.state.lease = { tokenHash: digest(token).toString("hex"), device, createdAt: now, lastSeen: now };
@@ -76,8 +78,7 @@ export class Leases extends EventEmitter {
     });
   }
 
-  // Saves a change to the lease over the file as it is now, with what commands wrote to it since; false when the lease
-  // went from it.
+  // Saves a change to the lease; false when the lease went from the file.
   private change(edit: (lease: StoredLease) => void): boolean {
     this.store.reload();
     const lease = this.stored();
@@ -88,7 +89,8 @@ export class Leases extends EventEmitter {
   }
 
   revoke(reason: string): void {
-    if (!this.store.state.lease) return;
+    this.store.reload();
+    if (!this.stored()) return;
     delete this.store.state.lease;
     this.held = undefined;
     this.store.save();

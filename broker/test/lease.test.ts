@@ -62,24 +62,28 @@ test("a lease another process took out of the file is revoked once, by whichever
 test("the broker's saves of a login take in what a command wrote to the file since: no lease or password comes back", () => {
   const file = path.join(tempDir(), "state.json");
   const store = new Store(file);
-  store.state.user = { id: "owner", passwordHash: "old", changedAt: "2026-01-01T00:00:00.000Z" };
+  store.state.user = { id: "owner", passwordHash: "first", changedAt: "2026-01-01T00:00:00.000Z" };
   const leases = new Leases(store, 60);
   const reasons: string[] = [];
   leases.on("revoked", (r: string) => reasons.push(r));
-  const token = leases.issue("phone", 1000);
-  const set = () => {
+  leases.issue("phone", 1000);
+  // As `ccrc passwd` writes the file, ending the login or not.
+  const passwd = (passwordHash: string, end: boolean) => {
     const cli = new Store(file);
-    cli.state.user = { id: "owner", passwordHash: "new", changedAt: "2026-01-02T00:00:00.000Z" };
-    return cli;
+    cli.state.user = { id: "owner", passwordHash, changedAt: new Date().toISOString() };
+    if (end) delete cli.state.lease;
+    cli.save();
   };
-  const cli = set();
-  cli.save();
+  const onDisk = () => new Store(file).state;
+  passwd("second", false);
   leases.verified("phone", 2000);
-  assert.equal(new Store(file).state.user?.passwordHash, "new", "a passkey's confirmation");
-  assert.equal(new Store(file).state.lease?.verifiedBy, "phone");
-  const out = set();
-  delete out.state.lease;
-  out.save();
-  assert.equal(leases.validate(token, 2000 + 120_000), false, "the touch that saves finds the login gone");
-  assert.deepEqual([new Store(file).state.lease, new Store(file).state.user?.passwordHash, reasons], [undefined, "new", ["logout"]]);
+  assert.deepEqual([onDisk().user?.passwordHash, onDisk().lease?.verifiedBy], ["second", "phone"], "a passkey's confirmation");
+  passwd("third", false);
+  leases.revoke("logout");
+  assert.deepEqual([onDisk().user?.passwordHash, onDisk().lease], ["third", undefined], "a logout on the phone");
+  const token = leases.issue("phone", 3000);
+  passwd("fourth", true);
+  assert.equal(leases.validate(token, 3000 + 120_000), false, "the touch that saves finds the login gone");
+  assert.deepEqual([onDisk().user?.passwordHash, onDisk().lease], ["fourth", undefined]);
+  assert.deepEqual(reasons, ["logout", "logout"]);
 });
