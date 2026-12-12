@@ -937,7 +937,8 @@ elsewhere: it says so and leaves it.
 - **Notifications** go through the phone's push service (Apple's or Google's), encrypted end to end; they carry the
   session title and the kind of request (with "Show tool names" on, also the names and Claude's text described above),
   and the ids of the sessions left unread or waiting for an answer, by which the phone closes the notifications that no
-  longer count.
+  longer count. Each one also gives the push service, as the broker's contact (VAPID `sub`), the address the phone
+  opened ccrc at (`https://<machine>.<tailnet>.ts.net:8443`), so Apple or Google sees this machine's tailnet name.
 - **Tailscale** keeps its own connection to its coordination server; the phone's traffic to the broker stays on the
   tailnet.
 - **The phone** keeps a copy of the end of the conversations it showed last (see "The phone's copy" above).
