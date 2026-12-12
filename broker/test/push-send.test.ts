@@ -6,6 +6,7 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { after, test } from "node:test";
+import { deviceAllowed } from "../src/devices.ts";
 import type { Hub } from "../src/hub.ts";
 import type { ServerMsg } from "../src/protocol.ts";
 import { MAX_PLAINTEXT } from "../src/push/encrypt.ts";
@@ -345,6 +346,21 @@ test("a device no longer allowed gets no notification, and its subscriptions go 
   allowed.add("tablet");
   assert.deepEqual([push.status(tablet).subscribed, push.reaches("tablet"), push.claudeWanted()], [false, false, false]);
   assert.deepEqual(push.prune(), []);
+});
+
+test("push.json entries with no endpoint URL or no device name are left out when read, and pruning goes on", () => {
+  const dir = tempDir();
+  const keys = newBrowser().keys;
+  const entry = (endpoint: unknown, device: unknown) => ({ endpoint, keys, origin: APP, createdAt: 1, prefs: {}, ...(device === undefined ? {} : { device }) });
+  const fcm = "https://fcm.googleapis.com/fcm/send";
+  const subscriptions = [entry(`${fcm}/p`, "phone"), entry(`${fcm}/g`, "ghost"), entry(`${fcm}/n`, undefined), entry(`${fcm}/5`, 5), entry(undefined, "ghost"), entry("not a url", "ghost")];
+  fs.writeFileSync(path.join(dir, "push.json"), JSON.stringify({ subscriptions }), { mode: 0o600 });
+  const push = new Push(dir, { allowed: (device) => deviceAllowed({ allowedDevices: ["phone"], allowLocal: false }, device), log: () => {} });
+  after(() => push.close());
+  assert.deepEqual(push.prune().map((s) => [new URL(s.endpoint).host, s.device]), [["fcm.googleapis.com", "ghost"]]);
+  assert.equal(push.reaches("phone"), true);
+  const saved = JSON.parse(fs.readFileSync(path.join(dir, "push.json"), "utf8"));
+  assert.deepEqual(saved.subscriptions.map((s: { endpoint: string }) => s.endpoint), [`${fcm}/p`]);
 });
 
 test("the key pair is made when first needed and kept with the subscriptions in a private file", async () => {

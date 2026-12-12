@@ -128,8 +128,8 @@ const DAMAGED_TODO = "turn notifications on again on each phone";
 
 const strings = (o: Record<string, unknown> | undefined, keys: string[]): boolean => o !== undefined && keys.every((k) => typeof o[k] === "string");
 
-// An object with a usable key pair when it has one, and a list of subscriptions; an entry that is no object is left
-// out when it is read.
+// An object with a usable key pair when it has one, and a list of subscriptions; an entry that is no object, or has
+// no endpoint URL or no device name, is left out when it is read.
 function pushShape(v: unknown): v is Partial<PushFile> {
   const o = obj(v);
   return o !== undefined && (o.vapid === undefined || strings(obj(o.vapid), ["publicKey", "privateKey"])) && (o.subscriptions === undefined || Array.isArray(o.subscriptions));
@@ -156,7 +156,7 @@ export class PushStore {
     const raw = r.value ?? {};
     this.data = {
       vapid: raw.vapid,
-      subscriptions: (raw.subscriptions ?? []).filter((s) => obj(s) !== undefined).map((s) => ({ ...s, prefs: storedPrefs(s.prefs) })),
+      subscriptions: (raw.subscriptions ?? []).filter((s) => strings(obj(s), ["endpoint", "device"]) && URL.canParse(s.endpoint)).map((s) => ({ ...s, prefs: storedPrefs(s.prefs) })),
     };
     return this.data;
   }

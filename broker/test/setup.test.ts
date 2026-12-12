@@ -395,7 +395,7 @@ test("a machine set up before needs nothing, and keeps its settings", async () =
   fs.writeFileSync(m.at.configFile, JSON.stringify({ allowedDevices: ["phone"], roots: ["/home/user/src"], terminal: false }));
   fs.writeFileSync(m.at.credentialsFile, JSON.stringify({ user: { id: "me", passwordHash: "x", changedAt: "now" }, lockout: { failures: 0, lockedUntil: 0 } }));
   fs.writeFileSync(path.join(m.at.vscodeUserDir, "User", "settings.json"), JSON.stringify({ [WRAPPER_SETTING]: m.at.wrapper }));
-  fs.writeFileSync(path.join(m.at.configDir, "push.json"), JSON.stringify({ subscriptions: [{ endpoint: "https://push.example.com/1", keys: {} }] }));
+  fs.writeFileSync(path.join(m.at.configDir, "push.json"), JSON.stringify({ subscriptions: [{ endpoint: "https://push.example.com/1", keys: {}, device: "phone" }] }));
   const unitFile = path.join(m.at.xdgConfigHome, "systemd", "user", "ccrc.service");
   fs.mkdirSync(path.dirname(unitFile), { recursive: true });
   fs.writeFileSync(unitFile, unitText({ ccrc: m.at.ccrc, node: m.at.node, path: "/somewhere/else:/usr/bin", env: {} }));
