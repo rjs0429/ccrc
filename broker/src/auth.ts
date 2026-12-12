@@ -79,17 +79,16 @@ export async function checkCredentials(store: Store, id: string, password: strin
 }
 
 // Reads the credentials file again after it changed while the broker runs (`ccrc passwd`, `ccrc logout`): whether the
-// login's lease went, and whether the password was set since the last look. The last look is kept here, since other
-// readers reload the store too.
-export function credentialsWatch(store: Store): () => { leaseGone: boolean; passwordSet: boolean } {
+// password was set since the last look. The last look is kept here, since other readers reload the store too; a lease
+// gone from the file is for Leases to tell.
+export function credentialsWatch(store: Store): () => { passwordSet: boolean } {
   let setAt = store.state.user?.changedAt;
   return () => {
-    const hadLease = Boolean(store.state.lease);
     store.reload();
     const at = store.state.user?.changedAt;
     const passwordSet = at !== setAt;
     setAt = at;
-    return { leaseGone: hadLease && !store.state.lease, passwordSet };
+    return { passwordSet };
   };
 }
 

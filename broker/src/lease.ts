@@ -12,11 +12,24 @@ function digest(token: string): Buffer {
 export class Leases extends EventEmitter {
   private store: Store;
   private idleMs: number;
+  // The lease last seen in the store. Commands such as `ccrc logout` remove it from the file, and any reload may take
+  // that in first: the first read to find it gone revokes it, once.
+  private held?: string;
 
   constructor(store: Store, idleMinutes: number) {
     super();
     this.store = store;
     this.idleMs = idleMinutes * 60_000;
+    this.held = store.state.lease?.tokenHash;
+  }
+
+  private stored(): StoredLease | undefined {
+    const lease = this.store.state.lease;
+    if (this.held !== undefined && lease?.tokenHash !== this.held) {
+      this.held = lease?.tokenHash;
+      this.emit("revoked", "logout");
+    }
+    return lease;
   }
 
   setIdleMinutes(idleMinutes: number): void {
@@ -28,7 +41,7 @@ export class Leases extends EventEmitter {
   }
 
   current(now = Date.now()): StoredLease | undefined {
-    const lease = this.store.state.lease;
+    const lease = this.stored();
     if (lease && now - lease.lastSeen > this.idleMs) {
       this.revoke("idle");
       return undefined;
@@ -37,9 +50,10 @@ export class Leases extends EventEmitter {
   }
 
   issue(device: string, now = Date.now()): string {
-    if (this.store.state.lease) this.revoke("taken_over");
+    if (this.stored()) this.revoke("taken_over");
     const token = randomBytes(32).toString("base64url");
     this.store.state.lease = { tokenHash: digest(token).toString("hex"), device, createdAt: now, lastSeen: now };
+    this.held = this.store.state.lease.tokenHash;
     this.store.save();
     return token;
   }
@@ -50,26 +64,33 @@ export class Leases extends EventEmitter {
     if (!lease || !token) return false;
     const expected = Buffer.from(lease.tokenHash, "hex");
     if (!timingSafeEqual(digest(token), expected)) return false;
-    if (touch && now - lease.lastSeen > TOUCH_SAVE_MS) {
-      lease.lastSeen = now;
-      this.store.save();
-    }
-    return true;
+    return touch && now - lease.lastSeen > TOUCH_SAVE_MS ? this.change((l) => (l.lastSeen = now)) : true;
   }
 
   // A passkey of `device` confirmed the current login.
   verified(device: string, now = Date.now()): void {
-    const lease = this.store.state.lease;
-    if (!lease) return;
-    lease.verifiedAt = now;
-    lease.verifiedBy = device;
-    lease.lastSeen = now;
+    this.change((lease) => {
+      lease.verifiedAt = now;
+      lease.verifiedBy = device;
+      lease.lastSeen = now;
+    });
+  }
+
+  // Saves a change to the lease over the file as it is now, with what commands wrote to it since; false when the lease
+  // went from it.
+  private change(edit: (lease: StoredLease) => void): boolean {
+    this.store.reload();
+    const lease = this.stored();
+    if (!lease) return false;
+    edit(lease);
     this.store.save();
+    return true;
   }
 
   revoke(reason: string): void {
     if (!this.store.state.lease) return;
     delete this.store.state.lease;
+    this.held = undefined;
     this.store.save();
     this.emit("revoked", reason);
   }

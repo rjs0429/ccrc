@@ -99,18 +99,11 @@ test("the broker's watch of the credentials file sees a password set elsewhere o
   const file = path.join(tempDir(), "state.json");
   const broker = new Store(file);
   await setCredentials(broker, "owner", "correct horse battery");
-  broker.state.lease = { tokenHash: "00", device: "phone", createdAt: 1, lastSeen: 1 };
-  broker.save();
   const look = credentialsWatch(broker);
-  assert.deepEqual(look(), { leaseGone: false, passwordSet: false });
+  assert.deepEqual(look(), { passwordSet: false });
 
   await setCredentials(new Store(file), "owner", "another horse battery");
   broker.reload();
-  assert.deepEqual(look(), { leaseGone: false, passwordSet: true }, "as `ccrc passwd`, with /api/me reloading the store first");
-  assert.deepEqual(look(), { leaseGone: false, passwordSet: false });
-
-  const cli = new Store(file);
-  delete cli.state.lease;
-  cli.save();
-  assert.deepEqual(look(), { leaseGone: true, passwordSet: false }, "as `ccrc logout`");
+  assert.deepEqual(look(), { passwordSet: true }, "as `ccrc passwd`, with /api/me reloading the store first");
+  assert.deepEqual(look(), { passwordSet: false });
 });

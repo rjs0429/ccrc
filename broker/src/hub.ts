@@ -314,11 +314,17 @@ export class Hub {
     return true;
   }
 
+  // A window that sends nothing is checked here too, its login first, then its passkey.
   private ping(): void {
     for (const ws of [this.active, ...this.standby.keys()]) {
       if (!ws) continue;
       if (!this.alive.has(ws)) {
         ws.terminate();
+        continue;
+      }
+      if (!this.leases.validate(this.tokens.get(ws), Date.now(), false)) {
+        send(ws, { t: "lease_revoked", reason: "expired" });
+        ws.close(4001, "lease expired");
         continue;
       }
       if (this.confirmDue(ws)) continue;

@@ -537,3 +537,33 @@ test("a window whose login a passkey has to confirm again is closed with the cod
   (hub as unknown as { ping(): void }).ping();
   assert.deepEqual(idleClosed, [4003], "an idle window is closed at the next ping");
 });
+
+test("a window that sends nothing is closed at the next ping once its login ended, and the look counts as no activity", () => {
+  const touched: boolean[] = [];
+  let valid = true;
+  const leases = Object.assign(new EventEmitter(), {
+    validate: (_token: string | undefined, _now: number, touch = true) => {
+      touched.push(touch);
+      return valid;
+    },
+  }) as unknown as Leases;
+  const hub = new Hub(new FakeManager() as unknown as SessionManager, leases, { log: () => {} } as unknown as Audit, new Uploads(tempDir()));
+  const windows = [new FakeSocket(), new FakeSocket()];
+  const closed: unknown[] = [];
+  for (const ws of windows) {
+    ws.close = (code?: number) => {
+      closed.push(code);
+      ws.readyState = 3;
+    };
+    hub.attach(ws as never, "phone", "token");
+  }
+  const ping = () => (hub as unknown as { ping(): void }).ping();
+  ping();
+  assert.deepEqual(closed, []);
+  for (const ws of windows) ws.emit("pong");
+  valid = false;
+  ping();
+  assert.deepEqual(closed, [4001, 4001], "the window in use and the one waiting to take over");
+  assert.ok(windows.every((ws) => ws.sent.some((m) => m.t === "lease_revoked")));
+  assert.deepEqual(touched, [false, false, false, false]);
+});

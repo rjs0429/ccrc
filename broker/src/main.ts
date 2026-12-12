@@ -188,11 +188,12 @@ async function serve(): Promise<void> {
   // `ccrc config set-api-key` while the broker runs: an open phone learns that broker sessions can start now.
   fs.watchFile(paths.apiKeyFile, { interval: 2000 }, () => manager.emit("options_changed"));
 
-  // `ccrc passwd` and `ccrc logout` edit the credentials file while the broker runs.
+  // `ccrc passwd` and `ccrc logout` edit the credentials file while the broker runs; a login gone from it is revoked by
+  // the look at it here, unless a request found it gone first.
   const credentialsChanged = credentialsWatch(store);
   fs.watchFile(paths.credentialsFile, { interval: 2000 }, () => {
-    const { leaseGone, passwordSet } = credentialsChanged();
-    if (leaseGone) leases.emit("revoked", "logout");
+    const { passwordSet } = credentialsChanged();
+    leases.current();
     if (passwordSet) hub.loginChanged();
   });
   // `ccrc passkey remove` and `reset` edit the passkeys file while the broker runs.
