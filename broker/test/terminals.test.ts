@@ -426,7 +426,8 @@ test("a tailnet machine named local gets nothing, even with allowedDevices namin
     t.audits()
       .filter((a) => String(a.event).startsWith("terminal_") || a.event === "device_denied")
       .map((a) => [a.event, a.ip]),
-    Array.from({ length: 6 }, () => ["device_denied", "100.64.0.9"]),
+    [["device_denied", "100.64.0.9"]],
+    "one line a minute for the address",
   );
 });
 
