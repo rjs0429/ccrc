@@ -264,10 +264,12 @@ export async function buildServer(d: ServerDeps) {
     if ((unsafe || req.routeOptions.url === "/ws" || req.routeOptions.url === "/ws/term") && !sameOrigin(req)) return reply.code(403).send({ error: "bad_origin" });
   });
 
-  app.addHook("onSend", async (_req, reply) => {
+  app.addHook("onSend", async (req, reply) => {
     if (!reply.hasHeader("Content-Security-Policy")) reply.header("Content-Security-Policy", CSP);
     reply.header("X-Content-Type-Options", "nosniff");
     reply.header("Referrer-Policy", "no-referrer");
+    // An API answer stays out of the browser's cache unless its route says how to keep it.
+    if (req.url.startsWith("/api/") && !reply.hasHeader("Cache-Control")) reply.header("Cache-Control", "no-store");
   });
 
   // Answers in JSON go compressed to a browser that takes it; the web app's files are compressed when it is built.

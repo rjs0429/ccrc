@@ -234,6 +234,19 @@ test("session data needs a login", async () => {
   assert.equal((await app.inject({ method: "GET", url: "/api/options" })).statusCode, 401);
 });
 
+test("API answers say no-store unless their route says how to keep them; the rest of the app is left as it is", async () => {
+  const { app, store } = await setup();
+  app.get("/api/kept", async (_req, reply) => reply.header("Cache-Control", "private, no-cache").send({ ok: true }));
+  await setCredentials(store, "owner", "correct horse battery");
+  const cookie = cookieOf(await app.inject({ method: "POST", url: "/api/login", headers: ORIGIN, payload: { id: "owner", password: "correct horse battery" } }));
+  for (const url of ["/api/sessions", "/api/options", "/api/me", "/api/push/key", "/api/ping", "/api/nowhere"]) {
+    assert.equal((await app.inject({ method: "GET", url, headers: { cookie } })).headers["cache-control"], "no-store", url);
+  }
+  assert.equal((await app.inject({ method: "GET", url: "/api/sessions" })).headers["cache-control"], "no-store", "a refusal too");
+  assert.equal((await app.inject({ method: "GET", url: "/" })).headers["cache-control"], undefined);
+  assert.equal((await app.inject({ method: "GET", url: "/api/kept", headers: { cookie } })).headers["cache-control"], "private, no-cache");
+});
+
 test("logout ends the login", async () => {
   const { app, store } = await setup();
   await setCredentials(store, "owner", "correct horse battery");
