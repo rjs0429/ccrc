@@ -27,9 +27,9 @@ export interface PendingHold {
 const topsIn = (list: HTMLElement | null): Tops =>
   new Map([...(list?.querySelectorAll<HTMLElement>("[data-pending]") ?? [])].map((e) => [e.dataset.pending ?? "", e.getBoundingClientRect().top]));
 
-// Holds the answers of the cards in a list as they come, go and move (answerHold.ts), looking where they stand after
-// each render of its screen, as anything scrolls or the list changes size, and as an answer is pressed.
-// scrolling: whether the user's own scroll moves the list now.
+// Holds the answers of the cards in a list as they come, go and move, and as the page shows again (answerHold.ts),
+// looking where they stand after each render of its screen, as anything scrolls or the list resizes, and as an answer
+// is pressed. scrolling: whether the user's own scroll moves the list now.
 export function usePendingHold(list: RefObject<HTMLElement | null>, content: RefObject<HTMLElement | null>, scrolling: () => boolean): PendingHold {
   const own = useRef(scrolling);
   own.current = scrolling;
@@ -43,16 +43,24 @@ export function usePendingHold(list: RefObject<HTMLElement | null>, content: Ref
       timer = left > 0 ? window.setTimeout(end, left) : undefined;
       if (timer === undefined) tell(false);
     };
+    const start = (now: number) => {
+      if (timer !== undefined) return;
+      timer = window.setTimeout(end, h.ends - now);
+      tell(true);
+    };
     const see = (mine = false): boolean => {
       const now = performance.now();
-      if (h.see(topsIn(list.current), now, mine) && timer === undefined) {
-        timer = window.setTimeout(end, h.ends - now);
-        tell(true);
-      }
+      if (h.see(topsIn(list.current), now, mine)) start(now);
       return h.held(now);
+    };
+    const again = () => {
+      see();
+      const now = performance.now();
+      if (h.again(now)) start(now);
     };
     return {
       see,
+      again,
       stop: () => clearTimeout(timer),
       holding: () => see(),
       listen: (fn: (held: boolean) => void) => {
@@ -72,6 +80,9 @@ export function usePendingHold(list: RefObject<HTMLElement | null>, content: Ref
     if (!el) return;
     const scrolled = (e: Event) => hold.see(e.target === el && own.current());
     const moved = () => hold.see();
+    const shown = () => {
+      if (document.visibilityState === "visible") hold.again();
+    };
     const resized = new ResizeObserver(moved);
     resized.observe(el);
     if (content.current) resized.observe(content.current);
@@ -79,11 +90,15 @@ export function usePendingHold(list: RefObject<HTMLElement | null>, content: Ref
     window.addEventListener("scroll", scrolled, { capture: true, passive: true });
     vv?.addEventListener("resize", moved);
     vv?.addEventListener("scroll", moved);
+    document.addEventListener("visibilitychange", shown);
+    window.addEventListener("pageshow", shown);
     return () => {
       resized.disconnect();
       window.removeEventListener("scroll", scrolled, { capture: true });
       vv?.removeEventListener("resize", moved);
       vv?.removeEventListener("scroll", moved);
+      document.removeEventListener("visibilitychange", shown);
+      window.removeEventListener("pageshow", shown);
       hold.stop();
     };
   }, [hold, list, content]);

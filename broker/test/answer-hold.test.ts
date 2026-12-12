@@ -37,3 +37,22 @@ test("a card that moves holds them, unless the user's own scroll moved it", () =
   assert.equal(h.held(3000 + HOLD_MS), true, "a move during the hold extends it");
   assert.equal(h.see(at(["q1", 200], ["q2", 600]), 9000, true), true, "a card that comes holds even during the user's scroll");
 });
+
+test("the page showing again holds the answers, only when cards wait", () => {
+  const h = new AnswerHold();
+  h.see(at(), 0);
+  assert.equal(h.again(1000), false, "no card");
+  assert.equal(h.held(1000), false);
+  h.see(at(["q1", 600]), 2000);
+  h.see(at(["q1", 300], ["q2", 600]), 4000);
+  assert.equal(h.held(6000), false, "q2 came while the page was hidden and its hold ran out unseen");
+  assert.equal(h.again(6000), true);
+  assert.equal(h.held(6000 + HOLD_MS - 1), true);
+  assert.equal(h.held(6000 + HOLD_MS), false);
+  h.see(at(["q2", 600]), 8000);
+  assert.equal(h.again(8000 + HOLD_MS - 100), true, "during a hold");
+  assert.equal(h.held(8000 + 2 * HOLD_MS - 101), true, "it extends the hold");
+  h.see(at(), 10_000);
+  assert.equal(h.again(12_000), false, "the last card went");
+  assert.equal(h.held(12_000), false);
+});
