@@ -156,6 +156,7 @@ async function serve(): Promise<void> {
   passkeys.setStepUpMinutes(config.stepUpMinutes ?? DEFAULT_STEP_UP_MINUTES);
   hub.passkeyDue = (device) => passkeys.due(leases.current(), device);
   leases.on("revoked", (reason: string) => audit.log("lease_revoked", { reason }));
+  leases.endUnless((device) => deviceAllowed(config, device));
   const terminals = new TermService({
     client: new TermClient({ log: (line) => console.log(line) }),
     leases,
@@ -172,7 +173,10 @@ async function serve(): Promise<void> {
   watchConfig(paths.configFile, config, {
     apply: (c, changed) => {
       gate.update(c.allowedDevices, c.allowLocal);
-      if (changed.includes("allowedDevices") || changed.includes("allowLocal")) pruneSubscriptions();
+      if (changed.includes("allowedDevices") || changed.includes("allowLocal")) {
+        pruneSubscriptions();
+        leases.endUnless((device) => deviceAllowed(c, device));
+      }
       leases.setIdleMinutes(c.leaseIdleMinutes);
       passkeys.setHours(c.passkeyHours ?? DEFAULT_HOURS);
       passkeys.setStepUpMinutes(c.stepUpMinutes ?? DEFAULT_STEP_UP_MINUTES);

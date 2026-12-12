@@ -927,8 +927,9 @@ elsewhere: it says so and leaves it.
   elsewhere), that the password was changed or that the device is no longer allowed. The pins go with it each time.
   The phone's settings (Account and security > "Save conversations on the phone", on by default) turn it off and
   delete it. A lost phone that cannot reach the machine shows the copy to whoever unlocks it until the time runs out:
-  run `ccrc logout` on the machine, and rely on the phone's lock. Taking the phone out of `allowedDevices` also stops
-  its notifications: the broker removes its subscriptions, and once allowed again it turns notifications on anew.
+  run `ccrc logout` on the machine, and rely on the phone's lock. Taking the phone out of `allowedDevices` also ends
+  its login, closing the app's open windows, and stops its notifications: the broker removes its subscriptions, and
+  once allowed again the phone logs in and turns notifications on anew.
 
 ### What leaves your machine
 

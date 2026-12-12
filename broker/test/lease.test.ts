@@ -87,3 +87,16 @@ test("the broker's saves of a login take in what a command wrote to the file sin
   assert.deepEqual([onDisk().user?.passwordHash, onDisk().lease], ["fourth", undefined]);
   assert.deepEqual(reasons, ["logout", "logout"]);
 });
+
+test("a login whose device may no longer come in ends, and one still let in stays", () => {
+  const leases = new Leases(tempStore(), 60);
+  const reasons: string[] = [];
+  leases.on("revoked", (r: string) => reasons.push(r));
+  const token = leases.issue("tablet");
+  assert.equal(leases.endUnless((device) => device === "tablet"), false);
+  assert.equal(leases.validate(token, Date.now()), true);
+  assert.equal(leases.endUnless((device) => device === "phone"), true);
+  assert.equal(leases.validate(token, Date.now()), false);
+  assert.equal(leases.endUnless(() => false), false, "no login left to end");
+  assert.deepEqual(reasons, ["logout"]);
+});

@@ -98,4 +98,12 @@ export class Leases extends EventEmitter {
     this.store.save();
     this.emit("revoked", reason);
   }
+
+  // Ends the login, and so its open windows, once its device may no longer come in; whether it did.
+  endUnless(allowed: (device: string) => boolean): boolean {
+    const lease = this.current();
+    if (!lease || allowed(lease.device)) return false;
+    this.revoke("logout");
+    return true;
+  }
 }
