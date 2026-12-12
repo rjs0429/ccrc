@@ -801,12 +801,18 @@ export async function update(o: UpdateOptions, deps: Partial<UpdateDeps> = {}): 
     try {
       const dir = u.dirOf(target);
       const tmp = `${dir}.tmp`;
-      const signers = path.join(current?.dir ?? d.codeRoot, SIGNERS_FILE);
-      const check = fs.existsSync(signers);
+      // The signers file of the version current points at, else of the one running; an install without it cannot check.
+      const homes = [...new Set([current?.dir ?? d.codeRoot, d.codeRoot])];
+      const signers = homes.map((home) => path.join(home, SIGNERS_FILE)).find((file) => fs.existsSync(file));
+      if (!signers) {
+        throw new UpdateError(
+          `cannot check the signature of ${target}: there is no ${SIGNERS_FILE} in ${homes.join(" or ")}. Reinstall ccrc with install.sh to get it back, then run ccrc update again`,
+        );
+      }
       // A copy of that tag left by install.sh or an earlier update is used when it passes the check a download gets, and
       // fetched over otherwise; one made with --from is local work and is fetched over.
       let reuse = readInstallInfo(dir)?.source === source;
-      if (reuse && check) {
+      if (reuse) {
         try {
           await u.verifyTag(dir, target, signers);
         } catch (e) {
@@ -824,10 +830,8 @@ export async function update(o: UpdateOptions, deps: Partial<UpdateDeps> = {}): 
         await u.git(["-c", "advice.detachedHead=false", "clone", "--quiet", "--depth", "1", "--branch", target, source, tmp]);
       }
       try {
-        if (check) {
-          if (!reuse) await u.verifyTag(tmp, target, signers);
-          d.log(`The tag ${target} is signed by a key in ${SIGNERS_FILE}.`);
-        }
+        if (!reuse) await u.verifyTag(tmp, target, signers);
+        d.log(`The tag ${target} is signed by a key in ${SIGNERS_FILE}.`);
         showChangelog(d.log, fetched, version, target);
         if (!(await confirm(d, o.yes, `Update ccrc from ${version} to ${target}?`))) {
           if (!reuse) fs.rmSync(tmp, { recursive: true, force: true });

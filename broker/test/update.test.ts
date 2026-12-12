@@ -64,9 +64,14 @@ interface Repo {
   bare: string;
 }
 
+// The key test releases are signed with unless a test says otherwise, made once.
+let releaseKey: ReturnType<typeof signingKey> | undefined;
+const testKey = () => (releaseKey ??= signingKey());
+
 // A repository with the tags v0.7.0, v0.7.1 (a new LINK_VERSION and migrate step) and v0.8.0-rc.1, and a bare copy.
-// sign: SSH-signs the tags with a key file, or OpenPGP-signs them with GnuPG in gnupgHome.
-function makeRepo(sign?: { key: string } | { gnupgHome: string }): Repo {
+// sign: SSH-signs the tags with a key file (the test release key by default), OpenPGP-signs them with GnuPG in
+// gnupgHome, or leaves them unsigned.
+function makeRepo(sign: { key: string } | { gnupgHome: string } | "unsigned" = { key: testKey().key }): Repo {
   const work = tempDir("ccrc-update-work-");
   git(work, "init", "-q", "-b", "main");
   const put = (rel: string, text: string, mode = 0o644) => {
@@ -74,9 +79,9 @@ function makeRepo(sign?: { key: string } | { gnupgHome: string }): Repo {
     fs.writeFileSync(path.join(work, rel), text, { mode });
   };
   const tag = (name: string) => {
-    if (sign && "key" in sign) git(work, "-c", "gpg.format=ssh", "-c", `user.signingkey=${sign.key}`, "tag", "-s", "-m", name, name);
-    else if (sign) execFileSync("git", ["tag", "-s", "-u", "test@example.com", "-m", name, name], { cwd: work, env: { ...GIT_ENV, GNUPGHOME: sign.gnupgHome }, stdio: "ignore" });
-    else git(work, "tag", "-a", "-m", name, name);
+    if (sign === "unsigned") git(work, "tag", "-a", "-m", name, name);
+    else if ("key" in sign) git(work, "-c", "gpg.format=ssh", "-c", `user.signingkey=${sign.key}`, "tag", "-s", "-m", name, name);
+    else execFileSync("git", ["tag", "-s", "-u", "test@example.com", "-m", name, name], { cwd: work, env: { ...GIT_ENV, GNUPGHOME: sign.gnupgHome }, stdio: "ignore" });
   };
   const release = (version: string, link: number) => {
     put("package.json", JSON.stringify({ name: "ccrc", version: version.slice(1) }) + "\n");
@@ -115,7 +120,8 @@ interface World {
   deps: Partial<UpdateDeps>;
 }
 
-// An install of `version` from the repository, as install.sh leaves it, with a running service.
+// An install of `version` from the repository, as install.sh leaves it, with a running service and a signers file that
+// lists the test release key.
 function installed(repo: Repo, version = "v0.7.0"): World {
   const dataDir = tempDir("ccrc-update-data-");
   const configDir = tempDir("ccrc-update-config-");
@@ -123,6 +129,7 @@ function installed(repo: Repo, version = "v0.7.0"): World {
   const root = path.join(dataDir, "versions", version);
   git(dataDir, "clone", "-q", "--depth", "1", "--branch", version, repo.bare, root);
   writeInstallInfo(root, { version, commit: git(root, "rev-parse", "HEAD"), source: repo.bare, node: process.execPath, installedAt: "2026-10-18T00:00:00Z" });
+  fs.writeFileSync(path.join(root, ".ccrc-allowed-signers"), testKey().signers);
   fs.symlinkSync(path.join("versions", version), path.join(dataDir, "current"));
   fs.writeFileSync(path.join(configDir, "config.json"), JSON.stringify({ schemaVersion: 1, port: 18999, brokerSessions: "off" }, null, 2) + "\n");
   fs.writeFileSync(path.join(stateDir, "archived.json"), "[]\n");
@@ -679,7 +686,7 @@ test("with allowed signers in the install, a tag must carry a signature from one
   assert.equal(await update({ yes: true }, signed.deps), 0, output(signed));
   assert.match(output(signed), /The tag v0\.7\.1 is signed/);
 
-  const unsigned = installed(makeRepo());
+  const unsigned = installed(makeRepo("unsigned"));
   fs.writeFileSync(path.join(unsigned.root, ".ccrc-allowed-signers"), signers);
   assert.equal(await update({ yes: true }, unsigned.deps), 1);
   assert.match(output(unsigned), /the signature of v0\.7\.1 does not check out/);
@@ -716,7 +723,7 @@ test("with allowed signers but no ssh-keygen, or one too old, the update stops a
   assert.ok(readInstallInfo(path.join(w.dataDir, "versions", "v0.7.1")));
 
   // An unsigned tag is reported as such, ssh-keygen or not: git does not get as far as running it.
-  const unsigned = installed(makeRepo());
+  const unsigned = installed(makeRepo("unsigned"));
   fs.writeFileSync(path.join(unsigned.root, ".ccrc-allowed-signers"), fs.readFileSync(path.join(w.root, ".ccrc-allowed-signers")));
   unsigned.deps = { ...unsigned.deps, env: { ...GIT_ENV, PATH: bin } };
   assert.equal(await update({ yes: true }, unsigned.deps), 1);
@@ -796,7 +803,7 @@ test("a copy of the version already in versions/ is used once it passes the chec
   assert.equal(current(good), path.join("versions", "v0.7.1"));
 
   // One install.sh made of an unsigned tag, and one moved off its tag's commit.
-  const unsigned = makeRepo();
+  const unsigned = makeRepo("unsigned");
   const spoiled: [string, (w: World) => void][] = [
     ["the signature of v0\\.7\\.1 does not check out against .*no signature found", (w) => leaveCopy(w, unsigned.bare, "v0.7.1", repo.bare)],
     ["versions/v0\\.7\\.1 is at [0-9a-f]{12}, not at [0-9a-f]{12}, the commit v0\\.7\\.1 names", (w) => git(leaveCopy(w, repo.bare, "v0.7.1", repo.bare), "commit", "-q", "--allow-empty", "-m", "Local change")],
@@ -834,6 +841,50 @@ test("a signed tag of an older release offered under a newer name does not pass"
   assert.match(output(w), /ccrc update: the tag v0\.9\.0 is the signed tag of v0\.7\.0, not of v0\.9\.0$/m);
   assert.equal(current(w), path.join("versions", "v0.7.0"));
   assert.deepEqual(versions(w), ["v0.7.0"]);
+});
+
+test("an install without its signers file stops before fetching; with current's folder gone, the running version's file is used", async () => {
+  const w = installed(makeRepo());
+  fs.rmSync(path.join(w.root, ".ccrc-allowed-signers"));
+  assert.equal(await update({ yes: true }, w.deps), 1, output(w));
+  assert.match(
+    output(w),
+    /^ccrc update: cannot check the signature of v0\.7\.1: there is no \.ccrc-allowed-signers in \S+\/versions\/v0\.7\.0\. Reinstall ccrc with install\.sh to get it back, then run ccrc update again$/m,
+  );
+  assert.ok(!w.calls.some((c) => c.includes(" clone ") || c.startsWith("npm")), w.calls.join("\n"));
+  assert.equal(current(w), path.join("versions", "v0.7.0"));
+  assert.deepEqual(versions(w), ["v0.7.0"]);
+  assert.equal(fs.existsSync(path.join(w.dataDir, "update.lock")), false);
+
+  // current points at a version folder that is gone; the ccrc run is an install that holds the file.
+  const other = installed(makeRepo({ key: signingKey().key }));
+  fs.rmSync(path.join(other.dataDir, "current"));
+  fs.symlinkSync(path.join("versions", "v0.6.9"), path.join(other.dataDir, "current"));
+  assert.equal(await update({ yes: true }, other.deps), 1, output(other));
+  assert.match(output(other), /ccrc update: the signature of v0\.7\.1 does not check out against \S+\/versions\/v0\.7\.0\/\.ccrc-allowed-signers: /);
+  assert.equal(current(other), path.join("versions", "v0.6.9"));
+  assert.ok(!other.calls.some((c) => c.startsWith("npm")), other.calls.join("\n"));
+
+  other.lines.length = 0;
+  fs.rmSync(path.join(other.root, ".ccrc-allowed-signers"));
+  assert.equal(await update({ yes: true }, other.deps), 1, output(other));
+  assert.match(output(other), /cannot check the signature of v0\.7\.1: there is no \.ccrc-allowed-signers in \S+\/versions\/v0\.6\.9 or \S+\/versions\/v0\.7\.0\./);
+});
+
+test("update --from installs local work without a signers file or a signed tag", async () => {
+  const repo = makeRepo("unsigned");
+  const w = installed(repo);
+  fs.rmSync(path.join(w.root, ".ccrc-allowed-signers"));
+  fs.writeFileSync(path.join(repo.work, "extra.txt"), "x\n");
+  git(repo.work, "add", "-A");
+  git(repo.work, "commit", "-q", "-m", "Local work");
+  const described = git(repo.work, "describe", "--always", "--match", "v[0-9]*", "HEAD");
+  assert.equal(await update({ yes: true, from: repo.work }, w.deps), 0, output(w));
+  assert.equal(current(w), path.join("versions", described));
+  assert.equal(w.running, described);
+  assert.ok(fs.existsSync(path.join(w.dataDir, "versions", described, "extra.txt")));
+  assert.ok(!w.calls.some((c) => c.includes("verify-tag")), w.calls.join("\n"));
+  assert.doesNotMatch(output(w), /signature|signers/);
 });
 
 test("the repository's .ccrc-allowed-signers lists SSH keys for git signatures", (t) => {
