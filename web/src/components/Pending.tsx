@@ -151,11 +151,14 @@ function PermissionCard({ request, reply, agent }: { request: PendingRequest; re
   const inner = host !== undefined && innerHost(host);
   const cautious = request.defaultToNo || inner;
   const what = host !== undefined ? t("인터넷 접속") : `${request.toolName}${request.description ? ` · ${request.description}` : ""}`;
+  const unsandboxed = COMMAND_TOOLS.has(request.toolName) && request.input.dangerouslyDisableSandbox === true;
+  // Claude Code gives the flag's own name as the reason for such a command; the warning below says it in words.
+  const reason = unsandboxed && request.decisionReason === "dangerouslyDisableSandbox" ? undefined : request.decisionReason;
   return (
     <Card title={t("권한 요청")} sub={`${agent ? `${agent} · ` : ""}${what}`}>
       {request.title && <div className="text-sm">{request.title}</div>}
-      {request.decisionReason && <div className="text-xs text-muted">{request.decisionReason}</div>}
-      {COMMAND_TOOLS.has(request.toolName) && request.input.dangerouslyDisableSandbox === true && (
+      {reason && <div className="text-xs text-muted">{reason}</div>}
+      {unsandboxed && (
         <p className="rounded-xl bg-surface-2 px-3 py-2.5 text-sm font-medium text-warn" data-unsandboxed>
           {t("이 명령은 샌드박스 밖에서 실행됩니다.")}
         </p>
