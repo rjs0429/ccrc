@@ -1064,6 +1064,19 @@ test("a failed step's own words are shown without control characters", async () 
   assert.doesNotMatch(output(w), /[\x00-\x08\x0b-\x1f\x7f-\x9f]/);
 });
 
+test("a failed git step is named by its command, not by the options before it", async () => {
+  const repo = makeRepo();
+  for (const [step, from] of [["clone", undefined], ["checkout", undefined], ["checkout", repo.work]] as const) {
+    const w = installed(repo);
+    const runner = w.deps.runner!;
+    w.deps.runner = (cmd, args, o) => (cmd === "git" && args.includes(step) ? Promise.resolve({ code: 128, stdout: "", stderr: "fatal: early EOF\n" }) : runner(cmd, args, o));
+    assert.equal(await update({ yes: true, ...(from ? { from } : {}) }, w.deps), 1, output(w));
+    assert.match(output(w), new RegExp(`^ccrc update: git ${step} failed: fatal: early EOF$`, "m"), `${step}${from ? " --from" : ""}`);
+    assert.equal(current(w), path.join("versions", "v0.7.0"));
+    assert.deepEqual(versions(w), ["v0.7.0"]);
+  }
+});
+
 test("a rollback whose restart fails says the service is broken, not that nothing switched", async () => {
   const repo = makeRepo();
   const w = installed(repo);

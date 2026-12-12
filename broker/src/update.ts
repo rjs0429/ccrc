@@ -130,6 +130,7 @@ function stamp(d: Date): string {
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const lastLine = (text: string) => printable([...new Set(text.trim().split("\n").filter(Boolean))].slice(-3).join(" / ").slice(0, 500));
+const gitStep = (args: string[]): string | undefined => (args[0] === "-C" || args[0] === "-c" ? gitStep(args.slice(2)) : args[0]);
 
 // The environment an update runs programs with: PATH keeps its absolute folders only, as an empty or relative entry
 // ("", ".", "node_modules/.bin") finds programs in the folder a command runs in, a fetched tree among them. With none
@@ -186,7 +187,7 @@ class Updater {
 
   async git(args: string[], cwd?: string): Promise<string> {
     const r = await this.d.runner("git", args, { cwd, env: quietGitEnv(this.d.env), timeoutMs: STEP_TIMEOUT_MS });
-    if (r.code !== 0) throw new UpdateError(`git ${args[0] === "-C" ? args[2] : args[0]} failed: ${lastLine(r.stderr) || `exit code ${r.code}`}`);
+    if (r.code !== 0) throw new UpdateError(`git ${gitStep(args)} failed: ${lastLine(r.stderr) || `exit code ${r.code}`}`);
     return r.stdout.trim();
   }
 
