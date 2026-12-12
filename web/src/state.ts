@@ -1150,6 +1150,9 @@ function onServer(msg: ServerMsg): void {
       if (msg.draftId && msg.draftId === startingSent?.id) startDone();
       if (msg.draftId && msg.draftId === unanswered?.id) unanswered = undefined;
       if (msg.sendId) settle(msg.sendId, false);
+      // A conversation opened that the broker does not know, erased or deleted meanwhile, goes home; one loaded stays.
+      const c = state.chat;
+      if (msg.message === "unknown session" && state.route.name === "chat" && state.route.sessionId === msg.sessionId && c?.sessionId === msg.sessionId && !c.loaded) nav.open({ name: "home" });
       if (!(failed && draftFailed?.(msg.message, failed.msg))) toast(msg.message);
       return;
     }
