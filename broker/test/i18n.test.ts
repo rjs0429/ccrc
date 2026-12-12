@@ -185,3 +185,10 @@ test("labels read in English once English is chosen", () => {
   assert.equal(relTime(now - 5 * 60_000, now), "5분 전");
   assert.equal(usageResetText(new Date(2026, 9, 20, 16, 0).toISOString(), new Date(2026, 9, 18, 9, 0)), "10월 20일 16:00 초기화");
 });
+
+test("a count of one reads singular in English", () => {
+  english(() => {
+    assert.equal(t("최근 {n}개 · 백업 {m}개", { n: 1, m: 1 }), "1 recent · 1 backup");
+    assert.equal(t("최근 {n}개 · 백업 {m}개", { n: 3, m: 2 }), "3 recent · 2 backups");
+  });
+});

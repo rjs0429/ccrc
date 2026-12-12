@@ -65,7 +65,7 @@ export const g2: Record<string, string> = {
   "이 화면에서 선택할 수 없는 값이라 되돌리지 않습니다": "Not undone here, as this screen can't choose the value before",
   "이 화면의 설정만 되돌리고 나머지 설정은 그대로 둡니다. 되돌린 내용도 기록됩니다.": "Only the settings on this screen go back; the rest stay. This too is kept in the history.",
   "첫 백업({date})으로 되돌리기…": "Back to the first backup ({date})…",
-  "최근 {n}개 · 백업 {m}개": "{n} recent · {m} backups",
+  "최근 {n}개 · 백업 {m}개": "{n} recent · {m|# backup|# backups}",
   "저장하는 중": "Saving",
   "{item} 제거": "Remove {item}",
   "{label} 추가": "Add to {label}",
