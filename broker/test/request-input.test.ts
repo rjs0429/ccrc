@@ -78,6 +78,19 @@ test("a Monitor command runs in a shell too: whole up to the limit, and past it 
   assert.deepEqual(await result, { behavior: "deny", message: "split it" });
 });
 
+test("code the VS Code notebook tool runs is sent whole like a command, and past the limit only denied", async () => {
+  const code = command(10_000);
+  assert.deepEqual(requestInput("mcp__ide__executeCode", { code }), { input: { code }, cut: false });
+  assert.equal(requestInput("mcp__other__run", { code }).input.code, `${code.slice(0, 2000)}…`);
+  const { s, added, ask } = asking();
+  const huge = command(COMMAND_LIMIT + 100);
+  const result = ask("r5", "mcp__ide__executeCode", { code: huge });
+  assert.equal(added[0]?.commandClipped, true);
+  await assert.rejects(s.answer("r5", { kind: "permission", decision: "allow" }), /too long/);
+  await s.answer("r5", { kind: "permission", decision: "deny", message: "run it in VS Code" });
+  assert.deepEqual(await result, { behavior: "deny", message: "run it in VS Code" });
+});
+
 test("a long Write is approved from the phone as before", async () => {
   const { s, added, ask } = asking();
   const content = "x".repeat(5000);
