@@ -9,14 +9,14 @@ import cookie from "@fastify/cookie";
 import websocket from "@fastify/websocket";
 import fastifyStatic from "@fastify/static";
 import type { Audit } from "./audit.ts";
-import { checkCredentials, setCredentials } from "./auth.ts";
+import { LoginGone, checkCredentials, setCredentials } from "./auth.ts";
 import { setConfigKey } from "./config.ts";
 import { ClaudeSettings } from "./claude-settings.ts";
 import { DeviceGate, LOCAL_DEVICE } from "./devices.ts";
 import type { Doctor } from "./doctor.ts";
 import type { UpdateCheck } from "./update-check.ts";
 import type { Hub, WindowTag } from "./hub.ts";
-import type { Leases } from "./lease.ts";
+import { tokenHash, type Leases } from "./lease.ts";
 import { PASSKEY_CLOSE, type Passkeys } from "./passkeys.ts";
 import { BUILD_META, PAGE_CAPS, PERMISSION_MODES, VIEW_PREFIX } from "./protocol.ts";
 import type { Push } from "./push/index.ts";
@@ -356,8 +356,9 @@ export async function buildServer(d: ServerDeps) {
     const check = await checkCredentials(d.store, user.id, current);
     if (!check.ok) return reply.code(check.reason === "locked" ? 429 : 401).send({ error: check.reason, retryAfterSec: check.retryAfterSec });
     try {
-      await setCredentials(d.store, user.id, next);
+      await setCredentials(d.store, user.id, next, false, tokenHash(token(req) ?? ""));
     } catch (e) {
+      if (e instanceof LoginGone) return reply.code(401).send({ error: "unauthorized" });
       return reply.code(400).send({ error: "weak_password", message: e instanceof Error ? e.message : String(e) });
     }
     d.audit.log("password_changed", { device: req.device });

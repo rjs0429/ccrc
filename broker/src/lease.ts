@@ -8,6 +8,8 @@ function digest(token: string): Buffer {
   return createHash("sha256").update(token).digest();
 }
 
+export const tokenHash = (token: string): string => digest(token).toString("hex");
+
 // The one remote access grant for the whole system. Emits "revoked" with a reason. Each save reads the file first, so
 // what commands (`ccrc passwd`, `ccrc logout`) wrote to it since stays.
 export class Leases extends EventEmitter {

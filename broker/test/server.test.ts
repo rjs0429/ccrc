@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { Writable } from "node:stream";
 import { Audit } from "../src/audit.ts";
-import { setCredentials } from "../src/auth.ts";
+import { checkCredentials, setCredentials } from "../src/auth.ts";
 import { DeviceGate } from "../src/devices.ts";
 import type { Hub } from "../src/hub.ts";
 import { Doctor } from "../src/doctor.ts";
@@ -13,13 +13,15 @@ import { Push } from "../src/push/index.ts";
 import { buildServer, loggedUrl } from "../src/server.ts";
 import { Uploads } from "../src/uploads.ts";
 import type { SessionManager } from "../src/sessions/manager.ts";
-import { tempDir, tempStore } from "./helpers.ts";
+import { Store } from "../src/store.ts";
+import { tempDir } from "./helpers.ts";
 
 const ORIGIN = { origin: "http://localhost:80" };
 const status = async () => ({ Peer: { a: { DNSName: "phone.example.ts.net.", TailscaleIPs: ["100.64.0.2"] } } });
 
 async function setup(log?: { stream: NodeJS.WritableStream }, o: { allowLocal?: boolean } = {}) {
-  const store = tempStore();
+  const credentialsFile = path.join(tempDir(), "state.json");
+  const store = new Store(credentialsFile);
   const leases = new Leases(store, 60);
   let vscodeArchive = false;
   let continueAfterVscode = true;
@@ -52,7 +54,7 @@ async function setup(log?: { stream: NodeJS.WritableStream }, o: { allowLocal?: 
     logStream: log?.stream,
     version: () => "v0.7.0-2-gabcdef1",
   });
-  return { app, store, leases, auditFile };
+  return { app, store, leases, auditFile, credentialsFile };
 }
 
 function cookieOf(res: { headers: Record<string, unknown> }): string {
@@ -254,6 +256,22 @@ test("logout ends the login", async () => {
   const cookie = cookieOf(res);
   assert.equal((await app.inject({ method: "POST", url: "/api/logout", headers: { ...ORIGIN, cookie } })).statusCode, 200);
   assert.equal((await app.inject({ method: "GET", url: "/api/sessions", headers: { cookie } })).statusCode, 401);
+});
+
+test("a password changed from the phone keeps its login, and one whose login left the file meanwhile is not saved", async () => {
+  const { app, store, credentialsFile } = await setup();
+  await setCredentials(store, "owner", "correct horse battery");
+  const cookie = cookieOf(await app.inject({ method: "POST", url: "/api/login", headers: ORIGIN, payload: { id: "owner", password: "correct horse battery" } }));
+  const change = (current: string, next: string) => app.inject({ method: "POST", url: "/api/password", headers: { ...ORIGIN, cookie }, payload: { current, next } });
+  assert.equal((await change("correct horse battery", "another horse battery")).statusCode, 200);
+  assert.equal((await app.inject({ method: "GET", url: "/api/sessions", headers: { cookie } })).statusCode, 200);
+
+  const cli = new Store(credentialsFile);
+  delete cli.state.lease;
+  cli.save();
+  const late = await change("another horse battery", "a third horse battery");
+  assert.deepEqual([late.statusCode, late.json()], [401, { error: "unauthorized" }], "as `ccrc logout` wrote the file before the broker read it again");
+  assert.deepEqual(await checkCredentials(new Store(credentialsFile), "owner", "another horse battery"), { ok: true });
 });
 
 test("request logs hide the token of a file ticket", async () => {

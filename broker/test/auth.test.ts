@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkCredentials, credentialsWatch, setCredentials } from "../src/auth.ts";
+import { LoginGone, checkCredentials, credentialsWatch, hashPassword, setCredentials } from "../src/auth.ts";
 import { Store } from "../src/store.ts";
 import path from "node:path";
 import { tempDir, tempStore } from "./helpers.ts";
@@ -102,11 +102,49 @@ test("a password set on the machine ends the remote login in the same save; one 
   assert.equal(await setCredentials(store, "owner", "correct horse battery", true), false, "no login to end");
   store.state.lease = lease;
   store.save();
-  assert.equal(await setCredentials(store, "owner", "another horse battery"), false);
+  assert.equal(await setCredentials(store, "owner", "another horse battery", false, "00"), false);
   assert.deepEqual(new Store(file).state.lease, lease, "as the phone's /api/password");
   assert.equal(await setCredentials(store, "owner", "a third horse battery", true), true);
   const saved = new Store(file).state;
   assert.deepEqual([saved.lease, (await checkCredentials(new Store(file), "owner", "a third horse battery")).ok], [undefined, true], "as `ccrc passwd`");
+});
+
+test("a new password holds though the store is read again while it is hashed", async () => {
+  const file = path.join(tempDir(), "state.json");
+  const broker = new Store(file);
+  await setCredentials(broker, "owner", "correct horse battery");
+  const change = setCredentials(broker, "owner", "another horse battery");
+  broker.reload();
+  await change;
+  assert.deepEqual(await checkCredentials(new Store(file), "owner", "another horse battery"), { ok: true });
+});
+
+test("a change from the phone whose login `ccrc passwd` ended meanwhile is not saved: the command's password holds", async () => {
+  const file = path.join(tempDir(), "state.json");
+  const broker = new Store(file);
+  await setCredentials(broker, "owner", "correct horse battery");
+  const holdLogin = () => {
+    broker.state.lease = { tokenHash: "00", device: "tablet", createdAt: 1, lastSeen: 1 };
+    broker.save();
+  };
+  const onDisk = async (password: string) => [new Store(file).state.lease, (await checkCredentials(new Store(file), "owner", password)).ok];
+
+  holdLogin();
+  const owners = await hashPassword("owners new password");
+  const phone = setCredentials(broker, "owner", "tablets own password", false, "00");
+  const cli = new Store(file);
+  cli.state.user = { id: "owner", passwordHash: owners, changedAt: new Date().toISOString() };
+  delete cli.state.lease;
+  cli.save();
+  await assert.rejects(phone, LoginGone);
+  assert.deepEqual(await onDisk("owners new password"), [undefined, true], "the command saved while the change was hashed");
+
+  holdLogin();
+  const passwd = setCredentials(new Store(file), "owner", "a third horse battery", true);
+  const late = setCredentials(broker, "owner", "tablets own password", false, "00").catch(() => undefined);
+  assert.equal(await passwd, true);
+  await late;
+  assert.deepEqual(await onDisk("a third horse battery"), [undefined, true], "both hashed at once, whichever saved first");
 });
 
 test("the broker's watch of the credentials file sees a password set elsewhere once, even after another reload", async () => {
