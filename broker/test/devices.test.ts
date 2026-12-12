@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { DeviceGate, LOCAL_DEVICE, namesLocal } from "../src/devices.ts";
+import { DeviceGate, LOCAL_DEVICE, deviceAllowed, namesLocal } from "../src/devices.ts";
 
 const status = async () => ({
   Self: { HostName: "laptop", DNSName: "laptop.example.ts.net.", TailscaleIPs: ["100.64.0.1", "fd7a:115c:a1e0::1"] },
@@ -72,4 +72,10 @@ test("a tailnet machine named local is never let in, even when allowedDevices na
     assert.deepEqual(await gate.check("::1", undefined), { ok: true, device: LOCAL_DEVICE });
   }
   assert.deepEqual([namesLocal(["phone", "LOCAL"]), namesLocal(["phone", "locally"]), namesLocal(undefined)], [true, false, false]);
+});
+
+test("a device is allowed by the config as the gate lets it in: this machine by allowLocal, others by name in any case", () => {
+  const config = { allowedDevices: ["Phone"], allowLocal: true };
+  assert.deepEqual(["phone", "PHONE", "tablet", LOCAL_DEVICE].map((d) => deviceAllowed(config, d)), [true, true, false, true]);
+  assert.equal(deviceAllowed({ allowedDevices: ["phone", "local"], allowLocal: false }, LOCAL_DEVICE), false);
 });

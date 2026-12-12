@@ -32,6 +32,11 @@ export const LOCAL_DEVICE = "local";
 
 export const namesLocal = (list: readonly string[] | undefined): boolean => Boolean(list?.some((n) => n.toLowerCase() === LOCAL_DEVICE));
 
+// Whether the config lets a device in now: this machine by allowLocal, a tailnet machine by its name in allowedDevices.
+export function deviceAllowed(config: { allowedDevices: readonly string[]; allowLocal: boolean }, device: string): boolean {
+  return device === LOCAL_DEVICE ? config.allowLocal : config.allowedDevices.some((n) => n.toLowerCase() === device.toLowerCase());
+}
+
 export function runTailscaleStatus(): Promise<TailscaleStatus> {
   return new Promise((resolve, reject) => {
     execFile("tailscale", ["status", "--json"], { timeout: 5000, maxBuffer: 8 << 20 }, (err, stdout) => {

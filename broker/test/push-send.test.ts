@@ -315,6 +315,38 @@ test("a device counts as reachable by notification only through its own subscrip
   assert.equal(push.reaches("phone"), true, "a send worked again");
 });
 
+test("a device no longer allowed gets no notification, and its subscriptions go once pruned", async () => {
+  const service = await pushService();
+  const allowed = new Set(["phone", "tablet"]);
+  const dir = tempDir();
+  const push = new Push(dir, { allow: (url) => url.hostname === "127.0.0.1", allowed: (device) => allowed.has(device), log: () => {} });
+  after(() => push.close());
+  const claude: boolean[] = [];
+  const manager = Object.assign(counting([], [A]), { setClaudePush: (on: boolean) => claude.push(on) });
+  push.watch(manager as unknown as SessionManager, { isWatching: () => false, remoteActivity: () => undefined } as unknown as Hub);
+  const phone = `${service.origin}/push/phone`;
+  const tablet = `${service.origin}/push/tablet`;
+  push.subscribe({ endpoint: phone, keys: newBrowser().keys }, { claude: false }, { device: "phone", origin: APP });
+  push.subscribe({ endpoint: tablet, keys: newBrowser().keys }, { details: true, turnEnd: "all", claude: true }, { device: "tablet", origin: APP });
+  assert.deepEqual([push.claudeWanted(), push.reaches("tablet")], [true, true]);
+
+  allowed.delete("tablet");
+  assert.deepEqual([push.claudeWanted(), push.reaches("tablet"), push.reaches("phone")], [false, false, true]);
+  push.announce(() => ({ title: "ccrc", body: "0.8.0", tag: "ccrc-update", data: { url: "/#/settings/status" } }));
+  manager.emit("event", A, { t: "pending_add", sessionId: A, request: { id: "r1", kind: "permission", toolName: "Bash", input: {}, allowAlways: false } } satisfies ServerMsg);
+  await until(() => service.received.length === 2, "the phone's notifications");
+  await sleep(100);
+  assert.deepEqual(service.received.map((r) => r.url), ["/push/phone", "/push/phone"]);
+
+  assert.deepEqual(push.prune().map((s) => s.device), ["tablet"]);
+  const saved = JSON.parse(fs.readFileSync(path.join(dir, "push.json"), "utf8"));
+  assert.deepEqual(saved.subscriptions.map((s: { device: string }) => s.device), ["phone"]);
+  assert.equal(claude.at(-1), false);
+  allowed.add("tablet");
+  assert.deepEqual([push.status(tablet).subscribed, push.reaches("tablet"), push.claudeWanted()], [false, false, false]);
+  assert.deepEqual(push.prune(), []);
+});
+
 test("the key pair is made when first needed and kept with the subscriptions in a private file", async () => {
   const dir = tempDir();
   const file = path.join(dir, "push.json");

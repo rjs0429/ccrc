@@ -13,6 +13,8 @@ export { PushError, type Subscription };
 export interface PushOptions {
   // Which push service URLs the broker posts to; by default the browsers' own services over https.
   allow?: (url: URL) => boolean;
+  // Whether a device may be notified now; by default every device may.
+  allowed?: (device: string) => boolean;
   timing?: Partial<PushTiming>;
   log?: (line: string) => void;
 }
@@ -61,6 +63,7 @@ export class Push {
   readonly dir: string;
   private store: PushStore;
   private allow: (url: URL) => boolean;
+  private allowed: (device: string) => boolean;
   private timing: PushTiming;
   private log: (line: string) => void;
   private notifier?: Notifier;
@@ -76,13 +79,30 @@ export class Push {
     this.log = opts.log ?? ((line) => console.error(line));
     this.store = new PushStore(dir, { log: this.log });
     this.allow = opts.allow ?? isPushService;
+    this.allowed = opts.allowed ?? (() => true);
     this.timing = { ...TIMING, ...opts.timing };
+  }
+
+  private subscriptions(): Subscription[] {
+    return this.store.list().filter((sub) => this.allowed(sub.device));
+  }
+
+  // Removes the subscriptions of devices that may not be notified now: a device allowed again later subscribes anew.
+  // The ones removed.
+  prune(): Subscription[] {
+    const gone = this.store.list().filter((sub) => !this.allowed(sub.device));
+    for (const sub of gone) {
+      this.store.remove(sub.endpoint);
+      this.health.delete(sub.endpoint);
+    }
+    if (gone.length) this.changed();
+    return gone;
   }
 
   // Whether a notification can reach the device: one of its subscriptions whose last send did not fail.
   reaches(device: string | undefined): boolean {
     if (!device) return false;
-    return this.store.list().some((sub) => sub.device === device && !this.health.get(sub.endpoint)?.lastError);
+    return this.subscriptions().some((sub) => sub.device === device && !this.health.get(sub.endpoint)?.lastError);
   }
 
   publicKey(): string {
@@ -130,7 +150,7 @@ export class Push {
 
   // Whether any device takes the notifications Claude sends.
   claudeWanted(): boolean {
-    return this.store.list().some((s) => s.prefs.claude);
+    return this.subscriptions().some((s) => s.prefs.claude);
   }
 
   status(endpoint: unknown): PushStatus {
@@ -163,7 +183,7 @@ export class Push {
 
   // A notification for every subscribed device, in its language; false when there is none.
   announce(payload: (lang: Lang) => PushPayload): boolean {
-    const subs = this.store.list();
+    const subs = this.subscriptions();
     for (const sub of subs) this.send(sub, this.stamp(payload(sub.prefs.lang)), "normal");
     return subs.length > 0;
   }
@@ -177,7 +197,7 @@ export class Push {
     this.notifier?.close();
     this.manager = manager;
     this.notifier = new Notifier(manager, hub, {
-      subscriptions: () => this.store.list(),
+      subscriptions: () => this.subscriptions(),
       deliver: (sub, payload, urgency) => this.send(sub, payload, urgency),
       timing: this.timing,
       log: this.log,

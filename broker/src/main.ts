@@ -24,7 +24,7 @@ import {
   type Config,
 } from "./config.ts";
 import { LOCAL_NAMED_DETAIL } from "./admin-protocol.ts";
-import { DeviceGate, namesLocal } from "./devices.ts";
+import { DeviceGate, deviceAllowed, namesLocal } from "./devices.ts";
 import { fileRootUnused } from "./file-roots.ts";
 import { Doctor } from "./doctor.ts";
 import { Hub } from "./hub.ts";
@@ -126,7 +126,11 @@ async function serve(): Promise<void> {
   setInterval(() => void sweepKept(), SWEEP_MS).unref();
   const uploads = new Uploads(path.join(paths.stateDir, "uploads"));
   const hub = new Hub(manager, leases, audit, uploads, new RemoteActivity(path.join(paths.stateDir, "remote-activity.json")));
-  const push = new Push(paths.configDir);
+  const push = new Push(paths.configDir, { allowed: (device) => deviceAllowed(config, device) });
+  const pruneSubscriptions = () => {
+    for (const sub of push.prune()) audit.log("push_unsubscribe", { service: new URL(sub.endpoint).host, subscribedFrom: sub.device, reason: "not_allowed" });
+  };
+  pruneSubscriptions();
   push.watch(manager, hub);
   manager.watchOutside();
   manager.remoteReachable = () => hub.connected || push.reaches(leases.current()?.device);
@@ -168,6 +172,7 @@ async function serve(): Promise<void> {
   watchConfig(paths.configFile, config, {
     apply: (c, changed) => {
       gate.update(c.allowedDevices, c.allowLocal);
+      if (changed.includes("allowedDevices") || changed.includes("allowLocal")) pruneSubscriptions();
       leases.setIdleMinutes(c.leaseIdleMinutes);
       passkeys.setHours(c.passkeyHours ?? DEFAULT_HOURS);
       passkeys.setStepUpMinutes(c.stepUpMinutes ?? DEFAULT_STEP_UP_MINUTES);
