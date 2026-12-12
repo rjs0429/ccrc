@@ -95,6 +95,20 @@ test("weak IDs and short passwords are rejected", async () => {
   assert.equal(store.state.user, undefined);
 });
 
+test("a password set on the machine ends the remote login in the same save; one set from the phone keeps it", async () => {
+  const file = path.join(tempDir(), "state.json");
+  const lease = { tokenHash: "00", device: "tablet", createdAt: 1, lastSeen: 1 };
+  const store = new Store(file);
+  assert.equal(await setCredentials(store, "owner", "correct horse battery", true), false, "no login to end");
+  store.state.lease = lease;
+  store.save();
+  assert.equal(await setCredentials(store, "owner", "another horse battery"), false);
+  assert.deepEqual(new Store(file).state.lease, lease, "as the phone's /api/password");
+  assert.equal(await setCredentials(store, "owner", "a third horse battery", true), true);
+  const saved = new Store(file).state;
+  assert.deepEqual([saved.lease, (await checkCredentials(new Store(file), "owner", "a third horse battery")).ok], [undefined, true], "as `ccrc passwd`");
+});
+
 test("the broker's watch of the credentials file sees a password set elsewhere once, even after another reload", async () => {
   const file = path.join(tempDir(), "state.json");
   const broker = new Store(file);

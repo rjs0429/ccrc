@@ -539,10 +539,10 @@ are left alone.
 |---|---|
 | `ccrc serve` | Run the broker (what the service runs) |
 | `ccrc setup [options]` | Check each part of the setup and do what is missing (`ccrc setup --help`) |
-| `ccrc passwd` | Set the login ID and password |
+| `ccrc passwd` | Set the login ID and password, and end the current remote login |
 | `ccrc status` | Version, config file, listen address, wrapper socket, allowed devices, newest release, broker sessions, login, current remote use, passkeys, file roots and terminals |
 | `ccrc logout` | End the current remote login |
-| `ccrc passkey [list \| remove <id> \| reset [--yes]]` | List the phones' passkeys, remove one by the start of its id, or remove them all (when a phone's passkey is lost): remote logins are then confirmed by the password alone until a phone registers one again |
+| `ccrc passkey [list \| remove <id> \| reset [--yes]]` | List the phones' passkeys, remove one by the start of its id, or remove them all (when a phone's passkey is lost): remote logins are then confirmed by the password alone until a phone registers one again. Removing them all ends the current remote login; removing one ends it when the passkey's device logged in or confirmed it |
 | `ccrc version`, `ccrc --version` | The version: the installed release, `git describe` in a checkout, else package.json's |
 | `ccrc config path` | Where config.json is |
 | `ccrc config get [key]` | The config, or one key of it |
@@ -681,7 +681,9 @@ elsewhere: it says so and leaves it.
 - **One remote login at a time.** Signing in on another device or window asks first and then ends the other login.
   The login ends after `leaseIdleMinutes` without activity.
 - **Passkey (optional).** A phone can register a passkey (WebAuthn, user verification required, so Face ID or the
-  phone's passcode) for the host name it opens ccrc at. Registering and removing one asks for the password again. Once
+  phone's passcode) for the host name it opens ccrc at. Registering and removing one asks for the password again. On
+  the machine, `ccrc passkey reset` and `ccrc passwd` end the current remote login, and `ccrc passkey remove` ends it
+  when the removed passkey's device logged in or confirmed the login. Once
   one is registered, every remote login is confirmed with a passkey when it starts and again after `passkeyHours`;
   until then the broker answers nothing but the confirmation and logout (HTTP 401 `passkey_required`, and an open
   WebSocket is closed with code 4003). As with Claude's own trusted devices, each device enrolls once: an allowed

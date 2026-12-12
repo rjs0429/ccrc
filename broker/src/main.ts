@@ -48,7 +48,7 @@ import { sweepKept } from "./sessions/file-items.ts";
 import { SessionManager } from "./sessions/manager.ts";
 import { SessionSearch } from "./sessions/search.ts";
 import { ensureOomPolicy } from "./setup/service.ts";
-import { Store } from "./store.ts";
+import { Store, type StoredLease } from "./store.ts";
 import { TermClient } from "./term/client.ts";
 import { TermService } from "./term/service.ts";
 import { liveTermHost } from "./term/state.ts";
@@ -69,7 +69,7 @@ const LOGIN_TODO = "no phone can log in until the login is set again with ccrc p
 
 const USAGE = `usage: ccrc <command>
   serve                       run the broker
-  passwd                      set the login ID and password
+  passwd                      set the login ID and password, and end the current remote login
   status                      show configuration and login state
   logout                      end the current remote login
   version                     show the version (also --version)
@@ -279,8 +279,9 @@ async function passwd(): Promise<void> {
   rl.close();
   const password = await askHidden("Password: ");
   if ((await askHidden("Password again: ")) !== password) throw Error("the passwords do not match");
-  await setCredentials(store, id, password);
+  const ended = await setCredentials(store, id, password, true);
   console.log(`Saved login for ${id}.`);
+  if (ended) console.log("Remote login ended.");
 }
 
 function brokerSessionsText(mode: string): string {
@@ -369,15 +370,29 @@ async function passkey(): Promise<void> {
     if (!p) throw Error(`no single passkey starts with "${rest[0]}" (ccrc passkey list shows them)`);
     keys.remove(p.id);
     new Audit().log("passkey_removed", { device: "local", passkey: p.id.slice(0, 12), left: keys.list().length });
-    return console.log(`Removed the passkey ${p.id.slice(0, 12)} of ${p.device}.`);
+    console.log(`Removed the passkey ${p.id.slice(0, 12)} of ${p.device}.`);
+    if (endRemoteLogin((lease) => lease.device === p.device || lease.verifiedBy === p.device)) console.log("Remote login ended.");
+    return;
   }
   if (sub === "reset" && rest.every((a) => a === "--yes" || a === "-y")) {
-    if (!rest.length && !(await ask("Remove every passkey? Remote logins are then confirmed by the password alone until a phone registers one again."))) return;
+    if (!rest.length && !(await ask("Remove every passkey and end the remote login? Remote logins are then confirmed by the password alone until a phone registers one again."))) return;
     const n = keys.reset();
     new Audit().log("passkey_reset", { device: "local", ...(n !== undefined ? { removed: n } : {}) });
-    return console.log(n === undefined ? `Emptied ${keys.file}, which could not be read.` : `Removed ${n} passkey${n === 1 ? "" : "s"}.`);
+    console.log(n === undefined ? `Emptied ${keys.file}, which could not be read.` : `Removed ${n} passkey${n === 1 ? "" : "s"}.`);
+    if (endRemoteLogin()) console.log("Remote login ended.");
+    return;
   }
   throw Error("usage: ccrc passkey [list | remove <id> | reset [--yes]]");
+}
+
+// Ends the current remote login when `ends` says so of it; whether it did. The broker sees its lease go from the file.
+function endRemoteLogin(ends: (lease: StoredLease) => boolean = () => true): boolean {
+  const store = new Store(paths.credentialsFile, false);
+  const lease = store.state.lease;
+  if (!lease || !ends(lease)) return false;
+  delete store.state.lease;
+  store.save();
+  return true;
 }
 
 function logout(): void {

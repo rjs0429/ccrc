@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { Passkeys } from "../src/passkeys.ts";
+import { Store, type StoredLease } from "../src/store.ts";
 import { Authenticator } from "./authenticator.ts";
 import { tempDir } from "./helpers.ts";
 
@@ -51,6 +52,45 @@ test("ccrc passkey lists the passkeys, removes one by the start of its id, and r
   assert.match(audit, /"event":"passkey_removed"/);
   assert.match(audit, /"event":"passkey_reset"/);
   assert.equal(ccrc(dir, "add").status, 1);
+});
+
+test("ccrc passkey remove ends the remote login its device holds or confirmed, and reset ends any", () => {
+  const dir = tempDir();
+  const keys = new Passkeys(path.join(dir, "config", "passkeys.json"));
+  const made = { tokenHash: "aa", device: "phone", createdAt: 0, lastSeen: 0 };
+  const ids: Record<string, string> = {};
+  for (const device of ["phone", "tablet", "laptop2"]) {
+    const a = new Authenticator();
+    ids[device] = keys.register(made, a.create(keys.registerOptions(made, { origin: ORIGIN, rpId: "laptop.example.ts.net" }, "owner"), ORIGIN), device).id;
+  }
+  const file = path.join(dir, "config", "state.json");
+  const login = (lease: Partial<StoredLease>) => {
+    const store = new Store(file);
+    store.state.lease = { tokenHash: "bb", device: "tablet", createdAt: 1, lastSeen: 1, ...lease };
+    store.save();
+  };
+  const leaseNow = () => new Store(file).state.lease;
+
+  login({ device: "tablet", verifiedBy: "tablet" });
+  let r = ccrc(dir, "remove", ids.phone.slice(0, 12));
+  assert.equal(r.status, 0, r.stderr);
+  assert.doesNotMatch(r.stdout, /Remote login ended/);
+  assert.equal(leaseNow()?.device, "tablet", "another device's passkey");
+  r = ccrc(dir, "remove", ids.tablet.slice(0, 12));
+  assert.match(r.stdout, /Remote login ended\./);
+  assert.equal(leaseNow(), undefined, "the passkey of the device logged in");
+
+  login({ device: "tablet", verifiedBy: "laptop2" });
+  r = ccrc(dir, "remove", ids.laptop2.slice(0, 12));
+  assert.match(r.stdout, /Remote login ended\./);
+  assert.equal(leaseNow(), undefined, "the passkey of the device that confirmed the login");
+
+  login({ device: "phone" });
+  r = ccrc(dir, "reset", "--yes");
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /Removed 0 passkeys\.\nRemote login ended\./);
+  assert.equal(leaseNow(), undefined);
+  assert.doesNotMatch(ccrc(dir, "reset", "--yes").stdout, /Remote login ended/, "no login left to end");
 });
 
 test("ccrc passkey reset empties a file that cannot be read", () => {

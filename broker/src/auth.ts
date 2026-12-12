@@ -92,11 +92,15 @@ export function credentialsWatch(store: Store): () => { passwordSet: boolean } {
   };
 }
 
-export async function setCredentials(store: Store, id: string, password: string): Promise<void> {
+// endLogin: the remote login ends in the same save, as `ccrc passwd` on the machine does; whether there was one.
+export async function setCredentials(store: Store, id: string, password: string, endLogin = false): Promise<boolean> {
   if (!ID_PATTERN.test(id)) throw Error("ID must be 3-32 characters: letters, digits, . _ -");
   if (password.length < MIN_PASSWORD_LENGTH) throw Error(`Password must be at least ${MIN_PASSWORD_LENGTH} characters`);
   store.reload();
   store.state.user = { id, passwordHash: await hashPassword(password), changedAt: new Date().toISOString() };
   store.state.lockout = { failures: 0, lockedUntil: 0 };
+  const ended = endLogin && store.state.lease !== undefined;
+  if (endLogin) delete store.state.lease;
   store.save();
+  return ended;
 }
