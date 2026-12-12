@@ -5,6 +5,7 @@ import { ConfigError, changeConfigKey, setConfigKey } from "../config.ts";
 import { fileRootPath, newRootCheck } from "../file-roots.ts";
 import type { StoredPasskey } from "../passkeys.ts";
 import { LOGGED_PATH_MAX } from "../sessions/file-read.ts";
+import { refuseAddedDirs } from "./claude-settings.ts";
 import {
   HISTORY_AREAS,
   changeEntry,
@@ -125,7 +126,7 @@ export class SettingsChanges {
     if (!e) return reply.code(404).send({ error: "not_found" });
     if (e.big) return reply.code(422).send({ error: "too_big" });
     try {
-      if (e.area === "claude") return this.undoClaude(req, e, now);
+      if (e.area === "claude") return await this.undoClaude(req, reply, e, now);
       if (e.area === "passkey") return this.undoPasskey(req, e, now);
       if (e.key === "fileRoots") return await this.undoFileRoots(req, reply, e, now);
       return this.undoSwitch(req, e, now);
@@ -136,12 +137,14 @@ export class SettingsChanges {
     }
   }
 
-  private undoClaude(req: FastifyRequest, e: HistoryEntry, now: number) {
+  private async undoClaude(req: FastifyRequest, reply: FastifyReply, e: HistoryEntry, now: number) {
     const view = this.lookClaude(now);
     if (view.problem) throw new Refused(422, { error: view.problem });
     const current = view.values[e.key];
     if (!stands(e, current)) throw new Refused(409, { error: "changed", key: e.key, current: current ?? null });
-    const r = this.d.claudeSettings.update({ [e.key]: undone(e, current) ?? null }, view.hash, now, new Set([e.key]));
+    const back = undone(e, current);
+    if (await refuseAddedDirs(this.d, req, reply, e.key, current, back)) return reply;
+    const r = this.d.claudeSettings.update({ [e.key]: back ?? null }, view.hash, now, new Set([e.key]));
     const entries = this.record("claude", req.device, r.changes, { undoes: e.id }, now);
     if (r.changed.length) this.d.audit.log("claude_settings", { device: req.device, keys: r.changed, undo: true });
     return { entries, view: r.view };
@@ -226,11 +229,12 @@ export class SettingsChanges {
     return { at: first.at, hash: view.hash, changes, ...(kept.length ? { kept } : {}) };
   }
 
-  restoreFirst(req: FastifyRequest, reply: FastifyReply, hash: string, now = Date.now()): unknown {
+  async restoreFirst(req: FastifyRequest, reply: FastifyReply, hash: string, now = Date.now()): Promise<unknown> {
     const plan = this.firstChanges(now);
     if ("error" in plan) return reply.code(plan.error === "no_backup" ? 404 : 422).send({ error: plan.error });
     if (plan.hash !== hash) return reply.code(409).send({ error: "changed" });
     if (!plan.changes.length) return { entries: [], view: this.d.claudeSettings.read() };
+    for (const c of plan.changes) if (await refuseAddedDirs(this.d, req, reply, c.key, c.before, c.after)) return reply;
     try {
       const r = this.d.claudeSettings.update(Object.fromEntries(plan.changes.map((c) => [c.key, c.after ?? null])), hash, now, new Set(plan.changes.map((c) => c.key)));
       const entries = this.record("claude", req.device, r.changes, { first: true }, now);

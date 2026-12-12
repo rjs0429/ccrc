@@ -43,6 +43,28 @@ const view = (entries: string[]): FileRootView[] =>
 
 const folderOf = (entries: string[]) => new Set(entries.map((e) => fileRootPath(e)).filter((p) => p !== undefined));
 
+// Folders another setting opens whole in every session (`key`) are added as a file root is: refused by the path as
+// written, then a remote device confirms with a recent passkey, then refused by the folder each really is. True once
+// the refusal is sent.
+export async function refuseNewRoots(d: Pick<RouteDeps, "passkeys" | "leases" | "audit">, req: FastifyRequest, reply: FastifyReply, key: string, entries: string[]): Promise<boolean> {
+  if (!entries.length) return false;
+  const refuse = (entry: string, reason: FolderRefusal) => {
+    d.audit.log("file_root_refused", { device: req.device, path: (fileRootPath(entry) ?? entry).slice(0, LOGGED_PATH_MAX), reason, key });
+    reply.code(422).send({ error: "refused", reason, key, entry });
+    return true;
+  };
+  for (const entry of entries) {
+    const why = writtenRefusal(entry);
+    if (why) return refuse(entry, why);
+  }
+  if (stepUpRequired(d, req, reply)) return true;
+  for (const entry of entries) {
+    const checked = await newRootCheck(entry);
+    if ("refused" in checked) return refuse(entry, checked.refused);
+  }
+  return false;
+}
+
 // The phone's fileRoots list. Every change goes through POST /api/file-roots, { add } or { remove }: adding from a
 // remote device asks for a recent passkey (stepUpRequired) once the path as written passes and is not listed yet;
 // removing never does. A change edits the list config.json holds then, is taken in at once and goes to the audit log,

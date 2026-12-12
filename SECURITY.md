@@ -27,7 +27,8 @@ as a patch version with a GitHub security advisory.
 In scope: the broker, the phone web app, the VS Code wrapper, `install.sh`, `ccrc setup`, `ccrc update` and
 `ccrc uninstall`. For example: getting past the device allowlist, the login or its passkey confirmation, an answer
 to a request whose Host is a name other than this machine's ("Login" in the README's security model), adding a
-`fileRoots` folder from a remote device without a recent passkey, or adding one the rules refuse, reading or listing
+`fileRoots` folder, or a folder to Claude Code's `additionalDirectories` through the phone's settings screen, from a
+remote device without a recent passkey, or adding one the rules refuse, reading or listing
 files the file rule does not open ("Files" in the README's security model) or secret files (also where a link of the
 home folder's secrets leads), opening the whole home
 folder from a device that may not open a terminal now or, remotely, without a recent passkey, an HTML page in the
@@ -48,7 +49,8 @@ So is a `.git` under a session's folder that names a git folder elsewhere (a `.g
 that repository's history as it reads the session's own. Making either takes write access to the session's folder,
 which its Claude has.
 The recent passkey guards only the phone's settings API: with the same login, a Claude session told to run
-`ccrc config set` (or to edit `config.json`) changes `fileRoots` without one, as it can change any file you can.
+`ccrc config set` (or to edit `config.json` or Claude Code's settings) changes `fileRoots` or `additionalDirectories`
+without one, as it can change any file you can.
 
 The search index is in scope too ("Files and folders" in the README): the copy of conversation text the broker keeps in
 its state folder being readable by another local user, holding a temporary session's text, or keeping a conversation's

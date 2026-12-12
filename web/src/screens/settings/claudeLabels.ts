@@ -34,6 +34,7 @@ export const ERRORS: Record<string, string> = {
   invalid: k("값이 올바르지 않습니다"),
   not_allowed: k("여기서 변경할 수 없는 설정입니다"),
   changed: k("설정 파일이 계속 변경되고 있습니다"),
+  step_up_required: k("폴더를 추가하려면 패스키로 다시 확인해야 합니다"),
 };
 
 // Why a save failed: status is the broker's answer, 0 when it could not be reached, and code its error code or a file

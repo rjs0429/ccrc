@@ -389,3 +389,95 @@ test("two undos of one change at once: one takes it back, the other is refused",
   assert.equal(t.settings().theme, "my-own-theme");
   assert.equal((await t.list(ph)).filter((x) => x.undoes === e.id).length, 1);
 });
+
+const DIRS = "permissions.additionalDirectories";
+const dirsOf = (s: Record<string, unknown>) => (s.permissions as { additionalDirectories?: unknown } | undefined)?.additionalDirectories;
+const withDirs = (s: Record<string, unknown>, dirs: string[]) => fs.writeFileSync(SETTINGS, JSON.stringify({ ...s, permissions: { ...(s.permissions as object), additionalDirectories: dirs } }, null, 2) + "\n");
+
+test("a folder new to Claude Code's additional directories is added as a file root is: by its path, a recent passkey remotely, then the folder it is", async () => {
+  const t = await setup();
+  const ph = await t.login();
+  const put = (dirs: string[], h = ph) => t.put(h, { [DIRS]: dirs });
+  const plain = path.join(HOME, "work/a");
+  const raw = fs.readFileSync(SETTINGS, "utf8");
+  const wide: [string, string][] = [
+    [HOME, "home"],
+    ["/", "root"],
+    [ROOT, "holds_home"],
+    [path.join(ROOT, "claude"), "claude"],
+    [path.join(ROOT, "state"), "ccrc"],
+    [path.join(HOME, ".ssh"), "secret"],
+  ];
+  for (const [entry, reason] of wide) {
+    const r = await put([entry]);
+    assert.deepEqual([r.statusCode, r.json()], [422, { error: "refused", reason, key: DIRS, entry }], entry);
+  }
+  const asked = await put([plain]);
+  assert.deepEqual([asked.statusCode, asked.json()], [403, { error: "step_up_required", minutes: 15 }], "a remote device without a recent passkey");
+  assert.equal(fs.readFileSync(SETTINGS, "utf8"), raw, "nothing written");
+
+  const key = new Authenticator();
+  const reg = (await t.send(ph, "POST", "/api/passkeys/register/options", { password: PASSWORD })).json().options;
+  assert.equal((await t.send(ph, "POST", "/api/passkeys/register", { credential: key.create(reg, ORIGIN) })).statusCode, 200);
+  assert.equal((await put([plain])).statusCode, 200, "registering a passkey confirms the login");
+  assert.deepEqual(dirsOf(t.settings()), [plain]);
+  assert.deepEqual((await put(["/"])).json().reason, "root", "a recent passkey does not let a wide folder in");
+  assert.deepEqual((await put([path.join(HOME, "work/gone")])).json().reason, "missing");
+  fs.symlinkSync(HOME, path.join(ROOT, "to-home"));
+  assert.deepEqual((await put([path.join(ROOT, "to-home")])).json().reason, "home", "judged by the folder a link leads to");
+
+  t.leases.current()!.verifiedAt = Date.now() - 16 * 60_000;
+  withDirs(t.settings(), ["/", plain]);
+  assert.equal((await put(["/", plain, path.join(HOME, "work/b")])).statusCode, 403, "only the folder new to the list is judged");
+  assert.equal((await put(["/"])).statusCode, 200, "a list the laptop made wide is still edited");
+  assert.equal((await t.put(ph, { model: "sonnet" })).statusCode, 200);
+  assert.equal((await put([])).statusCode, 200);
+  assert.deepEqual(dirsOf(t.settings()), []);
+
+  const local = await t.login(LOCAL);
+  assert.equal((await put([path.join(HOME, "work/b")], local)).statusCode, 200, "the laptop is not asked for a passkey");
+  assert.deepEqual((await put([path.join(HOME, "work/b"), HOME], local)).json().reason, "home", "the laptop is held to the same rules");
+  assert.deepEqual(dirsOf(t.settings()), [path.join(HOME, "work/b")]);
+
+  await until(() => t.audits().filter((a) => a.event === "file_root_refused").length >= 10);
+  assert.deepEqual(
+    t.audits()
+      .filter((a) => a.event === "file_root_refused")
+      .map((a) => [a.device, a.reason, a.key]),
+    [...wide.map(([, reason]) => ["phone", reason, DIRS]), ["phone", "root", DIRS], ["phone", "missing", DIRS], ["phone", "home", DIRS], ["local", "home", DIRS]],
+  );
+});
+
+test("an undo or the first backup that puts folders back in the additional directories is held to the same rules", async () => {
+  const plain = path.join(HOME, "work/a");
+  const t = await setup();
+  const ph = await t.login();
+  withDirs(t.settings(), [plain, "~"]);
+  const [e] = (await t.put(ph, { [DIRS]: [] })).json().entries as HistoryEntry[];
+  assert.deepEqual(e.removed, [plain, "~"]);
+  const back = await t.undo(ph, e.id);
+  assert.deepEqual([back.statusCode, back.json()], [422, { error: "refused", reason: "home", key: DIRS, entry: "~" }]);
+  const plan = await t.get(ph, "/api/settings-history/first");
+  const first = await t.send(ph, "POST", "/api/settings-history/first", { hash: plan.hash });
+  assert.deepEqual([first.statusCode, first.json().reason], [422, "home"]);
+  assert.deepEqual(dirsOf(t.settings()), []);
+
+  const u = await setup();
+  const phone = await u.login();
+  withDirs(u.settings(), [plain]);
+  const [gone] = (await u.put(phone, { [DIRS]: [] })).json().entries as HistoryEntry[];
+  assert.deepEqual([(await u.undo(phone, gone.id)).statusCode, dirsOf(u.settings())], [403, []], "a remote device confirms with a recent passkey");
+  const firstPlan = await u.get(phone, "/api/settings-history/first");
+  assert.equal((await u.send(phone, "POST", "/api/settings-history/first", { hash: firstPlan.hash })).statusCode, 403);
+  withDirs(u.settings(), [path.join(HOME, "work/b")]);
+  const laptop = (await u.list(phone)).find((x) => x.laptop && x.key === DIRS)!;
+  assert.equal((await u.undo(phone, laptop.id)).statusCode, 200, "taking an addition back asks for nothing");
+  assert.deepEqual(dirsOf(u.settings()), undefined);
+  const local = await u.login(LOCAL);
+  assert.equal((await u.undo(local, gone.id)).statusCode, 200);
+  assert.deepEqual(dirsOf(u.settings()), [plain]);
+  await u.put(local, { [DIRS]: [] });
+  const again = await u.get(local, "/api/settings-history/first");
+  assert.equal((await u.send(local, "POST", "/api/settings-history/first", { hash: again.hash })).statusCode, 200);
+  assert.deepEqual(dirsOf(u.settings()), [plain]);
+});

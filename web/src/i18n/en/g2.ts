@@ -11,6 +11,7 @@ export const g2: Record<string, string> = {
   "값이 올바르지 않습니다": "Invalid value",
   "여기서 변경할 수 없는 설정입니다": "This setting can't be changed here",
   "설정 파일이 계속 변경되고 있습니다": "The settings file keeps changing",
+  "폴더를 추가하려면 패스키로 다시 확인해야 합니다": "Adding a folder needs a passkey check first",
   "노트북에 연결하지 못했습니다": "Couldn't reach the laptop",
   "알 수 없는 오류입니다 ({code})": "Unknown error ({code})",
   "노트북에서 설정 파일을 저장하지 못했습니다": "Couldn't write the settings file on the laptop",

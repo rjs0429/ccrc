@@ -17,6 +17,7 @@ import { ApiError, api, request, type HistoryEntry } from "../../api.ts";
 import { setLine, showBand, useLines, type Line } from "../../components/frame/changes.ts";
 import { ChangeLine, Shift, changedMark } from "../../components/frame/Frame.tsx";
 import { Failed } from "../../components/sheets/parts.tsx";
+import { isStepUp, useStepUp } from "../../components/StepUp.tsx";
 import { Button, Choice, Icon, Sheet, Skeleton, SkeletonBlock, SkeletonLine, SkeletonRows, Spinner, screenRows } from "../../components/ui.tsx";
 import { k, t } from "../../i18n/index.ts";
 import { EFFORT_LABEL, modeHints, shortPath } from "../../labels.ts";
@@ -25,11 +26,13 @@ import { loggedOut, toast, useApp, type SettingsPart } from "../../state.ts";
 import { ERRORS, PROBLEM, choiceLabels, effortModels, failureText, inheritedEffort, isDefaultModel, modelName, valueText } from "./claudeLabels.ts";
 import { SettingsSaver, same, stored, type SaveResult } from "./claudeSaver.ts";
 import { SectionTitle, Segmented, readError } from "./common.tsx";
+import { REFUSED } from "./FileRoots.tsx";
 
 type TextField = Extract<SettingField, { kind: "text" }>;
 
 const NO_MODELS: ModelOption[] = [];
-const LISTS = ["permissions.allow", "permissions.ask", "permissions.deny", "permissions.additionalDirectories"];
+const DIRS = "permissions.additionalDirectories";
+const LISTS = ["permissions.allow", "permissions.ask", "permissions.deny", DIRS];
 const SETTING_PX = 60;
 const MODEL_PATTERN = (CLAUDE_SETTING_FIELDS.find((f) => f.key === "model") as TextField).pattern;
 
@@ -79,6 +82,7 @@ export function labelOf(key: string): string {
 }
 
 function errorText(e: unknown): string {
+  if (e instanceof ApiError && e.body.error === "refused" && Object.hasOwn(REFUSED, String(e.body.reason))) return t(REFUSED[String(e.body.reason)]);
   if (e instanceof ApiError) return failureText(typeof e.body.error === "string" ? e.body.error : "", e.status);
   if (e instanceof TypeError) return failureText("", 0);
   return failureText(typeof e === "string" ? e : e instanceof Error ? e.message : String(e));
@@ -134,11 +138,42 @@ function takeBack(saver: SettingsSaver, r: Extract<SaveResult, { t: "saved" }>):
   run();
 }
 
+// The passkey sheet of the screen while it shows; gone: the screen was left.
+let asker: { run: ReturnType<typeof useStepUp>["run"]; gone: Promise<void> } | undefined;
+
+// A write the broker holds for a recent passkey (a folder added from a remote device) goes again once the screen's
+// sheet confirms the login; a sheet closed, or a screen left, fails it as the broker did.
+async function stepped<T>(fn: () => Promise<T>, what?: ReactNode): Promise<T> {
+  try {
+    return await fn();
+  } catch (e) {
+    const a = asker;
+    if (!a || !isStepUp(e)) throw e;
+    const done = await Promise.race([a.run(fn, what), a.gone.then(() => undefined)]);
+    if (done === undefined) throw e;
+    return done;
+  }
+}
+
+function adding(changes: Record<string, unknown>): ReactNode {
+  const had = shared?.view.values[DIRS];
+  const asked = changes[DIRS];
+  const added = Array.isArray(asked) ? asked.map(String).filter((x) => !(Array.isArray(had) && had.includes(x))) : [];
+  if (!added.length) return undefined;
+  return (
+    <>
+      <div className="text-xs text-muted">{t("추가할 폴더")}</div>
+      <div className="font-mono text-sm break-all">{added.join(", ")}</div>
+    </>
+  );
+}
+
 const io = {
   read: () => request<ClaudeSettingsView>("GET", "/api/claude-settings"),
-  write: (changes: Record<string, unknown>, baseHash: string) => request<ClaudeSettingsView & { entries?: HistoryEntry[] }>("PUT", "/api/claude-settings", { changes, baseHash }),
+  write: (changes: Record<string, unknown>, baseHash: string) =>
+    stepped(() => request<ClaudeSettingsView & { entries?: HistoryEntry[] }>("PUT", "/api/claude-settings", { changes, baseHash }), adding(changes)),
   conflict: (e: unknown) => e instanceof ApiError && e.status === 409,
-  undo: (id: string) => api.undoChange(id),
+  undo: (id: string) => stepped(() => api.undoChange(id)),
 };
 
 export const claudeSaver = (): SettingsSaver | undefined => shared;
@@ -428,6 +463,17 @@ export function ClaudeSettingsSection({ part, round = 0 }: { part?: SettingsPart
   const [, rerender] = useReducer((n: number) => n + 1, 0);
   const lines = useLines("claude:");
   const [sheet, setSheet] = useLayerState<string>("claude-settings");
+  const stepUp = useStepUp();
+
+  useEffect(() => {
+    let left!: () => void;
+    const mine = { run: stepUp.run, gone: new Promise<void>((r) => (left = () => r())) };
+    asker = mine;
+    return () => {
+      if (asker === mine) asker = undefined;
+      left();
+    };
+  }, []);
 
   useEffect(() => {
     let live = true;
@@ -642,6 +688,7 @@ export function ClaudeSettingsSection({ part, round = 0 }: { part?: SettingsPart
           onClose={() => setSheet(null)}
         />
       )}
+      {stepUp.sheet}
     </section>
   );
 }

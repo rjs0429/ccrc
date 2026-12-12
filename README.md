@@ -583,7 +583,7 @@ column, and unknown keys are only warned about. A running broker takes in change
 | `continueAfterVscode` | `true` | A turn VS Code closed in the middle of goes on in the broker when VS Code does not open the session again within 20 seconds (see [VS Code](#vs-code)). The phone switches it too |
 | `passkeyHours` | `18` | Once a phone has registered a passkey, a remote login is confirmed with one when it starts and again after this many hours. Logins on the machine itself are never asked |
 | `fileRoots` | `[]` | Folders (and below) whose files the phone's file viewer and explorer open from every session and from the session list, besides each session's own folders and Claude Code's `additionalDirectories`: an outputs folder, say. Absolute paths or `~/...`, never `/`, the home folder or a folder holding it (refused in the file). An entry that is, lies in or holds Claude Code's folder or ccrc's config, state or data folder, or is a secret folder (`.ssh`, say), as written or as its real folder, is left out (`ccrc status` says why). Set on the machine (`ccrc config set fileRoots '["~/work/outputs"]'`) or in the phone's settings (Account and security), which add and remove them under the rules in [Security model](#security-model) |
-| `stepUpMinutes` | `15` | A remote device adds a `fileRoots` folder, opens a terminal, starts its shell again, connects to the terminals or opens the whole home folder in the file explorer only within this many minutes of confirming its login with a passkey; past that it confirms again first. The machine itself is never asked |
+| `stepUpMinutes` | `15` | A remote device adds a `fileRoots` folder or a folder to Claude Code's `additionalDirectories`, opens a terminal, starts its shell again, connects to the terminals or opens the whole home folder in the file explorer only within this many minutes of confirming its login with a passkey; past that it confirms again first. The machine itself is never asked |
 | `terminal` | `false` | Windows may open terminals on this machine (see [Terminals](#terminals)), and the file viewer and explorer of a device that may use them open the whole home folder (see "Files" in [Security model](#security-model)). Set on the machine only: no phone API changes it. Turning it off hangs up every terminal |
 | `terminalDevices` | (unset) | The devices of `allowedDevices` that may use terminals; unset, all of them. This machine always may |
 | `terminalIdleHours` | `24` | A terminal no window shows ends after this many hours without input or output |
@@ -691,8 +691,9 @@ elsewhere: it says so and leaves it.
   crypto: a challenge good once, for that login, for five minutes; the page's origin and host name; presence and
   verification; the signature (ES256, EdDSA or RS256); and a sign counter that goes up where the authenticator keeps
   one. It asks for no attestation. A lost passkey is removed on the machine with `ccrc passkey reset`.
-- **Recent passkey.** Adding a `fileRoots` folder from a remote device needs that device to have confirmed the
-  current login with a passkey within `stepUpMinutes` (HTTP 403 `step_up_required` otherwise); the phone then asks
+- **Recent passkey.** Adding a `fileRoots` folder, or a folder to Claude Code's `additionalDirectories` on the
+  settings screen (by a change, an undo or the first backup), from a remote device needs that device to have confirmed
+  the current login with a passkey within `stepUpMinutes` (HTTP 403 `step_up_required` otherwise); the phone then asks
   for Face ID and tries again. The broker decides, by the login and the device that confirmed it. A remote device
   with no passkey of its own, also when none is registered at all, registers one first (password, then Face ID),
   which confirms it; a device that has one confirms with it, and registering another confirms nothing. The machine
@@ -808,7 +809,9 @@ elsewhere: it says so and leaves it.
   mount is judged by its path where it is only listed, opens nothing while the mount does not answer, and is refused
   as not responding when added then. The change is written into `config.json` in place of the list the file holds at
   that moment, with the other keys as they are, and only while the file still reads as it did, so an edit made on the
-  machine meanwhile stays.
+  machine meanwhile stays. Claude Code's `additionalDirectories`, which every session opens whole as its own folders,
+  take a folder from the settings screen (by a change, an undo or the first backup) under the same rules, the reason
+  for a refusal showing in the list's row; the folders already listed are left as they are.
 - **HTML pages.** A page opens in a sandboxed frame whose origin is opaque, so it reaches no cookie, storage or screen
   of the app and cannot move the app elsewhere (Safari still lets it step the app back through its history, as the
   back gesture does); it runs its scripts but opens no window or dialog and starts no download. It is served from
@@ -886,9 +889,10 @@ elsewhere: it says so and leaves it.
   questions, conversation exports, new sessions, forks, hand-overs to VS Code and turns the broker ran on after VS
   Code closed, the phone's changes to `vscodeArchive` and `continueAfterVscode`, MCP sign-ins (by server, never the
   address they end on), passkeys registered, confirmed, refused and removed, `fileRoots` folders the phone added,
-  removed or was refused (with the reason), and terminals opened (and the folder they opened in), attached to, closed
-  (by whom or why, how long they ran, bytes in and out) and refused are recorded in `audit.jsonl`, without message
-  contents or anything typed into or shown in a terminal.
+  removed or was refused (with the reason; also a folder refused for Claude Code's `additionalDirectories`), and
+  terminals opened (and the folder they opened in), attached to, closed (by whom or why, how long they ran, bytes in
+  and out) and refused are recorded in `audit.jsonl`, without message contents or anything typed into or shown in a
+  terminal.
 - **Local socket.** The wrapper socket and the terminal host's socket are 0600 in a 0700 folder owned by you; both
   sides check this, and neither falls back to a shared folder such as `/tmp`.
 - **Secrets.** The API key is passed only to broker sessions' Claude Code as `ANTHROPIC_API_KEY`, and never written to

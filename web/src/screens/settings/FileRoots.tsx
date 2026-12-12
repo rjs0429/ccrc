@@ -11,7 +11,7 @@ import { toast, useApp } from "../../state.ts";
 import { ListEmpty, ListRow, SectionTitle, readError, showError } from "./common.tsx";
 
 // Why the broker refuses a folder, said under the entry line.
-const REFUSED: Record<string, string> = {
+export const REFUSED: Record<string, string> = {
   relative: k("/로 시작하는 절대 경로나 ~/로 입력하세요"),
   root: k("/ 전체는 추가할 수 없습니다"),
   home: k("홈 폴더 전체는 추가할 수 없습니다"),

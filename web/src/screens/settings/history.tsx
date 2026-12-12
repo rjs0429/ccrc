@@ -11,6 +11,7 @@ import { monthDay } from "../../i18n/format.ts";
 import type { SettingsPage } from "../../nav.ts";
 import { refreshOptions, useApp } from "../../state.ts";
 import { claudeSaver, claudeShift, labelOf, markClaude } from "./ClaudeSettings.tsx";
+import { REFUSED } from "./FileRoots.tsx";
 import { passkeysChanged } from "./Passkeys.tsx";
 import { readError, showError } from "./common.tsx";
 
@@ -136,7 +137,8 @@ export function SettingsHistory({ page, onChanged, onClose }: { page: SettingsPa
   const restoreFirst = async (p: FirstBackupPlan) => {
     setBusy("first");
     try {
-      const r = await api.restoreFirst(p.hash);
+      const r = await stepUp.run(() => api.restoreFirst(p.hash));
+      if (!r) return;
       await claudeSaver()?.reload();
       for (const c of p.changes) {
         const entry = r.entries.find((x) => x.key === c.key);
@@ -149,7 +151,10 @@ export function SettingsHistory({ page, onChanged, onClose }: { page: SettingsPa
         showBand({ tone: "warn", text: t("그동안 설정 파일이 변경되었습니다. 다시 확인하세요") });
         setPlan(undefined);
         setRound((n) => n + 1);
-      } else showError(e);
+      } else {
+        const reason = e instanceof ApiError ? String(e.body.reason) : "";
+        showError(e, Object.hasOwn(REFUSED, reason) ? { refused: t(REFUSED[reason]) } : {});
+      }
     } finally {
       setBusy(undefined);
     }
