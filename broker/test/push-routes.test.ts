@@ -164,6 +164,17 @@ test("settings saved before the turn-end choice load as its values and are saved
   );
 });
 
+test("settings saved as null or as anything but an object load as the defaults, and the other subscriptions as they were", () => {
+  const dir = tempDir();
+  const keys = newBrowser().keys;
+  const sub = (n: number, prefs: unknown) => ({ endpoint: `${APPLE}${n}`, keys, device: "phone", createdAt: n, prefs });
+  fs.writeFileSync(path.join(dir, "push.json"), JSON.stringify({ subscriptions: [sub(1, null), sub(2, "on"), sub(3, [true]), sub(4, 5), sub(5, { details: true })] }));
+  const push = new Push(dir, { log: () => {} });
+  for (const n of [1, 2, 3, 4]) assert.deepEqual(push.status(`${APPLE}${n}`).prefs, DEFAULT_PREFS, String(n));
+  assert.deepEqual(push.status(`${APPLE}5`).prefs, { ...DEFAULT_PREFS, details: true });
+  assert.equal(push.reaches("phone"), true);
+});
+
 test("a device names its language when it subscribes and when it changes; one saved before languages is written to in Korean", async () => {
   const { post } = await setup();
   const keys = newBrowser().keys;

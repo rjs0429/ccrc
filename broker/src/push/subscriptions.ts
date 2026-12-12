@@ -156,7 +156,7 @@ export class PushStore {
     const raw = r.value ?? {};
     this.data = {
       vapid: raw.vapid,
-      subscriptions: (raw.subscriptions ?? []).filter((s) => strings(obj(s), ["endpoint", "device"]) && URL.canParse(s.endpoint)).map((s) => ({ ...s, prefs: storedPrefs(s.prefs) })),
+      subscriptions: (raw.subscriptions ?? []).filter((s) => strings(obj(s), ["endpoint", "device"]) && URL.canParse(s.endpoint)).map((s) => ({ ...s, prefs: storedPrefs(obj(s.prefs)) })),
     };
     return this.data;
   }
