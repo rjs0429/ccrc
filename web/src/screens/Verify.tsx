@@ -27,9 +27,11 @@ export function Verify() {
       async (e: unknown) => {
         if (seq !== fetched.current) return;
         if (e instanceof ApiError && e.status === 401) return loggedOut("expired");
-        // The passkeys may have been removed at the laptop meanwhile, and then nothing waits for one.
+        // The passkeys may have been removed at the laptop meanwhile, and then nothing waits for one, or the login ended
+        // with them.
         const me = await api.me().catch(() => undefined);
         if (seq !== fetched.current) return;
+        if (me && !me.loggedIn) return loggedOut("expired");
         if (me?.loggedIn && !me.passkey) return startSession();
         setError(failureText(e));
       },
