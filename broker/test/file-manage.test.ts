@@ -281,6 +281,7 @@ test("names a file system that folds case would take for a settings file, a repo
   const s = await server({ start });
   const refused = { error: "read_only" };
   assert.deepEqual((await s.make(path.join(start, ".claude"), "ſettings.local.json")).json(), { ...refused, reason: "claude" });
+  assert.deepEqual((await s.make(path.join(start, ".claude"), "settings.local.json.")).json(), { ...refused, reason: "claude" });
   assert.deepEqual((await s.make(start, "app.code-workſpace")).json(), { ...refused, reason: "vscode" });
   assert.deepEqual((await s.make(start, ".gi‍t", "folder")).json(), { ...refused, reason: "git" });
   assert.deepEqual((await s.make(start, ".ẞh", "folder")).json(), { ...refused, reason: "secret" });

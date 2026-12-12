@@ -61,10 +61,11 @@ export class ChangedOnDisk extends Error {
 }
 
 // Names and paths are compared folded as a file system that folds case may fold them: composition, full case folding
-// (ſ to s, ẞ to ss) and the characters it may ignore (a zero-width space).
+// (ſ to s, ẞ to ss), the characters it may ignore (a zero-width space) and the dots that end a name (exFAT, FAT).
 export const foldName = (s: string) =>
   s
     .replace(/\p{Default_Ignorable_Code_Point}/gu, "")
+    .replace(/(?<=[^/.])\.+(?=\/|$)/g, "")
     .normalize("NFC")
     .toLowerCase()
     .toUpperCase()

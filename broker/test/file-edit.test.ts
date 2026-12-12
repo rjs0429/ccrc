@@ -342,6 +342,11 @@ test("names fold as a file system that folds case folds them: ſ, the Kelvin sig
     [".gi​t/config", "git"],
     [".Kube/config", "secret"],
     [".ẞh/known_hosts", "secret"],
+    [".claude/settings.local.json.", "claude"],
+    [".claude./settings.json", "claude"],
+    [".git./config", "git"],
+    ["app.code-workspace.", "vscode"],
+    [".vscode../settings.json", "vscode"],
   ];
   for (const [rel, why] of refused) assert.equal(writeRefusal(at(rel)), why, rel);
   process.env.CCRC_DATA_DIR = path.join(home, "자료");
@@ -351,7 +356,7 @@ test("names fold as a file system that folds case folds them: ſ, the Kelvin sig
   } finally {
     delete process.env.CCRC_DATA_DIR;
   }
-  for (const rel of ["notes.md", "straße.md", "ſtory.md", "설정.json".normalize("NFD"), "settings.json", ".claude/notes.md", ".claude/Ｓettings.json", "app.code-workspace.md"]) {
+  for (const rel of ["notes.md", "notes.", "straße.md", "ſtory.md", "설정.json".normalize("NFD"), "settings.json", ".claude/notes.md", ".claude/Ｓettings.json", "app.code-workspace.md"]) {
     assert.equal(writeRefusal(at(rel)), undefined, rel);
   }
 });
