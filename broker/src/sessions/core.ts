@@ -34,7 +34,7 @@ import { cleanTitle } from "../titles.ts";
 import { rememberCommands } from "./commands.ts";
 import { gaugeOf } from "./context-gauge.ts";
 import type { FileContents } from "./file-read.ts";
-import { ItemBuilder, answeringModel, clipInput, typedContent, type ModelFacts, type RawMessage } from "./items.ts";
+import { ItemBuilder, answeringModel, requestInput, typedContent, type ModelFacts, type RawMessage } from "./items.ts";
 import { classify, noteFact, type TurnEnd, type TurnFacts } from "./outcome.ts";
 import { CacheClock } from "./prompt-cache.ts";
 import { TaskBook } from "./tasks.ts";
@@ -642,6 +642,7 @@ export abstract class SessionCore extends EventEmitter {
     if (!entry) throw Error("request is no longer pending");
     if (entry.request.localOnly) throw Error("this request can only be answered where the session is open");
     if (entry.request.kind !== answer?.kind) throw Error("answer does not match the request");
+    if (answer.kind === "permission" && answer.decision !== "deny" && entry.request.commandClipped) throw Error("the command is too long to approve from here");
     if (answer.kind === "elicitation") {
       this.settleElicitation(requestId, elicitResult(entry.request.elicitation!, answer.action, answer.content));
       this.unask(requestId);
@@ -733,6 +734,7 @@ export abstract class SessionCore extends EventEmitter {
 
   protected ask(a: Ask): PendingRequest {
     const kind = a.kind ?? (a.toolName === "AskUserQuestion" ? "question" : a.toolName === "ExitPlanMode" ? "plan" : "permission");
+    const shown = kind === "plan" ? { input: a.input, cut: false } : requestInput(a.toolName, a.input);
     const request: PendingRequest = {
       id: a.requestId,
       kind,
@@ -741,12 +743,13 @@ export abstract class SessionCore extends EventEmitter {
       description: a.description,
       decisionReason: a.decisionReason?.replace(ANSI, ""),
       blockedPath: a.blockedPath,
-      input: kind === "plan" ? a.input : (clipInput(a.input) as Record<string, unknown>),
+      input: shown.input,
       suggestions: a.suggestions,
       allowAlways: Boolean(a.suggestions?.length) && !a.suppressAlwaysAllowRule && !a.personOnly,
       ...(a.localOnly && (kind === "permission" || kind === "dialog") ? { localOnly: true } : {}),
       ...(a.personOnly && kind === "permission" ? { personOnly: true } : {}),
       ...(a.defaultToNo && kind === "permission" ? { defaultToNo: true } : {}),
+      ...(shown.cut && kind === "permission" ? { commandClipped: true } : {}),
       ...(kind === "elicitation" && a.elicitation ? { elicitation: a.elicitation } : {}),
       ...(kind === "dialog" && a.dialog ? { dialog: a.dialog } : {}),
       ...(typeof a.agentId === "string" && a.agentId && a.agentId.length <= NAME_MAX ? { agentId: a.agentId } : {}),

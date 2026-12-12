@@ -52,6 +52,7 @@ function DenyBox({ placeholder, label, onSend }: { placeholder: string; label: s
 // A request that must not be approved by a stray tap puts deny first and offers allow without emphasis. A sandboxed
 // command asking for a host on the user's own network, or one given by number, is such a request.
 function PermissionCard({ request, reply, agent }: { request: PendingRequest; reply: Reply; agent?: string }) {
+  const attached = useApp((s) => s.chat?.state?.state === "attached");
   const deny = <DenyBox placeholder={t("Claude에게 대신 할 일 (선택)")} label={t("거부")} onSend={(message) => reply({ kind: "permission", decision: "deny", message })} />;
   const host = request.toolName === "SandboxNetworkAccess" && typeof request.input.host === "string" ? request.input.host : undefined;
   const inner = host !== undefined && innerHost(host);
@@ -79,6 +80,15 @@ function PermissionCard({ request, reply, agent }: { request: PendingRequest; re
       {request.personOnly && <div className="rounded-xl bg-surface-2 px-3 py-2.5 text-sm text-muted">{t("자동 모드가 차단한 동작입니다. 직접 정하세요.")}</div>}
       {request.localOnly ? (
         <div className="rounded-xl bg-surface-2 px-3 py-2.5 text-sm text-muted">{t("이 요청은 VS Code에서만 응답할 수 있습니다.")}</div>
+      ) : request.commandClipped ? (
+        <div className="grid gap-2">
+          <p className="rounded-xl bg-surface-2 px-3 py-2.5 text-sm text-warn" data-command-clipped>
+            {attached
+              ? t("명령이 너무 길어 휴대폰에서 전체를 표시할 수 없습니다. 허용하려면 VS Code에서 답하세요.")
+              : t("명령이 너무 길어 휴대폰에서 전체를 표시할 수 없습니다. 거부만 할 수 있습니다.")}
+          </p>
+          {deny}
+        </div>
       ) : (
         <div className="grid gap-2">
           {cautious && deny}

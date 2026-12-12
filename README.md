@@ -998,6 +998,8 @@ Report vulnerabilities as described in [SECURITY.md](SECURITY.md).
   only as messages from another session; their prompts, model, mode and turns stay there.
 - In `apiKey` mode, commands Claude runs in a broker session (the Bash tool, for example) inherit Claude Code's
   environment and so can read the key.
+- A command to approve that is longer than 65,536 characters shows on the phone only in part, so the phone can only
+  deny it. A VS Code session's can be approved in VS Code; a broker session's has to be denied (ask Claude to split it).
 - A temporary session given a big folder starts each command later: before every command, Claude Code's sandbox goes
   through the folder once for each name it blocks (where ccrc was tried, about 5 seconds for 230,000 files and 25 for
   1.2 million). Give a session the folder it needs, not one that holds many projects.

@@ -133,6 +133,18 @@ export function clipInput(value: unknown, depth = 0): unknown {
   return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, clipInput(v, depth + 1)]));
 }
 
+const COMMAND_TOOLS = new Set(["Bash", "PowerShell"]);
+export const COMMAND_LIMIT = 64 * 1024;
+
+// A request's input as the phone is sent it: a command to approve goes whole up to COMMAND_LIMIT, so what the phone
+// approves is what it shows; cut says it is longer.
+export function requestInput(toolName: string, input: Record<string, unknown>): { input: Record<string, unknown>; cut: boolean } {
+  const shown = clipInput(input) as Record<string, unknown>;
+  const command = input.command;
+  if (!COMMAND_TOOLS.has(toolName) || typeof command !== "string") return { input: shown, cut: false };
+  return { input: { ...shown, command: clipped(command, COMMAND_LIMIT) }, cut: command.length > COMMAND_LIMIT };
+}
+
 // A plan is shown whole, so it gets more room than other input strings.
 function toolInput(name: string, input: unknown): unknown {
   const i = record(input);
