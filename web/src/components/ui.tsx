@@ -429,11 +429,13 @@ export function Notice({ title, body, action, onAction }: { title: string; body?
   );
 }
 
+// held: shown and announced as disabled for a moment, keeping its place and focus; a press does nothing.
 export function Button({
   children,
   onClick,
   kind = "secondary",
   disabled,
+  held,
   className = "",
   describedBy,
 }: {
@@ -441,6 +443,7 @@ export function Button({
   onClick?: () => void;
   kind?: "primary" | "secondary" | "danger" | "ghost";
   disabled?: boolean;
+  held?: boolean;
   className?: string;
   describedBy?: string;
 }) {
@@ -452,10 +455,11 @@ export function Button({
   }[kind];
   return (
     <button
-      onClick={onClick}
+      onClick={held ? undefined : onClick}
       disabled={disabled}
+      aria-disabled={held || undefined}
       aria-describedby={describedBy}
-      className={`rounded-xl px-3.5 py-2.5 text-[15px] font-medium disabled:opacity-40 ${styles} ${className}`}
+      className={`rounded-xl px-3.5 py-2.5 text-[15px] font-medium disabled:opacity-40 aria-disabled:opacity-40 ${styles} ${className}`}
     >
       {children}
     </button>

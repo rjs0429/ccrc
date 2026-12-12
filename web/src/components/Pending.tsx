@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { fieldProblem, type FieldProblem } from "../../../broker/src/elicit.ts";
 import type { Answer, DialogInfo, ElicitField, ElicitInfo, ElicitValue, OutsideWait, PendingRequest } from "../../../broker/src/protocol.ts";
 import { k, t, tc } from "../i18n/index.ts";
@@ -12,8 +12,83 @@ import { lineSpan, planComments, planFeedback, planQuote, type PlanComment } fro
 import { pickTerminal } from "./terminal/pick.ts";
 import { ToolInput } from "./ToolInput.tsx";
 import { Button, Icon } from "./ui.tsx";
+import { AnswerHold, type Tops } from "./answerHold.ts";
 
 type Reply = (answer: Answer) => void;
+
+// held: the cards' answers are held now, as last drawn; holding: whether they are, looking again where the cards stand.
+const Held = createContext<{ held: boolean; holding: () => boolean }>({ held: false, holding: () => false });
+
+export interface PendingHold {
+  holding: () => boolean;
+  listen: (fn: (held: boolean) => void) => () => void;
+}
+
+const topsIn = (list: HTMLElement | null): Tops =>
+  new Map([...(list?.querySelectorAll<HTMLElement>("[data-pending]") ?? [])].map((e) => [e.dataset.pending ?? "", e.getBoundingClientRect().top]));
+
+// Holds the answers of the cards in a list as they come, go and move (answerHold.ts), looking where they stand after
+// each render of its screen, as anything scrolls or the list changes size, and as an answer is pressed.
+// scrolling: whether the user's own scroll moves the list now.
+export function usePendingHold(list: RefObject<HTMLElement | null>, content: RefObject<HTMLElement | null>, scrolling: () => boolean): PendingHold {
+  const own = useRef(scrolling);
+  own.current = scrolling;
+  const [hold] = useState(() => {
+    const h = new AnswerHold();
+    const fns = new Set<(held: boolean) => void>();
+    let timer: number | undefined;
+    const tell = (held: boolean) => fns.forEach((fn) => fn(held));
+    const end = () => {
+      const left = h.ends - performance.now();
+      timer = left > 0 ? window.setTimeout(end, left) : undefined;
+      if (timer === undefined) tell(false);
+    };
+    const see = (mine = false): boolean => {
+      const now = performance.now();
+      if (h.see(topsIn(list.current), now, mine) && timer === undefined) {
+        timer = window.setTimeout(end, h.ends - now);
+        tell(true);
+      }
+      return h.held(now);
+    };
+    return {
+      see,
+      stop: () => clearTimeout(timer),
+      holding: () => see(),
+      listen: (fn: (held: boolean) => void) => {
+        fns.add(fn);
+        fn(timer !== undefined);
+        return () => {
+          fns.delete(fn);
+        };
+      },
+    };
+  });
+  useLayoutEffect(() => {
+    hold.see();
+  });
+  useEffect(() => {
+    const el = list.current;
+    if (!el) return;
+    const scrolled = (e: Event) => hold.see(e.target === el && own.current());
+    const moved = () => hold.see();
+    const resized = new ResizeObserver(moved);
+    resized.observe(el);
+    if (content.current) resized.observe(content.current);
+    const vv = window.visualViewport;
+    window.addEventListener("scroll", scrolled, { capture: true, passive: true });
+    vv?.addEventListener("resize", moved);
+    vv?.addEventListener("scroll", moved);
+    return () => {
+      resized.disconnect();
+      window.removeEventListener("scroll", scrolled, { capture: true });
+      vv?.removeEventListener("resize", moved);
+      vv?.removeEventListener("scroll", moved);
+      hold.stop();
+    };
+  }, [hold, list, content]);
+  return hold;
+}
 
 const COMMAND_TOOLS = new Set(["Bash", "PowerShell"]);
 
@@ -34,7 +109,7 @@ function Card({ title, sub, children, ...rest }: { title: string; sub?: string; 
   );
 }
 
-function DenyBox({ placeholder, label, onSend }: { placeholder: string; label: string; onSend: (text: string) => void }) {
+function DenyBox({ placeholder, label, held, onSend }: { placeholder: string; label: string; held?: boolean; onSend: (text: string) => void }) {
   const [text, setText] = useState("");
   return (
     <div className="flex gap-2">
@@ -44,7 +119,7 @@ function DenyBox({ placeholder, label, onSend }: { placeholder: string; label: s
         placeholder={placeholder}
         className="min-w-0 flex-1 rounded-xl border border-line bg-bg px-3 py-2.5 text-[16px] outline-none focus:border-accent"
       />
-      <Button kind="danger" onClick={() => onSend(text)}>
+      <Button kind="danger" held={held} onClick={() => onSend(text)}>
         {label}
       </Button>
     </div>
@@ -54,8 +129,9 @@ function DenyBox({ placeholder, label, onSend }: { placeholder: string; label: s
 // A request that must not be approved by a stray tap puts deny first and offers allow without emphasis. A sandboxed
 // command asking for a host on the user's own network, or one given by number, is such a request.
 function PermissionCard({ request, reply, agent }: { request: PendingRequest; reply: Reply; agent?: string }) {
+  const { held } = useContext(Held);
   const attached = useApp((s) => s.chat?.state?.state === "attached");
-  const deny = <DenyBox placeholder={t("Claude에게 대신 할 일 (선택)")} label={t("거부")} onSend={(message) => reply({ kind: "permission", decision: "deny", message })} />;
+  const deny = <DenyBox placeholder={t("Claude에게 대신 할 일 (선택)")} label={t("거부")} held={held} onSend={(message) => reply({ kind: "permission", decision: "deny", message })} />;
   const host = request.toolName === "SandboxNetworkAccess" && typeof request.input.host === "string" ? request.input.host : undefined;
   const inner = host !== undefined && innerHost(host);
   const cautious = request.defaultToNo || inner;
@@ -99,11 +175,11 @@ function PermissionCard({ request, reply, agent }: { request: PendingRequest; re
       ) : (
         <div className="grid gap-2">
           {cautious && deny}
-          <Button kind={cautious ? undefined : "primary"} onClick={() => reply({ kind: "permission", decision: "allow" })}>
+          <Button kind={cautious ? undefined : "primary"} held={held} onClick={() => reply({ kind: "permission", decision: "allow" })}>
             {t("허용")}
           </Button>
           {request.allowAlways && (
-            <Button onClick={() => reply({ kind: "permission", decision: "allow_always" })}>{allowAlwaysLabel(request.suggestions)}</Button>
+            <Button held={held} onClick={() => reply({ kind: "permission", decision: "allow_always" })}>{allowAlwaysLabel(request.suggestions)}</Button>
           )}
           {!cautious && deny}
         </div>
@@ -113,6 +189,7 @@ function PermissionCard({ request, reply, agent }: { request: PendingRequest; re
 }
 
 function QuestionCard({ request, reply }: { request: PendingRequest; reply: Reply }) {
+  const { held } = useContext(Held);
   const questions = (Array.isArray(request.input.questions) ? request.input.questions : []) as QuestionInput[];
   const [picked, setPicked] = useState<Record<string, string[]>>({});
   const [other, setOther] = useState<Record<string, string>>({});
@@ -154,6 +231,7 @@ function QuestionCard({ request, reply }: { request: PendingRequest; reply: Repl
       <Button
         kind="primary"
         disabled={!complete}
+        held={held}
         className="w-full"
         onClick={() => reply({ kind: "question", answers: Object.fromEntries(questions.map((q) => [q.question, answerOf(q)])) })}
       >
@@ -164,6 +242,7 @@ function QuestionCard({ request, reply }: { request: PendingRequest; reply: Repl
 }
 
 function PlanCard({ request, reply }: { request: PendingRequest; reply: Reply }) {
+  const { held, holding } = useContext(Held);
   const plan = typeof request.input.plan === "string" ? request.input.plan : "";
   const lines = useMemo(() => plan.split("\n"), [plan]);
   const [comments, setComments] = useState<PlanComment[]>(() => planComments.get(request.id) ?? []);
@@ -197,6 +276,7 @@ function PlanCard({ request, reply }: { request: PendingRequest; reply: Reply })
   const had = picked && comments.some((c) => c.line === picked.line);
   const pickedQuote = picked && planQuote(lines, picked.line, picked.end);
   const answer = (a: Answer) => {
+    if (holding()) return;
     planComments.delete(request.id);
     reply(a);
   };
@@ -256,14 +336,15 @@ function PlanCard({ request, reply }: { request: PendingRequest; reply: Reply })
       )}
       <div className="grid gap-2">
         {comments.length > 0 && <div className="px-1 text-xs text-warn">{t("승인하면 작성한 코멘트는 보내지 않습니다")}</div>}
-        <Button kind={comments.length ? undefined : "primary"} onClick={() => answer({ kind: "plan", decision: "auto" })}>
+        <Button kind={comments.length ? undefined : "primary"} held={held} onClick={() => answer({ kind: "plan", decision: "auto" })}>
           {t("예, Auto 모드로 진행")}
         </Button>
-        <Button onClick={() => answer({ kind: "plan", decision: "acceptEdits" })}>{t("예, 편집은 자동 허용")}</Button>
-        <Button onClick={() => answer({ kind: "plan", decision: "default" })}>{t("예, 편집마다 직접 승인")}</Button>
+        <Button held={held} onClick={() => answer({ kind: "plan", decision: "acceptEdits" })}>{t("예, 편집은 자동 허용")}</Button>
+        <Button held={held} onClick={() => answer({ kind: "plan", decision: "default" })}>{t("예, 편집마다 직접 승인")}</Button>
         <DenyBox
           placeholder={t("수정할 점 (선택)")}
           label={comments.length ? t("코멘트 {n}개와 계속 계획하기", { n: comments.length }) : t("아니요, 계속 계획하기")}
+          held={held}
           onSend={(feedback) => answer({ kind: "plan", decision: "keep_planning", feedback: planFeedback(feedback, comments) })}
         />
       </div>
@@ -287,7 +368,8 @@ type Dialog<K extends DialogInfo["kind"]> = Extract<DialogInfo, { kind: K }>;
 
 function RefusalCard({ info, reply }: { info: Dialog<"refusal_fallback_prompt">; reply: Reply }) {
   const models = useApp((s) => s.options?.models) ?? [];
-  const ready = useSettled();
+  const { held } = useContext(Held);
+  const ready = useSettled() && !held;
   const model = modelLabel(models, info.model);
   const fallback = modelLabel(models, info.fallback);
   const choose = (choice: string) => reply({ kind: "dialog", choice });
@@ -295,13 +377,13 @@ function RefusalCard({ info, reply }: { info: Dialog<"refusal_fallback_prompt">;
     <Card title={t("확인 요청")} sub={t("답변이 중지되었습니다")} data-dialog={info.kind}>
       <div className="text-[15px]">{refusalText(model, fallback, info.category)}</div>
       <div className="grid gap-2">
-        <Button kind="primary" disabled={!ready} onClick={() => choose("retry_fallback")}>
+        <Button kind="primary" disabled={!ready} held={held} onClick={() => choose("retry_fallback")}>
           {t("{model} 모델로 계속", { model: fallback })}
         </Button>
-        <Button disabled={!ready} onClick={() => choose("edit_prompt")}>
+        <Button disabled={!ready} held={held} onClick={() => choose("edit_prompt")}>
           {t("메시지 수정 후 {model} 모델로 재시도", { model })}
         </Button>
-        <Button kind="ghost" disabled={!ready} onClick={() => choose("cancel")}>
+        <Button kind="ghost" disabled={!ready} held={held} onClick={() => choose("cancel")}>
           {t("닫기")}
         </Button>
       </div>
@@ -310,7 +392,8 @@ function RefusalCard({ info, reply }: { info: Dialog<"refusal_fallback_prompt">;
 }
 
 function AutoFallbackCard({ info, reply }: { info: Dialog<"auto_mode_server_fallback">; reply: Reply }) {
-  const ready = useSettled();
+  const { held } = useContext(Held);
+  const ready = useSettled() && !held;
   const choose = (choice: string) => reply({ kind: "dialog", choice });
   return (
     <Card title={t("확인 요청")} sub={t("Auto 모드 분류기 과금")} data-dialog={info.kind}>
@@ -333,10 +416,10 @@ function AutoFallbackCard({ info, reply }: { info: Dialog<"auto_mode_server_fall
         </a>
       )}
       <div className="grid grid-cols-2 gap-2">
-        <Button kind="primary" disabled={!ready} onClick={() => choose("continue")}>
+        <Button kind="primary" disabled={!ready} held={held} onClick={() => choose("continue")}>
           {t("계속")}
         </Button>
-        <Button disabled={!ready} onClick={() => choose("interrupt")}>
+        <Button disabled={!ready} held={held} onClick={() => choose("interrupt")}>
           {t("중지")}
         </Button>
       </div>
@@ -346,7 +429,8 @@ function AutoFallbackCard({ info, reply }: { info: Dialog<"auto_mode_server_fall
 
 // The sender's words are untrusted: they show as plain text, and Claude reads them only once delivered.
 function PeerHoldCard({ info, reply }: { info: Dialog<"peer_message_hold">; reply: Reply }) {
-  const ready = useSettled();
+  const { held } = useContext(Held);
+  const ready = useSettled() && !held;
   const choose = (choice: string) => reply({ kind: "dialog", choice });
   return (
     <Card title={t("확인 요청")} sub={t("다른 세션에서 온 메시지")} data-dialog={info.kind}>
@@ -362,16 +446,16 @@ function PeerHoldCard({ info, reply }: { info: Dialog<"peer_message_hold">; repl
       )}
       <div className="grid gap-2">
         {info.canDeliver && (
-          <Button kind="primary" disabled={!ready} onClick={() => choose("deliver")}>
+          <Button kind="primary" disabled={!ready} held={held} onClick={() => choose("deliver")}>
             {t("전달")}
           </Button>
         )}
         {info.always && (
-          <Button disabled={!ready} onClick={() => choose("deliver_always")}>
+          <Button disabled={!ready} held={held} onClick={() => choose("deliver_always")}>
             {info.always === "mine" ? t("이 대화에서는 내 세션 메시지를 항상 전달") : t("이 대화에서는 모든 메시지를 항상 전달")}
           </Button>
         )}
-        <Button kind="danger" disabled={!ready} onClick={() => choose("drop")}>
+        <Button kind="danger" disabled={!ready} held={held} onClick={() => choose("drop")}>
           {t("폐기")}
         </Button>
       </div>
@@ -556,6 +640,7 @@ function ElicitHead({ info }: { info: ElicitInfo }) {
 }
 
 function ElicitationCard({ info, reply }: { info: ElicitInfo; reply: Reply }) {
+  const { held } = useContext(Held);
   const fields = info.fields ?? [];
   const [draft, setDraft] = useState<Draft>(() => draftOf(fields));
   const [errors, setErrors] = useState<Record<string, FieldProblem>>({});
@@ -594,10 +679,10 @@ function ElicitationCard({ info, reply }: { info: ElicitInfo; reply: Reply }) {
             <div className="rounded-xl bg-surface-2 px-3 py-2.5 text-sm text-muted">{t("이 주소는 휴대폰에서 열 수 없습니다.")}</div>
           )}
           <div className="grid grid-cols-2 gap-2">
-            <Button disabled={!web} onClick={() => answer("accept")}>
+            <Button disabled={!web} held={held} onClick={() => answer("accept")}>
               {tc("url request", "완료")}
             </Button>
-            <Button kind="danger" onClick={() => answer("cancel")}>
+            <Button kind="danger" held={held} onClick={() => answer("cancel")}>
               {t("취소")}
             </Button>
           </div>
@@ -635,11 +720,11 @@ function ElicitationCard({ info, reply }: { info: ElicitInfo; reply: Reply }) {
             })
           )}
           <div ref={buttons} className="grid grid-cols-3 gap-2">
-            <Button kind="primary" disabled={info.unsupported} onClick={submit}>
+            <Button kind="primary" disabled={info.unsupported} held={held} onClick={submit}>
               {t("보내기")}
             </Button>
-            <Button onClick={() => answer("decline")}>{t("거절")}</Button>
-            <Button kind="danger" onClick={() => answer("cancel")}>
+            <Button held={held} onClick={() => answer("decline")}>{t("거절")}</Button>
+            <Button kind="danger" held={held} onClick={() => answer("cancel")}>
               {t("취소")}
             </Button>
           </div>
@@ -674,11 +759,25 @@ export function OutsideWaitCard({ wait, host, terminal }: { wait: OutsideWait; h
   );
 }
 
-// agent: names the subagent that asks, when one does.
-export function PendingCard({ request, reply, agent }: { request: PendingRequest; reply: Reply; agent?: string }) {
+function RequestCard({ request, reply, agent }: { request: PendingRequest; reply: Reply; agent?: string }) {
   if (request.kind === "question") return <QuestionCard request={request} reply={reply} />;
   if (request.kind === "plan") return <PlanCard request={request} reply={reply} />;
   if (request.kind === "dialog") return <DialogCard request={request} reply={reply} />;
   if (request.kind === "elicitation" && request.elicitation) return <ElicitationCard info={request.elicitation} reply={reply} />;
   return <PermissionCard request={request} reply={reply} agent={agent} />;
+}
+
+// agent: names the subagent that asks, when one does. hold: the list's (usePendingHold); its answers wait while it holds.
+export function PendingCard({ request, reply, agent, hold }: { request: PendingRequest; reply: Reply; agent?: string; hold?: PendingHold }) {
+  const [held, setHeld] = useState(false);
+  useLayoutEffect(() => hold?.listen(setHeld), [hold]);
+  const value = useMemo(() => ({ held, holding: () => hold?.holding() ?? false }), [held, hold]);
+  const answer: Reply = (a) => {
+    if (!value.holding()) reply(a);
+  };
+  return (
+    <Held.Provider value={value}>
+      <RequestCard request={request} reply={answer} agent={agent} />
+    </Held.Provider>
+  );
 }

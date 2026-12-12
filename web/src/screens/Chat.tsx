@@ -8,7 +8,7 @@ import { Composer } from "../components/Composer.tsx";
 import { reattach } from "../components/composer/attachments.ts";
 import { afterKeyboard } from "../components/composer/picker.ts";
 import { commandSheet } from "../components/commandSheets.ts";
-import { OutsideWaitCard, PendingCard } from "../components/Pending.tsx";
+import { OutsideWaitCard, PendingCard, usePendingHold } from "../components/Pending.tsx";
 import { PinnedPrompt } from "../components/PinnedPrompt.tsx";
 import { Pull } from "../components/Pull.tsx";
 import { ArchivedBadge, CopyChoice, MuteChoice, SessionActions, renameBlocked, setArchived, setUnread } from "../components/SessionActions.tsx";
@@ -1659,6 +1659,9 @@ export function Chat({ sessionId }: { sessionId: string }) {
     };
   }, []);
 
+  // After the list's own effects, so it sees the cards where the list has put them.
+  const pendingHold = usePendingHold(listRef, contentRef, () => scrolling.current);
+
   const focus = chat?.loaded ? chat.focus : undefined;
   const focusEarlier = chat?.focusEarlier;
   useLayoutEffect(() => {
@@ -1856,6 +1859,7 @@ export function Chat({ sessionId }: { sessionId: string }) {
                     <PendingCard
                       request={p}
                       agent={askingAgent(p.agentId)}
+                      hold={pendingHold}
                       reply={(answer) => {
                         if (!send({ t: "answer", sessionId, requestId: p.id, answer })) return toast(t("연결되어 있지 않습니다. 다시 연결된 후 답하세요"));
                         // Editing the refused message starts from it, as VS Code puts it back in its input.
