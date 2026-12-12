@@ -8,6 +8,106 @@ your version and the new one, and the lines under "Breaking" separately.
 
 ## [Unreleased]
 
+### Fixed
+
+- Removing a worktree from the phone counted only changed files and commits, so files git ignores (build output, logs,
+  `.env`) went with a worktree the sheet called clean, after one tap. The sheets now count them (a folder git ignores
+  as a whole once, links not at all), name a few and ask a second time before they go.
+- A worktree removal confirmed on the phone also discarded files written or commits made after the sheet counted them.
+  The phone now sends the counts it showed, the broker keeps a worktree whose counts changed since, and the archive
+  sheet then reads the worktree again.
+- Applying a tried-out folder's changes overwrote, or deleted, an original moved or copied in with its old time (`mv`,
+  `cp -p`, `rsync -a`, an unpacked archive) after the session started, as if it had not changed meanwhile. The
+  original's change time (ctime) now counts too.
+- A file's history lost every version when its index held one entry this version does not know (as after
+  `ccrc rollback` from a version that keeps a new kind) or could not be read for a while: none were listed, and the
+  hourly sweep deleted them all. Unknown entries now stay, unlisted, and an index that cannot be read or made out is
+  neither swept nor written over.
+- A message longer than the broker takes (100,000 characters; a long pasted log, say) made the phone drop and
+  reconnect every second for up to ten minutes, sending it again each time while the whole app showed the connection
+  lost; below about 512 KB it showed the broker's English "invalid request". The app now keeps such a message in the
+  composer and says it is too long, for a new session's first message and a fork's too, and a message that still
+  closes the connection as too large is not sent again.
+- Opening a conversation that is gone (an ended temporary session's old notification, one deleted in VS Code) from its
+  link left the chat loading for good, or showed an empty chat offering to start it. It now goes home saying the
+  session is not found.
+- With current Claude Code, which calls ExitPlanMode with no input and gives the plan only in the permission request
+  and the result, an approved plan's card read "No plan" right after the approval, and so did the reopened
+  conversation and the export. They now show the approved plan, taken from the call's result.
+- A failed fetch or checkout in `ccrc update` read `git -c failed`; it now names the step (`git clone failed`,
+  `git checkout failed`).
+- The English settings history said "1 backups".
+
+### Security
+
+- A second request that arrived while the phone showed a first one could put its Allow where the first one's had been,
+  so a tap meant for one request approved another. The phone now takes no answer on any request card (permission,
+  question, plan, MCP input, dialog) for 0.7 seconds after a card comes or goes, a card moves on the screen by
+  anything but your own scroll, or the app comes back on screen, and dims the buttons meanwhile.
+- A command waiting for approval reached the phone cut at 2,000 characters while an approval ran all of it, so a card
+  could hide the end of what it approved. Bash, PowerShell and Monitor commands now reach the card whole up to 65,536
+  characters (other input is still shortened); a longer one shows in part with a note, and the phone can only deny it
+  (the broker refuses an allow for it). A VS Code session's can still be approved in VS Code.
+- A permission card for a command that asks to run outside the sandbox (`dangerouslyDisableSandbox`) now says so above
+  the command, as VS Code's prompt does.
+- The phone's Claude Code settings screen added any folder to `additionalDirectories`, which every session opens whole
+  as its own, so a remote device without a recent passkey could open the whole home folder, or `/`, to every
+  conversation's files and write there. A folder new to that list, by a change, an undo or the first backup, is now
+  held to the rules for adding a `fileRoots` folder: `/`, the home folder or one holding it, Claude Code's and ccrc's
+  folders and secret folders are refused, also where a link leads, and a remote device confirms with a recent passkey,
+  which the screen asks for in place. A folder not made yet is judged by its path; the folders already listed stay as
+  they are.
+- On a folder whose file system folds case (ext4 or tmpfs casefold, exFAT, FAT, an SMB share), a name such as
+  `.claude/ſettings.local.json`, `.vſcode/ſettings.json`, `.ẞh` or `.git./config` reached a place the phone never
+  writes, as the file system took it for `.claude/settings.local.json`, `.vscode/settings.json`, `.ssh` or
+  `.git/config`. Names are now compared with full Unicode case folding, without the characters such a file system
+  ignores and without the dots that end a name (exFAT, FAT), in saves, new files, renames and deletions alike.
+- The git a temporary session runs on the folders it is given or tries out (when it starts, and for the changes sheet)
+  and the git behind the `@` file list ran a repository's own programs: its fsmonitor command, or a command its config
+  names for fetching an object its index needs. They now run as the Git tab and the explorer do, without the
+  repository's fsmonitor, hooks or any fetch.
+- Notifications now go only to devices the broker lets in: a phone taken out of `allowedDevices` (or this machine with
+  `allowLocal` off) gets none, and its push subscriptions are removed at once and whenever the broker starts. Before,
+  a lost or shut-out phone kept showing the titles of conversations on its lock screen whatever was done on the
+  machine. A device let in again, or under a new name, turns notifications on anew.
+- `ccrc passwd` and `ccrc passkey reset` now end the current remote login, and `ccrc passkey remove` ends it when the
+  removed passkey's device logged in or confirmed it. Before, someone who logged in with a stolen password kept the
+  login, its open windows and its recent passkey after the owner changed the password and removed their passkey.
+  Changing the password on the phone keeps the phone's own login.
+- `ccrc logout` (and the commands above) could leave an open window of the app connected when a request reloaded the
+  login before the broker's look at the file, and that window kept getting the conversation it showed and other
+  updates. The broker now ends such a login once, whichever look finds it gone, and checks each window's login at its
+  next ping. Its own saves of the login also read the file first, so they no longer bring back a login or a password a
+  command had just changed.
+- A request without `X-Forwarded-For` is now taken for this machine only when its Host is `localhost` or a loopback
+  address. With `tailscale serve` set up by hand to pass TCP on (`--tcp`, `--tls-terminated-tcp`), every tailnet
+  machine got in as this machine, past the device allowlist and the passkey; a browser, which gives the machine's
+  tailnet name as the Host, is now refused. The broker cannot tell such a forward from this machine, though, so a
+  client that sends a loopback Host still gets in that way, and the README now says not to pass TCP on. The HTTPS
+  proxy `ccrc setup` sets up is not affected.
+- A tailnet machine that `allowedDevices` leaves out now adds one `device_denied` line a minute to the audit log, with
+  the number of requests refused, instead of one per request, which could push every earlier line out of `audit.jsonl`
+  and its rotated copy.
+- API answers now carry `Cache-Control: no-store` unless their route sets its own, so the browser keeps no copy of
+  logged-in answers (the session list, folders, the activity log, settings) after logout.
+- `ccrc update` checked a fetched release in the fetched tree with its files already checked out, and git looks on
+  `PATH` for the programs it checks signatures with (`ssh-keygen`, and `false` for OpenPGP and X.509). With an empty
+  or relative entry in `PATH` (a leading `:`, `.`, `node_modules/.bin`, a quoted `~/bin`), a tag that no key in
+  `.ccrc-allowed-signers` signed could bring such a program of its own that passed it, and a git filter of your config
+  (`git lfs install` adds one) or a hook a relative `core.hooksPath` finds ran on its files before the check.
+  `ccrc update` now fetches a tag without its files and checks them out only once its signature checks out, and it
+  runs git, npm and the other programs it starts with only the absolute folders of `PATH`. A copy already in
+  `versions/` gets the same check in the same way.
+- When the version `current` points at had no `.ccrc-allowed-signers` (removed, say), `ccrc update` skipped the
+  signature check without a word. It now looks in the version running too and stops when neither has the file;
+  reinstalling with `install.sh` brings it back. `ccrc update --from` installs local work without a signature, as
+  before.
+- An update source reached over ssh could put terminal control sequences (a window title, a clipboard write, a cleared
+  screen) in the error `ccrc update --check` printed, which `update-check.json` kept and `ccrc status` printed again.
+  Errors from git and the update source now show control characters as `?`.
+- The README now says that each notification gives the push service the address the phone opened ccrc at, with this
+  machine's tailnet name, as the broker's contact (VAPID `sub`).
+
 ## [0.11.5] - 2026-12-12
 
 ### Fixed
