@@ -238,7 +238,7 @@ export async function buildServer(d: ServerDeps) {
       req.device = LOCAL_DEVICE;
       return;
     }
-    const check = await d.gate.check(req.socket.remoteAddress, req.headers["x-forwarded-for"]);
+    const check = await d.gate.check(req.socket.remoteAddress, req.headers["x-forwarded-for"], req.headers.host);
     if (!check.ok) {
       d.audit.log("device_denied", { ip: check.ip });
       return reply.code(403).type("text/plain").send("Forbidden");

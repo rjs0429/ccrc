@@ -667,9 +667,12 @@ elsewhere: it says so and leaves it.
   device of your tailnet whose MagicDNS name is in `allowedDevices` (looked up with `tailscale status`; machines shared
   in from other tailnets never match). `ccrc setup` offers only the phones of the Tailscale user the machine belongs
   to for it, and `--yes` adds one only when there is exactly one. Requests from the machine itself need `allowLocal`;
-  ccrc calls them `local`, and a tailnet machine named `local` is never let in. A program on the machine can pass its
-  request off as coming through `tailscale serve`, so `allowLocal: false` does not keep out other users of the
-  machine; the login does.
+  ccrc calls them `local`, and a tailnet machine named `local` is never let in. A request without the tailnet address
+  `tailscale serve` adds (`X-Forwarded-For`) counts as the machine's own only when its Host is `localhost` or a
+  loopback address: `tailscale serve` set up to pass TCP on (`--tcp`, `--tls-terminated-tcp`) adds none, so the broker
+  refuses what it passes on; use the HTTPS proxy `ccrc setup` sets up. A program on the machine can pass its request
+  off as coming through `tailscale serve`, so `allowLocal: false` does not keep out other users of the machine; the
+  login does.
 - **Login.** An ID and password, stored as an Argon2id hash. After five failed logins, logins lock for 5 minutes,
   doubling up to an hour, also across restarts; logins sent at once count one by one. Passwords are checked one at a
   time, and a login that finds eight checks waiting is refused as locked without one. The session cookie is HttpOnly,

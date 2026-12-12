@@ -135,6 +135,20 @@ test("a phone through tailscale serve works whether the Host it passes is the ma
   await app.close();
 });
 
+test("a request by the machine's tailnet name without X-Forwarded-For, as a TCP forward passes it on, is refused", async () => {
+  const { app } = await setup(looks({ Self: SELF, Peer: PEER }).status);
+  const forwarded = { host: NAME, origin: `https://${NAME}` };
+  assert.equal((await app.inject({ method: "GET", url: "/api/me", headers: forwarded })).statusCode, 403);
+  const login = await app.inject({ method: "POST", url: "/api/login", headers: forwarded, payload: { id: "owner", password: PASSWORD } });
+  assert.deepEqual([login.statusCode, login.headers["set-cookie"]], [403, undefined]);
+  for (const host of ["localhost:8737", "127.0.0.1:8737", "[::1]:8737"]) {
+    assert.equal((await app.inject({ method: "GET", url: "/api/me", headers: { host } })).json().device, "local", host);
+  }
+  const ping = await app.inject({ method: "GET", url: "/api/ping", headers: { host: "127.0.0.1:8737" } });
+  assert.deepEqual([ping.statusCode, ping.json().version], [200, "v0.11.5"], "the installer's and ccrc update's look");
+  await app.close();
+});
+
 test("until tailscale names the machine its tailnet name is not served, localhost is", async () => {
   const { app } = await setup(looks(new Error("tailscale is not running")).status);
   assert.equal((await app.inject({ method: "GET", url: "/api/me", headers: { host: NAME, "x-forwarded-for": "100.64.0.2" } })).statusCode, 403);

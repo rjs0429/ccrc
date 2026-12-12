@@ -27,6 +27,12 @@ function hostName(host: string | undefined): string | undefined {
   return (m && normalizeIp(m[1] ?? m[2]).replace(/\.$/, "")) || undefined;
 }
 
+// Whether a Host names this machine by loopback, by any port: 127.0.0.0/8, [::1] or localhost.
+function loopbackHost(host: string | undefined): boolean {
+  const name = hostName(host);
+  return name === "localhost" || name === "::1" || (name !== undefined && net.isIPv4(name) && name.startsWith("127."));
+}
+
 // The device name of a request this machine makes itself. No tailnet machine is let in by it, whatever the lists say.
 export const LOCAL_DEVICE = "local";
 
@@ -68,8 +74,9 @@ export function inThisTailnet(node: { DNSName?: string; ShareeNode?: boolean }, 
 // Requests through `tailscale serve` arrive from loopback with the tailnet client address as the
 // last X-Forwarded-For entry. Only allowed machines get through, named by the first label of their
 // MagicDNS name in this tailnet: unlike the host name a machine reports itself, the tailnet keeps
-// that unique. A request without the header comes from this machine. Any local process can add
-// the header, so allowLocal does not keep out other users of this machine.
+// that unique. A request without the header comes from this machine when its Host is loopback; by
+// another name it came through a proxy that passes TCP on, as `tailscale serve` can, and is refused.
+// Any local process can add the header, so allowLocal does not keep out other users of this machine.
 export class DeviceGate {
   private names: Set<string>;
   private allowLocal: boolean;
@@ -141,10 +148,10 @@ export class DeviceGate {
     return this.namesThis(host);
   }
 
-  async check(remoteAddress: string | undefined, forwardedFor: string | string[] | undefined): Promise<DeviceCheck> {
+  async check(remoteAddress: string | undefined, forwardedFor: string | string[] | undefined, host?: string): Promise<DeviceCheck> {
     if (!remoteAddress || !LOOPBACK.has(remoteAddress)) return { ok: false };
     const header = Array.isArray(forwardedFor) ? forwardedFor.join(",") : forwardedFor;
-    if (!header) return this.allowLocal ? { ok: true, device: LOCAL_DEVICE } : { ok: false };
+    if (!header) return this.allowLocal && loopbackHost(host) ? { ok: true, device: LOCAL_DEVICE } : { ok: false };
 
     const ip = normalizeIp(header.split(",").filter((s) => s.trim()).at(-1) ?? "");
     const age = Date.now() - this.refreshedAt;
