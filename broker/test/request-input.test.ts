@@ -63,6 +63,21 @@ test("a command too long to show whole is never approved from the phone, only de
   assert.deepEqual(await result, { behavior: "deny", message: "split it" });
 });
 
+test("a Monitor command runs in a shell too: whole up to the limit, and past it only denied", async () => {
+  const whole = command(COMMAND_LIMIT);
+  const input = { command: whole, description: "Watch the build", timeout_ms: 300000 };
+  assert.deepEqual(requestInput("Monitor", input), { input, cut: false });
+  const { s, added, ask } = asking();
+  const huge = command(COMMAND_LIMIT + 100);
+  const result = ask("r4", "Monitor", { command: huge, description: "Watch the build" });
+  assert.equal(added[0]?.commandClipped, true);
+  assert.equal(added[0]?.input.command, `${huge.slice(0, COMMAND_LIMIT)}…`);
+  await assert.rejects(s.answer("r4", { kind: "permission", decision: "allow" }), /too long/);
+  await assert.rejects(s.answer("r4", { kind: "permission", decision: "allow_always" }), /too long/);
+  await s.answer("r4", { kind: "permission", decision: "deny", message: "split it" });
+  assert.deepEqual(await result, { behavior: "deny", message: "split it" });
+});
+
 test("a long Write is approved from the phone as before", async () => {
   const { s, added, ask } = asking();
   const content = "x".repeat(5000);

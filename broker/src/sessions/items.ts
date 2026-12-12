@@ -133,7 +133,7 @@ export function clipInput(value: unknown, depth = 0): unknown {
   return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, clipInput(v, depth + 1)]));
 }
 
-const COMMAND_TOOLS = new Set(["Bash", "PowerShell"]);
+const COMMAND_TOOLS = new Set(["Bash", "PowerShell", "Monitor"]);
 export const COMMAND_LIMIT = 64 * 1024;
 
 // A request's input as the phone is sent it: a command to approve goes whole up to COMMAND_LIMIT, so what the phone
