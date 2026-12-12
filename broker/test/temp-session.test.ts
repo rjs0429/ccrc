@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import os from "node:os";
@@ -602,7 +602,43 @@ test("applying puts only regular files in the original, refuses links, git's fil
   const applied: [string, number][] = [];
   assert.deepEqual(applyLayer(l, ["late.ts"], () => since, true, (rel, at) => applied.push([rel, at])).done, ["late.ts"]);
   assert.equal(fs.readFileSync(path.join(l.folder, "late.ts"), "utf8"), "claude edit\n");
-  assert.deepEqual(applied, [["late.ts", fs.statSync(path.join(l.folder, "late.ts")).mtimeMs]], "an apply says when it left the original");
+  const left = fs.statSync(path.join(l.folder, "late.ts"));
+  assert.deepEqual(applied, [["late.ts", Math.max(left.mtimeMs, left.ctimeMs)]], "an apply says when it left the original");
+});
+
+test("an original moved or copied in with an old time after the session started is changed meanwhile, for a deletion too", async () => {
+  const l = layerOf("moved");
+  const day = new Date(Date.now() - 86_400_000);
+  for (const n of ["conf.yaml", "draft.yaml", "notes.md", "plan.txt", "plan.new"]) {
+    fs.writeFileSync(path.join(l.folder, n), `${n} as the laptop has it\n`);
+    fs.utimesSync(path.join(l.folder, n), day, day);
+  }
+  await sleep(20);
+  const since = Date.now();
+  fs.writeFileSync(path.join(l.upper, "conf.yaml"), "the session's\n");
+  fs.writeFileSync(path.join(l.upper, "notes.md"), "the session's\n");
+  const whiteout = spawnSync("mknod", [path.join(l.upper, "plan.txt"), "c", "0", "0"]).status === 0;
+  await sleep(20);
+  fs.renameSync(path.join(l.folder, "draft.yaml"), path.join(l.folder, "conf.yaml"));
+  fs.writeFileSync(path.join(l.folder, "notes.md"), "restored from a backup\n");
+  fs.utimesSync(path.join(l.folder, "notes.md"), day, day);
+  fs.renameSync(path.join(l.folder, "plan.new"), path.join(l.folder, "plan.txt"));
+  assert.ok(fs.statSync(path.join(l.folder, "conf.yaml")).mtimeMs < since, "a move keeps the old mtime");
+  const { changes } = await layerChanges(l, () => since);
+  assert.deepEqual(changes.filter((c) => c.originalChanged).map((c) => c.path), ["conf.yaml", "notes.md", ...(whiteout ? ["plan.txt"] : [])]);
+  assert.equal(layerDiff(l, "conf.yaml", () => since).originalChanged, true);
+  const r = applyLayer(l, ["conf.yaml", "notes.md", ...(whiteout ? ["plan.txt"] : [])], () => since, false);
+  assert.deepEqual(r.done, []);
+  assert.ok(r.refused.every((x) => x.why === "original_changed") && r.refused.length === (whiteout ? 3 : 2), JSON.stringify(r.refused));
+  assert.equal(fs.readFileSync(path.join(l.folder, "conf.yaml"), "utf8"), "draft.yaml as the laptop has it\n");
+  assert.equal(fs.readFileSync(path.join(l.folder, "notes.md"), "utf8"), "restored from a backup\n");
+  assert.ok(fs.existsSync(path.join(l.folder, "plan.txt")), "the session's deletion leaves the file moved in");
+
+  const at: Record<string, number> = {};
+  assert.deepEqual(applyLayer(l, ["conf.yaml"], () => since, true, (rel, t) => (at[rel] = t)).done, ["conf.yaml"]);
+  fs.writeFileSync(path.join(l.upper, "conf.yaml"), "the session's again\n");
+  const again = await layerChanges(l, (rel) => Math.max(since, at[rel] ?? 0));
+  assert.equal(again.changes.find((c) => c.path === "conf.yaml")?.originalChanged, undefined, "the session's own apply is not someone else's change");
 });
 
 test("nothing of a layer or the session's folder is read through a link on the way to it", async () => {

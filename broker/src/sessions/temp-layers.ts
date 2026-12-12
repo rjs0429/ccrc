@@ -358,6 +358,9 @@ function sameBytes(a: Layer, rel: string, size: number): boolean {
 // own last apply of that file.
 export type Since = (rel: string) => number;
 
+// When a file last changed: ctime too, since a move or a copy that keeps the old mtime (mv, cp -p, rsync -a) sets it.
+const changedAt = (st: fs.Stats): number => Math.max(st.mtimeMs, st.ctimeMs);
+
 // The files a layer holds otherwise than its folder. A folder deleted and made again shows only what it holds now.
 export async function layerChanges(layer: Layer, since: Since, max = LIST_MAX): Promise<{ changes: TempChange[]; truncated?: boolean }> {
   const changes: TempChange[] = [];
@@ -372,7 +375,7 @@ export async function layerChanges(layer: Layer, since: Since, max = LIST_MAX): 
       ...(up && !up.isSymbolicLink() && change !== "deleted" ? { size: up.size } : {}),
       ...(up?.isSymbolicLink() || link ? { link: true } : {}),
       ...(sensitive(rel) ? { sensitive: true } : {}),
-      ...(low && low.mtimeMs > since(rel) ? { originalChanged: true } : {}),
+      ...(low && changedAt(low) > since(rel) ? { originalChanged: true } : {}),
     });
   };
   const walk = (rel: string): void => {
@@ -446,7 +449,7 @@ export function layerDiff(layer: Layer, rel: string, since: Since): TempDiff {
     ...(after.text !== undefined ? { after: after.text } : {}),
     ...(before.binary || after.binary ? { binary: true } : {}),
     ...(before.tooLarge || after.tooLarge ? { tooLarge: true } : {}),
-    ...(low && low.mtimeMs > since(rel) ? { originalChanged: true } : {}),
+    ...(low && changedAt(low) > since(rel) ? { originalChanged: true } : {}),
   };
 }
 
@@ -465,7 +468,7 @@ function writeBeside(target: string, data: Buffer, mode: number): void {
 // Puts files of the layer into the original folder: a changed or added file replaces the original's, a deleted one is
 // removed. Links and folders are never applied, nothing is read through a link, and an original changed meanwhile only
 // with force. applied hears each file put in, with the original's time after it.
-export function applyLayer(layer: Layer, rels: string[], since: Since, force: boolean, applied: (rel: string, mtimeMs: number) => void = () => {}): TempDone {
+export function applyLayer(layer: Layer, rels: string[], since: Since, force: boolean, applied: (rel: string, at: number) => void = () => {}): TempDone {
   const done: string[] = [];
   const refused: TempDone["refused"] = [];
   const upper = fs.realpathSync(layer.upper);
@@ -487,13 +490,13 @@ export function applyLayer(layer: Layer, rels: string[], since: Since, force: bo
         const low = fs.lstatSync(target, { throwIfNoEntry: false });
         if (low?.isSymbolicLink()) throw Error("link");
         if (low && !low.isFile()) throw Error("invalid");
-        if (low && low.mtimeMs > since(rel) && !force) throw Error("original_changed");
+        if (low && changedAt(low) > since(rel) && !force) throw Error("original_changed");
         if (!data) {
           if (low) fs.unlinkSync(target);
           applied(rel, Date.now());
         } else {
           writeBeside(target, data, up.mode);
-          applied(rel, fs.lstatSync(target).mtimeMs);
+          applied(rel, changedAt(fs.lstatSync(target)));
         }
       } finally {
         f.done();
