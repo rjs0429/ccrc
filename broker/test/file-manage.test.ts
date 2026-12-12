@@ -653,6 +653,71 @@ test("each save keeps what it replaced: 20 per file, 30 days, and the oldest go 
   assert.equal((await small.list("/y/b.txt")).length, 1);
 });
 
+test("a version kept for a cause this ccrc does not list stays unlisted, and it and its neighbours outlive sweeps and saves", async () => {
+  const own = fs.realpathSync(tempDir());
+  const h = new FileHistory(() => own);
+  const real = "/x/notes.md";
+  for (const s of ["one", "two", "three"]) await h.keep(real, Buffer.from(`version ${s}\n`), "save");
+  const [key] = fs.readdirSync(own);
+  const dir = path.join(own, key);
+  const index = path.join(dir, "index.json");
+  const later = JSON.parse(fs.readFileSync(index, "utf8"));
+  const id = `${Date.now().toString(36)}-0badc0de`;
+  fs.writeFileSync(path.join(dir, id), "kept by a later ccrc\n");
+  const entry = { id, at: Date.now(), size: 21, why: "apply", by: "later" };
+  later.versions.push(entry);
+  later.format = 2;
+  fs.writeFileSync(index, JSON.stringify(later));
+  assert.deepEqual((await h.list(real)).map((v) => v.why), ["save", "save", "save"], "the versions this ccrc knows still list");
+  assert.equal(await h.bytes(real, id), undefined, "one of a cause it does not list does not open");
+  await h.sweep();
+  assert.equal(fs.readdirSync(dir).length, 5, "a sweep keeps every version");
+  await h.keep(real, Buffer.from("version four\n"), "save");
+  await h.sweep();
+  const now = JSON.parse(fs.readFileSync(index, "utf8"));
+  assert.deepEqual(now.versions.map((v: { why: string }) => v.why), ["save", "save", "save", "apply", "save"]);
+  assert.deepEqual([now.versions[3], now.format], [entry, 2], "a save writes the index again with what it does not know as it was");
+  assert.equal((await h.list(real)).length, 4);
+  for (let i = 0; i < 20; i++) await h.keep(real, Buffer.from(`v${i}\n`), "save");
+  assert.ok(!fs.existsSync(path.join(dir, id)), "it counts toward the versions a file keeps");
+
+  const fresh = new FileHistory(() => own);
+  const other = "/x/other.md";
+  for (const s of ["one", "two"]) await fresh.keep(other, Buffer.from(`${s}\n`), "save");
+  const otherDir = path.join(own, fs.readdirSync(own).find((k) => k !== key)!);
+  const files = () => fs.readdirSync(otherDir).length;
+  const good = fs.readFileSync(path.join(otherDir, "index.json"));
+  for (const broken of ["{not json", JSON.stringify({ path: other, versions: [{ id: "x" }] }), " ".repeat((1 << 20) + 1)]) {
+    fs.writeFileSync(path.join(otherDir, "index.json"), broken);
+    assert.deepEqual(await fresh.list(other), []);
+    await fresh.sweep();
+    assert.equal(files(), 3, "an index this ccrc cannot make out keeps its folder through a sweep");
+    await assert.rejects(fresh.keep(other, Buffer.from("three\n"), "save"));
+    assert.equal(files(), 3, "and a save keeps no version over it");
+  }
+  fs.writeFileSync(path.join(otherDir, "index.json"), good);
+  assert.equal((await fresh.list(other)).length, 2, "once it reads again, nothing was lost");
+});
+
+test("an index this user cannot read keeps its versions through a sweep and a save", { skip: process.getuid?.() === 0 }, async () => {
+  const own = fs.realpathSync(tempDir());
+  const h = new FileHistory(() => own);
+  const real = "/x/n.md";
+  for (const s of ["1", "2", "3"]) await h.keep(real, Buffer.from(`v${s}\n`), "save");
+  const [key] = fs.readdirSync(own);
+  const index = path.join(own, key, "index.json");
+  fs.chmodSync(index, 0);
+  try {
+    assert.deepEqual(await h.list(real), []);
+    await h.sweep();
+    await assert.rejects(h.keep(real, Buffer.from("v4\n"), "save"));
+    assert.equal(fs.readdirSync(path.join(own, key)).length, 4);
+  } finally {
+    fs.chmodSync(index, 0o600);
+  }
+  assert.equal((await h.list(real)).length, 3);
+});
+
 test("putting a version back checks the base like a save and keeps what it replaced", async () => {
   const start = tree({ "f.txt": "one\r\ntwo\r\n" });
   const s = await server({ start });
