@@ -2,7 +2,7 @@ import type { DisplayItem, Hunk, NoteCode, NoticeInfo, SubagentActivity, ToolIma
 import { workflowMeta } from "../tools.ts";
 import { attachmentsOf, toolImageBlocks, toolImages } from "./attachments.ts";
 import { classify, uncheckedActions } from "./outcome.ts";
-import { PLAN_LIMIT, toolReply } from "./replies.ts";
+import { PLAN_LIMIT, approvedPlan, toolReply } from "./replies.ts";
 import { contextDetail, usageReport } from "./reports.ts";
 import { sentCut, sentFiles } from "./sent-files.ts";
 
@@ -686,10 +686,19 @@ export class ItemBuilder {
     const ids = transcriptIds(prev.name, output, full);
     const known = { ...prev, result, ...(reply ? { reply } : {}), ...(ids ? { sub: { ...(prev.sub ?? { tools: 0, recent: [] }), ...ids } } : {}) };
     if (result.isError) return this.put(known);
+    // A plan's call may come without the plan, which Claude Code then gives only in its permission request and result.
+    const plan = prev.name === "ExitPlanMode" && typeof record(prev.input)?.plan !== "string" ? approvedPlan(full, output) : undefined;
     const sub = counted(known.sub, record(output)?.totalToolUseCount);
     const sent = prev.name === "SendUserFile" ? sentFiles(output) : undefined;
     const cut = sent ? sentCut(output) : 0;
-    return this.put({ ...known, ...fileChange(output), ...(sub ? { sub } : {}), ...(sent ? { sent } : {}), ...(cut ? { sentCut: cut } : {}) });
+    return this.put({
+      ...known,
+      ...(plan ? { input: { ...record(prev.input), plan: clipped(plan, PLAN_LIMIT) } } : {}),
+      ...fileChange(output),
+      ...(sub ? { sub } : {}),
+      ...(sent ? { sent } : {}),
+      ...(cut ? { sentCut: cut } : {}),
+    });
   }
 
   // Folds a subagent's messages into the call that started it: how many tools it used, the last few,

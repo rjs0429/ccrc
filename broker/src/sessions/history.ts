@@ -134,9 +134,9 @@ function rewoundAt(was: Rewound, e: FileRow): Rewound {
 
 const counts = (e: FileRow) => MESSAGE_ROWS.has(e.type) && !e.isSidechain && e.attachment?.type !== "fork_briefing";
 
-// The structured tool outputs items are built from: file patches, subagent totals, question answers, edited plans,
+// The structured tool outputs items are built from: file patches, subagent totals, question answers, approved plans,
 // the ids a subagent's or workflow's transcript is kept under, and the files Claude sent.
-const OUTPUT_KEYS = ["structuredPatch", "totalToolUseCount", "answers", "planWasEdited", "agentId", "runId", "attachments"];
+const OUTPUT_KEYS = ["structuredPatch", "totalToolUseCount", "answers", "planWasEdited", "plan", "agentId", "runId", "attachments"];
 
 export function usedOutput(out: unknown): boolean {
   return out !== null && typeof out === "object" && OUTPUT_KEYS.some((k) => k in out);

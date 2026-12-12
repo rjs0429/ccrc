@@ -23,6 +23,7 @@ const REASON = /(?:The user provided the following reason for the rejection:|To 
 const INTERRUPTED = /^\[(Request interrupted by user[^\]]*|Tool call interrupted:[^\]]*)\]$/;
 const APPROVED = "User has approved";
 const EDITED_PLAN = "## Approved Plan (edited by user):\n";
+const APPROVED_PLAN = "## Approved Plan:\n";
 const KEEP_PLANNING = "The user wants to keep planning.";
 
 type Rec = Record<string, unknown>;
@@ -158,4 +159,15 @@ export function toolReply(name: string, input: unknown, text: string, isError: b
   if (isError) return declined(trimmedText);
   if (r && record(r.answers)) return fromOutput(r);
   return fromText(questionsOf(input), trimmedText);
+}
+
+// The plan an approval's result carries: its structured output, else the text after the approval's heading.
+export function approvedPlan(text: string, output: unknown): string | undefined {
+  const r = record(output);
+  if (typeof r?.plan === "string" && r.plan.trim()) return r.plan;
+  for (const mark of [EDITED_PLAN, APPROVED_PLAN]) {
+    const at = text.indexOf(mark);
+    if (at !== -1) return text.slice(at + mark.length).trim() || undefined;
+  }
+  return undefined;
 }

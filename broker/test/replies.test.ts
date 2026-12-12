@@ -13,6 +13,8 @@ after(() => fs.rmSync(home, { recursive: true, force: true }));
 const { ItemBuilder } = await import("../src/sessions/items.ts");
 const { loadHistory, projectDirName } = await import("../src/sessions/history.ts");
 const { toolReply } = await import("../src/sessions/replies.ts");
+const { exportMarkdown } = await import("../src/sessions/export.ts");
+type ToolItem = Extract<import("../src/protocol.ts").DisplayItem, { kind: "tool" }>;
 
 const cwd = path.join(home, "ws");
 const Q1 = "Which library should we use?";
@@ -178,4 +180,79 @@ test("a loaded conversation keeps question answers and an edited plan from the t
   };
   assert.deepEqual(reply("toolu_q"), EXPECTED);
   assert.deepEqual(reply("toolu_p"), { kind: "approved", plan: "# Plan, edited" });
+});
+
+// As Claude Code 2.1.346 writes a plan: the call's input is empty, the plan comes in the permission request, and then in
+// the result's structured output and after the approval's heading in its text.
+const PLAN = "# Plan: create notes.txt\n\n## Steps\n1. Write notes.txt with the word ready.\n2. Read it back.\n";
+const PLAN_FILE = "/home/user/.claude/plans/example-plan.md";
+const approvedText = (plan: string, heading = "## Approved Plan:") =>
+  `User has approved your plan. You can now start coding. Start with updating your todo list if applicable\n\nYour plan has been saved to: ${PLAN_FILE}\nYou can refer back to it if needed during implementation.\n\n${heading}\n${plan}`;
+const planOutput = (plan: string, edited = false) => ({ plan, isAgent: false, filePath: PLAN_FILE, ...(edited ? { planWasEdited: true } : {}) });
+const planCall = (id: string, input: Record<string, unknown> = {}) => ({
+  type: "assistant",
+  uuid: `${id}-call`,
+  message: { role: "assistant", content: [{ type: "tool_use", id, name: "ExitPlanMode", input, caller: { type: "direct" } }] },
+});
+const planResult = (id: string, text: string, output?: unknown, isError = false) => ({
+  type: "user",
+  uuid: `${id}-result`,
+  message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content: text, ...(isError ? { is_error: true } : {}) }] },
+  ...(output ? { tool_use_result: output } : {}),
+});
+
+test("a plan called without it shows the plan its result carries, and one called with it keeps its own", () => {
+  const b = new ItemBuilder(cwd);
+  const tool = (id: string) => b.items.find((i): i is ToolItem => i.kind === "tool" && i.id === id)!;
+  b.add(planCall("toolu_a"));
+  b.add(planResult("toolu_a", approvedText(PLAN), planOutput(PLAN)));
+  assert.deepEqual(tool("toolu_a").input, { plan: PLAN });
+  assert.deepEqual(tool("toolu_a").reply, { kind: "approved" }, "approved as it was, not as edited");
+
+  b.add(planCall("toolu_b"));
+  b.add(planResult("toolu_b", approvedText("# Edited plan", "## Approved Plan (edited by user):"), planOutput("# Edited plan", true)));
+  assert.deepEqual(tool("toolu_b").reply, { kind: "approved", plan: "# Edited plan" });
+  assert.deepEqual(tool("toolu_b").input, { plan: "# Edited plan" });
+
+  b.add(planCall("toolu_c"));
+  b.add(planResult("toolu_c", approvedText(PLAN)));
+  assert.deepEqual(tool("toolu_c").input, { plan: PLAN.trim() }, "without structured output, the text after the heading");
+
+  b.add(planCall("toolu_d", { plan: "# Plan in the call" }));
+  b.add(planResult("toolu_d", approvedText("# Plan in the call"), planOutput("# Plan in the call")));
+  assert.deepEqual(tool("toolu_d").input, { plan: "# Plan in the call" });
+  assert.deepEqual(tool("toolu_d").reply, { kind: "approved" });
+
+  b.add(planCall("toolu_e"));
+  b.add(planResult("toolu_e", "The user doesn't want to proceed with this tool use. The user provided the following reason for the rejection: split step 2", undefined, true));
+  assert.deepEqual(tool("toolu_e").input, {}, "a plan kept planning on has no result to learn it from");
+  assert.deepEqual(tool("toolu_e").reply, { kind: "kept_planning", feedback: "split step 2" });
+});
+
+test("a plan called without it is shown and exported from the transcript too", async () => {
+  const sid = "6c8f3d02-5e4b-4f9a-b2c7-0d1e3f5a7b94";
+  const base = { isSidechain: false, userType: "external", cwd, sessionId: sid, version: "2.1.346", gitBranch: "HEAD" };
+  const rows = [
+    { ...base, parentUuid: null, type: "user", uuid: "u1", timestamp: "2026-12-12T08:00:00.000Z", message: { role: "user", content: "Plan how to create notes.txt" } },
+    { ...base, parentUuid: "u1", type: "assistant", uuid: "a1", timestamp: "2026-12-12T08:00:01.000Z", message: { role: "assistant", content: planCall("toolu_plan").message.content } },
+    {
+      ...base,
+      parentUuid: "a1",
+      type: "user",
+      uuid: "u2",
+      timestamp: "2026-12-12T08:00:02.000Z",
+      message: { role: "user", content: [{ type: "tool_result", tool_use_id: "toolu_plan", content: approvedText(PLAN) }] },
+      toolUseResult: planOutput(PLAN),
+    },
+  ];
+  const dir = path.join(home, ".claude", "projects", projectDirName(cwd));
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, `${sid}.jsonl`), rows.map((r) => JSON.stringify(r)).join("\n") + "\n");
+  const items = await loadHistory(sid, cwd);
+  const item = items.find((i): i is ToolItem => i.kind === "tool" && i.id === "toolu_plan");
+  assert.deepEqual(item?.input, { plan: PLAN });
+  assert.deepEqual(item?.reply, { kind: "approved" });
+  const md = exportMarkdown(items, { title: "t", cwd, sessionId: sid, at: new Date("2026-12-12T09:00:00Z"), tz: "UTC", tools: true, lang: "en" }).text;
+  assert.ok(md.includes("**Plan**\n\n> # Plan: create notes.txt\n>\n> ## Steps\n"), md);
+  assert.ok(md.includes("*Approved*"), md);
 });
