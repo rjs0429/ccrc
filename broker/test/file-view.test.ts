@@ -4,6 +4,7 @@ import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
+import vm from "node:vm";
 import Fastify, { type FastifyReply, type FastifyRequest } from "fastify";
 import type { Audit } from "../src/audit.ts";
 import { wideFolder } from "../src/file-roots.ts";
@@ -99,6 +100,64 @@ test("the link script goes in after <head>, else after the doctype, else first, 
   assert.ok(odd.every((b) => b < 0x80), "the scope goes in as ASCII");
   assert.ok(!odd.toString("latin1").includes("</script>\"") && odd.toString("latin1").includes("\\u003c/script>"));
   assert.equal(put(`<p>${"x".repeat(70 * 1024)}<head>`).text.indexOf("<script>"), 0, "only the first bytes are searched");
+});
+
+// The link script run on its own, in a frame's window made of what it reads.
+function framed() {
+  const sent: unknown[] = [];
+  const on = new Map<string, ((e: unknown) => void)[]>();
+  const parent = { postMessage: (m: unknown) => sent.push(structuredClone(m)) };
+  const page = "http://h/api/view/k/home/u/r/a.html";
+  let y = 0;
+  const win: Record<string, unknown> = {
+    parent,
+    name: "",
+    location: { pathname: new URL(page).pathname, href: page, origin: "http://h", hash: "" },
+    document: { readyState: "complete", baseURI: page, getElementById: () => null, getElementsByName: () => [] },
+    addEventListener: (type: string, fn: (e: unknown) => void) => on.set(type, [...(on.get(type) ?? []), fn]),
+    removeEventListener: () => {},
+    innerWidth: 390,
+    innerHeight: 700,
+    scrollX: 0,
+    scrollTo: (_x: number, to: number) => {
+      y = to;
+    },
+    URL,
+    Element: class {},
+    setTimeout,
+    clearTimeout,
+  };
+  Object.defineProperty(win, "scrollY", { get: () => y, enumerable: true });
+  win.self = win;
+  vm.runInNewContext(`(${LINK_SCRIPT})(${JSON.stringify(SCOPE)})`, win);
+  const fire = (type: string, e: Record<string, unknown> = {}) => on.get(type)?.forEach((fn) => fn(e));
+  return { sent, parent, fire, y: () => y, scroll: (to: number) => void (y = to) };
+}
+
+test("the link script tells the app where its page is scrolled, and goes back where the app alone says it was left", () => {
+  const f = framed();
+  f.scroll(1500);
+  f.fire("scroll");
+  assert.deepEqual(f.sent.at(-1), { ccrc: "scroll", y: 1500 });
+  f.scroll(0);
+  const wrong: [unknown, unknown][] = [
+    [{}, { ccrc: "at", y: 900 }],
+    [f.parent, { ccrc: "at", y: "900" }],
+    [f.parent, { ccrc: "go", y: 900 }],
+    [f.parent, null],
+  ];
+  for (const [source, data] of wrong) f.fire("message", { source, data });
+  assert.equal(f.y(), 0, "only a number from the app moves it");
+  f.fire("message", { source: f.parent, data: { ccrc: "at", y: 900 } });
+  assert.equal(f.y(), 900);
+  f.scroll(400);
+  f.fire("load");
+  assert.equal(f.y(), 900, "and there again once it has loaded");
+  f.fire("pointerdown");
+  f.scroll(300);
+  f.fire("message", { source: f.parent, data: { ccrc: "at", y: 900 } });
+  f.fire("load");
+  assert.equal(f.y(), 300, "not once the user moved it");
 });
 
 test("a crafted page gets its link script at once, whatever its size", () => {

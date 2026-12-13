@@ -416,9 +416,9 @@ interface BodyProps {
   // A picture dragged down at 1x closes the file, and what dim holds fades as it goes.
   onDrop: () => void;
   dim?: readonly RefObject<HTMLElement | null>[];
-  // An HTML page's view URL, or why there is none, whether it is the page shown before loading anew, the lines on what
-  // it blocked, and what its frame says.
-  page: { url?: string; error?: string; again: boolean };
+  // An HTML page's view URL, or why there is none, whether it is the page shown before loading anew, where it was left
+  // scrolled, the lines on what it blocked, and what its frame says.
+  page: { url?: string; error?: string; again: boolean; at?: number };
   notes?: ReactNode;
   onFrame: (m: FrameMessage) => void;
   cwd: string;
@@ -429,7 +429,7 @@ function Body({ view, raw, big, url, openUrl, onOpen, onLink, image, onDrop, dim
   if (view.kind === "folder") return <FolderList view={view} onOpen={(p) => onLink(pathHref(p))} />;
   if (view.kind === "html" && !raw) {
     if (page.error) return <LoadError error={page.error} where={shown(view.path, cwd)} />;
-    if (page.url) return <HtmlFrame key={page.url} url={page.url} title={view.name} again={page.again} notes={notes} onMessage={onFrame} />;
+    if (page.url) return <HtmlFrame key={page.url} url={page.url} title={view.name} again={page.again} notes={notes} at={page.at} onMessage={onFrame} />;
     if (!page.again) return <PageOutline className="min-h-0 flex-1" />;
     return (
       <div className="flex justify-center py-10 text-muted">
@@ -599,14 +599,16 @@ export function FileView({
 
   const view = loaded && "view" in loaded ? loaded.view : undefined;
 
-  // The first content of a file come back to goes where it was left, but for a page or a picture, which do not scroll
-  // here; any other shows its start, or the line or heading its link names. A place is kept only in the view the file
-  // opens in (its source for a link to a line), and read when the content comes, not when the view is made.
+  // The first content of a file come back to goes where it was left, a page by its frame, which tells where it is
+  // scrolled, but for a picture; any other shows its start, or the line or heading its link names. A place is kept only
+  // in the view the file opens in (its source for a link to a line), and read when the content comes, not when the view
+  // is made.
   const placed = useRef(false);
   const keep = useRef(onKeepScroll);
   keep.current = onKeepScroll;
+  const frameY = useRef<number | undefined>(undefined);
   const left = useRef<() => number | undefined>(undefined);
-  left.current = () => (view && raw === (view.line !== undefined) ? scroller.current?.scrollTop : undefined);
+  left.current = () => (view && raw === (view.line !== undefined) ? (view.kind === "html" && !raw ? frameY.current : scroller.current?.scrollTop) : undefined);
   useLayoutEffect(() => {
     const el = scroller.current;
     if (!el || !view) return;
@@ -633,9 +635,14 @@ export function FileView({
     if (view) follow({ href, base: view.kind === "folder" ? view.path : dirName(view.path), ...(within ? { within } : {}) });
   };
 
-  // A page's links open over it, the web's in a new window; what it could not load shows under the header, and the
-  // header names the page in its folder it moved to by itself.
+  // A page's links open over it, the web's in a new window; what it could not load shows under the header, the header
+  // names the page in its folder it moved to by itself, and where it says it is scrolled is kept only as a number of
+  // pixels.
   const onFrame = (m: FrameMessage) => {
+    if (m.ccrc === "scroll") {
+      if (typeof m.y === "number" && Number.isFinite(m.y) && m.y >= 0) frameY.current = m.y;
+      return;
+    }
     if (m.ccrc === "blocked") {
       const hosts = Array.isArray(m.hosts) ? m.hosts.slice(0, 5).filter((h): h is string => typeof h === "string" && HOST_NAME.test(h)).slice(0, 3) : [];
       if (count(m.n) || count(m.out)) setBlocked({ n: count(m.n), hosts, out: count(m.out) });
@@ -683,6 +690,7 @@ export function FileView({
     error: tooLarge ? "too_large" : (viewed.error ?? frameError),
     url: viewed.url && (view?.heading ? `${viewed.url}#${encodeURIComponent(view.heading)}` : viewed.url),
     again: external || renewed.current,
+    at: frameY.current ?? (view?.line === undefined ? scrollTo : undefined),
   };
   const big = Boolean(sent) && view !== undefined && (view.kind === "image" || view.kind === "pdf") && view.size > PREVIEW_MAX_BYTES;
   const outside = ticket?.url ?? url;

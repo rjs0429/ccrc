@@ -13,9 +13,10 @@ export type FrameMessage =
   | { ccrc: "link"; path?: unknown; hash?: unknown; web?: unknown }
   | { ccrc: "blocked"; n?: unknown; hosts?: unknown; out?: unknown }
   | { ccrc: "page"; path?: unknown }
+  | { ccrc: "scroll"; y?: unknown }
   | { ccrc: "error"; code?: unknown };
 
-const KINDS = new Set(["link", "blocked", "page", "error"]);
+const KINDS = new Set(["link", "blocked", "page", "scroll", "error"]);
 const RENEW_MS = 4 * 60_000;
 const RETRY_MS = 15_000;
 
@@ -116,10 +117,12 @@ const SHOW_BY_MS = 1000;
 // a strip along the left edge keeps the swipe back. Give each URL a frame of its own (key).
 // notes: lines on the page above it. Those there when the page shows or the window's size changes keep their room; what
 // comes later is drawn over the page's top, so a page once shown moves only with the window.
-export function HtmlFrame({ url, title, again, notes, onMessage }: { url: string; title: string; again?: boolean; notes?: ReactNode; onMessage: (m: FrameMessage) => void }) {
+// at: where the page was scrolled when it was left, told to it once it says it came.
+export function HtmlFrame({ url, title, again, notes, at, onMessage }: { url: string; title: string; again?: boolean; notes?: ReactNode; at?: number; onMessage: (m: FrameMessage) => void }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const handler = useRef(onMessage);
   handler.current = onMessage;
+  const goal = useRef(at);
   const [shown, setShown] = useState(false);
   const [ready, setReady] = useState(false);
   // The frame is drawn under its cover for two frames first: one in another process may not have painted while hidden.
@@ -144,7 +147,11 @@ export function HtmlFrame({ url, title, again, notes, onMessage }: { url: string
       const m = e.data as Partial<FrameMessage> | null;
       if (!m || typeof m !== "object" || !KINDS.has(String(m.ccrc))) return;
       if (m.ccrc === "error") show();
-      else if (m.ccrc === "page") timer ??= window.setTimeout(show, SHOW_BY_MS);
+      else if (m.ccrc === "page") {
+        timer ??= window.setTimeout(show, SHOW_BY_MS);
+        if (goal.current) frame.current.contentWindow?.postMessage({ ccrc: "at", y: goal.current }, "*");
+        goal.current = undefined;
+      }
       handler.current(m as FrameMessage);
     };
     window.addEventListener("message", on);
