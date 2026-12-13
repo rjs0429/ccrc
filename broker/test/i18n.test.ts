@@ -187,9 +187,9 @@ test("labels read in English once English is chosen", () => {
 });
 
 test("the always-allow button names the whole folder it adds", () => {
-  const add = [{ type: "addDirectories", directories: ["/home/user", "/srv/data/notes"], destination: "session" }];
-  assert.equal(allowAlwaysLabel(add), "이번 세션에 폴더 추가: ~, /srv/data/notes");
-  english(() => assert.equal(allowAlwaysLabel(add), "Add folders for this session: ~, /srv/data/notes"));
+  const add = [{ type: "addDirectories", directories: ["/home/user", "/srv/data/notes", "/home/other/project"], destination: "session" }];
+  assert.equal(allowAlwaysLabel(add), "이번 세션에 폴더 추가: /home/user, /srv/data/notes, /home/other/project");
+  english(() => assert.equal(allowAlwaysLabel(add), "Add folders for this session: /home/user, /srv/data/notes, /home/other/project"));
 });
 
 test("a count of one reads singular in English", () => {

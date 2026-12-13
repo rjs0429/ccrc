@@ -430,7 +430,8 @@ export function loggedOutText(reason?: string): string | undefined {
   }
 }
 
-// What the "always allow" button grants, in the user's words.
+// What the "always allow" button grants, in the user's words; a folder by its path as given, since one under /home
+// may be another user's.
 export function allowAlwaysLabel(suggestions: unknown[] | undefined): string {
   const parts: string[] = [];
   for (const s of (suggestions ?? []) as Record<string, unknown>[]) {
@@ -442,7 +443,7 @@ export function allowAlwaysLabel(suggestions: unknown[] | undefined): string {
       const rules = (s.rules as { toolName?: string; ruleContent?: string }[]).map((r) => (r.ruleContent ? `${r.toolName}(${r.ruleContent})` : r.toolName));
       parts.push(t("{where}에서 항상 허용: {rules}", { where, rules: rules.join(", ") }));
     } else if (s.type === "addDirectories" && Array.isArray(s.directories)) {
-      parts.push(t("{where}에 폴더 추가: {folders}", { where, folders: (s.directories as string[]).map(shortPath).join(", ") }));
+      parts.push(t("{where}에 폴더 추가: {folders}", { where, folders: (s.directories as string[]).join(", ") }));
     }
   }
   return parts.join(" · ") || t("항상 허용");
