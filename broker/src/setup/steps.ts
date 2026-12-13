@@ -499,9 +499,9 @@ const service: Step = {
     if (ctx.inService()) throw Error(inServiceRefusal("setup"));
     const s = await serviceState(ctx);
     const spec = { ccrc: ctx.at.ccrc, node: ctx.at.node, path: ctx.at.path, env: ctx.at.keepEnv };
+    const refusal = programRefusal(spec);
+    if (refusal) throw Error(refusal);
     if (!s.unitOk) {
-      const refusal = programRefusal(spec);
-      if (refusal) throw Error(refusal);
       const file = unitFile(ctx.at.xdgConfigHome);
       let kept: string[] = [];
       if (s.text !== undefined) {

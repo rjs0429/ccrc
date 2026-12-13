@@ -511,16 +511,19 @@ test("a unit that runs other code is copied aside, then written for this install
 });
 
 test("the service step stops before the unit when systemd would refuse the program's path, and leaves the unit there", async () => {
-  for (const odd of ["o'brien", 'q"t', "b\\c", "t\tab"]) {
+  // same: the unit there is the one an earlier setup wrote for this path, which systemd did not load.
+  for (const [odd, same] of ["o'brien", 'q"t', "b\\c", "t\tab"].flatMap((o) => [[o, false], [o, true]] as const)) {
     const m = machine(readyWorld());
     m.at = { ...m.at, ccrc: path.join(m.at.home, odd, "ccrc", "current", "bin", "ccrc") };
+    if (same) m.world.active = false;
     const unitFile = path.join(m.at.xdgConfigHome, "systemd", "user", "ccrc.service");
-    const old = unitText({ ccrc: "/home/user/ccrc/bin/ccrc", node: "/usr/bin/node", path: "/usr/bin", env: {} });
+    const old = unitText(same ? { ccrc: m.at.ccrc, node: m.at.node, path: m.at.path, env: m.at.keepEnv } : { ccrc: "/home/user/ccrc/bin/ccrc", node: "/usr/bin/node", path: "/usr/bin", env: {} });
+    assert.equal(unitMatches(old, m.at), same);
     fs.mkdirSync(path.dirname(unitFile), { recursive: true });
     fs.writeFileSync(unitFile, old);
     const ctx = ctxOf(m, { only: ["service"] });
     const r = await runSetup([...STEPS], ctx);
-    assert.deepEqual(outcomes(r), { service: "failed" }, odd);
+    assert.deepEqual(outcomes(r), { service: "failed" }, `${odd}${same ? ", its unit there" : ""}`);
     assert.match(ctx.lines.join("\n"), /failed: systemd does not run a program whose path holds a quote, a backslash or a control character, as ".+" does\. Install ccrc in a folder without them/);
     assert.equal(fs.readFileSync(unitFile, "utf8"), old);
     assert.ok(!fs.existsSync(path.join(m.at.stateDir, "backup")), odd);
