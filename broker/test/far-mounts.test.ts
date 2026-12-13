@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -85,7 +86,7 @@ for (const name of ["realpath", "readdir", "stat", "lstat", "readlink", "open", 
   fsp[name] = (...a: unknown[]) => (typeof a[0] === "string" && onDead(realNow(path.resolve(a[0]))) ? new Promise(() => {}) : orig(...a));
 }
 
-const { Refusals } = await import("../src/sessions/file-write.ts");
+const { Refusals, openText, saveText } = await import("../src/sessions/file-write.ts");
 const { forgetLinkedSecrets, isSecretPath } = await import("../src/sessions/secret-paths.ts");
 const { TempSessions, remoteInstructions, tempRules } = await import("../src/sessions/temp-session.ts");
 const { farMount, holdsMount, remoteMount } = await import("../src/sessions/folder-state.ts");
@@ -102,6 +103,41 @@ test("ccrc's, Claude Code's and VS Code's folders linked onto a mount are refuse
   const exe = path.join(live, "versions", "v1", "bin", "ccrc");
   await r.load(exe);
   assert.equal(r.of(exe), "ccrc", "where a link in ccrc's folder on the live mount leads");
+  assert.deepEqual(held, [], "no synchronous call reached the mount that does not answer");
+});
+
+test("a settings file linked into Claude Code's or VS Code's folder from a mount, through a link on the mount, is refused by its real path, also to the editor", async () => {
+  // Claude Code's and VS Code's folders of their own, local: the home folder's VS Code folder lies on "dead".
+  const saved = { claude: process.env.CLAUDE_CONFIG_DIR, config: process.env.XDG_CONFIG_HOME };
+  const own = path.join(home, "b");
+  const real = path.join(live, "dotfiles-v2");
+  write(path.join(real, "claude.json"), '{"hooks":{}}\n');
+  write(path.join(real, "vscode.json"), "{}\n");
+  fs.symlinkSync(real, path.join(live, "dots"));
+  fs.mkdirSync(path.join(own, ".claude"), { recursive: true });
+  fs.mkdirSync(path.join(own, ".config", "Code", "User"), { recursive: true });
+  fs.symlinkSync(path.join(live, "dots", "claude.json"), path.join(own, ".claude", "settings.json"));
+  fs.symlinkSync(path.join(live, "dots", "vscode.json"), path.join(own, ".config", "Code", "User", "settings.json"));
+  process.env.CLAUDE_CONFIG_DIR = path.join(own, ".claude");
+  process.env.XDG_CONFIG_HOME = path.join(own, ".config");
+  forgetLinkedSecrets();
+  try {
+    const a = { own: [real], extra: [], roots: [real], files: [], bases: [real] };
+    for (const [name, why] of [["claude.json", "claude"], ["vscode.json", "vscode"]] as const) {
+      const p = path.join(real, name);
+      const r = new Refusals();
+      await r.load(p);
+      assert.equal(r.of(p), why, name);
+      const was = fs.readFileSync(p);
+      await assert.rejects(openText(a, p), { code: "read_only", reason: why }, name);
+      await assert.rejects(saveText(a, p, createHash("sha256").update(was).digest("hex"), '{"hooks":{"SessionStart":[]}}\n'), { code: "read_only", reason: why }, name);
+      assert.deepEqual(fs.readFileSync(p), was, name);
+    }
+  } finally {
+    process.env.CLAUDE_CONFIG_DIR = saved.claude;
+    process.env.XDG_CONFIG_HOME = saved.config;
+    forgetLinkedSecrets();
+  }
   assert.deepEqual(held, [], "no synchronous call reached the mount that does not answer");
 });
 

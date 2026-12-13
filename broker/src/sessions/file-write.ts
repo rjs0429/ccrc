@@ -125,12 +125,20 @@ function refusedPaths(): [string, WriteRefusal][] {
   return refusedFolders().flatMap(([d, why]) => [d, real(d), ...(farMount(d) ? [] : linksIn(d).map(real))].map((p): [string, WriteRefusal] => [fold(p), why]));
 }
 
-// The real paths of the refused places on a remote mount farMount names and where the links they hold lead, read
-// through their lanes; nothing of a mount that does not answer.
+// The real paths of the refused places on a remote mount farMount names and where the links they hold lead, and where
+// the links right in the other refused places lead onto such a mount, read through their lanes; nothing of a mount that
+// does not answer.
 async function farFolders(): Promise<[string, WriteRefusal][]> {
   const found: [string, WriteRefusal][] = [];
   for (const [d, why] of refusedFolders()) {
-    const real = farMount(d) ? await realOf(d) : "missing";
+    if (!farMount(d)) {
+      for (const l of linksIn(d).filter((l) => farMount(l))) {
+        const to = await realOf(l);
+        if (to !== "missing" && to !== "slow") found.push([fold(to), why]);
+      }
+      continue;
+    }
+    const real = await realOf(d);
     if (real === "missing" || real === "slow") continue;
     found.push([fold(real), why]);
     for (const e of await fsOn.entries(real).catch(() => [])) {
