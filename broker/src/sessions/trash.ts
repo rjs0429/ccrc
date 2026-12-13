@@ -154,11 +154,18 @@ export class Trash {
       const when = this.now();
       const id = `${when.toString(36)}-${randomBytes(4).toString("hex")}`;
       await fs.promises.mkdir(at(trash, id), { mode: 0o700 });
+      await trash.sync().catch(() => {});
       const item = await fs.promises.open(at(trash, id), DIR_FLAGS);
       const stored = { ...meta, at: when };
       let moved = false;
       try {
-        await fs.promises.writeFile(at(item, META), JSON.stringify(stored), { mode: 0o600, flag: "wx" });
+        const file = await fs.promises.open(at(item, META), "wx", 0o600);
+        try {
+          await file.writeFile(JSON.stringify(stored));
+          await file.sync().catch(() => {});
+        } finally {
+          await file.close();
+        }
         await ready?.();
         await fs.promises.rename(at(parent, name), at(item, ITEM)).catch((e: unknown) => {
           throw crossDevice(e) ? new TrashError("cross_device") : e;

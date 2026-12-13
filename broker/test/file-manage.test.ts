@@ -616,6 +616,29 @@ test("the trash removes what is a week old, links in it as links, and deletes no
   }
 });
 
+test("a thing goes into the trash only after its item's folder and meta.json reach the disk", async (t) => {
+  const dir = fs.realpathSync(tempDir());
+  const box = new Trash(() => path.join(dir, "trash"));
+  const src = tree({ "a.txt": "a" });
+  const fh = await fs.promises.open(src, fs.constants.O_RDONLY | fs.constants.O_DIRECTORY);
+  const synced: string[] = [];
+  const sync = Object.getPrototypeOf(fh).sync as () => Promise<void>;
+  t.mock.method(Object.getPrototypeOf(fh), "sync", async function (this: fs.promises.FileHandle) {
+    synced.push(fs.readlinkSync(`/proc/self/fd/${this.fd}`));
+    return sync.call(this);
+  });
+  try {
+    const item = await box.put(fh, "a.txt", { path: path.join(src, "a.txt"), kind: "file", size: 1 }, async () => {
+      synced.push("ready");
+    });
+    const at = synced.indexOf("ready");
+    assert.ok(synced.slice(0, at).includes(path.join(dir, "trash")), JSON.stringify(synced));
+    assert.ok(synced.slice(0, at).includes(path.join(dir, "trash", item.id, "meta.json")), JSON.stringify(synced));
+  } finally {
+    await fh.close();
+  }
+});
+
 test("a trash of its own folder: items it cannot read are left out, and a sweep by folder time", async () => {
   const dir = fs.realpathSync(tempDir());
   let t = 1_000_000;
