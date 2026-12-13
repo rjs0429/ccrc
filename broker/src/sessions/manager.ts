@@ -466,11 +466,13 @@ export class SessionManager extends EventEmitter {
     this.finding.set(sessionId, timer);
   }
 
-  // fresh: read again, however recently it was.
+  // fresh: read again, however recently it was. A read that finds a session's title changed changes the list.
   private async infos(fresh = false): Promise<SDKSessionInfo[]> {
     if (!fresh && this.catalog && Date.now() - this.catalog.at < CATALOG_MS) return this.catalog.list;
+    const was = new Map(this.catalog?.list.map((i) => [i.sessionId, titleOf(i)]));
     const list = await this.cwds.fill(await this.listing.read());
     this.catalog = { at: Date.now(), list };
+    if (list.some((i) => was.has(i.sessionId) && was.get(i.sessionId) !== titleOf(i))) this.emit("changed");
     return list;
   }
 
@@ -792,13 +794,16 @@ export class SessionManager extends EventEmitter {
   }
 
   // Calls back whenever the transcript of a session without a process this broker drives changes, waiting after each call
-  // three times as long as it took (paced.ts): a call reads the whole transcript again.
+  // three times as long as it took (paced.ts): a call reads the whole transcript again. A change also makes the list due
+  // for a new read, as a name given elsewhere is written to the transcript.
   watch(sessionId: string, onChange: () => unknown): () => void {
     const file = transcriptPath(sessionId);
     if (!file) return () => {};
     const changed = paced(onChange, REREAD_PACE);
     const listener = (cur: fs.Stats, prev: fs.Stats) => {
-      if (cur.mtimeMs !== prev.mtimeMs && !this.isControlled(sessionId)) changed.run();
+      if (cur.mtimeMs === prev.mtimeMs || this.isControlled(sessionId)) return;
+      if (this.catalog) this.catalog = { ...this.catalog, at: 0 };
+      changed.run();
     };
     fs.watchFile(file, { interval: WATCH_INTERVAL_MS }, listener);
     return () => {

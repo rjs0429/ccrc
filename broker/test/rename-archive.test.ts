@@ -210,6 +210,20 @@ test("a running session lists the transcript's name, which a name given elsewher
   assert.equal((await manager.list()).find((s) => s.id === sid)?.title, "VS Code에서 붙인 이름");
 });
 
+test("a name given elsewhere to a stopped session the phone has open changes the list", async (t) => {
+  const { manager, say, ws } = setup(t);
+  const sid = nextId();
+  const file = transcript(sid);
+  say({ t: "view", sessionId: sid });
+  await until(() => ws.sent.some((m) => m.t === "snapshot" && m.sessionId === sid), "opened");
+  await sleep(500);
+  const told = () => ws.sent.filter((m) => m.t === "sessions_changed").length;
+  const before = told();
+  fs.appendFileSync(file, JSON.stringify({ type: "custom-title", customTitle: "노트북에서 붙인 이름", sessionId: sid }) + "\n");
+  await until(() => told() > before, "the phone is told the list changed", 8000);
+  assert.equal((await manager.list()).find((s) => s.id === sid)?.title, "노트북에서 붙인 이름");
+});
+
 test("a rename asked for while the session starts waits for the start and goes to the process", async (t) => {
   const { manager } = setup(t);
   const sid = nextId();
