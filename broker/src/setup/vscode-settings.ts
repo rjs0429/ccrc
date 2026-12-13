@@ -3,8 +3,8 @@ import path from "node:path";
 import jsonc from "jsonc-parser";
 import { ensureDir } from "../config.ts";
 
-// VS Code's user settings.json is JSON with comments and trailing commas. Setup changes one key in place, keeping the
-// rest of the text as it was, and copies the file aside first.
+// VS Code's user settings.json is JSON with comments and trailing commas, at times after a byte order mark. Setup
+// changes one key in place, keeping the rest of the text as it was, and copies the file aside first.
 
 export const WRAPPER_SETTING = "claudeCode.claudeProcessWrapper";
 
@@ -16,6 +16,7 @@ export function settingsFile(vscodeUserDir: string): string {
 }
 
 export function parseSettingsText(text: string, file = "settings.json"): Obj {
+  text = text.replace(/^﻿/, "");
   if (trivia(text)) return {};
   const errors: jsonc.ParseError[] = [];
   const v: unknown = jsonc.parse(text, errors, { allowTrailingComma: true, disallowComments: false });
@@ -116,6 +117,7 @@ function insert(text: string, root: jsonc.Node, entry: string, eol: string): str
 // The text with a top-level key set to value, or taken out when value is undefined. Only that member and the comma
 // next to it change; comments, layout and the rest of the text stay as they were.
 export function editSettingsText(text: string, key: string, value: string | undefined): string {
+  if (text.startsWith("﻿")) return "﻿" + editSettingsText(text.slice(1), key, value);
   const eol = text.includes("\r\n") ? "\r\n" : "\n";
   const entry = `${JSON.stringify(key)}: ${JSON.stringify(value)}`;
   let root = rootOf(text);

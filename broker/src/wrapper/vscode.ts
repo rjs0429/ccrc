@@ -24,8 +24,9 @@ function stringEnd(text: string, i: number): number {
   return text.length;
 }
 
-// JSON with comments and trailing commas, the format of VS Code's settings.json.
+// JSON with comments and trailing commas, at times after a byte order mark: the format of VS Code's settings.json.
 export function parseJsonc(text: string): unknown {
+  text = text.replace(/^﻿/, "");
   let bare = "";
   for (let i = 0; i < text.length; i++) {
     if (text[i] === '"') {

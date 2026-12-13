@@ -33,6 +33,8 @@ test("parseJsonc reads comments and trailing commas but leaves strings alone", (
     "c": "a,}",
   }`;
   assert.deepEqual(parseJsonc(text), { a: "http://x/*y*/", b: [1, 2], c: "a,}" });
+  assert.deepEqual(parseJsonc('﻿{ "a": 1, }'), { a: 1 });
+  assert.equal(continuesAfterReload(dataDir({ settings: '﻿{ "claudeCode.continueAfterReload": false }' })), false);
 });
 
 test("userDataDir comes from VS Code's code cache folder", () => {

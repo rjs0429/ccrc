@@ -14,7 +14,7 @@ import { FILE_ROOTS_HINT, STEPS } from "../src/setup/steps.ts";
 import { gitSshKeygenProblem, sshKeygenFix, sshKeygenInstall, sshKeygenTooOld } from "../src/ssh-keygen.ts";
 import { phones, reachesBroker, type TsNode } from "../src/setup/tailscale.ts";
 import { runUninstall, safeToRemove } from "../src/setup/uninstall.ts";
-import { WRAPPER_SETTING, changeSetting, editSettingsText, parseSettingsText } from "../src/setup/vscode-settings.ts";
+import { WRAPPER_SETTING, changeSetting, editSettingsText, parseSettingsText, readSettingsFile } from "../src/setup/vscode-settings.ts";
 import { tempDir } from "./helpers.ts";
 
 const VERSION = "v0.7.0";
@@ -975,6 +975,20 @@ test("a settings.json that is a link is changed where it points", () => {
   assert.ok(fs.lstatSync(link).isSymbolicLink());
   assert.deepEqual(parseSettingsText(fs.readFileSync(real, "utf8")), { a: 1, b: "x" });
   assert.equal(fs.readFileSync(r.backup!, "utf8"), '{ "a": 1 }\n');
+});
+
+test("a settings.json that starts with a byte order mark is read, and keeps the mark when changed", () => {
+  const dir = tempDir();
+  const file = path.join(dir, "settings.json");
+  fs.writeFileSync(file, '﻿{\n    "a": 1\n}\n');
+  assert.deepEqual(readSettingsFile(file)?.settings, { a: 1 });
+  changeSetting(file, WRAPPER_SETTING, "/w", path.join(dir, "backup"), new Date("2026-10-17T00:00:00Z"));
+  assert.equal(fs.readFileSync(file, "utf8"), `﻿{\n    "a": 1,\n    "${WRAPPER_SETTING}": "/w"\n}\n`);
+  changeSetting(file, WRAPPER_SETTING, undefined, path.join(dir, "backup"), new Date("2026-10-17T00:00:01Z"));
+  assert.equal(fs.readFileSync(file, "utf8"), '﻿{\n    "a": 1\n}\n');
+  assert.deepEqual(parseSettingsText("﻿"), {});
+  assert.equal(editSettingsText("﻿", "k", "v"), '﻿{\n    "k": "v"\n}\n');
+  assert.throws(() => parseSettingsText('﻿{"a": }'), /line 1, column 7/);
 });
 
 test("tailnet phones are told apart by the Tailscale user this machine belongs to", () => {
