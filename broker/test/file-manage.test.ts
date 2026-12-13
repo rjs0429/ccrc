@@ -736,6 +736,19 @@ test("a version kept for a cause this ccrc does not list stays unlisted, and it 
   assert.equal((await fresh.list(other)).length, 2, "once it reads again, nothing was lost");
 });
 
+test("a rename takes a file's index along with what it holds that this ccrc does not know", async () => {
+  const own = fs.realpathSync(tempDir());
+  const h = new FileHistory(() => own);
+  await h.keep("/x/old.md", Buffer.from("one\n"), "save");
+  const index = (key: string) => path.join(own, key, "index.json");
+  const [key] = fs.readdirSync(own);
+  fs.writeFileSync(index(key!), JSON.stringify({ ...JSON.parse(fs.readFileSync(index(key!), "utf8")), format: 2 }));
+  await h.move("/x/old.md", "/x/new.md", false);
+  const [moved] = fs.readdirSync(own);
+  const ix = JSON.parse(fs.readFileSync(index(moved!), "utf8"));
+  assert.deepEqual([ix.path, ix.format, ix.versions.length], ["/x/new.md", 2, 1]);
+});
+
 test("an index this user cannot read keeps its versions through a sweep and a save", { skip: process.getuid?.() === 0 }, async () => {
   const own = fs.realpathSync(tempDir());
   const h = new FileHistory(() => own);

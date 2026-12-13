@@ -186,7 +186,7 @@ export class FileHistory {
         for (const v of ix.versions) await fs.promises.rename(path.join(src, v.id), path.join(dst, v.id)).catch(() => {});
         const all = [...there, ...ix.versions].sort((x, y) => x.at - y.at);
         const over = all.splice(0, Math.max(0, all.length - HISTORY_MAX));
-        await this.write(dst, { path: b, versions: all });
+        await this.write(dst, { ...ix, path: b, versions: all });
         await this.rid(dst, over);
         await fs.promises.rm(src, { recursive: true, force: true });
       }
