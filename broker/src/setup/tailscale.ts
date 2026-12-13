@@ -1,3 +1,4 @@
+import net from "node:net";
 import { LOCAL_DEVICE, inThisTailnet } from "../devices.ts";
 import type { Runner } from "./io.ts";
 
@@ -134,6 +135,24 @@ export interface TcpForward {
   tls: boolean;
 }
 
+const LOOPBACK_OR_ANY = new net.BlockList();
+LOOPBACK_OR_ANY.addSubnet("127.0.0.0", 8, "ipv4");
+LOOPBACK_OR_ANY.addAddress("0.0.0.0", "ipv4");
+LOOPBACK_OR_ANY.addAddress("::1", "ipv6");
+LOOPBACK_OR_ANY.addAddress("::", "ipv6");
+
+// Whether a TCP forward's host:port is the broker's port on this machine. The unspecified address and no host connect
+// to loopback too, an IPv4 address may come in IPv6 form (::ffff:127.0.0.1), and systemd-resolved answers
+// *.localhost and localhost.localdomain with loopback.
+function forwardsToBroker(target: string, brokerPort: number): boolean {
+  const m = /^(.*):(\d+)$/.exec(target.trim());
+  if (!m || Number(m[2]) !== brokerPort) return false;
+  const host = m[1].replace(/^\[(.*)\]$/, "$1").replace(/\.$/, "").toLowerCase();
+  const kind = net.isIP(host);
+  if (kind) return LOOPBACK_OR_ANY.check(host, kind === 4 ? "ipv4" : "ipv6");
+  return host === "" || /^(?:.+\.)?localhost(?:\.localdomain)?$/.test(host);
+}
+
 // The ports `tailscale serve` passes TCP on from to the broker as it is, without the X-Forwarded-For its HTTPS proxy
 // adds.
 export function tcpForwards(v: ServeConfig, brokerPort: number): TcpForward[] {
@@ -141,7 +160,7 @@ export function tcpForwards(v: ServeConfig, brokerPort: number): TcpForward[] {
   const visit = (c: ServeConfig | null | undefined) => {
     if (!isObject(c)) return;
     for (const [port, h] of Object.entries(c.TCP ?? {})) {
-      if (typeof h?.TCPForward === "string" && reachesBroker(h.TCPForward, brokerPort)) out.push({ port: Number(port), tls: Boolean(h.TerminateTLS) });
+      if (typeof h?.TCPForward === "string" && forwardsToBroker(h.TCPForward, brokerPort)) out.push({ port: Number(port), tls: Boolean(h.TerminateTLS) });
     }
     for (const inner of [...Object.values(c.Foreground ?? {}), ...Object.values(c.Services ?? {})]) visit(inner);
   };
