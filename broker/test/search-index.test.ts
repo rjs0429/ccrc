@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -225,4 +226,57 @@ test("the index is read newest first up to the total and no further", async () =
   const b = new SessionSearch({ warmGapMs: 0, totalChars: one[0] + one[1] }, projects, indexFile);
   await b.load();
   assert.deepEqual(b.stats, { transcripts: 2, chars: one[0] + one[1] });
+});
+
+// The index's version and a digest of the entry a transcript of every kind of row gives: change how an entry's text is
+// taken (search.ts, or typedText in items.ts) and this fails until INDEX_VERSION is raised and both are pinned anew.
+const PINNED = { v: 1, digest: "6735d98b8cd144ea4412d79e1a87e62b7b09bb1c890cab3e6c85ac25ece8d0b1" };
+
+test("an index entry's text is taken as INDEX_VERSION says", async () => {
+  const id = "00000000-0000-4000-8000-0000000007f7";
+  const base = { parentUuid: null, isSidechain: false, userType: "external", cwd, sessionId: id, version: "2.1.337" };
+  const at = (m: number) => new Date(Date.UTC(2026, 11, 1, 2, m)).toISOString();
+  const u = (uuid: string, m: number, content: unknown, extra = {}) => JSON.stringify({ ...base, type: "user", uuid, timestamp: at(m), message: { role: "user", content }, ...extra });
+  const a = (uuid: string, m: number, content: unknown, extra = {}) =>
+    JSON.stringify({ ...base, type: "assistant", uuid, timestamp: at(m), message: { role: "assistant", model: "claude-haiku", content }, ...extra });
+  const q = (uuid: string, m: number, prompt: unknown, extra = {}) =>
+    JSON.stringify({ ...base, type: "attachment", uuid, timestamp: at(m), attachment: { type: "queued_command", prompt, source_uuid: `${uuid}-src`, ...extra } });
+  const rows = [
+    u("u01", 0, "the first question, cut by the transcript's total"),
+    u("u02", 1, "plain question about a café\tand a tab"),
+    u("u03", 2, [{ type: "text", text: "block question" }, { type: "image", source: { type: "base64", data: "" } }, { type: "text", text: "second block" }]),
+    a("a04", 3, [{ type: "text", text: "first answer" }, { type: "tool_use", id: "t1", name: "Bash", input: { command: "echo hidden" } }, { type: "text", text: "after the tool" }]),
+    u("u05", 4, [{ type: "tool_result", tool_use_id: "t1", content: "hidden output" }], { toolUseResult: { stdout: "hidden output" } }),
+    JSON.stringify({ type: "system", subtype: "compact_boundary", uuid: "cb6", timestamp: at(5), compactMetadata: { preservedMessages: { allUuids: ["u03"] } } }),
+    u("u07", 6, "summary of what came before", { isCompactSummary: true }),
+    u("u08", 7, "<system-reminder>context</system-reminder>"),
+    u("u09", 8, "<command-name>/model</command-name><command-args>haiku</command-args>"),
+    u("u10", 9, "<local-command-stdout>set</local-command-stdout>"),
+    u("u11", 10, "[Request interrupted by user]"),
+    u("u12", 11, "<task-notification>done</task-notification>"),
+    u("u13", 12, 'Sent by another session\n<cross-session-message from-name="x">\nhi\n</cross-session-message>'),
+    u("u14", 13, "meta", { isMeta: true }),
+    u("u15", 14, "side", { isSidechain: true }),
+    a("a16", 15, [{ type: "thinking", thinking: "hidden thinking" }]),
+    a("a17", 16, [{ type: "text", text: "failed" }], { isApiErrorMessage: true }),
+    q("q18", 17, "queued words"),
+    q("q19", 18, [{ type: "text", text: "queued block" }]),
+    q("q20", 19, "forwarded", { forwardedIntent: "x" }),
+    u("u21", 20, "a long message ".repeat(8)),
+    a("a04", 21, [{ type: "text", text: "first answer, written again" }]),
+    a("a22", 22, [{ type: "text", text: "the last answer" }]),
+  ];
+  const projects = path.join(home, "pinned", "projects");
+  const file = path.join(projects, projectDirName(cwd), `${id}.jsonl`);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, rows.join("\n") + "\n");
+  const indexFile = path.join(home, "pinned", "state", "index.jsonl");
+  const s = new SessionSearch({ messageChars: 40, transcriptChars: 200, warmGapMs: 0 }, projects, indexFile);
+  await s.prewarm([{ id, title: "pinned", cwd, lastModified: 1, state: "inactive" }]);
+  await s.save();
+  const [head, line] = lines(indexFile);
+  const { text, starts, ids, roles, ats, earlier } = JSON.parse(line!);
+  const digest = createHash("sha256").update(JSON.stringify({ text, starts, ids, roles, ats, earlier })).digest("hex");
+  assert.ok(!ids.includes("u01") && ids.includes("u21"), "the transcript's total cuts the first message of the fixture alone");
+  assert.deepEqual({ v: JSON.parse(head!).v, digest }, PINNED, "an entry holds other text now: raise INDEX_VERSION in search.ts, then pin it and the digest here");
 });
