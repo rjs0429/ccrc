@@ -24,7 +24,7 @@ import type { Choice } from "./io.ts";
 import { inServiceRefusal } from "../service-cgroup.ts";
 import { NEEDED_SSH_KEYGEN, sshKeygenFix, sshKeygenTooOld, type SshKeygenProblem } from "../ssh-keygen.ts";
 import { SERVICE, keptLines, programRefusal, unitFile, unitMatches, unitText, writeUnit } from "./service.ts";
-import { dnsName, httpsReady, phones, reachesBroker, servedPorts, tailscaleStatus, type Phone, type Phones } from "./tailscale.ts";
+import { dnsName, httpsReady, phones, reachesBroker, servedPorts, tailscaleStatus, tcpToBroker, type Phone, type Phones } from "./tailscale.ts";
 import { WRAPPER_SETTING, changeSetting, readSettingsFile, settingsFile } from "./vscode-settings.ts";
 
 type Obj = Record<string, unknown>;
@@ -559,7 +559,11 @@ const serve: Step = {
     const served = await servedPorts(ctx.run);
     if (!served) return { ok: false, detail: "cannot read tailscale serve status" };
     const mine = served.find((s) => reachesBroker(s.proxy, brokerPort(ctx)));
-    return mine ? { ok: true, detail: (await phoneUrl(ctx)) ?? `HTTPS port ${mine.httpsPort}` } : { ok: false, detail: "not served" };
+    const c = mine ? { ok: true, detail: (await phoneUrl(ctx)) ?? `HTTPS port ${mine.httpsPort}` } : { ok: false, detail: "not served" };
+    const tcp = (await tcpToBroker(ctx.run, brokerPort(ctx))) ?? [];
+    if (!tcp.length) return c;
+    const off = tcp.map((f) => `tailscale serve --${f.tls ? "tls-terminated-tcp" : "tcp"}=${f.port} off`).join(", ");
+    return { ...c, detail: `${c.detail}; warning: tailscale serve also passes TCP on to the broker, so a tailnet device that sends a loopback Host gets in as this machine, past the device allowlist and the passkey; turn it off: ${off}` };
   },
   plan: (ctx) => [`tailscale serve --bg --https=${ctx.o.httpsPort} http://127.0.0.1:${brokerPort(ctx)} (kept across restarts)`],
   async apply(ctx) {

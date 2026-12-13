@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import type { CliChoice } from "../src/claude-cli.ts";
-import { LOCAL_NAMED_DETAIL, REMOTE_SSH_DETAIL } from "../src/admin-protocol.ts";
+import { LOCAL_NAMED_DETAIL, REMOTE_SSH_DETAIL, SERVE_TCP_DETAIL } from "../src/admin-protocol.ts";
 import { Doctor, type DoctorOptions } from "../src/doctor.ts";
 import { tempDir } from "./helpers.ts";
 
@@ -177,6 +177,17 @@ test("warns without failing when the wrapper is on and Remote-SSH is installed, 
   fs.rmSync(path.join(extensionsDir, ".obsolete"));
   fs.writeFileSync(file, JSON.stringify({}));
   assert.equal(await remote(), undefined, "the wrapper is off");
+});
+
+test("warns without failing while tailscale serve passes TCP on to the broker", async () => {
+  const served = { tcp: [] as { port: number; tls: boolean }[] | undefined };
+  const doctor = new Doctor({ stateDir: tempDir(), extensionsDir: tempDir(), wrapper: "/nonexistent", servedTcp: async () => served.tcp });
+  const serve = async () => (await doctor.run()).checks.find((c) => c.name === "serve_tcp");
+  assert.equal(await serve(), undefined);
+  served.tcp = undefined;
+  assert.equal(await serve(), undefined, "tailscale serve status could not be read");
+  served.tcp = [{ port: 8737, tls: false }];
+  assert.deepEqual(await serve(), { name: "serve_tcp", ok: true, warn: true, detail: SERVE_TCP_DETAIL });
 });
 
 test("warns without failing while allowedDevices or terminalDevices names local", async () => {

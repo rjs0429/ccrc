@@ -23,7 +23,11 @@ export interface TsStatus {
 }
 
 interface ServeConfig {
+  TCP?: Record<string, { HTTPS?: boolean; TCPForward?: string; TerminateTLS?: string } | null>;
   Web?: Record<string, { Handlers?: Record<string, { Proxy?: string }> }>;
+  // A foreground `tailscale serve`'s config by its session, and a Tailscale Service's by its name.
+  Foreground?: Record<string, ServeConfig | null>;
+  Services?: Record<string, ServeConfig | null>;
 }
 
 type Obj = Record<string, unknown>;
@@ -122,4 +126,31 @@ export async function servedPorts(run: Runner): Promise<Served[] | undefined> {
 export function reachesBroker(proxy: string, brokerPort: number): boolean {
   const m = /^(?:https?:\/\/)?(127\.0\.0\.1|localhost|\[::1\]):(\d+)\/?$/.exec(proxy.trim());
   return Boolean(m) && Number(m![2]) === brokerPort;
+}
+
+export interface TcpForward {
+  port: number;
+  // Set up with --tls-terminated-tcp, not --tcp.
+  tls: boolean;
+}
+
+// The ports `tailscale serve` passes TCP on from to the broker as it is, without the X-Forwarded-For its HTTPS proxy
+// adds.
+export function tcpForwards(v: ServeConfig, brokerPort: number): TcpForward[] {
+  const out: TcpForward[] = [];
+  const visit = (c: ServeConfig | null | undefined) => {
+    if (!isObject(c)) return;
+    for (const [port, h] of Object.entries(c.TCP ?? {})) {
+      if (typeof h?.TCPForward === "string" && reachesBroker(h.TCPForward, brokerPort)) out.push({ port: Number(port), tls: Boolean(h.TerminateTLS) });
+    }
+    for (const inner of [...Object.values(c.Foreground ?? {}), ...Object.values(c.Services ?? {})]) visit(inner);
+  };
+  visit(v);
+  return out;
+}
+
+// None when tailscale serve status cannot be read.
+export async function tcpToBroker(run: Runner, brokerPort: number): Promise<TcpForward[] | undefined> {
+  const v = await json(run, ["serve", "status", "--json"]);
+  return v && tcpForwards(v as ServeConfig, brokerPort);
 }

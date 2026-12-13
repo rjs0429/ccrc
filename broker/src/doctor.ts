@@ -1,12 +1,13 @@
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { LOCAL_NAMED_DETAIL, REMOTE_SSH_DETAIL, SEND_FILES_CLI, TEMP_NO_SANDBOX, TEMP_NO_TRYOUT, TEMP_READY, type DoctorCheck, type DoctorResult, type HealthInfo } from "./admin-protocol.ts";
+import { LOCAL_NAMED_DETAIL, REMOTE_SSH_DETAIL, SEND_FILES_CLI, SERVE_TCP_DETAIL, TEMP_NO_SANDBOX, TEMP_NO_TRYOUT, TEMP_READY, type DoctorCheck, type DoctorResult, type HealthInfo } from "./admin-protocol.ts";
 import type { TempAvailability } from "./protocol.ts";
 import { bundledClaude, extensionFolders, versionBelow, type CliChoice } from "./claude-cli.ts";
 import { ensureDir, paths, writeFileAtomic } from "./config.ts";
 import { brokerVersion } from "./install.ts";
 import { LineSplitter, parseLine } from "./link/lines.ts";
+import type { TcpForward } from "./setup/tailscale.ts";
 import { readSettings } from "./wrapper/vscode.ts";
 
 // The options VS Code starts a conversation process with, less the ones about the conversation itself.
@@ -45,6 +46,8 @@ export interface DoctorOptions {
   startDelayMs: number;
   // The Claude Code a broker session starting now runs.
   brokerCli?: () => CliChoice;
+  // The ports `tailscale serve` passes TCP on from to the broker, which only warns; none when it cannot be read.
+  servedTcp?: () => Promise<TcpForward[] | undefined>;
   // Whether temporary sessions can start, and try out folders.
   temp?: () => Promise<TempAvailability>;
   // Whether allowedDevices or terminalDevices names "local", which only warns.
@@ -273,6 +276,7 @@ export class Doctor {
     }
     const broker = await this.brokerCli();
     if (broker) checks.push(brokerCheck(broker));
+    if ((await this.o.servedTcp?.())?.length) checks.push({ name: "serve_tcp", ok: true, warn: true, detail: SERVE_TCP_DETAIL });
     if (this.wrapperSetting().on && this.hasRemoteSsh()) checks.push({ name: "remote_ssh", ok: true, warn: true, detail: REMOTE_SSH_DETAIL });
     if (this.o.temp) checks.push(tempCheck(await this.o.temp()));
     if (this.o.localNamed?.()) checks.push({ name: "devices", ok: true, warn: true, detail: LOCAL_NAMED_DETAIL });

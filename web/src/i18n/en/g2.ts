@@ -101,6 +101,9 @@ export const g2: Record<string, string> = {
   "허용 기기": "Allowed devices",
   "allowedDevices 나 terminalDevices 에 local 이 있습니다. ccrc 에서 local 은 노트북 자신이라, 그 이름의 tailnet 기기는 허용하지 않습니다":
     "allowedDevices or terminalDevices names local. To ccrc, local is the laptop itself, so no tailnet device by that name is let in",
+  "TCP 전달": "TCP forwarding",
+  "tailscale serve 가 TCP 를 브로커로 그대로 전달합니다(--tcp 또는 --tls-terminated-tcp). 루프백 Host 를 보내는 tailnet 기기는 허용 기기와 패스키를 거치지 않고 노트북으로 들어올 수 있습니다. 노트북에서 이 전달을 끄세요":
+    "tailscale serve passes TCP on to the broker as it is (--tcp or --tls-terminated-tcp). A tailnet device that sends a loopback Host can get in as the laptop, past the allowed devices and the passkey. Turn it off on the laptop",
   터미널: "Terminals",
   "켜짐 · 노트북에 맞는 PTY 없음": "On · no PTY build for the laptop",
   "꺼짐 · 노트북에서 켜기": "Off · turn on at the laptop",

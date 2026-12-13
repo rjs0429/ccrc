@@ -673,8 +673,9 @@ elsewhere: it says so and leaves it.
   cannot tell what it passes on from the machine's own requests: it refuses those that give the machine's tailnet name
   as their Host, as a browser does, but a client that sends a loopback Host such as `localhost` gets in as the machine
   with the password alone, past the device allowlist and the passkey. Do not pass TCP on; use the HTTPS proxy
-  `ccrc setup` sets up. A program on the machine can pass its request off as coming through `tailscale serve`, so
-  `allowLocal: false` does not keep out other users of the machine; the login does.
+  `ccrc setup` sets up. `ccrc setup` and the status screen warn of TCP that `tailscale serve` passes on to the broker.
+  A program on the machine can pass its request off as coming through `tailscale serve`, so `allowLocal: false` does
+  not keep out other users of the machine; the login does.
 - **Login.** An ID and password, stored as an Argon2id hash. After five failed logins, logins lock for 5 minutes,
   doubling up to an hour, also across restarts; logins sent at once count one by one. Passwords are checked one at a
   time, and a login that finds eight checks waiting is refused as locked without one. The session cookie is HttpOnly,

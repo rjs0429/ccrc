@@ -47,7 +47,9 @@ import { retagTranscripts } from "./sessions/entrypoint.ts";
 import { sweepKept } from "./sessions/file-items.ts";
 import { SessionManager } from "./sessions/manager.ts";
 import { SessionSearch } from "./sessions/search.ts";
+import { realRunner } from "./setup/io.ts";
 import { ensureOomPolicy } from "./setup/service.ts";
+import { tcpToBroker } from "./setup/tailscale.ts";
 import { Store, type StoredLease } from "./store.ts";
 import { TermClient } from "./term/client.ts";
 import { TermService } from "./term/service.ts";
@@ -139,6 +141,7 @@ async function serve(): Promise<void> {
   const doctor = new Doctor({
     brokerCli: () => manager.cli.peek(),
     temp: () => manager.tempAvailable(true),
+    servedTcp: () => tcpToBroker(realRunner, config.port),
     localNamed: () => namesLocal(config.allowedDevices) || namesLocal(config.terminalDevices),
   });
   doctor.start();

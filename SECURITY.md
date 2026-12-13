@@ -38,6 +38,9 @@ lies in or holds Claude Code's folder or one of ccrc's) or opening a window, get
 a command other than the one its card shows, switching a session to `bypassPermissions` remotely, or another local
 user reaching the wrapper socket. A page sending out what it can read in its own folder
 (through WebRTC, or a web link it fills in that you tap) is a known limit, described under "HTML pages" in the README.
+So is `tailscale serve` set up by hand to pass TCP on to the broker (`--tcp`, `--tls-terminated-tcp`): a client that
+sends a loopback Host through it gets in as this machine with the password alone, past the device allowlist and the
+passkey ("Device allowlist" in the README's security model). `ccrc setup` and the status screen warn of it.
 So is a hard link in a folder the file rule opens: it reads as a file of that folder, wherever its other names are.
 Making one takes write access to that folder and the same file system.
 So is where a secret's link leads when the README does not name that link (one deeper in a secret folder, or a

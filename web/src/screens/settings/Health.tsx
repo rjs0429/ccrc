@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { LOCAL_NAMED_DETAIL, REMOTE_SSH_DETAIL, SEND_FILES_CLI, TEMP_NO_SANDBOX, TEMP_NO_TRYOUT, TEMP_READY, type DoctorCheck, type HealthInfo, type UpdateInfo } from "../../../../broker/src/admin-protocol.ts";
+import { LOCAL_NAMED_DETAIL, REMOTE_SSH_DETAIL, SEND_FILES_CLI, SERVE_TCP_DETAIL, TEMP_NO_SANDBOX, TEMP_NO_TRYOUT, TEMP_READY, type DoctorCheck, type HealthInfo, type UpdateInfo } from "../../../../broker/src/admin-protocol.ts";
 import { request } from "../../api.ts";
 import { Failed } from "../../components/sheets/parts.tsx";
 import { StaleBand } from "../../components/terminal/Stale.tsx";
@@ -21,6 +21,7 @@ const CHECK_LABEL: Record<string, string> = {
   exit: k("정상 종료"),
   broker_cli: k("원격 세션 CLI"),
   remote_ssh: k("Remote-SSH 창"),
+  serve_tcp: k("TCP 전달"),
   temp_sessions: k("임시 세션"),
   devices: k("허용 기기"),
 };
@@ -44,6 +45,7 @@ const DETAIL: Record<string, string> = {
   "no version": k("버전을 알 수 없음"),
   "timed out": k("시간 초과"),
   [REMOTE_SSH_DETAIL]: k('Remote-SSH 창에도 이 래퍼 경로가 적용될 수 있습니다. 원격마다 원격 설정에 "claudeCode.claudeProcessWrapper": "" 를 추가하세요'),
+  [SERVE_TCP_DETAIL]: k("tailscale serve 가 TCP 를 브로커로 그대로 전달합니다(--tcp 또는 --tls-terminated-tcp). 루프백 Host 를 보내는 tailnet 기기는 허용 기기와 패스키를 거치지 않고 노트북으로 들어올 수 있습니다. 노트북에서 이 전달을 끄세요"),
   [TEMP_READY]: k("샌드박스와 격리 수정 준비됨"),
   [LOCAL_NAMED_DETAIL]: k("allowedDevices 나 terminalDevices 에 local 이 있습니다. ccrc 에서 local 은 노트북 자신이라, 그 이름의 tailnet 기기는 허용하지 않습니다"),
 };

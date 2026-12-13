@@ -12,7 +12,7 @@ import { parseSetupArgs, rootRefusal } from "../src/setup/cli.ts";
 import { dropInFile, ensureOomPolicy, programRefusal, unitMatches, unitProgram, unitText } from "../src/setup/service.ts";
 import { FILE_ROOTS_HINT, STEPS } from "../src/setup/steps.ts";
 import { gitSshKeygenProblem, sshKeygenFix, sshKeygenInstall, sshKeygenTooOld } from "../src/ssh-keygen.ts";
-import { phones, reachesBroker, type TsNode } from "../src/setup/tailscale.ts";
+import { phones, reachesBroker, tcpForwards, type TsNode } from "../src/setup/tailscale.ts";
 import { runUninstall, safeToRemove } from "../src/setup/uninstall.ts";
 import { WRAPPER_SETTING, changeSetting, editSettingsText, parseSettingsText, readSettingsFile } from "../src/setup/vscode-settings.ts";
 import { tempDir } from "./helpers.ts";
@@ -32,6 +32,8 @@ interface World {
   self?: TsNode;
   peers: TsNode[];
   served: Record<number, string>;
+  // More of `tailscale serve status --json` than the HTTPS proxies in served.
+  serveMore?: Record<string, unknown>;
   enabled: boolean;
   active: boolean;
   linger: boolean;
@@ -155,7 +157,7 @@ function machine(world: World, o: { extension?: boolean; vscode?: boolean } = {}
     CurrentTailnet: { MagicDNSEnabled: world.magicDns },
     CertDomains: world.certs ? ["laptop.example.ts.net"] : null,
   });
-  const serveJson = () => ({ Web: Object.fromEntries(Object.entries(world.served).map(([p, proxy]) => [`laptop.example.ts.net:${p}`, { Handlers: { "/": { Proxy: proxy } } }])) });
+  const serveJson = () => ({ ...world.serveMore, Web: Object.fromEntries(Object.entries(world.served).map(([p, proxy]) => [`laptop.example.ts.net:${p}`, { Handlers: { "/": { Proxy: proxy } } }])) });
   const runner: Runner = {
     which(cmd) {
       if (cmd === "tailscale") return world.tailscale ? "/usr/bin/tailscale" : undefined;
@@ -822,6 +824,25 @@ test("serve will not take an HTTPS port that passes on elsewhere", async () => {
   assert.equal(m.world.served[10443], "http://127.0.0.1:8737");
 });
 
+test("serve warns of TCP that tailscale serve passes on to the broker, and leaves it", async () => {
+  const m = machine(readyWorld());
+  m.world.serveMore = {
+    TCP: { "443": { HTTPS: true }, "8737": { TCPForward: "127.0.0.1:8737" }, "9000": { TCPForward: "127.0.0.1:3000" }, "9001": { TCPForward: "192.0.2.1:8737" } },
+    Foreground: { session: { TCP: { "9443": { TCPForward: "localhost:8737", TerminateTLS: "laptop.example.ts.net" } } } },
+  };
+  const ctx = ctxOf(m, { only: ["serve"] });
+  const r = await runSetup([...STEPS], ctx);
+  assert.deepEqual(outcomes(r), { serve: "ok" });
+  const warning = "warning: tailscale serve also passes TCP on to the broker, so a tailnet device that sends a loopback Host gets in as this machine, past the device allowlist and the passkey; turn it off: tailscale serve --tcp=8737 off, tailscale serve --tls-terminated-tcp=9443 off";
+  assert.ok(ctx.lines.includes(`  [ok]   serve               Broker reachable in the tailnet (tailscale serve) (https://laptop.example.ts.net:8443; ${warning})`), ctx.lines.join("\n"));
+  assert.ok(!m.calls.some((c) => c.startsWith("attached tailscale") || c.includes(" off")), m.calls.join("\n"));
+
+  delete m.world.serveMore;
+  const plain = ctxOf(m, { only: ["serve"] });
+  await runSetup([...STEPS], plain);
+  assert.doesNotMatch(plain.lines.join("\n"), /warning/);
+});
+
 test("Tailscale comes from pacman on Arch", async () => {
   const m = machine(freshWorld());
   m.at.distro = "arch";
@@ -1061,6 +1082,21 @@ test("serve targets that reach the broker", () => {
   assert.equal(reachesBroker("127.0.0.1:8737", 8737), true);
   assert.equal(reachesBroker("http://127.0.0.1:3000", 8737), false);
   assert.equal(reachesBroker("http://100.64.0.3:8737", 8737), false);
+});
+
+test("TCP that tailscale serve passes on to the broker is found in its own config, a foreground serve's and a service's", () => {
+  const config = {
+    TCP: { "443": { HTTPS: true }, "8737": { TCPForward: "127.0.0.1:8737" }, "8738": null },
+    Foreground: { a: { TCP: { "9443": { TCPForward: "localhost:8737", TerminateTLS: "laptop.example.ts.net" } } }, b: null },
+    Services: { "svc:ccrc": { TCP: { "10000": { TCPForward: "[::1]:8737" }, "10001": { TCPForward: "[::1]:3000" } } } },
+  };
+  assert.deepEqual(tcpForwards(config, 8737), [
+    { port: 8737, tls: false },
+    { port: 9443, tls: true },
+    { port: 10000, tls: false },
+  ]);
+  assert.deepEqual(tcpForwards(config, 3000), [{ port: 10001, tls: false }]);
+  assert.deepEqual(tcpForwards({}, 8737), []);
 });
 
 test("setup flags", () => {
