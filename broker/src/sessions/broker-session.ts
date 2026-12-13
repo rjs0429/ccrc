@@ -722,6 +722,7 @@ export class BrokerSession extends SessionCore {
         suppressAlwaysAllowRule: opts.suppressAlwaysAllowRule,
         defaultToNo: opts.defaultToNo,
         agentId: opts.agentID,
+        toolUseId: opts.toolUseID,
       });
       opts.signal.addEventListener(
         "abort",

@@ -562,6 +562,7 @@ export class WrappedSession extends SessionCore {
       personOnly: classifier,
       defaultToNo: r.default_to_no === true,
       agentId: r.agent_id,
+      toolUseId: r.tool_use_id,
     });
   }
 

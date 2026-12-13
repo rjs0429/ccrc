@@ -111,6 +111,7 @@ export interface Ask {
   elicitation?: ElicitInfo;
   dialog?: DialogInfo;
   agentId?: unknown;
+  toolUseId?: unknown;
 }
 
 // A Claude Code message content block (image, document, ...), sent in front of the text of a user message.
@@ -753,9 +754,12 @@ export abstract class SessionCore extends EventEmitter {
       ...(kind === "elicitation" && a.elicitation ? { elicitation: a.elicitation } : {}),
       ...(kind === "dialog" && a.dialog ? { dialog: a.dialog } : {}),
       ...(typeof a.agentId === "string" && a.agentId && a.agentId.length <= NAME_MAX ? { agentId: a.agentId } : {}),
+      ...(typeof a.toolUseId === "string" && a.toolUseId && a.toolUseId.length <= NAME_MAX ? { toolUseId: a.toolUseId } : {}),
     };
     this.pending.set(request.id, { request, input: a.input, suggestions: a.suggestions });
     this.emit("pending_add", request);
+    const planned = kind === "plan" && request.toolUseId ? this.builder.askedPlan(request.toolUseId, a.input.plan) : undefined;
+    if (planned) this.emit("item", planned);
     this.touch();
     return request;
   }

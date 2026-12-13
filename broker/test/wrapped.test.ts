@@ -230,6 +230,24 @@ test("plan approval switches the mode first, falling back from auto to acceptEdi
   assert.equal((((f.m as Msg).response as Msg).response as Msg).behavior, "allow");
 });
 
+test("a plan its call came without shows on the call from VS Code's permission request too", async () => {
+  const { s, wrapper, next } = await session();
+  const called = next("item");
+  wrapper.out({ type: "assistant", uuid: "a-plan", parent_tool_use_id: null, message: { role: "assistant", content: [{ type: "tool_use", id: "toolu_plan5", name: "ExitPlanMode", input: {} }] } });
+  await called;
+  const items: DisplayItem[] = [];
+  s.on("item", (i: DisplayItem) => items.push(i));
+  const added = next("pending_add");
+  wrapper.out({
+    type: "control_request",
+    request_id: "plan5",
+    request: { subtype: "can_use_tool", tool_name: "ExitPlanMode", input: { plan: "1. do it" }, tool_use_id: "toolu_plan5", requires_user_interaction: true },
+  });
+  const [request] = (await added) as [PendingRequest];
+  assert.equal(request.toolUseId, "toolu_plan5");
+  assert.deepEqual(items.map((i) => i.kind === "tool" && [i.id, i.input]), [["toolu_plan5", { plan: "1. do it" }]]);
+});
+
 test("a prompt Claude Code shows only locally cannot be answered remotely", async () => {
   const { s, wrapper, next } = await session();
   const added = next("pending_add");

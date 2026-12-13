@@ -568,6 +568,13 @@ export class ItemBuilder {
     return this.put({ kind: "user", id, ts, text, ...(attachments.length ? { attachments } : {}) });
   }
 
+  // The plan a plan's permission request gives, on its call when that came without one; the updated item, if any.
+  askedPlan(id: string, plan: unknown): DisplayItem | undefined {
+    const call = this.tool(id);
+    if (call?.name !== "ExitPlanMode" || typeof plan !== "string" || typeof record(call.input)?.plan === "string") return undefined;
+    return this.put({ ...call, input: { ...record(call.input), plan: clipped(plan, PLAN_LIMIT) } });
+  }
+
   add(m: RawMessage, fallbackTs?: string): DisplayItem[] {
     const ts = str(m.timestamp) ?? fallbackTs;
     if (m.parent_tool_use_id) return this.subagent(m, m.parent_tool_use_id, ts);

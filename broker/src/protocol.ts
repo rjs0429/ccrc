@@ -1166,6 +1166,8 @@ export interface PendingRequest {
   dialog?: DialogInfo;
   // The task id of the subagent that asks, when one does.
   agentId?: string;
+  // The id of the tool call that asks, when Claude Code gives one.
+  toolUseId?: string;
 }
 
 // choice: one of the dialog's own answers (dialogs.ts), or "cancel" to close it as Claude Code's default.
