@@ -21,6 +21,11 @@ export const MAX_MESSAGE_LINE = 15 * MB;
 const KEEP_MS = 24 * 3600_000;
 const SWEEP_MS = 3600_000;
 const ID = /^[0-9a-f]{32}$/;
+// A page that gives up an upload before it reads the answer never learns its id: it deletes it by the key it sent with
+// it, for this long after the upload or the deletion, whichever came first.
+export const UPLOAD_KEY = /^[0-9a-f]{32}$/;
+const KEY_MS = 10 * 60_000;
+const KEYS_KEPT = 500;
 const STORED = /^[0-9a-f]{32}(\.json)?$/;
 
 const IMAGE_EXT = new Set(["jpg", "jpeg", "png", "gif", "webp"]);
@@ -87,6 +92,9 @@ export class Uploads {
   private sweeper: NodeJS.Timeout;
   // How many messages being made read each upload.
   private held = new Map<string, number>();
+  // Uploads by their page's key, and keys deleted before their upload was saved.
+  private keyed = new Map<string, { id: string; at: number }>();
+  private dropped = new Map<string, number>();
 
   constructor(dir: string) {
     this.dir = dir;
@@ -168,6 +176,32 @@ export class Uploads {
     } catch {
       return undefined;
     }
+  }
+
+  // Notes a saved upload's key; false when the key was deleted first, and the upload is then the caller's to remove.
+  claim(key: string, id: string): boolean {
+    this.prune();
+    if (this.dropped.delete(key)) return false;
+    this.keyed.set(key, { id, at: Date.now() });
+    return true;
+  }
+
+  // Removes the upload saved with the key, or the one saved with it later. Answers what was removed now, if anything.
+  async forgetKey(key: string): Promise<Stored | undefined> {
+    if (!UPLOAD_KEY.test(key)) throw new UploadError(400, "invalid");
+    this.prune();
+    const kept = this.keyed.get(key);
+    if (!kept) {
+      this.dropped.set(key, Date.now());
+      return undefined;
+    }
+    this.keyed.delete(key);
+    return this.forget(kept.id);
+  }
+
+  private prune(now = Date.now()): void {
+    for (const [key, k] of this.keyed) if (now - k.at > KEY_MS || this.keyed.size > KEYS_KEPT) this.keyed.delete(key);
+    for (const [key, at] of this.dropped) if (now - at > KEY_MS || this.dropped.size > KEYS_KEPT) this.dropped.delete(key);
   }
 
   // Removes uploads older than a day.

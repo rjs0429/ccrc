@@ -153,16 +153,18 @@ export async function request<T>(method: string, url: string, body?: unknown, si
   }
 }
 
-// Sends a file as the raw body; XMLHttpRequest because fetch cannot report upload progress. The signal stops an upload
-// only while its body is still going: once that has gone the broker may keep the file, and only the answer names it for
-// the caller to delete.
+// Sends a file as the raw body; XMLHttpRequest because fetch cannot report upload progress. Once the browser says the
+// body has gone, the signal leaves the upload to its answer, which names the file for the caller to delete. Before that
+// (some browsers say so only with the answer) it stops the upload and deletes it by the key sent with it.
 function upload(file: Blob, name: string, onProgress: (fraction: number) => void, signal?: AbortSignal): Promise<UploadInfo> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     let sent = false;
+    const key = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
     xhr.open("POST", "/api/upload");
     xhr.setRequestHeader("content-type", file.type || "application/octet-stream");
     xhr.setRequestHeader("x-file-name", encodeURIComponent(name));
+    xhr.setRequestHeader("x-upload-key", key);
     xhr.upload.onprogress = (e) => {
       if (e.lengthComputable) onProgress(e.loaded / e.total);
     };
@@ -182,7 +184,9 @@ function upload(file: Blob, name: string, onProgress: (fraction: number) => void
     signal?.addEventListener(
       "abort",
       () => {
-        if (!sent) xhr.abort();
+        if (sent || xhr.readyState === XMLHttpRequest.DONE) return;
+        xhr.abort();
+        request("DELETE", `/api/upload/key/${key}`).catch(() => {});
       },
       { once: true },
     );

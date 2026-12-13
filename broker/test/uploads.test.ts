@@ -230,6 +230,54 @@ test("an upload whose window left before the answer is not kept, nor recorded; o
   assert.deepEqual(events, [["upload", { device: "local", kind: "image", size: PNG.length }]]);
 });
 
+test("an upload its window gave up is deleted by the key it came with, whether its answer had gone or not", async (t) => {
+  const { app, events, uploads } = await serve();
+  const files = () => fs.readdirSync(uploads.dir).sort();
+  const K = (n: number) => String(n).repeat(32);
+  const post = (key?: string) =>
+    app.inject({ method: "POST", url: "/api/upload", headers: { cookie: "ccrc=ok", "content-type": "image/png", "x-file-name": "a.png", ...(key ? { "x-upload-key": key } : {}) }, payload: PNG });
+  const drop = (key: string, cookie = "ccrc=ok") => app.inject({ method: "DELETE", url: `/api/upload/key/${key}`, headers: { cookie } });
+
+  // Answered, then given up before the window read the answer.
+  const answered = await post(K(1));
+  assert.equal(answered.statusCode, 200);
+  assert.deepEqual(files().length, 2);
+  assert.equal((await drop(K(1), "")).statusCode, 401);
+  assert.deepEqual([(await drop(K(1))).statusCode, files()], [204, []]);
+  assert.deepEqual(events.map(([e]) => e), ["upload", "upload_removed"]);
+  assert.equal((await drop(K(1))).statusCode, 204, "again, the same answer");
+  assert.equal(events.length, 2, "and nothing more recorded");
+
+  // Given up while it was being saved: it is not kept, nor recorded.
+  const save = uploads.save.bind(uploads);
+  let release = () => {};
+  const held = new Promise<void>((r) => (release = r));
+  uploads.save = async (...args: Parameters<typeof save>) => {
+    await held;
+    return save(...args);
+  };
+  t.after(() => {
+    uploads.save = save;
+  });
+  const saving = post(K(2));
+  await sleep(50);
+  assert.equal((await drop(K(2))).statusCode, 204);
+  release();
+  assert.equal((await saving).statusCode, 204);
+  assert.deepEqual(files(), []);
+  assert.equal(events.length, 2);
+  uploads.save = save;
+
+  // A key no upload came with, or one of another shape.
+  assert.equal((await drop(K(3))).statusCode, 204);
+  for (const bad of ["A".repeat(32), K(4).slice(1), `${K(4)}0`]) assert.equal((await drop(bad)).statusCode, 400, bad);
+  // Without a key, or with one of another shape, an upload is kept as before.
+  const plain = await post();
+  const odd = await post("not-a-key");
+  assert.deepEqual([plain.statusCode, odd.statusCode], [200, 200]);
+  assert.equal(files().length, 4);
+});
+
 test("an upload not saved whole leaves no file and answers a code, not what the system said", async (t) => {
   const { app, events, uploads } = await serve();
   const writeFile = fs.promises.writeFile;
