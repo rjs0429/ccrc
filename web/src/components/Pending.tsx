@@ -11,6 +11,7 @@ import { LineMarks, Markdown } from "./Markdown.tsx";
 import { lineSpan, planComments, planFeedback, planQuote, type PlanComment } from "./planComments.ts";
 import { pickTerminal } from "./terminal/pick.ts";
 import { ToolInput } from "./ToolInput.tsx";
+import { WholeInput } from "./tools/parts.tsx";
 import { Button, Icon } from "./ui.tsx";
 import { AnswerHold, type Edges } from "./answerHold.ts";
 
@@ -212,7 +213,9 @@ function PermissionCard({ request, reply, agent }: { request: PendingRequest; re
         </div>
       ) : (
         <div className="selectable">
-          <ToolInput name={request.toolName} input={request.input} />
+          <WholeInput.Provider value={!request.commandClipped}>
+            <ToolInput name={request.toolName} input={request.input} />
+          </WholeInput.Provider>
         </div>
       )}
       {request.personOnly && <div className="rounded-xl bg-surface-2 px-3 py-2.5 text-sm text-muted">{t("자동 모드가 차단한 동작입니다. 직접 정하세요.")}</div>}

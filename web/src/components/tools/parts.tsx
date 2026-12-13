@@ -1,4 +1,4 @@
-import { useContext, useState, type ReactNode } from "react";
+import { createContext, useContext, useState, type ReactNode } from "react";
 import { num } from "../../i18n/format.ts";
 import { t } from "../../i18n/index.ts";
 import { FileLinks, FileRoots } from "../fileLinks.ts";
@@ -19,8 +19,12 @@ export function Pre({ children }: { children: string }) {
 const FOLD_CHARS = 600;
 const FOLD_LINES = 12;
 
-// A command too long to read at a glance in its box says its size below it.
+// Whether the input shown is the tool's whole input, as a request's is unless marked cut; a conversation's is cut short.
+export const WholeInput = createContext(false);
+
+// A command too long to read at a glance in its box says its size below it, where the input shown is whole.
 export function CommandSize({ text }: { text: string }) {
+  if (!useContext(WholeInput)) return null;
   const lines = text.split("\n").length;
   if (text.length <= FOLD_CHARS && lines <= FOLD_LINES) return null;
   return (
