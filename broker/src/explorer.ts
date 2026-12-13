@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Access } from "./file-scope.ts";
 import { LIST_PAGE, LIST_SCAN, SEARCH_MAX, SEARCH_MS, type FileHit, type FileSearch, type FolderListing, type ListEntry } from "./protocol.ts";
-import { ReadError, folderEntries, inside, isSecretFolder, isSecretPath, scopedPath, statsOf } from "./sessions/file-read.ts";
+import { ReadError, fenceOf, fences, folderEntries, inside, isSecretFolder, isSecretPath, scopedPath, statsOf } from "./sessions/file-read.ts";
 import { indexedFiles, rankFiles } from "./sessions/files.ts";
 import { PathSlow, fsOn, gitAway, onPath, remoteUnder } from "./sessions/folder-state.ts";
 import { SAFE, git, gitEnv, ownFilters } from "./sessions/worktrees.ts";
@@ -29,6 +29,7 @@ interface Found {
 interface RealScope {
   roots: string[];
   files: string[];
+  fenced: string[];
 }
 
 const secret = (p: string, dir: boolean): boolean => (dir ? isSecretFolder(p) : isSecretPath(p));
@@ -36,10 +37,13 @@ const secret = (p: string, dir: boolean): boolean => (dir ? isSecretFolder(p) : 
 // The real paths of what opens here; one on a mount that does not answer is left out.
 async function realScope(a: Access): Promise<RealScope> {
   const real = async (list: string[]) => (await Promise.all(list.map((p) => fsOn.realpath(p).catch(() => undefined)))).filter((p): p is string => p !== undefined);
-  return { roots: await real(a.roots), files: await real(a.files) };
+  return { roots: await real(a.roots), files: await real(a.files), fenced: await fences() };
 }
 
-const opens = (s: RealScope, real: string, dir: boolean): boolean => s.roots.some((r) => inside(real, r) || (dir && real === r)) || (!dir && s.files.includes(real));
+const opens = (s: RealScope, real: string, dir: boolean): boolean => {
+  const fence = fenceOf(real, s.fenced);
+  return s.roots.some((r) => (inside(real, r) || (dir && real === r)) && (!fence || inside(r, fence))) || (!dir && !fence && s.files.includes(real));
+};
 
 // The real folder at `abs` when it opens here and is not secret.
 async function openFolder(abs: string, a: Access): Promise<string> {

@@ -18,8 +18,9 @@ import type { TermService } from "./term/service.ts";
 //   folder it last worked in only when not wide);
 // - from home, the roots new sessions start in, but for wide ones;
 // - the file roots, and the whole home folder for a device that may open a terminal on this laptop now.
-// A temporary session opens its own folders and those it was given only. Secret files never open, wherever they lie,
-// and nothing opens from a folder or file on a mount that does not answer.
+// A temporary session opens its own folders and those it was given only. What lies in ccrc's runtime and
+// temporary-session folders opens only from a temporary session's own folder there (fences). Secret files never open,
+// wherever they lie, and nothing opens from a folder or file on a mount that does not answer.
 export interface Access {
   // The session's working directories, where its Claude Code's read rules apply.
   own: string[];

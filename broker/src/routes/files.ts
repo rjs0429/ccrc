@@ -14,6 +14,7 @@ import {
   READ_STATUS as STATUS,
   ReadError,
   type ReadErrorCode,
+  fencedOff,
   isSecretPath,
   kindOf,
   lexicallyWithin,
@@ -90,13 +91,14 @@ async function sizeOf(p: string): Promise<number | undefined> {
 
 // The session's Claude Code process reads a file in the session's folders when one is running; otherwise the broker
 // does, within the same folders. A file only the file roots or a sent file's folder hold is read by the broker. Secret
-// files are refused either way, and a file on a mount that does not answer is not asked for.
+// files, and those in ccrc's runtime and temporary-session folders the session's folders may not open (fences), are
+// refused either way, and a file on a mount that does not answer is not asked for.
 const readFile: ReadFile = async (a, abs, max, binary) => {
   const real = await fsOn.realpath(abs).catch((e: unknown) => {
     if (e instanceof PathSlow) throw e;
     return abs;
   });
-  if (isSecretPath(abs) || isSecretPath(real)) throw new ReadError("denied", `read denied: ${abs}`);
+  if (isSecretPath(abs) || isSecretPath(real) || (await fencedOff(real, a.roots))) throw new ReadError("denied", `read denied: ${abs}`);
   const layer = a.session ? undefined : a.layers?.find((l) => abs.startsWith(`${l.folder}/`));
   if (layer) {
     const upper = await fs.promises.realpath(layer.upper);

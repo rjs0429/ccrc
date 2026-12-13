@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { paths } from "../paths.ts";
+import { paths, runtimeSocket, tempPaths } from "../paths.ts";
 import { FOLDER_MAX, type FileKind, type FolderEntry } from "../protocol.ts";
 import { indexedFiles } from "./files.ts";
 import { PathSlow, fsOn, onPath, pathSlow, remoteAt, remoteMount } from "./folder-state.ts";
@@ -183,17 +183,34 @@ export async function scopedPath(abs: string, roots: string[], files: string[] =
 
 async function inScope(real: string, roots: string[], files: string[], folder = false): Promise<boolean> {
   if (await withinRoots(real, roots, folder)) return true;
+  if (fenceOf(real, await fences())) return false;
   for (const f of files) if ((await fsOn.realpath(f).catch(() => undefined)) === real) return true;
   return false;
 }
 
+// ccrc's runtime folder and the folders temporary sessions live under, as real paths: a path in one opens only from a
+// root inside the innermost one holding it (fenceOf), as a temporary session's own folder is, never from a wider root
+// or as a single file.
+export async function fences(): Promise<string[]> {
+  return Promise.all([path.dirname(runtimeSocket("_")), tempPaths.memory, tempPaths.disk].map((p) => fsOn.realpath(p).catch(() => path.resolve(p))));
+}
+
+export const fenceOf = (real: string, fenced: string[]): string | undefined =>
+  fenced.filter((f) => real === f || inside(real, f)).sort((a, b) => b.length - a.length)[0];
+
 // Whether a real path lies inside one of the roots (or is one, for a folder).
 export async function withinRoots(real: string, roots: string[], orRoot = false): Promise<boolean> {
+  const fence = fenceOf(real, await fences());
   for (const r of roots) {
     const root = await fsOn.realpath(r).catch(() => undefined);
-    if (root && (inside(real, root) || (orRoot && real === root))) return true;
+    if (root && (inside(real, root) || (orRoot && real === root)) && (!fence || inside(root, fence))) return true;
   }
   return false;
+}
+
+// Whether a real path lies in one of the fences where none of the roots opens it.
+export async function fencedOff(real: string, roots: string[]): Promise<boolean> {
+  return fenceOf(real, await fences()) !== undefined && !(await withinRoots(real, roots, true));
 }
 
 // Whether a path as written lies in one of the roots (or is one) or is one of `files`, links left as they are.

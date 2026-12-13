@@ -752,9 +752,9 @@ elsewhere: it says so and leaves it.
   session's folder belongs to and those the broker finds under that folder (by a path with no link in it), never one
   the request names otherwise, with no write command. Known limit: a session folder's own settings decide its own
   folders as they do for its Claude Code, so a repository whose `.claude/settings.json` names a wide folder in
-  `additionalDirectories` (`/`, say) opens all of it in that conversation's files tab, ccrc's runtime and
-  temporary-session folders included, which are not secret by name. Look at the settings of a repository you did not
-  make before you open its conversations' files from the phone.
+  `additionalDirectories` (`/`, say) opens all of it in that conversation's files tab, but for ccrc's runtime and
+  temporary-session folders, which open only from a temporary session's own folder there. Look at the settings of a
+  repository you did not make before you open its conversations' files from the phone.
 - **Editing files.** The phone writes a file only where the file rule above opens it (the whole home folder under the
   same conditions, a recent passkey included), and only a regular file of 1,000,000 bytes at most, UTF-8 text, that
   you may write in a folder you may write. A link writes the file it leads to when that file may be written too, and
