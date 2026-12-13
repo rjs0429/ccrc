@@ -124,6 +124,16 @@ test("a wide folder does not use up the look before its siblings' repositories",
   assert.equal(r.more, true);
 });
 
+test("the folders of a wide one do not take every turn from a sibling's second subfolder a depth further down", async () => {
+  const ws = fs.realpathSync(tempDir("ccrc-repos-fair-down-"));
+  for (let i = 0; i < 2600; i++) for (const sub of ["a", "b"]) fs.mkdirSync(path.join(ws, "data", `d${String(i).padStart(4, "0")}`, sub), { recursive: true });
+  fs.mkdirSync(path.join(ws, "src", "pkg", "a"), { recursive: true });
+  write(path.join(ws, "src", "pkg", "b", ".git", "HEAD"), "ref: refs/heads/main\n");
+  const r = await gitRepos(ws);
+  assert.deepEqual(r.repos.map((x) => x.path), ["src/pkg/b"]);
+  assert.equal(r.more, true);
+});
+
 test("a look serves its folder for 30 seconds and a fresh one sees again; a repository goes only by a path the look listed", async (t) => {
   const ws = fs.realpathSync(tempDir("ccrc-repos-keep-"));
   const out = fs.realpathSync(tempDir("ccrc-repos-keep-out-"));

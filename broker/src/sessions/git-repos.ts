@@ -6,8 +6,9 @@ import { topOf } from "./git-graph.ts";
 import { isSecretPath } from "./secret-paths.ts";
 
 // A session's folder is looked through breadth first for the repositories under it, DEPTH folders down, never into a
-// dot folder, node_modules, a secret folder, a link or a mount point, each level taking its parents' subfolders in
-// turns, within FOLDERS_MAX folders read, LOOK_MS and REPOS_MAX repositories. A look serves its folder for KEEP_MS.
+// dot folder, node_modules, a secret folder, a link or a mount point, each level taking the subfolders in turns between
+// the folders above them at every depth, within FOLDERS_MAX folders read, LOOK_MS and REPOS_MAX repositories. A look
+// serves its folder for KEEP_MS.
 const DEPTH = 4;
 const FOLDERS_MAX = 4000;
 const LOOK_MS = 1500;
@@ -23,6 +24,7 @@ type Found = Omit<GitRepo, "path" | "name">;
 interface Folder {
   abs: string;
   rel: string;
+  up?: Folder;
 }
 interface Look {
   at: number;
@@ -93,9 +95,21 @@ async function readFolder(f: Folder, depth: number, mounted: (rel: string) => bo
     .filter((e) => e.isDirectory() && !e.name.startsWith(".") && e.name !== "node_modules" && !isSecretPath(path.join(f.abs, e.name)))
     .map((e) => e.name)
     .sort()
-    .map((name) => ({ abs: path.join(f.abs, name), rel: f.rel ? `${f.rel}/${name}` : name }))
+    .map((name) => ({ abs: path.join(f.abs, name), rel: f.rel ? `${f.rel}/${name}` : name, up: f }))
     .filter((d) => !mounted(d.rel));
   return { ...(dotGit ? { found: await checkout(f.abs, dotGit) } : {}), dirs };
+}
+
+function inTurns(lists: Folder[][], max: number): Folder[] {
+  const out: Folder[] = [];
+  for (let j = 0; lists.length && out.length < max; j++) {
+    lists = lists.filter((l) => j < l.length);
+    for (const l of lists) {
+      if (out.length >= max) break;
+      out.push(l[j]!);
+    }
+  }
+  return out;
 }
 
 async function pool<T, R>(items: T[], run: (item: T) => Promise<R>): Promise<R[]> {
@@ -134,7 +148,7 @@ async function look(cwd: string): Promise<GitRepos> {
     }
     read += level.length;
     const got = await pool(level, (f) => (Date.now() < until ? readFolder(f, depth, mounted) : Promise.resolve(undefined)));
-    let lists: Folder[][] = [];
+    let turns = new Map<Folder, Folder[]>();
     for (const [i, f] of level.entries()) {
       const r = got[i];
       if (!r) {
@@ -145,17 +159,18 @@ async function look(cwd: string): Promise<GitRepos> {
         if (repos.length >= REPOS_MAX) more = true;
         else repos.push({ path: f.rel, name: path.basename(f.rel).slice(0, NAME_MAX), ...r.found });
       }
-      if (r.dirs.length) lists.push(r.dirs);
+      if (r.dirs.length) turns.set(f, r.dirs);
     }
-    const next: Folder[] = [];
-    for (let j = 0; lists.length && next.length <= FOLDERS_MAX - read; j++) {
-      lists = lists.filter((l) => j < l.length);
-      for (const l of lists) {
-        if (next.length > FOLDERS_MAX - read) break;
-        next.push(l[j]!);
+    for (let d = depth; d > 0; d--) {
+      const lists = new Map<Folder, Folder[][]>();
+      for (const [f, l] of turns) {
+        const ls = lists.get(f.up!);
+        if (ls) ls.push(l);
+        else lists.set(f.up!, [l]);
       }
+      turns = new Map([...lists].map(([f, ls]) => [f, inTurns(ls, FOLDERS_MAX - read + 1)]));
     }
-    level = next;
+    level = inTurns([...turns.values()], FOLDERS_MAX - read + 1);
   }
   const depthOf = (r: GitRepo) => (r.session ? -1 : r.path.split("/").length);
   repos.sort((a, b) => depthOf(a) - depthOf(b) || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
