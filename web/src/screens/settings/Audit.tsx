@@ -307,6 +307,13 @@ function detail(e: AuditEntry): string {
     case "login_failed":
     case "lease_revoked":
       return named(e.reason, WORD);
+    case "push_unsubscribe":
+      return [
+        named(e.reason, WORD),
+        typeof e.subscribedFrom === "string" && e.subscribedFrom !== e.device ? t("구독 기기 {device}", { device: e.subscribedFrom === "local" ? t("노트북") : e.subscribedFrom }) : "",
+      ]
+        .filter(Boolean)
+        .join(" · ");
     case "device_denied":
       return named(e.ip);
     case "send":

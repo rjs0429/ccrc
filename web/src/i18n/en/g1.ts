@@ -558,6 +558,7 @@ export const g1: Record<string, string> = {
   "audit|비밀번호 변경": "Password changed",
   "다른 창으로 이동": "Moved to another window",
   "허용되지 않은 기기": "Device not allowed",
+  "구독 기기 {device}": "Subscribed from {device}",
   "메시지 전송": "Message sent",
   "새 세션": "New session",
   "요청에 응답": "Request answered",
