@@ -1,10 +1,10 @@
-import { useContext, useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import type { UserAttachment } from "../../../broker/src/protocol.ts";
 import { t } from "../i18n/index.ts";
 import { sizeText } from "../labels.ts";
 import { useLayer, useLayerState } from "../nav.ts";
-import { sentPreview, sentThumb } from "../sentPreviews.ts";
+import { onBound, sentImages } from "../sentPreviews.ts";
 import { useApp } from "../state.ts";
 import { SERVED_IMAGES, messageImageUrl } from "./composer/attachments.ts";
 import { OfflineView } from "./offlineView.ts";
@@ -249,6 +249,7 @@ export function ImageViewer({ images, start, onClose, label, onTurn }: { images:
 export function UserAttachments({ messageId, list, waiting }: { messageId: string; list: UserAttachment[]; waiting?: boolean }) {
   const sessionId = useApp((s) => s.chat?.sessionId);
   const offline = useContext(OfflineView);
+  const sent = useSyncExternalStore(onBound, () => sentImages(messageId));
   const [opened, setOpened, turnTo] = useLayerState<string>(`photo.${messageId}`);
   const open = opened === null ? null : Number(opened);
   const servable = !waiting && !offline && Boolean(sessionId) && UUID.test(messageId);
@@ -257,7 +258,7 @@ export function UserAttachments({ messageId, list, waiting }: { messageId: strin
     .filter((e) => e.a.kind === "image")
     .map(({ a, i }) => {
       const remote = servable && SERVED_IMAGES.has(a.mediaType) ? messageImageUrl(sessionId!, messageId, i) : undefined;
-      return { local: sentPreview(messageId, i), localThumb: sentThumb(messageId, i), remote, size: a.size };
+      return { local: sent?.[i]?.url, localThumb: sent?.[i]?.thumb, remote, size: a.size };
     });
   const docs = list.filter((a) => a.kind === "document");
   return (

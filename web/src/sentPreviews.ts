@@ -17,6 +17,7 @@ const WAIT_MS = 120_000;
 const KEEP_URLS = 20;
 const waiting: Waiting[] = [];
 const bound = new Map<string, SentImage[]>();
+const bindHooks = new Set<() => void>();
 
 const revoke = (urls: SentImage[]) =>
   urls.forEach((u) => {
@@ -43,7 +44,8 @@ export function rememberSent(sessionId: string, text: string, urls: SentImage[])
   prune(Date.now());
 }
 
-// A sent message comes back, queued or as an item, with the text and attachments it was sent with.
+// A sent message comes back, queued or as an item, with the text and attachments it was sent with, at times before the
+// broker confirms the send; a message shown by then gets its images later, which onBound tells.
 export function bindSent(sessionId: string, item: DisplayItem | QueuedMessage): void {
   if (!waiting.length || ("kind" in item && item.kind !== "user") || !("attachments" in item) || !item.attachments || bound.has(item.id)) return;
   const n = item.attachments.length;
@@ -51,6 +53,12 @@ export function bindSent(sessionId: string, item: DisplayItem | QueuedMessage): 
   if (at < 0) return;
   bound.set(item.id, waiting.splice(at, 1)[0].urls);
   prune(Date.now());
+  for (const fn of bindHooks) fn();
+}
+
+export function onBound(fn: () => void): () => void {
+  bindHooks.add(fn);
+  return () => bindHooks.delete(fn);
 }
 
 // Hands over the images of a message taken back; the caller revokes their URLs and their small copies'.
@@ -60,10 +68,6 @@ export function takeSent(itemId: string): SentImage[] {
   return urls;
 }
 
-export function sentPreview(itemId: string, index: number): string | undefined {
-  return bound.get(itemId)?.[index]?.url;
-}
-
-export function sentThumb(itemId: string, index: number): string | undefined {
-  return bound.get(itemId)?.[index]?.thumb;
+export function sentImages(itemId: string): SentImage[] | undefined {
+  return bound.get(itemId);
 }
