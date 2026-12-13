@@ -395,7 +395,10 @@ class Updater {
           : `could not check the signature of ${tag}: git needs ${NEEDED_SSH_KEYGEN} to check it (${why}). Run ccrc update again on a newer one; ${fix}`,
       );
     }
-    throw new BadTag(`the signature of ${tag} does not check out against ${signers}: ${why}`);
+    // For a key the signers file does not list, ssh-keygen says "No principal matched." and still calls the signature
+    // itself "Good".
+    const key = /^No principal matched/m.test(r.stderr) ? /^Good "git" signature with (.+)$/m.exec(r.stderr)?.[1] : undefined;
+    throw new BadTag(`the signature of ${tag} does not check out against ${signers}: ${key ? `it is signed with ${printable(key)}, which is not in that file` : why}`);
   }
 
   // verify-tag passes a signed tag of another release under any name, and does not look at what is checked out.

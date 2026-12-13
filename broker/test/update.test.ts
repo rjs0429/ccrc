@@ -855,6 +855,18 @@ test("a signed tag of an older release offered under a newer name does not pass"
   assert.deepEqual(versions(w), ["v0.7.0"]);
 });
 
+test("a tag signed with a key the signers file does not list is refused with that key's name, not ssh-keygen's words", async (t) => {
+  if (spawnSync("ssh-keygen", ["-?"]).error) return t.skip("no ssh-keygen");
+  const w = installed(makeRepo({ key: signingKey().key }));
+  assert.equal(await update({ yes: true }, w.deps), 1, output(w));
+  assert.match(
+    output(w),
+    /^ccrc update: the signature of v0\.7\.1 does not check out against \S+\/\.ccrc-allowed-signers: it is signed with ED25519 key SHA256:\S+, which is not in that file$/m,
+  );
+  assert.doesNotMatch(output(w), /Good|No principal/);
+  assert.equal(current(w), path.join("versions", "v0.7.0"));
+});
+
 test("an install without its signers file stops before fetching; with current's folder gone, the running version's file is used", async () => {
   const w = installed(makeRepo());
   fs.rmSync(path.join(w.root, ".ccrc-allowed-signers"));
@@ -924,7 +936,7 @@ test("nothing of a fetched tag runs, and no git filter runs on its files, before
     w.deps.env = { ...GIT_ENV, GIT_CONFIG_GLOBAL: gitconfig, PATH: `${entry}:${process.env.PATH}` };
     assert.equal(await update({ yes: true }, w.deps), 1, output(w));
     assert.equal(fs.existsSync(ran) ? fs.readFileSync(ran, "utf8") : "", "", `PATH "${entry}:..."`);
-    assert.match(output(w), /^ccrc update: the signature of v0\.7\.2 does not check out against .*No principal matched\.$/m);
+    assert.match(output(w), /^ccrc update: the signature of v0\.7\.2 does not check out against .*: it is signed with ED25519 key SHA256:\S+, which is not in that file$/m);
     if (copy) assert.match(output(w), /Not using the copy already in versions\/v0\.7\.2: the signature of v0\.7\.2 does not check out/);
     assert.equal(current(w), path.join("versions", "v0.7.0"));
     assert.ok(!w.calls.some((c) => c.startsWith("npm")), w.calls.join("\n"));
