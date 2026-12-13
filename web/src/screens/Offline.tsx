@@ -102,7 +102,7 @@ export function OfflineHome({ reason }: { reason: "unreachable" | "denied" | "ho
                 {reason === "denied"
                   ? t("노트북의 ccrc가 이 기기를 허용하지 않습니다(allowedDevices). 휴대폰에 저장한 대화는 삭제했습니다.")
                   : reason === "host"
-                    ? t("노트북의 Tailscale 이름이 바뀌었거나 아직 확인되지 않았을 수 있습니다. 확인되면 즉시 돌아갑니다.")
+                    ? t("노트북의 Tailscale 이름이 변경되었거나 아직 확인되지 않았을 수 있습니다. 확인되면 즉시 돌아갑니다.")
                     : t("노트북이 꺼져 있거나 잠자기 중이거나, 휴대폰의 Tailscale 연결이 끊겼을 수 있습니다. 연결되면 즉시 돌아갑니다.")}
               </span>
             </p>
