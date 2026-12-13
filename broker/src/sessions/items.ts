@@ -668,9 +668,12 @@ export class ItemBuilder {
       } else if (b.type === "tool_use") {
         const toolId = String(b.id);
         const name = String(b.name);
-        // What was learned from its result or subagent stays when the call is seen again.
+        // What was learned from its result or subagent stays when the call is seen again, a plan it came without too.
         const prev = this.tool(toolId);
-        out.push(this.put({ ...prev, kind: "tool", id: toolId, ts, name, summary: summarizeTool(name, b.input, this.cwd), input: toolInput(name, b.input) }));
+        const input = toolInput(name, b.input);
+        const plan = record(prev?.input)?.plan;
+        const kept = typeof plan === "string" && typeof record(input)?.plan !== "string" ? { ...record(input), plan } : input;
+        out.push(this.put({ ...prev, kind: "tool", id: toolId, ts, name, summary: summarizeTool(name, b.input, this.cwd), input: kept }));
       }
     });
     return out;

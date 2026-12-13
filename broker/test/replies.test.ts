@@ -229,6 +229,18 @@ test("a plan called without it shows the plan its result carries, and one called
   assert.deepEqual(tool("toolu_e").reply, { kind: "kept_planning", feedback: "split step 2" });
 });
 
+test("a plan learned from its result stays when the call is seen again without it", () => {
+  const b = new ItemBuilder(cwd);
+  const tool = (id: string) => b.items.find((i): i is ToolItem => i.kind === "tool" && i.id === id)!;
+  b.add(planCall("toolu_f"));
+  b.add(planResult("toolu_f", approvedText(PLAN), planOutput(PLAN)));
+  b.add(planCall("toolu_f"));
+  assert.deepEqual(tool("toolu_f").input, { plan: PLAN });
+  assert.deepEqual(tool("toolu_f").reply, { kind: "approved" });
+  b.add(planCall("toolu_f", { plan: "# Plan in the call" }));
+  assert.deepEqual(tool("toolu_f").input, { plan: "# Plan in the call" }, "one the call comes with wins");
+});
+
 test("a plan called without it is shown and exported from the transcript too", async () => {
   const sid = "6c8f3d02-5e4b-4f9a-b2c7-0d1e3f5a7b94";
   const base = { isSidechain: false, userType: "external", cwd, sessionId: sid, version: "2.1.346", gitBranch: "HEAD" };
