@@ -383,10 +383,9 @@ export async function worktreeStatus(t: WorktreeTarget): Promise<WorktreeStatus>
   return (await inspect(t)).st;
 }
 
-// Removes the worktree, unlocking Claude Code's lock when its process has ended; a lock someone else put stays and
-// so does the worktree. Changed files and what git ignores go only with `discard`, which commits only the worktree's
-// own branch holds also need; that branch is kept when it holds such commits and deleted otherwise. No other branch is
-// touched. `seen`, the counts the user agreed on, refuses a removal once they differ.
+// Removes the worktree, lifting Claude Code's lock once its process has ended (any other lock keeps it). Changed and
+// ignored files, and commits only its own branch holds, need `discard`: the files go, the branch stays while it holds
+// such commits, and no other branch is touched. `seen`, the counts the user agreed on, refuses once they differ.
 export async function removeWorktree(t: WorktreeTarget, discard: boolean, seen?: WorktreeSeen): Promise<WorktreeRemoved> {
   const { st, keep } = await inspect(t);
   if (st.exists && !st.registered) throw Error(`not a registered worktree: ${t.path}`);
