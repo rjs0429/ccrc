@@ -24,7 +24,8 @@ const DIR_FLAGS = fs.constants.O_RDONLY | fs.constants.O_DIRECTORY | fs.constant
 // What one request may change at a place: its rule, the refusals read once for it, and the folders kept as they are,
 // folded as written and as real paths: where files open from (the session's folders, the file roots, the roots new
 // sessions start in, the home folder) and where Claude Code sessions run now. Neither those nor a folder holding one
-// is renamed or deleted; unsure: the real path of one on a mount that does not answer is not known, so nothing is.
+// is renamed or deleted. One on a mount that does not answer is kept by the real path last found for it on that mount;
+// unsure: one was never found, so nothing is.
 export interface Guard {
   a: Access;
   refusals: Refusals;
@@ -32,13 +33,25 @@ export interface Guard {
   unsure?: true;
 }
 
+const KNOWN_REAL_MAX = 1000;
+const knownReal = new Map<string, { mount: string; real: string }>();
+
 export async function guardOf(a: Access, roots: string[]): Promise<Guard> {
   const kept = new Set<string>();
   let unsure = false;
   for (const r of [...a.own, ...a.bases, ...(a.slowFolders ?? []), ...roots, paths.home, ...liveProcesses().map((l) => l.cwd)]) {
     if (!r || !path.isAbsolute(r)) continue;
     kept.add(fold(r));
-    const real = remoteMount(r) ? await realOf(r) : (realIfThere(r) ?? "missing");
+    const mount = remoteMount(r);
+    let real = mount ? await realOf(r) : (realIfThere(r) ?? "missing");
+    if (mount && real === "slow") {
+      const known = knownReal.get(r);
+      if (known?.mount === mount) real = known.real;
+    } else if (mount) {
+      knownReal.delete(r);
+      if (real !== "missing") knownReal.set(r, { mount, real });
+      if (knownReal.size > KNOWN_REAL_MAX) knownReal.delete(knownReal.keys().next().value!);
+    }
     if (real === "slow") unsure = true;
     else if (real !== "missing") kept.add(fold(real));
   }
