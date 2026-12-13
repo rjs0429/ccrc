@@ -120,8 +120,14 @@ export function SettingsHistory({ page, onChanged, onClose }: { page: SettingsPa
         }
       }
     } catch (err) {
+      const reason = err instanceof ApiError ? String(err.body.reason) : "";
       if (err instanceof ApiError && err.status === 409) conflict(e);
-      else showError(err, { config_unwritable: t("노트북에서 ccrc 설정 파일을 저장하지 못했습니다"), not_restorable: t("이 로그인에서 10분 안에 삭제한 패스키만 복원합니다") });
+      else
+        showError(err, {
+          config_unwritable: t("노트북에서 ccrc 설정 파일을 저장하지 못했습니다"),
+          not_restorable: t("이 로그인에서 10분 안에 삭제한 패스키만 복원합니다"),
+          ...(Object.hasOwn(REFUSED, reason) ? { refused: t(REFUSED[reason]) } : {}),
+        });
     } finally {
       setBusy(undefined);
       setRound((n) => n + 1);
