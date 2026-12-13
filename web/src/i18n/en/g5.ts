@@ -79,6 +79,7 @@ export const g5: Record<string, string> = {
   "Claude가 편집 도구로 변경한 파일을 이 시점으로 되돌립니다. 그 파일을 그 후 직접 수정한 내용도 함께 되돌아갑니다. 명령(Bash)이나 백그라운드 에이전트만 수정한 파일은 그대로입니다.":
     "Files Claude changed with its edit tools go back to this point, and so do changes you made to them by hand since. Files changed only by commands (Bash) or background agents stay as they are.",
   "이 시점으로는 코드를 되돌릴 수 없습니다": "Code can't be rewound to this point",
+  "그동안 되돌릴 파일이 변경되었습니다. 확인하고 다시 선택하세요.": "The files to rewind changed in the meantime. Check them and choose again.",
   "이 시점 이후 변경된 파일이 없습니다": "No files changed after this point",
   "다른 폴더의 파일도 되돌립니다: {folders}": "Also rewinds files in other folders: {folders}",
   "되돌리는 중…": "Rewinding…",

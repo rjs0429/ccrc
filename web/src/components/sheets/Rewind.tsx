@@ -34,6 +34,9 @@ function relative(file: string, cwd?: string): string {
 
 const folderOf = (file: string) => file.slice(0, file.lastIndexOf("/")) || "/";
 
+const samePreview = (a: RewindResult | undefined, b: RewindResult): boolean =>
+  !!a && a.canRewind === b.canRewind && a.insertions === b.insertions && a.deletions === b.deletions && JSON.stringify(a.filesChanged ?? []) === JSON.stringify(b.filesChanged ?? []);
+
 // A failure in a panel of choices, told apart from them.
 function Trouble({ text }: { text: string }) {
   return (
@@ -185,7 +188,9 @@ export function RewindSheet({ sessionId, initial, onClose }: SheetProps & { init
     });
   };
 
-  const apply = (id: string, way: Way) => {
+  // The files a rewind takes back are asked again on the last tap; when they are no longer the ones shown, the sheet
+  // shows the new ones and rewinds nothing.
+  const apply = async (id: string, way: Way) => {
     const steps = way !== "conversation" && outside.length ? 3 : 2;
     const step = armed?.way === way ? armed.step + 1 : 1;
     if (step < steps) {
@@ -195,6 +200,19 @@ export function RewindSheet({ sessionId, initial, onClose }: SheetProps & { init
     setArmed(undefined);
     setApplying(way);
     setError(undefined);
+    if (way !== "conversation" && controllable) {
+      const shown = preview?.result;
+      const now = await call(sessionId, "rewind", { userMessageId: id, dryRun: true }).catch((e: Error) => e);
+      if (latest.current !== id) return setApplying(null);
+      if (now instanceof Error || !samePreview(shown, now)) {
+        if (now instanceof Error) setError(errorText(now.message));
+        else {
+          setPreview({ result: now });
+          setError(t("그동안 되돌릴 파일이 변경되었습니다. 확인하고 다시 선택하세요."));
+        }
+        return setApplying(null);
+      }
+    }
     if (way === "code") {
       call(sessionId, "rewind", { userMessageId: id, dryRun: false })
         .then(
@@ -310,7 +328,7 @@ export function RewindSheet({ sessionId, initial, onClose }: SheetProps & { init
                         armed={armedText(w.way)}
                         busy={applying === w.way}
                         disabled={w.disabled || Boolean(applying)}
-                        onClick={() => apply(m.id, w.way)}
+                        onClick={() => void apply(m.id, w.way)}
                       />
                     ))}
                     {armed && !applying && (
