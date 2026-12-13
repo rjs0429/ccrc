@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { paths } from "../paths.ts";
+import { shortNamesAt } from "./folder-state.ts";
 
 export function inside(p: string, root: string): boolean {
   const rel = path.relative(root, p);
@@ -116,8 +117,23 @@ function realIfThere(p: string): string | undefined {
   }
 }
 
+// Whether a part of `abs` below a mount of a file system that also opens a file by its short 8.3 name is shaped as one
+// (`SETTIN~1.JSO`): it may stand for any name in its folder, a secret or a settings file among them.
+function shortName(abs: string): boolean {
+  const at = shortNamesAt(abs);
+  if (at === undefined) return false;
+  return abs
+    .slice(at.length)
+    .split("/")
+    .some((part) => {
+      const m = /^([^.]{1,8})(\.[^.]{1,3})?$/.exec(part.replace(/\.+$/, "").toLowerCase());
+      return Boolean(m && /.~[0-9a-z]/.test(m[1]));
+    });
+}
+
 // A secret by its name and place.
 function named(p: string): boolean {
+  if (shortName(path.resolve(p))) return true;
   const lower = path.resolve(p).toLowerCase();
   const segs = lower.split(path.sep).filter(Boolean);
   const name = segs[segs.length - 1] ?? "";

@@ -17,13 +17,15 @@ const KNOWN_MS = 10_000;
 const KNOWN_MAX = 2000;
 const LINKS_MAX = 40;
 const REMOTE = /^(?:nfs4?|cifs|smb3?|smbfs|9p|ceph|glusterfs|afs|lustre|gpfs|beegfs|virtiofs|davfs|coda|ncpfs|fuse|fuseblk|autofs)$|^fuse\./;
+// File systems that also open a file by its short 8.3 name (`SETTIN~1.JSO` for settings.json): FAT, SMB and NTFS.
+const SHORT_NAMES = /^(?:vfat|msdos|cifs|smb3|ntfs3?|fuseblk)$/;
 const ANSWERS = new Set(["ENOENT", "ENOTDIR", "EACCES", "EPERM", "ELOOP", "ENAMETOOLONG"]);
 
-let table: { read: number; all: string[]; remote: string[] } | undefined;
+let table: { read: number; all: string[]; remote: string[]; short: string[] } | undefined;
 
-// The mount points /proc/self/mountinfo lists, all and the remote ones, read again once MOUNTS_MS old; none where it
-// cannot be read.
-function mounts(): { all: string[]; remote: string[] } {
+// The mount points /proc/self/mountinfo lists, all, the remote ones and those of SHORT_NAMES, read again once MOUNTS_MS
+// old; none where it cannot be read.
+function mounts(): { all: string[]; remote: string[]; short: string[] } {
   const now = Date.now();
   if (table && now - table.read < MOUNTS_MS) return table;
   let text = "";
@@ -32,15 +34,18 @@ function mounts(): { all: string[]; remote: string[] } {
   } catch {}
   const all: string[] = [];
   const remote: string[] = [];
+  const short: string[] = [];
   for (const line of text.split("\n")) {
     const dash = line.indexOf(" - ");
     const field = dash < 0 ? undefined : line.slice(0, dash).split(" ")[4];
     if (!field) continue;
     const at = field.replace(/\\([0-7]{3})/g, (_, o: string) => String.fromCharCode(parseInt(o, 8)));
     all.push(at);
-    if (REMOTE.test(line.slice(dash + 3).split(" ")[0] ?? "")) remote.push(at);
+    const type = line.slice(dash + 3).split(" ")[0] ?? "";
+    if (REMOTE.test(type)) remote.push(at);
+    if (SHORT_NAMES.test(type)) short.push(at);
   }
-  table = { read: now, all, remote };
+  table = { read: now, all, remote, short };
   return table;
 }
 
@@ -66,6 +71,14 @@ export const remoteAt = (real: string): string | undefined => (mounts().remote.l
 
 // The remote mounts mounted under a real path, by the table alone.
 export const remoteUnder = (real: string): string[] => mounts().remote.filter((at) => at !== real && under(at, real));
+
+// The outermost mount of a file system that also opens a file by its short 8.3 name that the path `abs` lies below, as
+// written, by the table alone.
+export function shortNamesAt(abs: string): string | undefined {
+  let found: string | undefined;
+  for (const at of mounts().short) if (at !== abs && under(abs, at) && (found === undefined || at.length < found.length)) found = at;
+  return found;
+}
 
 // git pathspecs leaving out the remote mounts under the real folder `real`: git run there neither opens nor stats them,
 // as a call on one that stops answering holds git, unkillable, until it answers.
