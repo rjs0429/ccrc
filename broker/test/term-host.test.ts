@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, test } from "node:test";
@@ -453,6 +454,36 @@ test("the runtime folder and the session bus go along even when the broker's env
   assert.equal(env.LANG, "C.UTF-8");
   assert.equal(env.CLAUDE_CONFIG_DIR, undefined);
   assert.equal(shellEnv({ PATH: "/usr/bin" }, "a1b2c3d4e5f6", uid).XDG_RUNTIME_DIR, undefined, "no folder that is not there");
+});
+
+test("a linked socket folder is refused with its target untouched, and only a socket left by a host that is gone is replaced", async () => {
+  const p = place();
+  const audit = new Audit(p.auditFile);
+  const target = tempDir("ccrc-to-");
+  fs.chmodSync(target, 0o755);
+  const linked = path.join(p.dir, "ln");
+  fs.symlinkSync(target, linked);
+  await assert.rejects(new TermHost({ socket: path.join(linked, "term.sock"), stateFile: p.stateFile, audit }).listen(), /must be a folder owned by this user/);
+  assert.equal(fs.statSync(target).mode & 0o777, 0o755, "the link's target keeps its mode");
+
+  const own = path.join(p.dir, "own");
+  fs.mkdirSync(own);
+  fs.chmodSync(own, 0o755);
+  const file = path.join(own, "term.sock");
+  fs.writeFileSync(file, "notes");
+  await assert.rejects(new TermHost({ socket: file, stateFile: p.stateFile, audit }).listen(), /not a socket/);
+  assert.equal(fs.readFileSync(file, "utf8"), "notes", "a file where the socket goes stays");
+  assert.equal(fs.statSync(own).mode & 0o777, 0o700, "a folder of this user's is closed to others");
+
+  fs.rmSync(file);
+  spawnSync(process.execPath, ["-e", "require('node:net').createServer().listen(process.argv[1], () => process.kill(process.pid, 'SIGKILL'))", file]);
+  assert.ok(fs.lstatSync(file).isSocket(), "a socket nothing answers on");
+  const host = new TermHost({ socket: file, stateFile: p.stateFile, audit });
+  hosts.push(() => host.quit("test"));
+  await host.listen();
+  const c = new TermClient({ socket: file, stateFile: p.stateFile, launch: "none" });
+  assert.equal(await c.ensure(false), true, "the host answers on it");
+  c.close();
 });
 
 test("the socket and the state file are the user's alone, a second host does not start, and the audit log holds no terminal content", async () => {

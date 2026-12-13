@@ -84,6 +84,27 @@ function oscPath(data: string): string | undefined {
   }
 }
 
+// Closes a folder of this user's to others through a descriptor that follows no link: a link is left as it is.
+function closeFolder(dir: string): void {
+  let fd: number | undefined;
+  try {
+    fd = fs.openSync(dir, fs.constants.O_RDONLY | fs.constants.O_DIRECTORY | fs.constants.O_NOFOLLOW);
+    if (fs.fstatSync(fd).uid === process.getuid?.()) fs.fchmodSync(fd, 0o700);
+  } catch {
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
+  }
+}
+
+// Whether the socket's path holds nothing, or a socket the new one may replace.
+function socketOrNone(p: string): boolean {
+  try {
+    return fs.lstatSync(p).isSocket();
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === "ENOENT";
+  }
+}
+
 function answers(socket: string): Promise<boolean> {
   return new Promise((resolve) => {
     const s = net.createConnection(socket);
@@ -241,16 +262,16 @@ export class TermHost {
   }
 
   // Listens on the socket (0600, in a 0700 folder of this user's), unless another host answers on it, and writes the
-  // state file. The socket is bound under a name of its own and renamed into place, as closing a server unlinks the
-  // name it bound; the path and the state file are touched again only while the path leads to this socket.
+  // state file. The socket is bound under a name of its own and renamed into place, where only a socket may be, as
+  // closing a server unlinks the name it bound; the path and the state file are touched again only while the path
+  // leads to this socket.
   async listen(): Promise<void> {
     const dir = path.dirname(this.o.socket);
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-    try {
-      fs.chmodSync(dir, 0o700);
-    } catch {}
+    closeFolder(dir);
     if (!isPrivateDir(dir)) throw Error(`${dir} must be a folder owned by this user with mode 0700`);
     if (await answers(this.o.socket)) throw new HostRunning(`a terminal host already answers on ${this.o.socket}`);
+    if (!socketOrNone(this.o.socket)) throw Error(`${this.o.socket} is there and is not a socket`);
     const bound = `${this.o.socket}.${randomBytes(4).toString("hex")}`;
     const server = net.createServer((sock) => this.connected(sock));
     await new Promise<void>((resolve, reject) => {
