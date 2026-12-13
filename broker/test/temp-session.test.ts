@@ -684,6 +684,35 @@ test("what an apply replaces stays in the file's history when it is text, and wh
   assert.deepEqual(await fileHistory.list(orig("raced.md")), [], "the copy of bytes no longer there goes");
 });
 
+test("an apply that cannot write a file leaves nothing beside the original, and writes through a file named as a save names one", async (t) => {
+  const l = layerOf("beside");
+  const orig = path.join(l.folder, "src", "w.md");
+  fs.writeFileSync(orig, "ORIGINAL\n");
+  await sleep(20);
+  const since = Date.now();
+  fs.writeFileSync(path.join(l.upper, "src", "w.md"), "the session's\n");
+  const write = fs.writeFileSync;
+  t.mock.method(fs, "writeFileSync", (...args: Parameters<typeof fs.writeFileSync>) => {
+    write(...args);
+    throw Object.assign(Error("no space left on device"), { code: "ENOSPC" });
+  });
+  const r = await applyLayer(l, ["src/w.md"], () => since, false);
+  t.mock.restoreAll();
+  assert.deepEqual([r.done, r.refused], [[], [{ path: "src/w.md", why: "failed" }]]);
+  assert.deepEqual(fs.readdirSync(path.join(l.folder, "src")), ["w.md"]);
+  assert.equal(fs.readFileSync(orig, "utf8"), "ORIGINAL\n");
+
+  const names: string[] = [];
+  const rename = fs.renameSync;
+  t.mock.method(fs, "renameSync", (from: fs.PathLike, to: fs.PathLike) => {
+    names.push(path.basename(String(from)));
+    rename(from, to);
+  });
+  assert.deepEqual((await applyLayer(l, ["src/w.md"], () => since, false)).done, ["src/w.md"]);
+  assert.match(names.join(), /^\.ccrc-save-[0-9a-f]{12}\.tmp$/);
+  assert.equal(fs.readFileSync(orig, "utf8"), "the session's\n");
+});
+
 test("git's folder and the files that steer a project are told by any name a share that folds case takes for them", async () => {
   const l = layerOf("fold");
   for (const g of [".GIT", ".Git.", "sub/.gIt"]) {

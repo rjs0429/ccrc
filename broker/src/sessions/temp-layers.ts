@@ -480,10 +480,16 @@ export function layerDiff(layer: Layer, rel: string, since: Since): TempDiff {
 }
 
 // Writes a file in place of `target` through a new file beside it, so a reader sees the old file or the new one whole.
+// The new file is named as a save names its own, whose leftovers a later save in the folder removes.
 function writeBeside(target: string, data: Buffer, mode: number): void {
-  const temp = path.join(path.dirname(target), `.${path.basename(target)}.ccrc-${randomBytes(4).toString("hex")}`);
-  fs.writeFileSync(temp, data, { flag: "wx", mode: mode & 0o777 });
+  const temp = path.join(path.dirname(target), `.ccrc-save-${randomBytes(6).toString("hex")}.tmp`);
+  const fd = fs.openSync(temp, "wx", mode & 0o777);
   try {
+    try {
+      fs.writeFileSync(fd, data);
+    } finally {
+      fs.closeSync(fd);
+    }
     fs.renameSync(temp, target);
   } catch (e) {
     fs.rmSync(temp, { force: true });
