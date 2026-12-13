@@ -7,7 +7,7 @@ import { fileHistory } from "./file-history.ts";
 import { ReadError, folderEntries, scopedPath, tooDeep } from "./file-read.ts";
 import { EditError, Refusals, fold, foldName, heldAt, linkNameRefusal, nameRefusal, realIfThere, secret, type Refusal } from "./file-write.ts";
 import { PathSlow, fsOn, holdsMount, onPath, pathSlow, realOf, remoteAt, remoteMount } from "./folder-state.ts";
-import { nameProblem } from "./item-name.ts";
+import { nameProblem, newNameProblem } from "./item-name.ts";
 import { liveProcesses } from "./live.ts";
 import { inside } from "./secret-paths.ts";
 import { TrashError, moveNew, trash } from "./trash.ts";
@@ -242,7 +242,7 @@ export async function surveyItem(g: Guard, abs: string): Promise<ItemSurvey> {
 
 // Makes an empty file or folder `name` in `folder`, never over something there, with the permissions the umask leaves.
 export async function makeItem(g: Guard, folder: string, name: string, kind: "file" | "folder"): Promise<{ path: string; real: string }> {
-  if (!path.isAbsolute(folder) || folder.includes("\0") || nameProblem(name)) throw new EditError("invalid");
+  if (!path.isAbsolute(folder) || folder.includes("\0") || newNameProblem(name)) throw new EditError("invalid");
   if (g.a.temp || g.a.layers) throw new EditError("read_only", "temp");
   sure(g);
   const parent = await folderIn(g.a, folder);
@@ -269,7 +269,7 @@ export async function makeItem(g: Guard, folder: string, name: string, kind: "fi
 // Renames a thing within its folder, never over something there. A file's history goes with it, and so do those of
 // the files in a folder.
 export async function renameItem(g: Guard, abs: string, name: string): Promise<{ kind: ItemKind; real: string; path: string; to: string }> {
-  if (nameProblem(name)) throw new EditError("invalid");
+  if (newNameProblem(name)) throw new EditError("invalid");
   const it = await itemAt(g, abs);
   if (name === it.name) throw new EditError("invalid");
   const to = path.join(path.dirname(abs), name);

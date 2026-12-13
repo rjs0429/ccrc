@@ -12,7 +12,7 @@ import type { FileChange, FileEdit, FileVersions, FolderListing, ItemDone, Trash
 import { registerFiles } from "../src/routes/files.ts";
 import type { RouteDeps } from "../src/routes/types.ts";
 import { FileHistory, fileHistory, headVersion } from "../src/sessions/file-history.ts";
-import { nameProblem } from "../src/sessions/item-name.ts";
+import { nameProblem, newNameProblem } from "../src/sessions/item-name.ts";
 import { Trash, moveNew, trash } from "../src/sessions/trash.ts";
 import { SAFE, gitEnv } from "../src/sessions/worktrees.ts";
 import { tempDir } from "./helpers.ts";
@@ -138,6 +138,27 @@ test("a name: not empty, no slash or NUL, not . or .., at most 255 bytes", () =>
   assert.equal(nameProblem("x".repeat(256)), "long");
   assert.equal(nameProblem("가".repeat(85)), undefined);
   assert.equal(nameProblem("가".repeat(86)), "long", "a name is counted in UTF-8 bytes");
+});
+
+test("a new name holds no control character, line separator or mark turning text's direction; a name already there is deleted, brought back and renamed", async () => {
+  const odd = "tab\there.txt";
+  const start = tree({ "keep.txt": "k", [odd]: "t" });
+  const s = await server({ start });
+  for (const c of ["\t", "\n", "\r", "\u{1b}", "\u{7f}", "\u{85}", "\u{2028}", "\u{2029}", "\u{202e}", "\u{2066}", "\u{2069}"]) {
+    const name = `a${c}txt.exe`;
+    assert.equal(newNameProblem(name), "unseen", JSON.stringify(c));
+    assert.equal((await s.make(start, name)).statusCode, 400, JSON.stringify(c));
+    assert.equal((await s.rename(path.join(start, "keep.txt"), name)).statusCode, 400, JSON.stringify(c));
+  }
+  assert.deepEqual(fs.readdirSync(start).sort(), ["keep.txt", odd].sort());
+  assert.equal(newNameProblem("새 파일 (1).md"), undefined);
+
+  const gone = await s.del(path.join(start, odd));
+  assert.equal(gone.statusCode, 200, gone.body);
+  const back = await s.restore((gone.json() as ItemDone).id!);
+  assert.deepEqual(back.json() as ItemDone, { path: path.join(start, odd), name: odd });
+  assert.equal((await s.rename(path.join(start, odd), "plain.txt")).statusCode, 200);
+  assert.equal(fs.readFileSync(path.join(start, "plain.txt"), "utf8"), "t");
 });
 
 test("new files and folders are made empty in a folder that opens, never over something there", async () => {

@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ITEM_SHOW, TRASH_DAYS, type ItemDone, type ItemSurvey, type ListEntry, type TrashItem, type TrashList } from "../../../../broker/src/protocol.ts";
-import { nameProblem } from "../../../../broker/src/sessions/item-name.ts";
+import { newNameProblem } from "../../../../broker/src/sessions/item-name.ts";
 import { ApiError, request } from "../../api.ts";
 import { k, t, tc } from "../../i18n/index.ts";
 import { baseName, relTime, shortPath, sizeText } from "../../labels.ts";
@@ -54,6 +54,7 @@ const PROBLEM: Record<string, string> = {
   slash: k("이름에 / 는 사용할 수 없습니다."),
   dots: k(". 이나 .. 는 이름으로 사용할 수 없습니다."),
   long: k("이름이 너무 깁니다."),
+  unseen: k("이름에 줄바꿈이나 제어 문자는 사용할 수 없습니다."),
 };
 
 export const manage = {
@@ -99,7 +100,7 @@ export function NameSheet({
     const dot = initial.lastIndexOf(".");
     el.setSelectionRange(0, dot > 0 ? dot : initial.length);
   }, []);
-  const problem = nameProblem(value);
+  const problem = newNameProblem(value);
   const ready = !problem && value !== initial && !busy;
   const submit = async () => {
     if (!ready) return;

@@ -8,7 +8,7 @@ import { LOGGED_PATH_MAX, tooDeep } from "../sessions/file-read.ts";
 import { VERSION_ID, fileHistory, headVersion } from "../sessions/file-history.ts";
 import { guardOf, makeItem, renameItem, restoreItem, shows, surveyItem, trashItem, trashList } from "../sessions/file-items.ts";
 import { ChangedOnDisk, EditError, decode, openText, saveBytes } from "../sessions/file-write.ts";
-import { nameProblem } from "../sessions/item-name.ts";
+import { newNameProblem } from "../sessions/item-name.ts";
 import { TRASH_ID, trash } from "../sessions/trash.ts";
 import { editFailure } from "./edit.ts";
 import { stepUpReply } from "./passkeys.ts";
@@ -20,7 +20,7 @@ const HEAD = "head";
 
 const absolute = (v: unknown): string | undefined =>
   typeof v === "string" && path.isAbsolute(v) && !v.includes("\0") && v.length <= 4096 ? path.resolve(v) : undefined;
-const named = (v: unknown): string | undefined => (typeof v === "string" && !nameProblem(v) ? v : undefined);
+const named = (v: unknown): string | undefined => (typeof v === "string" && !newNameProblem(v) ? v : undefined);
 const versionId = (v: unknown): string | undefined => (typeof v === "string" && (v === HEAD || VERSION_ID.test(v)) ? v : undefined);
 const logged = (p: string) => p.slice(0, LOGGED_PATH_MAX);
 const sized = (i: Pick<TrashItem, "size" | "files" | "folders">) => (i.size !== undefined ? { size: i.size } : { files: i.files, folders: i.folders });

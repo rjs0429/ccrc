@@ -453,6 +453,7 @@ export const g4: Record<string, string> = {
   "이름에 / 는 사용할 수 없습니다.": "A name can't contain /.",
   ". 이나 .. 는 이름으로 사용할 수 없습니다.": "A name can't be . or ..",
   "이름이 너무 깁니다.": "That name is too long.",
+  "이름에 줄바꿈이나 제어 문자는 사용할 수 없습니다.": "A name can't contain line breaks or control characters.",
   "만들 항목": "What to make",
   "폴더 이름": "Folder name",
   "같은 폴더 안에서 변경합니다": "Within the same folder",
