@@ -8,7 +8,7 @@ import type { DoctorResult } from "../src/admin-protocol.ts";
 import type { Runner as RunFn } from "../src/run.ts";
 import { SetupUsageError, runSetup, type Ctx, type SetupOptions, type Where } from "../src/setup/engine.ts";
 import { realRunner, withDefaults, type Choice, type Prompt, type RunResult, type Runner } from "../src/setup/io.ts";
-import { parseSetupArgs, rootRefusal } from "../src/setup/cli.ts";
+import { parseSetupArgs, rootRefusal, where } from "../src/setup/cli.ts";
 import { dropInFile, ensureOomPolicy, programRefusal, unitMatches, unitProgram, unitText } from "../src/setup/service.ts";
 import { FILE_ROOTS_HINT, STEPS } from "../src/setup/steps.ts";
 import { gitSshKeygenProblem, sshKeygenFix, sshKeygenInstall, sshKeygenTooOld } from "../src/ssh-keygen.ts";
@@ -539,6 +539,21 @@ test("the unit file quotes what systemd would split, and a change of PATH alone 
   assert.equal(unitMatches(text.replace("PATH=/usr/bin:/bin", "PATH=/elsewhere"), spec), true);
   assert.equal(unitMatches(text, { ...spec, node: "/usr/bin/node" }), false);
   assert.equal(unitMatches(undefined, spec), false);
+});
+
+test("the service gets the absolute folders of setup's PATH only, or a default when none are left", () => {
+  const saved = process.env.PATH;
+  try {
+    process.env.PATH = ":/usr/local/bin:.:node_modules/.bin::bin:~/.local/bin:/usr/bin:";
+    assert.equal(where().path, "/usr/local/bin:/usr/bin");
+    process.env.PATH = ".:bin:";
+    assert.equal(where().path, "/usr/local/bin:/usr/bin:/bin");
+    delete process.env.PATH;
+    assert.equal(where().path, "/usr/local/bin:/usr/bin:/bin");
+  } finally {
+    if (saved === undefined) delete process.env.PATH;
+    else process.env.PATH = saved;
+  }
 });
 
 test("a running service whose unit leaves OOMPolicy at the default gets a drop-in once, from its own broker", async () => {

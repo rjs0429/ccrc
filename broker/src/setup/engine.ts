@@ -40,7 +40,8 @@ export interface Where {
   platform: string;
   // ID from /etc/os-release.
   distro?: string;
-  // The Node the service runs bin/ccrc with, and the PATH it gets.
+  // The Node the service runs bin/ccrc with, and the PATH it gets, of absolute folders only: an empty or relative entry
+  // finds programs in the folder a command runs in.
   node: string;
   path: string;
   // Environment the service keeps, such as CCRC_CONFIG_DIR.

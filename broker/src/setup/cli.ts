@@ -78,7 +78,7 @@ export function where(): Where {
     platform: `${process.platform}-${process.arch}`,
     distro: distro(),
     node: serviceNode(paths.dataDir),
-    path: process.env.PATH || "/usr/local/bin:/usr/bin:/bin",
+    path: process.env.PATH?.split(path.delimiter).filter((dir) => path.isAbsolute(dir)).join(path.delimiter) || "/usr/local/bin:/usr/bin:/bin",
     keepEnv: Object.fromEntries(KEPT_ENV.flatMap((k) => (process.env[k] ? [[k, process.env[k]!]] : []))),
     version: brokerVersion(),
     tempDirs: [tempPaths.memory, tempPaths.disk],
