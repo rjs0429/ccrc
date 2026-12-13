@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { applyConfig, LIVE_KEYS } from "../src/config-watch.ts";
 import { ConfigError, checkConfig, newConfig, readConfig, type Config } from "../src/config.ts";
 import type { Runner } from "../src/run.ts";
-import { gitReason, listTags } from "../src/releases.ts";
+import { gitReason, listTags, printable } from "../src/releases.ts";
 import { UpdateCheck, readUpdateCheck } from "../src/update-check.ts";
 import { updateStatus } from "../src/update.ts";
 import { tempDir } from "./helpers.ts";
@@ -238,6 +238,20 @@ test("what an update source answers reaches the log, update-check.json and ccrc 
   // An error recorded by a version that kept it as it came.
   fs.writeFileSync(s.file, JSON.stringify({ checkedAt: "2026-10-18T03:00:00Z", error: `failed: ${ESC}]0;x\x07${ESC}[2Jgone` }));
   assert.match(updateStatus("v0.7.0", s.stateDir), /: failed: \?\]0;x\?\?\[2Jgone$/);
+});
+
+test("bidirectional embedding, override and isolate characters from an update source print as ?, other text as it came", async () => {
+  const bidi = "‪‫‬‭‮⁦⁧⁨⁩";
+  assert.equal(printable(`a${bidi}b café 한글 ‏`), "a?????????b café 한글 ‏");
+  assert.equal(gitReason("fatal: repository 'https://example.com/‮txt.exe' not found\n"), "fatal: repository 'https://example.com/?txt.exe' not found");
+  const s = setup({ source: "ssh://mirror.example.com/ccrc.git" });
+  s.setFail("ERROR: Repository ⁧not⁩ found.\n");
+  await s.check.check();
+  for (const text of [updateStatus("v0.7.0", s.stateDir), s.check.info().error ?? "", s.lines.join("\n")]) {
+    assert.match(text, /Repository \?not\? found\./);
+  }
+  fs.writeFileSync(s.file, JSON.stringify({ checkedAt: "2026-10-18T03:00:00Z", error: `failed: ‮gone` }));
+  assert.match(updateStatus("v0.7.0", s.stateDir), /: failed: \?gone$/);
 });
 
 test("the update check keeps the useful line of a failed look", async () => {
