@@ -774,7 +774,8 @@ elsewhere: it says so and leaves it.
   editor opens and writes files itself, so a session's Claude Code read rules, which the viewer follows in the
   session's own folders, do not apply to it. A save names the SHA-256 of the bytes the editor opened, and the broker
   writes only while the file still holds them: a temporary file in the same folder takes the text with the file's line
-  ends (all CRLF when at least half of them were), byte order mark and permission bits (not setuid, setgid or sticky),
+  ends (all CRLF when at least half of them were, which the editor tells when they were mixed), byte order mark and
+  permission bits (not setuid, setgid or sticky),
   reaches the disk and takes the file's place in one rename, after the file is checked once more. Otherwise the answer
   is HTTP 409 with what the file holds now, which the phone merges and saves over. Right before the rename the broker
   looks again at where the folder it holds is, and writes nothing in a folder moved since its check (into `.claude`,

@@ -58,6 +58,8 @@ const failureOf = (e: unknown): Failure =>
     ? { error: "offline" }
     : { error: typeof e.body.error === "string" ? e.body.error : "failed", ...(typeof e.body.reason === "string" ? { reason: e.body.reason } : {}) };
 
+const endsOf = (f: FileEdit): "CRLF" | "LF" | undefined => (f.mixed ? (f.crlf ? "CRLF" : "LF") : undefined);
+
 function bandText(c: FileChange): string {
   if (c.gone) return t("파일이 없어졌습니다");
   if (c.by !== "claude") return t("파일이 변경되었습니다");
@@ -97,6 +99,8 @@ export default function EditPage({ api, place, sessionId, cwd, path, name, onBac
   const [sha, setSha] = useState<string>();
   const [line, setLineState] = useState<Line>();
   const [change, setChange] = useState<FileChange>();
+  // The one way a save writes the line ends of a file that mixes them.
+  const [mixed, setMixed] = useState<"CRLF" | "LF">();
   const [merging, setMerging] = useState<Merging>();
   const [simple, setSimple] = useState(simpleChosen);
   const [steps, setSteps] = useState<[boolean, boolean]>([false, false]);
@@ -145,6 +149,7 @@ export default function EditPage({ api, place, sessionId, cwd, path, name, onBac
       (f) => {
         if (!live) return;
         if (!f) return setFailed({ error: "step_up_required" });
+        setMixed(endsOf(f));
         let kept = bufferOf(key);
         if (kept?.noBase && kept.base.sha256 === f.base.sha256) kept = { ...kept, baseText: f.text, noBase: undefined };
         if (kept && dirty(kept)) {
@@ -207,6 +212,7 @@ export default function EditPage({ api, place, sessionId, cwd, path, name, onBac
     try {
       const r = await put(b.base.sha256, text, why);
       if (!r) return setLine(undefined);
+      setMixed(undefined);
       const next = { ...(bufferOf(key) ?? b), baseText: text, base: r.base, noBase: undefined };
       keepBuffer(key, next);
       setSha(r.base.sha256);
@@ -238,6 +244,7 @@ export default function EditPage({ api, place, sessionId, cwd, path, name, onBac
     try {
       const r = await put(b.base.sha256, before, "undo");
       if (!r) return setLine({ state: "done", what: t("저장됨"), undo: () => void undoSave(before, saved) });
+      setMixed(undefined);
       if (pull()?.text !== saved) {
         setLine(undefined);
         return startMerge({ text: before, base: r.base });
@@ -255,7 +262,9 @@ export default function EditPage({ api, place, sessionId, cwd, path, name, onBac
   const fresh = async (then: (f: FileEdit) => void) => {
     try {
       const f = await open();
-      if (f) then(f);
+      if (!f) return;
+      setMixed(endsOf(f));
+      then(f);
     } catch (e) {
       setLine({ state: "failed", error: errorText(failureOf(e)) });
     }
@@ -417,6 +426,14 @@ export default function EditPage({ api, place, sessionId, cwd, path, name, onBac
             </button>
           )}
           <button type="button" onClick={() => setChange(undefined)} aria-label={t("닫기")} className="-m-1 shrink-0 rounded-lg p-2 text-muted">
+            <Icon.x className="size-4" />
+          </button>
+        </div>
+      )}
+      {mixed && !failed && (
+        <div className="flex shrink-0 items-center gap-2 bg-surface-2 px-safe-3 py-1.5 text-[13px]" role="note" data-edit-mixed={mixed}>
+          <span className="min-w-0 flex-1 break-keep">{t("줄 끝이 섞여 있습니다. 저장하면 모두 {kind}로 통일됩니다.", { kind: mixed })}</span>
+          <button type="button" onClick={() => setMixed(undefined)} aria-label={t("닫기")} className="-m-1 shrink-0 rounded-lg p-2 text-muted">
             <Icon.x className="size-4" />
           </button>
         </div>

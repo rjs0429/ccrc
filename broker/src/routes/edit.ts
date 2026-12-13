@@ -83,7 +83,7 @@ export async function registerEdit(app: FastifyInstance, d: RouteDeps, x: EditDe
       try {
         const o = await openText(a, p);
         log("ok");
-        const out: FileEdit = { path: p, name: path.basename(p), text: o.text, base: o.base, ...(o.crlf ? { crlf: true } : {}), ...(o.bom ? { bom: true } : {}) };
+        const out: FileEdit = { path: p, name: path.basename(p), text: o.text, base: o.base, ...(o.crlf ? { crlf: true } : {}), ...(o.bom ? { bom: true } : {}), ...(o.mixed ? { mixed: true } : {}) };
         return out;
       } catch (e) {
         log(e instanceof EditError ? e.code : "failed");

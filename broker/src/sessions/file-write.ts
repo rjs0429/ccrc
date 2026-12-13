@@ -327,12 +327,13 @@ export interface Decoded {
   text: string;
   crlf: boolean;
   bom: boolean;
+  mixed?: true;
 }
 
 const BOM = Buffer.from([0xef, 0xbb, 0xbf]);
 
 // A file's bytes as the editor's text: UTF-8 without NUL. Line ends become LF; the file's own is CRLF when most of its
-// breaks are, and a save writes every break that way.
+// breaks are, and a save writes every break that way. mixed: its breaks are not all CRLF or all LF.
 export function decode(data: Buffer): Decoded | undefined {
   const bom = data.subarray(0, 3).equals(BOM);
   const body = bom ? data.subarray(3) : data;
@@ -340,7 +341,8 @@ export function decode(data: Buffer): Decoded | undefined {
   const raw = body.toString("utf8");
   const crlfs = raw.match(/\r\n/g)?.length ?? 0;
   const lfs = (raw.match(/\n/g)?.length ?? 0) - crlfs;
-  return { text: raw.replace(/\r\n?/g, "\n"), crlf: crlfs > 0 && crlfs >= lfs, bom };
+  const mixed = (crlfs > 0 && lfs > 0) || /\r(?!\n)/.test(raw);
+  return { text: raw.replace(/\r\n?/g, "\n"), crlf: crlfs > 0 && crlfs >= lfs, bom, ...(mixed ? { mixed: true as const } : {}) };
 }
 
 export function encode(text: string, how: { crlf: boolean; bom: boolean }): Buffer {

@@ -142,7 +142,8 @@ test("a diff finds the fewest changes, and gives up on many for one replaced str
 test("the editor's text: UTF-8 without NUL, LF line ends, the file's own put back with its byte order mark", () => {
   assert.deepEqual(decode(Buffer.from("a\r\nb\r\n")), { text: "a\nb\n", crlf: true, bom: false });
   assert.deepEqual(decode(Buffer.from("﻿a\nb")), { text: "a\nb", crlf: false, bom: true });
-  assert.deepEqual(decode(Buffer.from("a\r\nb\nc\r\n")), { text: "a\nb\nc\n", crlf: true, bom: false }, "mixed ends go the way most of them do");
+  assert.deepEqual(decode(Buffer.from("a\r\nb\nc\r\n")), { text: "a\nb\nc\n", crlf: true, bom: false, mixed: true }, "mixed ends go the way most of them do");
+  assert.deepEqual(decode(Buffer.from("a\rb\n")), { text: "a\nb\n", crlf: false, bom: false, mixed: true }, "a lone CR is a line end of its own");
   assert.equal(decode(Buffer.from([0x61, 0xff, 0x62])), undefined);
   assert.equal(decode(Buffer.from("a\0b")), undefined);
   assert.deepEqual(encode("x\ny\n", { crlf: true, bom: true }), Buffer.from("﻿x\r\ny\r\n"));
@@ -196,6 +197,17 @@ test("a save replaces the file whole, keeps its mode, line ends and byte order m
     saves.map(([, d]) => d.outcome),
     ["ok", "ok", "changed", "ok", "changed"],
   );
+});
+
+test("the editor is told a file mixes line ends, which a save then writes all one way", async () => {
+  const start = tree({ "mixed.txt": "one\r\ntwo\nthree\r\n", "crlf.txt": "one\r\ntwo\r\n" });
+  const s = await server({ start });
+  const e = (await s.open(path.join(start, "mixed.txt"))).json() as FileEdit;
+  assert.deepEqual([e.text, e.crlf, e.mixed], ["one\ntwo\nthree\n", true, true]);
+  assert.equal(((await s.open(path.join(start, "crlf.txt"))).json() as FileEdit).mixed, undefined);
+  assert.equal((await s.save(path.join(start, "mixed.txt"), e.base.sha256, e.text)).statusCode, 200);
+  assert.equal(fs.readFileSync(path.join(start, "mixed.txt"), "utf8"), "one\r\ntwo\r\nthree\r\n");
+  assert.equal(((await s.open(path.join(start, "mixed.txt"))).json() as FileEdit).mixed, undefined);
 });
 
 test("a save that fails on the way leaves the file as it was and no temporary file", async () => {

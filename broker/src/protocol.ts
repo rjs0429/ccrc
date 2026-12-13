@@ -911,8 +911,9 @@ export interface FileView {
 }
 
 // The editor (GET and PUT …/file/edit): a regular UTF-8 text file of at most MAX_EDIT_BYTES, given with LF line ends
-// and no byte order mark, which a save puts back as the file had them (crlf, bom). A save names its base by sha256 and
-// is refused (409 FileChangedReply) once the file on disk no longer holds those bytes.
+// and no byte order mark, which a save puts back as the file had them (crlf, bom), every line end one way also where
+// they were mixed (mixed). A save names its base by sha256 and is refused (409 FileChangedReply) once the file on disk
+// no longer holds those bytes.
 export const MAX_EDIT_BYTES = 1_000_000;
 
 export interface FileBase {
@@ -928,6 +929,7 @@ export interface FileEdit {
   base: FileBase;
   crlf?: true;
   bom?: true;
+  mixed?: true;
 }
 
 export interface FileSave {

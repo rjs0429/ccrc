@@ -359,6 +359,7 @@ export const g4: Record<string, string> = {
   "파일이 변경되었습니다": "The file changed",
   "Claude가 이 파일을 수정했습니다({n}행)": "Claude edited this file ({n|# line|# lines})",
   "Claude가 이 파일을 수정했습니다": "Claude edited this file",
+  "줄 끝이 섞여 있습니다. 저장하면 모두 {kind}로 통일됩니다.": "Line endings are mixed. Saving makes them all {kind}.",
   병합: "Merge",
   "간단 편집": "Simple editor",
   "변경 사항 폐기": "Discard changes",
