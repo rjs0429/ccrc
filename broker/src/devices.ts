@@ -1,7 +1,9 @@
 import { execFile } from "node:child_process";
 import net from "node:net";
 
-export type DeviceCheck = { ok: true; device: string } | { ok: false; ip?: string };
+// A refusal names the tailnet address, else why: this machine's own page while allowLocal is off ("local"), a request
+// that came to loopback without `tailscale serve` (with its Host), or one from another address ("not_loopback").
+export type DeviceCheck = { ok: true; device: string } | { ok: false; ip?: string; reason?: "local" | "no_forward" | "not_loopback"; host?: string };
 
 interface TailscaleNode {
   HostName?: string;
@@ -20,6 +22,7 @@ const LOOPBACK = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
 const REFRESH_MS = 60_000;
 const MISS_REFRESH_MS = 10_000;
 const HOST = /^(?:\[([0-9a-f:.]+)\]|([a-z0-9.-]+))(?::\d{1,5})?$/i;
+const HOST_KEPT = 200;
 
 // The name a Host header gives, lowercased, without brackets or a final dot; undefined for one that is not a host.
 function hostName(host: string | undefined): string | undefined {
@@ -156,9 +159,14 @@ export class DeviceGate {
   }
 
   async check(remoteAddress: string | undefined, forwardedFor: string | string[] | undefined, host?: string): Promise<DeviceCheck> {
-    if (!remoteAddress || !LOOPBACK.has(remoteAddress)) return { ok: false };
+    if (!remoteAddress) return { ok: false };
+    if (!LOOPBACK.has(remoteAddress)) return { ok: false, ip: normalizeIp(remoteAddress), reason: "not_loopback" };
     const header = Array.isArray(forwardedFor) ? forwardedFor.join(",") : forwardedFor;
-    if (!header) return this.allowLocal && (loopbackHost(host) || this.listensAt(host)) ? { ok: true, device: LOCAL_DEVICE } : { ok: false };
+    if (!header) {
+      if (loopbackHost(host) || this.listensAt(host)) return this.allowLocal ? { ok: true, device: LOCAL_DEVICE } : { ok: false, reason: "local" };
+      const name = hostName(host);
+      return { ok: false, reason: "no_forward", ...(name ? { host: name.slice(0, HOST_KEPT) } : {}) };
+    }
 
     const ip = normalizeIp(header.split(",").filter((s) => s.trim()).at(-1) ?? "");
     const age = Date.now() - this.refreshedAt;

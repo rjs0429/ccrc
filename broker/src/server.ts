@@ -236,7 +236,8 @@ export async function buildServer(d: ServerDeps) {
     return reply.code(403).header("connection", "close").type("text/plain").send("Forbidden: not a name of this machine");
   });
 
-  // By address: when the audit log last told of its refusals, and how many came since.
+  // By address, or by why for a refusal without one (never by Host, as a request may name any address there): when the
+  // audit log last told of its refusals, and how many came since.
   const denied = new Map<string, { at: number; refused: number }>();
   app.addHook("onRequest", async (req, reply) => {
     // The installer and `ccrc update` ask for the version on this machine whether or not allowLocal lets it in.
@@ -246,11 +247,11 @@ export async function buildServer(d: ServerDeps) {
     }
     const check = await d.gate.check(req.socket.remoteAddress, req.headers["x-forwarded-for"], req.headers.host);
     if (!check.ok) {
-      const key = check.ip ?? "";
+      const key = check.ip ?? check.reason ?? "";
       const told = denied.get(key);
       if (told && Date.now() - told.at < DENIED_LOG_MS) told.refused++;
       else {
-        d.audit.log("device_denied", { ip: check.ip, refused: (told?.refused ?? 0) + 1 });
+        d.audit.log("device_denied", { ip: check.ip, refused: (told?.refused ?? 0) + 1, reason: check.reason, host: check.host });
         denied.delete(key);
         denied.set(key, { at: Date.now(), refused: 0 });
         if (denied.size > DENIED_KEEP) denied.delete(denied.keys().next().value!);

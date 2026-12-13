@@ -42,6 +42,13 @@ test("skips lines that are not entries, too long to read, or still being written
   for (const chunk of [50, undefined]) assert.deepEqual((await all(file, 10, chunk)).seen, [2, 1, 0]);
 });
 
+test("an entry reaches the activity screen with every field it was written with", async () => {
+  const file = path.join(tempDir(), "audit.jsonl");
+  const denied = { ts: "2026-10-14T00:00:04Z", event: "device_denied", refused: 3, reason: "no_forward", host: "laptop.example.ts.net" };
+  fs.writeFileSync(file, `${JSON.stringify(denied)}\n`);
+  assert.deepEqual((await readAuditTail(file, 10)).entries, [denied]);
+});
+
 test("a missing or empty log has no entries", async () => {
   const dir = tempDir();
   assert.deepEqual(await readAuditTail(path.join(dir, "none.jsonl"), 10), { entries: [] });

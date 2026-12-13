@@ -161,6 +161,27 @@ test("an address's refused requests go to the audit log once a minute, with how 
   assert.equal(lines().length, before + 1, "the oldest of more than the table keeps is told again");
 });
 
+test("refusals without a tailnet address go to the audit log by why, with the Host a request not through tailscale serve gave", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
+  const { app, auditFile } = await setup(undefined, { allowLocal: false });
+  const refuse = async (host: string) => assert.equal((await app.inject({ method: "GET", url: "/api/me", headers: { host } })).statusCode, 403, host);
+  const lines = () => fs.readFileSync(auditFile, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as Record<string, unknown>);
+  await refuse("localhost:8737");
+  await refuse("100.64.0.1:8737");
+  await refuse("192.0.2.10");
+  await refuse("127.0.0.1");
+  assert.deepEqual(
+    lines().map(({ ts: _, ...l }) => l),
+    [
+      { event: "device_denied", refused: 1, reason: "local" },
+      { event: "device_denied", refused: 1, reason: "no_forward", host: "100.64.0.1" },
+    ],
+  );
+  t.mock.timers.tick(60_000);
+  await refuse("192.0.2.11");
+  assert.deepEqual(lines().at(-1), { ts: new Date().toISOString(), event: "device_denied", refused: 2, reason: "no_forward", host: "192.0.2.11" }, "another Host counts with the rest");
+});
+
 test("ping answers the version without a login, to this machine even when allowLocal is off", async () => {
   const { app } = await setup(undefined, { allowLocal: false });
   const local = await app.inject({ method: "GET", url: "/api/ping" });

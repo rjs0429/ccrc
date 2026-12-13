@@ -21,21 +21,28 @@ test("a request without X-Forwarded-For is this machine's only by a loopback Hos
     assert.deepEqual(await gate.check("127.0.0.1", undefined, host), { ok: true, device: LOCAL_DEVICE }, host);
   }
   for (const host of ["laptop.example.ts.net", "Laptop.Example.TS.net.:443", "100.64.0.1:443", "[fd7a:115c:a1e0::1]", "laptop", "0.0.0.0:8737", "192.0.2.10", "127.1", "localhost.example.com", "", undefined]) {
-    assert.deepEqual(await gate.check("127.0.0.1", undefined, host), { ok: false }, String(host));
+    const check = await gate.check("127.0.0.1", undefined, host);
+    assert.deepEqual([check.ok, !check.ok && check.reason], [false, "no_forward"], String(host));
   }
+  assert.deepEqual(await gate.check("127.0.0.1", undefined, "Laptop.Example.TS.net.:443"), { ok: false, reason: "no_forward", host: "laptop.example.ts.net" });
+  assert.deepEqual(await gate.check("127.0.0.1", undefined, `${"a".repeat(300)}.example.com`), { ok: false, reason: "no_forward", host: "a".repeat(200) });
+  assert.deepEqual(await gate.check("127.0.0.1", undefined, undefined), { ok: false, reason: "no_forward" });
+  assert.deepEqual(await new DeviceGate(["phone"], false, status).check("127.0.0.1", undefined, "localhost:8737"), { ok: false, reason: "local" });
   assert.deepEqual(await gate.check("127.0.0.1", "100.64.0.2", "laptop.example.ts.net"), { ok: true, device: "phone" }, "through tailscale serve");
 });
 
 test("without X-Forwarded-For, the name the broker listens on counts as loopback; an address it listens on does not", async () => {
   const alias = new DeviceGate(["phone"], true, status, "ip6-localhost");
   assert.deepEqual(await alias.check("::1", undefined, "ip6-localhost:8737"), { ok: true, device: LOCAL_DEVICE });
-  assert.deepEqual(await alias.check("::1", undefined, "laptop.example.ts.net:8443"), { ok: false });
-  assert.deepEqual(await new DeviceGate(["phone"], false, status, "ip6-localhost").check("::1", undefined, "ip6-localhost"), { ok: false });
-  assert.deepEqual(await new DeviceGate(["phone"], true, status, "0.0.0.0").check("127.0.0.1", undefined, "0.0.0.0:8737"), { ok: false });
+  assert.deepEqual(await alias.check("::1", undefined, "laptop.example.ts.net:8443"), { ok: false, reason: "no_forward", host: "laptop.example.ts.net" });
+  assert.deepEqual(await new DeviceGate(["phone"], false, status, "ip6-localhost").check("::1", undefined, "ip6-localhost"), { ok: false, reason: "local" });
+  assert.deepEqual(await new DeviceGate(["phone"], true, status, "0.0.0.0").check("127.0.0.1", undefined, "0.0.0.0:8737"), { ok: false, reason: "no_forward", host: "0.0.0.0" });
 });
 
-test("requests that do not come through loopback are refused", async () => {
-  assert.equal((await new DeviceGate(["phone"], true, status).check("100.64.0.2", undefined)).ok, false);
+test("requests that do not come through loopback are refused, by the address they came from", async () => {
+  assert.deepEqual(await new DeviceGate(["phone"], true, status).check("100.64.0.2", undefined), { ok: false, ip: "100.64.0.2", reason: "not_loopback" });
+  assert.deepEqual(await new DeviceGate(["phone"], true, status).check("::ffff:192.0.2.7", "100.64.0.2"), { ok: false, ip: "192.0.2.7", reason: "not_loopback" });
+  assert.deepEqual(await new DeviceGate(["phone"], true, status).check(undefined, undefined), { ok: false });
 });
 
 test("allowed tailnet machines pass by IPv4 and IPv6", async () => {
