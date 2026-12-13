@@ -12,6 +12,7 @@ import { loadDevice, turnOff } from "../push.ts";
 import { loggedOut, meAgain, refreshAll, toast, useApp, type SettingsPage, type SettingsPart } from "../state.ts";
 import { AuditSection } from "./settings/Audit.tsx";
 import { ClaudeSettingsSection, reloadClaudeSettings } from "./settings/ClaudeSettings.tsx";
+import { failureText } from "./settings/common.tsx";
 import { CopySection } from "./settings/Copy.tsx";
 import { FileRootsSection } from "./settings/FileRoots.tsx";
 import { HealthSection, ReloadSection } from "./settings/Health.tsx";
@@ -138,6 +139,7 @@ function PasswordSection() {
       toast(kept ? t("비밀번호를 변경했습니다. 휴대폰에 저장한 대화는 삭제했습니다") : t("비밀번호를 변경했습니다"));
     } catch (e) {
       const err = e instanceof ApiError ? e.body.error : "";
+      if (err === "unauthorized") return loggedOut("expired");
       toast(
         err === "invalid"
           ? t("현재 비밀번호가 맞지 않습니다")
@@ -145,7 +147,7 @@ function PasswordSection() {
             ? t("새 비밀번호는 10자 이상이어야 합니다")
             : err === "locked"
               ? t("시도가 많아 잠시 잠겼습니다")
-              : String(e),
+              : failureText(e),
       );
     } finally {
       setBusy(false);

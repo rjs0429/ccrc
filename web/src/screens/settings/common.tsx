@@ -61,7 +61,7 @@ export function ListEmpty({ children }: { children: ReactNode }) {
 
 // A failure in the app's words: a lost connection, an error code it knows, and the laptop's own failure (5xx, or an
 // answer that is not the broker's, such as a proxy's error page) in place of the server's text.
-function failureText(e: unknown): string {
+export function failureText(e: unknown): string {
   if (e instanceof TypeError || (e instanceof ApiError && e.status === 0)) return t("노트북에 연결하지 못했습니다");
   const message = e instanceof Error ? e.message : String(e);
   const said = errorText(message);
