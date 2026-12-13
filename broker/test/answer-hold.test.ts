@@ -90,3 +90,16 @@ test("the user's own scroll leaves the cards where it took them, and a drift cou
   assert.equal(h.see(at(["q1", 301.5]), 5000, true), false, "a pixel's part during the user's scroll");
   assert.equal(h.see(at(["q1", 302]), 6000), false, "counts from where the user's scroll left it");
 });
+
+test("the card the user edits may change its bottom with no hold while its top stands; any other move still holds", () => {
+  const h = new AnswerHold();
+  h.see(at(["q1", 300, 600], ["q2", 700, 900]), 0);
+  assert.equal(h.see(at(["q1", 300, 578], ["q2", 700, 900]), 2000, false, "q1"), false, "an error line under a field went");
+  assert.equal(h.see(at(["q1", 300, 578], ["q2", 700, 900]), 2100), false, "counts from where the edit left it");
+  assert.equal(h.see(at(["q1", 300, 640], ["q2", 700, 900]), 2200), true, "the same card grew with no edit");
+  assert.equal(h.see(at(["q1", 340, 680], ["q2", 700, 900]), 5000, false, "q1"), true, "its top moved");
+  assert.equal(h.see(at(["q1", 340, 700], ["q2", 700, 960]), 8000, false, "q1"), true, "another card moved");
+  assert.equal(h.see(at(["q1", 340, 700], ["q2", 700, 960], ["q3", 980]), 11_000, false, "q1"), true, "a card came");
+  assert.equal(h.see(at(["q1", 340.6, 720], ["q2", 700, 960], ["q3", 980]), 14_000, false, "q1"), false, "a pixel's part of its top");
+  assert.equal(h.see(at(["q1", 341.2, 720], ["q2", 700, 960], ["q3", 980]), 14_016), true, "its top's drift counts from where it was counted");
+});

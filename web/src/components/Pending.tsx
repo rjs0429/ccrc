@@ -37,8 +37,8 @@ const edgesIn = (list: HTMLElement | null): Edges => {
 };
 
 // Holds the answers of the cards in a list as they come, go and move, and as the page shows again (answerHold.ts),
-// looking where they stand after each render of its screen, as anything scrolls or the list resizes, and as an answer
-// is pressed. scrolling: whether the user's own scroll moves the list now.
+// looking where they stand after each render of its screen, as anything scrolls or the list resizes, and as the user
+// types or taps in a card. scrolling: whether the user's own scroll moves the list now.
 export function usePendingHold(list: RefObject<HTMLElement | null>, content: RefObject<HTMLElement | null>, scrolling: () => boolean): PendingHold {
   const own = useRef(scrolling);
   own.current = scrolling;
@@ -57,9 +57,11 @@ export function usePendingHold(list: RefObject<HTMLElement | null>, content: Ref
       timer = window.setTimeout(end, h.ends - now);
       tell(true);
     };
+    let editing: string | undefined;
+    let editFrame = 0;
     const see = (mine = false): boolean => {
       const now = performance.now();
-      if (h.see(edgesIn(list.current), now, mine)) start(now);
+      if (h.see(edgesIn(list.current), now, mine, editing)) start(now);
       return h.held(now);
     };
     const again = () => {
@@ -81,24 +83,42 @@ export function usePendingHold(list: RefObject<HTMLElement | null>, content: Ref
       mine &&= own;
       frame ||= requestAnimationFrame(flush);
     };
+    const holding = () => {
+      if (frame) {
+        cancelAnimationFrame(frame);
+        flush();
+      }
+      return see();
+    };
+    // The user types or taps in a card: what moved before counts first, then that card is the one being edited until
+    // the frame after next, which takes in the render of what they did and the resize it makes.
+    const edit = (card: string) => {
+      holding();
+      editing = card;
+      cancelAnimationFrame(editFrame);
+      editFrame = requestAnimationFrame(() => {
+        editFrame = requestAnimationFrame(() => {
+          editFrame = 0;
+          editing = undefined;
+        });
+      });
+    };
     return {
       see,
       again,
       scrolled,
+      edit,
       stop: () => {
         clearTimeout(timer);
         timer = undefined;
         tell(false);
         cancelAnimationFrame(frame);
         frame = 0;
+        cancelAnimationFrame(editFrame);
+        editFrame = 0;
+        editing = undefined;
       },
-      holding: () => {
-        if (frame) {
-          cancelAnimationFrame(frame);
-          flush();
-        }
-        return see();
-      },
+      holding,
       listen: (fn: (held: boolean) => void) => {
         fns.add(fn);
         fn(timer !== undefined);
@@ -117,6 +137,10 @@ export function usePendingHold(list: RefObject<HTMLElement | null>, content: Ref
     const scrolled = (e: Event) => hold.scrolled(e.target === el && own.current());
     const viewScrolled = () => hold.scrolled(false);
     const moved = () => hold.see();
+    const edited = (e: Event) => {
+      const card = e.target instanceof Element ? e.target.closest<HTMLElement>("[data-pending]")?.dataset.pending : undefined;
+      if (card !== undefined) hold.edit(card);
+    };
     const shown = () => {
       if (document.visibilityState === "visible") hold.again();
     };
@@ -125,6 +149,8 @@ export function usePendingHold(list: RefObject<HTMLElement | null>, content: Ref
     if (content.current) resized.observe(content.current);
     const vv = window.visualViewport;
     window.addEventListener("scroll", scrolled, { capture: true, passive: true });
+    el.addEventListener("input", edited, true);
+    el.addEventListener("click", edited, true);
     vv?.addEventListener("resize", moved);
     vv?.addEventListener("scroll", viewScrolled);
     document.addEventListener("visibilitychange", shown);
@@ -132,6 +158,8 @@ export function usePendingHold(list: RefObject<HTMLElement | null>, content: Ref
     return () => {
       resized.disconnect();
       window.removeEventListener("scroll", scrolled, { capture: true });
+      el.removeEventListener("input", edited, true);
+      el.removeEventListener("click", edited, true);
       vv?.removeEventListener("resize", moved);
       vv?.removeEventListener("scroll", viewScrolled);
       document.removeEventListener("visibilitychange", shown);
