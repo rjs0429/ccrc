@@ -96,6 +96,7 @@ test("a phone registers a passkey with its password, after which every login of 
   assert.equal(made.statusCode, 200);
   assert.equal(made.json().passkey.here, true);
   assert.equal((await t.app.inject({ method: "GET", url: "/api/sessions", headers: h })).statusCode, 200, "registering confirms the login");
+  assert.equal(t.leases.current()?.verifiedWith, made.json().passkey.id, "with the passkey made");
   const registered = (await t.app.inject({ method: "GET", url: "/api/me", headers: h })).json().passkeyLeftMs;
   assert.ok(registered > 18 * 3600_000 - 10_000 && registered <= 18 * 3600_000, `the phone learns when a passkey confirms the login again: ${registered}`);
 
@@ -117,6 +118,7 @@ test("a phone registers a passkey with its password, after which every login of 
   const ok = await t.app.inject({ method: "POST", url: "/api/passkeys/verify", headers: h2, payload: { credential: a.get(vo2.json().options, ORIGIN) } });
   assert.equal(ok.statusCode, 200);
   assert.equal((await t.app.inject({ method: "GET", url: "/api/sessions", headers: h2 })).statusCode, 200);
+  assert.deepEqual([t.leases.current()?.verifiedBy, t.leases.current()?.verifiedWith], ["phone", made.json().passkey.id]);
   const { passkeyLeftMs, ...confirmed } = meOf((await t.app.inject({ method: "GET", url: "/api/me", headers: h2 })).json());
   assert.deepEqual(confirmed, { configured: true, loggedIn: true, device: "phone" });
   assert.ok(typeof passkeyLeftMs === "number" && passkeyLeftMs > 18 * 3600_000 - 10_000 && passkeyLeftMs <= 18 * 3600_000, String(passkeyLeftMs));

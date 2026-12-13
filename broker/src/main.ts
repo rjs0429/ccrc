@@ -376,7 +376,7 @@ async function passkey(): Promise<void> {
     keys.remove(p.id);
     new Audit().log("passkey_removed", { device: "local", passkey: p.id.slice(0, 12), left: keys.list().length });
     console.log(`Removed the passkey ${p.id.slice(0, 12)} of ${p.device}.`);
-    if (endRemoteLogin((lease) => lease.device === p.device || lease.verifiedBy === p.device)) console.log("Remote login ended.");
+    if (endRemoteLogin((lease) => lease.device === p.device || lease.verifiedBy === p.device || lease.verifiedWith === p.id)) console.log("Remote login ended.");
     return;
   }
   if (sub === "reset" && rest.every((a) => a === "--yes" || a === "-y")) {

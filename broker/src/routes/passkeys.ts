@@ -126,7 +126,7 @@ export async function registerPasskeys(app: FastifyInstance, d: PasskeyDeps): Pr
     const first = !d.passkeys.hasOwn(req.device);
     try {
       const p = d.passkeys.register(l, req.body?.credential, req.device);
-      if (first) d.leases.verified(req.device);
+      if (first) d.leases.verified(req.device, Date.now(), p.id);
       d.audit.log("passkey_registered", { device: req.device, passkey: p.id.slice(0, 12), backedUp: Boolean(p.backedUp) });
       const entry = d.changes.passkeyAdded(req.device, p);
       return { passkey: view(p, p.rpId, req.device), ...(entry ? { entry } : {}) };
@@ -153,7 +153,7 @@ export async function registerPasskeys(app: FastifyInstance, d: PasskeyDeps): Pr
   app.post<{ Body: { credential?: unknown } }>("/api/passkeys/verify", login, async (req, reply) => {
     try {
       const p = d.passkeys.verify(lease()!, req.body?.credential);
-      d.leases.verified(req.device);
+      d.leases.verified(req.device, Date.now(), p.id);
       d.audit.log("passkey_verified", { device: req.device, passkey: p.id.slice(0, 12) });
       return { ok: true };
     } catch (e) {
@@ -179,7 +179,7 @@ export async function registerPasskeys(app: FastifyInstance, d: PasskeyDeps): Pr
   app.post<{ Body: { credential?: unknown } }>("/api/passkeys/step-up", auth, async (req, reply) => {
     try {
       const p = d.passkeys.verify(lease()!, req.body?.credential, Date.now(), "step_up");
-      d.leases.verified(req.device);
+      d.leases.verified(req.device, Date.now(), p.id);
       d.audit.log("passkey_verified", { device: req.device, passkey: p.id.slice(0, 12), step: "step_up" });
       return { ok: true };
     } catch (e) {

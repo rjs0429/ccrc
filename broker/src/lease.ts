@@ -71,11 +71,13 @@ export class Leases extends EventEmitter {
     return touch && now - lease.lastSeen > TOUCH_SAVE_MS ? this.change((l) => (l.lastSeen = now)) : true;
   }
 
-  // A passkey of `device` confirmed the current login.
-  verified(device: string, now = Date.now()): void {
+  // A passkey of `device`, by its id when given, confirmed the current login.
+  verified(device: string, now = Date.now(), passkey?: string): void {
     this.change((lease) => {
       lease.verifiedAt = now;
       lease.verifiedBy = device;
+      if (passkey) lease.verifiedWith = passkey;
+      else delete lease.verifiedWith;
       lease.lastSeen = now;
     });
   }

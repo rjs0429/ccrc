@@ -88,6 +88,21 @@ test("the broker's saves of a login take in what a command wrote to the file sin
   assert.deepEqual(reasons, ["logout", "logout"]);
 });
 
+test("a login keeps the id of the passkey that confirmed it last, and the file keeps it as it is read and saved", () => {
+  const file = path.join(tempDir(), "state.json");
+  const leases = new Leases(new Store(file), 60);
+  leases.issue("phone", 1000);
+  leases.verified("phone", 2000, "pk-phone");
+  assert.deepEqual([new Store(file).state.lease?.verifiedBy, new Store(file).state.lease?.verifiedWith], ["phone", "pk-phone"]);
+  leases.verified("tablet", 3000);
+  assert.equal(new Store(file).state.lease?.verifiedWith, undefined, "a confirmation without an id names none");
+  leases.verified("tablet", 4000, "pk-synced");
+  const other = new Store(file);
+  other.state.lockout = { failures: 1, lockedUntil: 0 };
+  other.save();
+  assert.equal(new Store(file).state.lease?.verifiedWith, "pk-synced", "a save that did not touch the login keeps it");
+});
+
 test("a login whose device may no longer come in ends, and one still let in stays", () => {
   const leases = new Leases(tempStore(), 60);
   const reasons: string[] = [];

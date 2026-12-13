@@ -93,6 +93,21 @@ test("ccrc passkey remove ends the remote login its device holds or confirmed, a
   assert.doesNotMatch(ccrc(dir, "reset", "--yes").stdout, /Remote login ended/, "no login left to end");
 });
 
+test("ccrc passkey remove ends the remote login the passkey confirmed on another device, as one synced there does", () => {
+  const dir = tempDir();
+  const keys = new Passkeys(path.join(dir, "config", "passkeys.json"));
+  const made = { tokenHash: "aa", device: "phone", createdAt: 0, lastSeen: 0 };
+  const a = new Authenticator();
+  const id = keys.register(made, a.create(keys.registerOptions(made, { origin: ORIGIN, rpId: "laptop.example.ts.net" }, "owner"), ORIGIN), "phone").id;
+  const store = new Store(path.join(dir, "config", "state.json"));
+  store.state.lease = { tokenHash: "bb", device: "tablet", createdAt: 1, lastSeen: 1, verifiedAt: 1, verifiedBy: "tablet", verifiedWith: id };
+  store.save();
+  const r = ccrc(dir, "remove", id.slice(0, 12));
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /Remote login ended\./);
+  assert.equal(new Store(path.join(dir, "config", "state.json")).state.lease, undefined);
+});
+
 test("ccrc passkey reset empties a file that cannot be read", () => {
   const dir = tempDir();
   fs.mkdirSync(path.join(dir, "config"), { recursive: true });
