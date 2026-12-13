@@ -4,7 +4,7 @@ import type { UpdateInfo } from "./admin-protocol.ts";
 import { writeFileAtomic, type Config } from "./config.ts";
 import { installKind, readInstallInfo, type InstallKind } from "./install.ts";
 import { paths } from "./paths.ts";
-import { isNewer, latestTag, listTags, releaseUrl, updateSource, type UpdateChannel } from "./releases.ts";
+import { isNewer, latestTag, listTags, releaseUrl, UPDATE_CHANNELS, updateSource, type UpdateChannel } from "./releases.ts";
 import { run, type Runner } from "./run.ts";
 
 const FIRST_DELAY_MS = 60_000;
@@ -46,12 +46,22 @@ export function updateCheckFile(stateDir = paths.stateDir): string {
 }
 
 export function readUpdateCheck(file = updateCheckFile()): UpdateCheckState {
+  let v: unknown;
   try {
-    const v: unknown = JSON.parse(fs.readFileSync(file, "utf8"));
-    return v && typeof v === "object" && !Array.isArray(v) ? (v as UpdateCheckState) : {};
+    v = JSON.parse(fs.readFileSync(file, "utf8"));
   } catch {
     return {};
   }
+  if (!v || typeof v !== "object" || Array.isArray(v)) return {};
+  const o = v as Record<string, unknown>;
+  const s: UpdateCheckState = {};
+  for (const k of ["checkedAt", "source", "latest", "error"] as const) {
+    const x = o[k];
+    if (typeof x === "string") s[k] = x;
+  }
+  if (UPDATE_CHANNELS.includes(o.channel as UpdateChannel)) s.channel = o.channel as UpdateChannel;
+  if (Array.isArray(o.notified)) s.notified = o.notified.filter((t): t is string => typeof t === "string");
+  return s;
 }
 
 export function writeUpdateCheck(state: UpdateCheckState, file = updateCheckFile()): void {

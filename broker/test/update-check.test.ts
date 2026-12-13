@@ -254,6 +254,26 @@ test("bidirectional embedding, override and isolate characters from an update so
   assert.match(updateStatus("v0.7.0", s.stateDir), /: failed: \?gone$/);
 });
 
+test("fields of update-check.json of another type than ccrc writes read as missing", async () => {
+  const s = setup({ tags: ["v0.7.1"] });
+  const fits = { checkedAt: "2026-10-18T03:00:00Z", source: s.check.source(), channel: "stable" };
+  fs.writeFileSync(s.file, JSON.stringify({ ...fits, error: 5 }));
+  assert.match(updateStatus("v0.7.0", s.stateDir), /^none \(latest -, seen /);
+  assert.equal(s.check.info().error, undefined);
+  fs.writeFileSync(s.file, JSON.stringify({ ...fits, latest: 7 }));
+  assert.match(updateStatus("v0.7.0", s.stateDir), /^none \(latest -, seen /);
+  assert.equal(s.check.info().available, false);
+  fs.writeFileSync(s.file, JSON.stringify({ checkedAt: 1, source: ["x"], channel: "nightly", latest: {}, error: null, notified: ["v0.7.0", 3, null] }));
+  assert.deepEqual(readUpdateCheck(s.file), { notified: ["v0.7.0"] });
+  assert.equal(updateStatus("v0.7.0", s.stateDir), "not looked for yet");
+
+  // A string where the list of notified versions goes is neither a list of its characters nor matched inside.
+  fs.writeFileSync(s.file, JSON.stringify({ notified: "v0.7.10" }));
+  await s.check.check();
+  assert.equal(s.notified.length, 1);
+  assert.deepEqual(readUpdateCheck(s.file).notified, ["v0.7.1"]);
+});
+
 test("the update check keeps the useful line of a failed look", async () => {
   const s = setup({ source: "https://github.com/a/b.git" });
   await s.check.check();
