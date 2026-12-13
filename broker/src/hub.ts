@@ -158,6 +158,8 @@ export class Hub {
   private tail?: string;
   private changedTimer?: NodeJS.Timeout;
   private pinger: NodeJS.Timeout;
+  // Set once the broker shuts down; a page that connects after that is turned away to wait for the next broker.
+  private closing = false;
   private alive = new WeakSet<WebSocket>();
   private deniedLogged = new Map<string, number>();
   private drafts = new Map<string, { at: number; started: Promise<string> }>();
@@ -214,6 +216,10 @@ export class Hub {
   }
 
   attach(ws: WebSocket, device: string, token: string, tag?: WindowTag, caps: readonly string[] = []): void {
+    if (this.closing) {
+      ws.close(1012, "restarting");
+      return;
+    }
     const earlier = tag ? [this.active, ...this.standby.keys()].filter((o): o is WebSocket => o !== undefined && this.windows.get(o)?.id === tag.id) : [];
     if (tag && earlier.some((o) => this.windows.get(o)!.seq >= tag.seq)) {
       ws.terminate();
@@ -280,6 +286,7 @@ export class Hub {
   }
 
   close(): void {
+    this.closing = true;
     this.follows.stopAll();
     this.files?.clear();
     clearInterval(this.pinger);

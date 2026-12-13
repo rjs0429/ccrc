@@ -567,3 +567,18 @@ test("a window that sends nothing is closed at the next ping once its login ende
   assert.ok(windows.every((ws) => ws.sent.some((m) => m.t === "lease_revoked")));
   assert.deepEqual(touched, [false, false, false, false]);
 });
+
+test("a page that connects again while the broker shuts down is turned away with the code for a restart, and told nothing", () => {
+  const { hub, ws } = setup();
+  const closed: unknown[] = [];
+  ws.close = (code?: number) => {
+    closed.push(code);
+    ws.emit("close");
+  };
+  hub.close();
+  const again = new FakeSocket();
+  again.close = (code?: number) => void closed.push(code);
+  hub.attach(again as never, "test", "token");
+  assert.deepEqual(closed, [1001, 1012]);
+  assert.deepEqual(again.sent, []);
+});
