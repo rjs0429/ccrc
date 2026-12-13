@@ -566,6 +566,43 @@ test("nothing switches when the build or the migrate step fails", async () => {
   assert.ok(!fs.existsSync(path.join(w.dataDir, "versions", "v0.7.1.tmp")));
 });
 
+test("of updates that find a lock left by a process that is gone, one takes it, and an update removes only its own lock", async (t) => {
+  const repo = makeRepo();
+  const lock = (w: World) => path.join(w.dataDir, "update.lock");
+  const dead = String(spawnSync("true").pid);
+  const other = String(process.ppid);
+
+  // Another update takes the lock between this one's look at it and its taking it.
+  const w = installed(repo);
+  fs.writeFileSync(lock(w), dead);
+  const { renameSync, rmSync } = fs;
+  let raced = false;
+  const race = (p: fs.PathLike) => {
+    if (raced || String(p) !== lock(w)) return;
+    raced = true;
+    fs.writeFileSync(lock(w), other);
+  };
+  t.mock.method(fs, "renameSync", (from: fs.PathLike, to: fs.PathLike) => (race(from), renameSync(from, to)));
+  t.mock.method(fs, "rmSync", (p: fs.PathLike, o?: fs.RmOptions) => (race(p), rmSync(p, o)));
+  assert.equal(await update({ yes: true }, w.deps), 1, output(w));
+  t.mock.restoreAll();
+  assert.match(output(w), new RegExp(`^ccrc update: another ccrc update is running \\(process ${other}\\)$`, "m"));
+  assert.equal(fs.readFileSync(lock(w), "utf8"), other);
+  assert.equal(current(w), path.join("versions", "v0.7.0"));
+
+  // An update whose lock another one holds by the time it ends leaves that lock.
+  const v = installed(repo);
+  fs.writeFileSync(lock(v), dead);
+  const runner = v.deps.runner!;
+  v.deps.runner = async (cmd, args, o) => {
+    if (cmd === "npm") fs.writeFileSync(lock(v), other);
+    return runner(cmd, args, o);
+  };
+  assert.equal(await update({ yes: true }, v.deps), 0, output(v));
+  assert.equal(fs.readFileSync(lock(v), "utf8"), other);
+  assert.deepEqual(fs.readdirSync(v.dataDir).filter((n) => n.startsWith("update.lock")), ["update.lock"]);
+});
+
 test("a development checkout is told how to update; --from installs a commit of a local repository", async () => {
   const repo = makeRepo();
   const w = installed(repo);

@@ -221,18 +221,45 @@ class Updater {
     }
   }
 
+  // A lock left by a process that is gone is moved aside before it is taken, so of updates that find it at once only
+  // one takes it; an update removes the lock only while it holds its own process id.
   lock(): () => void {
     fs.mkdirSync(this.d.dataDir, { recursive: true });
     const file = path.join(this.d.dataDir, "update.lock");
+    const mine = String(process.pid);
+    const read = (f: string) => {
+      try {
+        return fs.readFileSync(f, "utf8");
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+        throw e;
+      }
+    };
     for (let i = 0; i < 2; i++) {
       try {
-        fs.writeFileSync(file, String(process.pid), { flag: "wx" });
-        return () => fs.rmSync(file, { force: true });
+        fs.writeFileSync(file, mine, { flag: "wx" });
+        return () => {
+          if (read(file) === mine) fs.rmSync(file, { force: true });
+        };
       } catch (e) {
         if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
-        const pid = Number(fs.readFileSync(file, "utf8"));
+        const text = read(file);
+        if (text === undefined) continue;
+        const pid = Number(text);
         if (pid && pid !== process.pid && alive(pid)) throw new UpdateError(`another ccrc update is running (process ${pid})`);
-        fs.rmSync(file, { force: true });
+        const aside = `${file}.${process.pid}.stale`;
+        try {
+          fs.renameSync(file, aside);
+        } catch (e) {
+          if ((e as NodeJS.ErrnoException).code === "ENOENT") continue;
+          throw e;
+        }
+        if (read(aside) !== text) {
+          try {
+            fs.linkSync(aside, file);
+          } catch {}
+        }
+        fs.rmSync(aside, { force: true });
       }
     }
     throw new UpdateError(`cannot take ${file}`);
