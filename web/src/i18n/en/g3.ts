@@ -20,8 +20,8 @@ export const g3: Record<string, string> = {
   "작업 폴더가 없어 갈래를 만들거나 되돌릴 수 없습니다": "The working folder is missing, so it can't be forked or rewound",
   "원격 세션이 꺼져 있어 갈래를 만들 수 없습니다": "Remote sessions are off, so it can't be forked",
   "첨부 {n}개는 다시 선택하세요": "Choose {n|# attachment|# attachments} again",
-  "Claude Code가 받지 못한 메시지를 입력창에 다시 넣었습니다": "What Claude Code didn't receive is back in the message box",
-  "Claude Code가 받지 못한 메시지를 입력창에 다시 넣었습니다. 첨부 {n}개는 다시 선택하세요":
+  "Claude Code가 받지 못한 메시지를 입력창에 다시 추가했습니다": "What Claude Code didn't receive is back in the message box",
+  "Claude Code가 받지 못한 메시지를 입력창에 다시 추가했습니다. 첨부 {n}개는 다시 선택하세요":
     "What Claude Code didn't receive is back in the message box. Choose {n|# attachment|# attachments} again",
   "다른 세션 메시지로 보냈습니다": "Sent as a message from another session",
   "워크플로 에이전트": "Workflow agent",
