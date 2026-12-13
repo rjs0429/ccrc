@@ -425,8 +425,8 @@ class Updater {
       );
     }
     // For a key the signers file does not list, ssh-keygen says "No principal matched." and still calls the signature
-    // itself "Good".
-    const key = /^No principal matched/m.test(r.stderr) ? /^Good "git" signature with (.+)$/m.exec(r.stderr)?.[1] : undefined;
+    // itself "Good". When the trouble is the file or its line for the key (unreadable, expired), it names the file.
+    const key = /^No principal matched/m.test(r.stderr) && !r.stderr.includes(signers) ? /^Good "git" signature with (.+)$/m.exec(r.stderr)?.[1] : undefined;
     throw new BadTag(`the signature of ${tag} does not check out against ${signers}: ${key ? `it is signed with ${printable(key)}, which is not in that file` : why}`);
   }
 

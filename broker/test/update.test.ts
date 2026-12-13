@@ -904,6 +904,17 @@ test("a tag signed with a key the signers file does not list is refused with tha
   assert.equal(current(w), path.join("versions", "v0.7.0"));
 });
 
+test("a signers file ssh-keygen cannot read refuses a tag even of the release key, in ssh-keygen's words", async (t) => {
+  if (spawnSync("ssh-keygen", ["-?"]).error) return t.skip("no ssh-keygen");
+  const w = installed(makeRepo());
+  fs.rmSync(path.join(w.root, ".ccrc-allowed-signers"));
+  fs.mkdirSync(path.join(w.root, ".ccrc-allowed-signers"));
+  assert.equal(await update({ yes: true }, w.deps), 1, output(w));
+  assert.match(output(w), /^ccrc update: the signature of v0\.7\.1 does not check out against \S+\/\.ccrc-allowed-signers: .*Unable to read allowed keys file/m);
+  assert.doesNotMatch(output(w), /which is not in that file/);
+  assert.equal(current(w), path.join("versions", "v0.7.0"));
+});
+
 test("an install without its signers file stops before fetching; with current's folder gone, the running version's file is used", async () => {
   const w = installed(makeRepo());
   fs.rmSync(path.join(w.root, ".ccrc-allowed-signers"));
