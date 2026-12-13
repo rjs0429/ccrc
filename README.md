@@ -668,8 +668,9 @@ elsewhere: it says so and leaves it.
   in from other tailnets never match). `ccrc setup` offers only the phones of the Tailscale user the machine belongs
   to for it, and `--yes` adds one only when there is exactly one. Requests from the machine itself need `allowLocal`;
   ccrc calls them `local`, and a tailnet machine named `local` is never let in. A request without the tailnet address
-  `tailscale serve` adds (`X-Forwarded-For`) counts as the machine's own only when its Host is `localhost` or a
-  loopback address. `tailscale serve` set up to pass TCP on (`--tcp`, `--tls-terminated-tcp`) adds none, so the broker
+  `tailscale serve` adds (`X-Forwarded-For`) counts as the machine's own only when its Host is `localhost`, a loopback
+  address, or the name the broker listens on (`host`, when it is a name such as `ip6-localhost`). `tailscale serve` set
+  up to pass TCP on (`--tcp`, `--tls-terminated-tcp`) adds none, so the broker
   cannot tell what it passes on from the machine's own requests: it refuses (HTTP 403) those that give the machine's
   tailnet name or tailnet IP address as their Host, as a browser does, but a client that sends a loopback Host such
   as `localhost` gets in as the machine with the password alone, past the device allowlist and the passkey. Do not

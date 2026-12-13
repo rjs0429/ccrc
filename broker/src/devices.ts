@@ -77,7 +77,7 @@ export function inThisTailnet(node: { DNSName?: string; ShareeNode?: boolean }, 
 // Requests through `tailscale serve` arrive from loopback with the tailnet client address as the
 // last X-Forwarded-For entry. Only allowed machines get through, named by the first label of their
 // MagicDNS name in this tailnet: unlike the host name a machine reports itself, the tailnet keeps
-// that unique. A request without the header comes from this machine when its Host is loopback; by
+// that unique. A request without the header comes from this machine when its Host is loopback or the name it listens on; by
 // another name it came through a proxy that passes TCP on, as `tailscale serve` can, and is refused.
 // Any local process can add the header, so allowLocal does not keep out other users of this machine.
 export class DeviceGate {
