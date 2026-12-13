@@ -117,6 +117,7 @@ test("a page whose own name leads to the broker is refused before anything is ch
     const res = await app.inject({ method: "GET", url, headers: { host: site, "x-forwarded-for": "100.64.0.2" } });
     assert.equal(res.statusCode, 403, url);
     assert.equal(res.headers.connection, "close");
+    assert.deepEqual(res.json(), { error: "unknown_host" }, "the app tells it from a device refused");
   }
   await app.close();
 });

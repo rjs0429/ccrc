@@ -61,9 +61,9 @@ function CopyRows({ chats, label, pinned = false }: { chats: SavedChat[]; label?
   );
 }
 
-// While the broker cannot be reached, or does not let this device in: why, and the conversations the phone kept, to read
-// for as long as the copy lasts, the pinned first.
-export function OfflineHome({ reason }: { reason: "unreachable" | "denied" }) {
+// While the broker cannot be reached, does not know the page's address yet, or does not let this device in: why, and
+// unless it is the last, the conversations the phone kept, to read for as long as the copy lasts, the pinned first.
+export function OfflineHome({ reason }: { reason: "unreachable" | "denied" | "host" }) {
   const [chats, setChats] = useState<SavedChat[]>();
   useEffect(() => {
     const read = () => void savedCopies().then(setChats);
@@ -95,16 +95,20 @@ export function OfflineHome({ reason }: { reason: "unreachable" | "denied" }) {
         <div className="mx-auto max-w-3xl space-y-4 px-4 py-4">
           <div className="flex items-start gap-3 rounded-xl bg-surface-2 p-3.5 text-sm" data-offline={reason}>
             <p className="min-w-0 flex-1 break-keep text-pretty">
-              <span className="block font-semibold">{reason === "denied" ? t("이 기기는 노트북에 접속할 수 없습니다") : t("노트북에 연결할 수 없습니다")}</span>
+              <span className="block font-semibold">
+                {reason === "denied" ? t("이 기기는 노트북에 접속할 수 없습니다") : reason === "host" ? t("노트북이 아직 이 주소를 확인하지 못했습니다") : t("노트북에 연결할 수 없습니다")}
+              </span>
               <span className="mt-1 block text-muted">
                 {reason === "denied"
                   ? t("노트북의 ccrc가 이 기기를 허용하지 않습니다(allowedDevices). 휴대폰에 저장한 대화는 삭제했습니다.")
-                  : t("노트북이 꺼져 있거나 잠자기 중이거나, 휴대폰의 Tailscale 연결이 끊겼을 수 있습니다. 연결되면 즉시 돌아갑니다.")}
+                  : reason === "host"
+                    ? t("노트북의 Tailscale 이름이 바뀌었거나 아직 확인되지 않았을 수 있습니다. 확인되면 즉시 돌아갑니다.")
+                    : t("노트북이 꺼져 있거나 잠자기 중이거나, 휴대폰의 Tailscale 연결이 끊겼을 수 있습니다. 연결되면 즉시 돌아갑니다.")}
               </span>
             </p>
             <Retry />
           </div>
-          {reason === "unreachable" && (
+          {reason !== "denied" && (
             <section className="space-y-2">
               <div className="px-1 text-sm font-semibold text-muted">{t("휴대폰에 저장한 대화 · 읽기 전용")}</div>
               {!chats && (

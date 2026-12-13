@@ -345,6 +345,9 @@ export const g1: Record<string, string> = {
     "The laptop may be off or asleep, or the phone's Tailscale connection may be down. The app comes back as soon as it connects.",
   "노트북의 ccrc가 이 기기를 허용하지 않습니다(allowedDevices). 휴대폰에 저장한 대화는 삭제했습니다.":
     "ccrc on the laptop doesn't allow this device (allowedDevices). The conversations saved on the phone were deleted.",
+  "노트북이 아직 이 주소를 확인하지 못했습니다": "The laptop doesn't recognize this address yet",
+  "노트북의 Tailscale 이름이 바뀌었거나 아직 확인되지 않았을 수 있습니다. 확인되면 즉시 돌아갑니다.":
+    "The laptop's Tailscale name may have changed or not be known yet. The app comes back as soon as it is.",
   "다시 연결": "Reconnect",
   "휴대폰에 저장한 대화 · 읽기 전용": "Conversations saved on the phone · Read-only",
   "대화를 휴대폰에 저장하지 않게 설정되어 있습니다.": "Saving conversations on the phone is turned off.",

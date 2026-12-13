@@ -59,8 +59,8 @@ export interface Chat {
 export interface AppState {
   me?: Me;
   // Why the page shows the phone's copy of recent conversations, not knowing its login yet: the broker did not answer,
-  // or does not let this device in. reaching: /api/me is being asked.
-  offline?: "unreachable" | "denied";
+  // does not let this device in, or does not know yet the name the page came by. reaching: /api/me is being asked.
+  offline?: "unreachable" | "denied" | "host";
   reaching?: boolean;
   route: Route;
   sessions?: SessionSummary[];
@@ -383,8 +383,8 @@ export async function loadMe(): Promise<void> {
     if (me.loggedIn && !me.passkey) startSession();
   } catch (e) {
     if (ctl !== meAsk) return;
-    if (e instanceof ApiError && e.status === 403) return denied();
-    if (!state.me) setState({ offline: "unreachable" });
+    if (e instanceof ApiError && e.status === 403 && !unknownHost(e)) return denied();
+    if (!state.me) setState({ offline: unknownHost(e) ? "host" : "unreachable" });
     meTimer = window.setTimeout(() => void loadMe(), ME_RETRY_MS[Math.min(meTries++, ME_RETRY_MS.length - 1)]);
   } finally {
     clearTimeout(slow);
@@ -461,11 +461,15 @@ async function probe(): Promise<void> {
   try {
     if (!(await api.me()).loggedIn && state.me?.loggedIn) loggedOut("expired");
   } catch (e) {
-    if (e instanceof ApiError && e.status === 403 && state.me) denied();
+    if (e instanceof ApiError && e.status === 403 && !unknownHost(e) && state.me) denied();
   } finally {
     probing = false;
   }
 }
+
+// The broker does not take the name the page came by as this machine's, as before tailscale tells it a new name: it may
+// soon, so the page asks again as it does when the broker does not answer.
+const unknownHost = (e: unknown): boolean => e instanceof ApiError && e.status === 403 && e.body.error === "unknown_host";
 
 // What a screen pulled to refresh asks for again: the login while it is unknown, else the connection, the sessions, the
 // options and the app icon's number.

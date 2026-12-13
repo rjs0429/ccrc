@@ -235,7 +235,7 @@ export async function buildServer(d: ServerDeps) {
       hostLogged = Date.now();
       hostsRefused = 0;
     }
-    return reply.code(403).header("connection", "close").type("text/plain").send("Forbidden: not a name of this machine");
+    return reply.code(403).header("connection", "close").send({ error: "unknown_host" });
   });
 
   // By address, or by why for a refusal without one (never by Host, as a request may name any address there): when the
