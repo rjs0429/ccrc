@@ -156,10 +156,34 @@ const WINDOW_POLL_MS = 100;
 // A page answered this recently is a window about to show.
 const ARRIVED_MS = 1000;
 const HELD_MS = 15_000;
+// The tap held is also kept with the app, for a worker that starts anew, as after the browser stopped this one while it
+// waited, to give the app that asks.
+const HELD = "/__ccrc-held-tap";
 const launches = /AppleWebKit/.test(self.navigator.userAgent) && !/Chrome|Chromium|Android/.test(self.navigator.userAgent);
 let loading = 0;
 let arrivedAt = -Infinity;
 let held;
+let keeping = Promise.resolve();
+
+// One change to the kept tap at a time, in order.
+function keepHeld(tap) {
+  const change = async () => {
+    const cache = await caches.open(SHELL);
+    await (tap ? cache.put(HELD, new Response(JSON.stringify(tap))) : cache.delete(HELD));
+  };
+  keeping = keeping.then(change, change).catch(() => {});
+  return keeping;
+}
+
+async function keptHeld() {
+  await keeping;
+  const tap = await caches
+    .open(SHELL)
+    .then((c) => c.match(HELD))
+    .then((r) => (r ? r.json() : undefined))
+    .catch(() => undefined);
+  return tap && typeof tap.url === "string" && typeof tap.at === "number" ? tap : undefined;
+}
 
 function arrived() {
   loading = Math.max(0, loading - 1);
@@ -178,6 +202,7 @@ self.addEventListener("notificationclick", (event) => {
 async function hand(url) {
   const tap = { url, at: Date.now() };
   held = tap;
+  void keepHeld(tap);
   for (;;) {
     const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true }).catch(() => []);
     if (held !== tap) return;
@@ -185,6 +210,7 @@ async function hand(url) {
     const waited = Date.now() - tap.at;
     if (open) {
       held = undefined;
+      void keepHeld(undefined);
       await open.focus().catch(() => {});
       return open.postMessage({ t: "navigate", url, waited });
     }
@@ -193,15 +219,31 @@ async function hand(url) {
   }
   if (coming() || (launches && Date.now() - tap.at >= OPEN_WITHIN_MS)) return;
   held = undefined;
+  void keepHeld(undefined);
   return self.clients.openWindow(tapped(url)).catch(() => {});
 }
 
-// The app asks, as it starts, for a tap no window took yet.
+// The app asks, as it starts, for a tap no window took yet: the one this worker holds, else one kept by a worker before it.
 self.addEventListener("message", (event) => {
-  if (event.data?.t !== "tap?" || !event.source || !held || Date.now() - held.at > HELD_MS) return;
-  const { url, at } = held;
-  held = undefined;
-  event.source.postMessage({ t: "navigate", url, how: "asked", waited: Date.now() - at });
+  if (event.data?.t !== "tap?" || !event.source) return;
+  const give = (tap) => {
+    if (!tap || Date.now() - tap.at > HELD_MS) return;
+    event.source.postMessage({ t: "navigate", url: tap.url, how: "asked", waited: Date.now() - tap.at });
+  };
+  if (held) {
+    const tap = held;
+    held = undefined;
+    give(tap);
+    event.waitUntil(keepHeld(undefined));
+    return;
+  }
+  event.waitUntil(
+    keptHeld().then((tap) => {
+      if (!tap || held) return;
+      give(tap);
+      return keepHeld(undefined);
+    }),
+  );
 });
 
 // An app opened from a notification is told so in its address, as an open app is by the navigate message.

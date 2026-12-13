@@ -10,8 +10,9 @@ const CHROME = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like 
 const TAP = `${ORIGIN}/#/s/abc`;
 const OPENED = `${ORIGIN}/?tap=1#/s/abc`;
 
-function worker(userAgent: string) {
-  let now = 1_000_000;
+// kept: the cache storage it shares with a worker before or after it; start: its clock as it starts.
+function worker(userAgent: string, kept?: Map<string, Response>, start = 1_000_000) {
+  let now = start;
   const timers: { at: number; fn: () => void }[] = [];
   const handlers = new Map<string, (event: unknown) => void>();
   const opened: string[] = [];
@@ -34,7 +35,9 @@ function worker(userAgent: string) {
       openWindow: async (url: string) => void opened.push(url),
     },
   };
-  const cache = { match: async () => undefined, put: async () => {}, keys: async () => [], delete: async () => false };
+  const cache = kept
+    ? { match: async (key: string) => kept.get(key)?.clone(), put: async (key: string, res: Response) => void kept.set(key, res), keys: async () => [], delete: async (key: string) => kept.delete(key) }
+    : { match: async () => undefined, put: async () => {}, keys: async () => [], delete: async () => false };
   const caches = { open: async () => cache, keys: async () => [], delete: async () => false };
   // The app's page the network is giving, which comes when the test says.
   let answer: ((res: Response) => void) | undefined;
@@ -193,4 +196,43 @@ test("a newer tap takes the place of one still waiting", async () => {
   w.show();
   await w.pass(100);
   assert.deepEqual(w.sent, [{ t: "navigate", url: `${ORIGIN}/#/s/def`, waited: 300 }]);
+});
+
+test("a tap held when the browser stops the worker goes to the app that asks the worker after it, once", async () => {
+  const kept = new Map<string, Response>();
+  const w = worker(IPHONE, kept);
+  w.load();
+  w.tap();
+  await w.pass(300);
+  const next = worker(IPHONE, kept, 1_000_300);
+  const got = next.ask();
+  await next.pass(0);
+  assert.deepEqual(got, [{ t: "navigate", url: TAP, how: "asked", waited: 300 }]);
+  const again = next.ask();
+  await next.pass(0);
+  assert.deepEqual(again, []);
+  assert.deepEqual([next.opened, next.sent], [[], []]);
+});
+
+test("a kept tap is not given past the wait, nor once a window took it", async () => {
+  const kept = new Map<string, Response>();
+  const w = worker(IPHONE, kept);
+  w.load();
+  w.tap();
+  await w.pass(300);
+  const late = worker(IPHONE, kept, 1_015_100);
+  const got = late.ask();
+  await late.pass(0);
+  assert.deepEqual(got, []);
+
+  const taken = new Map<string, Response>();
+  const open = worker(IPHONE, taken);
+  open.show();
+  open.tap();
+  await open.pass(0);
+  assert.equal(open.sent.length, 1);
+  const after = worker(IPHONE, taken, 1_000_100);
+  const none = after.ask();
+  await after.pass(0);
+  assert.deepEqual(none, []);
 });
