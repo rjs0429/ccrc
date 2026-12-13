@@ -5,23 +5,31 @@ export const HOLD_MS = 700;
 // A card that moved less than this stood still.
 const MOVE_PX = 1;
 
-// Each card's top on the screen, by request id.
-export type Tops = ReadonlyMap<string, number>;
+// Each card's top and bottom on the screen, by request id.
+export type Edges = ReadonlyMap<string, readonly [top: number, bottom: number]>;
 
 export class AnswerHold {
   private until = 0;
-  private tops: Tops = new Map();
+  private edges: Edges = new Map();
 
-  // Notes where the cards stand now; own: the user's scroll moved them. Returns whether that starts or extends a hold.
-  see(tops: Tops, now: number, own = false): boolean {
-    const was = this.tops;
-    this.tops = tops;
-    const changed =
-      tops.size !== was.size ||
-      [...tops].some(([id, top]) => {
-        const before = was.get(id);
-        return before === undefined || (!own && Math.abs(top - before) >= MOVE_PX);
-      });
+  // Notes where the cards stand now; own: the user's scroll moved them. A card moves once an edge is MOVE_PX from where
+  // it was last counted, so a slow drift adds up. Returns whether that starts or extends a hold.
+  see(edges: Edges, now: number, own = false): boolean {
+    const was = this.edges;
+    let changed = edges.size !== was.size;
+    const next = new Map<string, readonly [number, number]>();
+    for (const [id, at] of edges) {
+      const before = was.get(id);
+      if (!before) {
+        changed = true;
+        next.set(id, at);
+        continue;
+      }
+      const moved = at.some((x, i) => Math.abs(x - before[i]) >= MOVE_PX);
+      if (moved && !own) changed = true;
+      next.set(id, moved || own ? at : before);
+    }
+    this.edges = next;
     if (changed) this.until = now + HOLD_MS;
     return changed;
   }
@@ -29,7 +37,7 @@ export class AnswerHold {
   // The page shows again: the cards that wait, if any, hold as if they had just come, as the user sees them only now.
   // Returns whether that starts or extends a hold.
   again(now: number): boolean {
-    if (this.tops.size === 0) return false;
+    if (this.edges.size === 0) return false;
     this.until = Math.max(this.until, now + HOLD_MS);
     return true;
   }

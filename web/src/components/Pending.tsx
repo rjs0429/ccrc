@@ -12,7 +12,7 @@ import { lineSpan, planComments, planFeedback, planQuote, type PlanComment } fro
 import { pickTerminal } from "./terminal/pick.ts";
 import { ToolInput } from "./ToolInput.tsx";
 import { Button, Icon } from "./ui.tsx";
-import { AnswerHold, type Tops } from "./answerHold.ts";
+import { AnswerHold, type Edges } from "./answerHold.ts";
 
 type Reply = (answer: Answer) => void;
 
@@ -24,8 +24,16 @@ export interface PendingHold {
   listen: (fn: (held: boolean) => void) => () => void;
 }
 
-const topsIn = (list: HTMLElement | null): Tops =>
-  new Map([...(list?.querySelectorAll<HTMLElement>("[data-pending]") ?? [])].map((e) => [e.dataset.pending ?? "", e.getBoundingClientRect().top]));
+// Measured in the visual viewport, which iOS moves over the page with no scroll of it.
+const edgesIn = (list: HTMLElement | null): Edges => {
+  const y = window.visualViewport?.offsetTop ?? 0;
+  return new Map(
+    [...(list?.querySelectorAll<HTMLElement>("[data-pending]") ?? [])].map((e) => {
+      const r = e.getBoundingClientRect();
+      return [e.dataset.pending ?? "", [r.top - y, r.bottom - y]] as const;
+    }),
+  );
+};
 
 // Holds the answers of the cards in a list as they come, go and move, and as the page shows again (answerHold.ts),
 // looking where they stand after each render of its screen, as anything scrolls or the list resizes, and as an answer
@@ -50,7 +58,7 @@ export function usePendingHold(list: RefObject<HTMLElement | null>, content: Ref
     };
     const see = (mine = false): boolean => {
       const now = performance.now();
-      if (h.see(topsIn(list.current), now, mine)) start(now);
+      if (h.see(edgesIn(list.current), now, mine)) start(now);
       return h.held(now);
     };
     const again = () => {

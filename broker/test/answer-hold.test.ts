@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { AnswerHold, HOLD_MS } from "../../web/src/components/answerHold.ts";
 
-const at = (...cards: [string, number][]) => new Map(cards);
+// Cards by id at a top and a bottom, 200 px lower unless given.
+const at = (...cards: [string, number, number?][]) => new Map(cards.map(([id, top, bottom]) => [id, [top, bottom ?? top + 200] as const]));
 
 test("a card that comes holds the answers of all cards for a while", () => {
   const h = new AnswerHold();
@@ -55,4 +56,37 @@ test("the page showing again holds the answers, only when cards wait", () => {
   h.see(at(), 10_000);
   assert.equal(h.again(12_000), false, "the last card went");
   assert.equal(h.held(12_000), false);
+});
+
+test("a card whose bottom moves holds them, though its top stays", () => {
+  const h = new AnswerHold();
+  h.see(at(["q1", 300, 600]), 0);
+  assert.equal(h.see(at(["q1", 300, 600]), 2000), false);
+  assert.equal(h.see(at(["q1", 300, 680]), 3000), true, "what it shows above its buttons grew");
+  assert.equal(h.held(3000 + HOLD_MS - 1), true);
+  assert.equal(h.see(at(["q1", 300, 640]), 5000), true, "and shrank");
+});
+
+test("a slow drift adds up to a move", () => {
+  const h = new AnswerHold();
+  h.see(at(["q1", 600]), 0);
+  let top = 600;
+  const holds: boolean[] = [];
+  for (let i = 1; i <= 60; i++) {
+    top += 0.9;
+    holds.push(h.see(at(["q1", top]), 2000 + i * 16));
+  }
+  assert.deepEqual(holds.slice(0, 4), [false, true, false, true], "each pixel and more since it was last counted holds");
+  assert.equal(holds.filter(Boolean).length, 30);
+  assert.equal(h.held(2000 + 60 * 16), true);
+});
+
+test("the user's own scroll leaves the cards where it took them, and a drift counts from there", () => {
+  const h = new AnswerHold();
+  h.see(at(["q1", 600]), 0);
+  assert.equal(h.see(at(["q1", 300]), 2000, true), false);
+  assert.equal(h.see(at(["q1", 300.6]), 3000), false);
+  assert.equal(h.see(at(["q1", 301.2]), 3016), true);
+  assert.equal(h.see(at(["q1", 301.5]), 5000, true), false, "a pixel's part during the user's scroll");
+  assert.equal(h.see(at(["q1", 302]), 6000), false, "counts from where the user's scroll left it");
 });
