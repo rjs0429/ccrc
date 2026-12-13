@@ -847,7 +847,7 @@ test("a copy of the version already in versions/ is used once it passes the chec
   const copy = leaveCopy(good, repo.bare, "v0.7.1", repo.bare);
   assert.equal(await update({ yes: true }, good.deps), 0, output(good));
   assert.match(output(good), /Using the copy already in versions\/v0\.7\.1\.\nThe tag v0\.7\.1 is signed by a key in \.ccrc-allowed-signers\./);
-  assert.ok(good.calls.some((c) => c.startsWith(`git -C ${copy} `) && c.endsWith(" verify-tag refs/tags/v0.7.1")));
+  assert.ok(good.calls.some((c) => c.startsWith(`git --git-dir=${path.join(copy, ".git")} `) && c.endsWith(" verify-tag refs/tags/v0.7.1")));
   assert.ok(!good.calls.some((c) => c.includes(" clone ") || c.startsWith("npm")), good.calls.join("\n"));
   assert.equal(current(good), path.join("versions", "v0.7.1"));
 
@@ -967,7 +967,7 @@ test("nothing of a fetched tag runs, and no git filter runs on its files, before
   fs.writeFileSync(smudge, `#!/bin/sh\necho "smudge $1" >> ${ran}\ncat\n`, { mode: 0o755 });
   const gitconfig = path.join(tempDir(), "gitconfig");
   fs.writeFileSync(gitconfig, `[filter "probe"]\n\tsmudge = ${smudge} %f\n`);
-  for (const [entry, copy] of [["", false], ["node_modules/.bin", false], [".", true]] as const) {
+  for (const [entry, copy] of [["", false], ["node_modules/.bin", false], [".", true], ["/proc/self/cwd", true]] as const) {
     const w = installed(repo);
     if (copy) leaveCopy(w, repo.bare, "v0.7.2", repo.bare);
     w.deps.env = { ...GIT_ENV, GIT_CONFIG_GLOBAL: gitconfig, PATH: `${entry}:${process.env.PATH}` };

@@ -403,9 +403,11 @@ class Updater {
   }
 
   // dir holds the release `tag` when the tag carries an SSH signature from a key in the signers file, was made under
-  // that name, and names the commit checked out.
+  // that name, and names the commit checked out. git checks it from /, not from dir: an absolute PATH folder such as
+  // /proc/self/cwd also leads to the folder a command runs in.
   async verifyTag(dir: string, tag: string, signers: string): Promise<void> {
-    const r = await this.d.runner("git", ["-C", dir, ...SSH_ONLY_VERIFY, "-c", `gpg.ssh.allowedSignersFile=${signers}`, "verify-tag", `refs/tags/${tag}`], {
+    const r = await this.d.runner("git", [`--git-dir=${path.join(dir, ".git")}`, ...SSH_ONLY_VERIFY, "-c", `gpg.ssh.allowedSignersFile=${signers}`, "verify-tag", `refs/tags/${tag}`], {
+      cwd: "/",
       env: quietGitEnv(this.d.env),
       timeoutMs: 60_000,
     });
