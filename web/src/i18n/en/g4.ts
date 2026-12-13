@@ -279,6 +279,7 @@ export const g4: Record<string, string> = {
   "파일 끝에 줄바꿈 없음": "No newline at end of file",
   "{n}줄 더 보기": "Show {n|# more line|# more lines}",
   "길어서 {n}줄은 생략했습니다": "Long diff: {n|# line|# lines} left out",
+  "명령 {lines}줄 · {chars}자": "Command: {lines|# line|# lines} · {chars|# character|# characters}",
   "입력 없음": "No input",
   "일치하는 곳 모두 변경": "Every match changes",
   "줄 {start}–{end}": "Lines {start}–{end}",

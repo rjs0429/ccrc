@@ -1,4 +1,5 @@
 import { useContext, useState, type ReactNode } from "react";
+import { num } from "../../i18n/format.ts";
 import { t } from "../../i18n/index.ts";
 import { FileLinks, FileRoots } from "../fileLinks.ts";
 import { looksLikeFile } from "../filePaths.ts";
@@ -17,6 +18,17 @@ export function Pre({ children }: { children: string }) {
 
 const FOLD_CHARS = 600;
 const FOLD_LINES = 12;
+
+// A command too long to read at a glance in its box says its size below it.
+export function CommandSize({ text }: { text: string }) {
+  const lines = text.split("\n").length;
+  if (text.length <= FOLD_CHARS && lines <= FOLD_LINES) return null;
+  return (
+    <div className="text-right text-xs text-muted" data-command-size>
+      {t("명령 {lines}줄 · {chars}자", { lines: num(lines), chars: num(text.length) })}
+    </div>
+  );
+}
 
 // Long text shows its start with a fade and a "더 보기" button. Text is Markdown unless mono or plain.
 export function Folded({ text, mono, plain }: { text: string; mono?: boolean; plain?: boolean }) {

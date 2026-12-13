@@ -4,7 +4,7 @@ import { mcpName } from "../../../broker/src/tools.ts";
 import { t } from "../i18n/index.ts";
 import { DiffView } from "./diff/DiffView.tsx";
 import { snippetHunk } from "./diff/hunks.ts";
-import { Chip, FileLink, Pre, Rest, str, type Input } from "./tools/parts.tsx";
+import { Chip, CommandSize, FileLink, Pre, Rest, str, type Input } from "./tools/parts.tsx";
 import { QuestionView } from "./tools/Question.tsx";
 import { McpView, PlanView, SpecificView } from "./tools/views.tsx";
 
@@ -23,6 +23,7 @@ function BasicView({ name, i }: { name: string; i: Input }) {
         <div className="space-y-1.5">
           {str(i.description) && <div className="text-sm text-muted">{str(i.description)}</div>}
           <Pre>{`$ ${str(i.command)}`}</Pre>
+          <CommandSize text={str(i.command)} />
         </div>
       );
     case "Edit":

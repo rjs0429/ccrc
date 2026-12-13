@@ -3,7 +3,7 @@ import type { ToolReply } from "../../../../broker/src/protocol.ts";
 import { workflowMeta } from "../../../../broker/src/tools.ts";
 import { k, kc, t, type Placed } from "../../i18n/index.ts";
 import { Icon } from "../ui.tsx";
-import { Chip, Code, Field, FileCard, FileLink, Fields, Folded, PathValue, Pre, Rest, record, str, Value, type Input } from "./parts.tsx";
+import { Chip, Code, CommandSize, Field, FileCard, FileLink, Fields, Folded, PathValue, Pre, Rest, record, str, Value, type Input } from "./parts.tsx";
 
 function Mono({ children }: { children: string }) {
   return <span className="font-mono text-[13px] break-all">{children}</span>;
@@ -255,6 +255,7 @@ export function SpecificView({ name, i }: { name: string; i: Input }): ReactNode
         <Fields>
           {str(i.description) && <Title>{str(i.description)}</Title>}
           {str(i.command) && <Pre>{`$ ${str(i.command)}`}</Pre>}
+          <CommandSize text={str(i.command)} />
           {ws && (
             <Field label="WebSocket">
               <WebLink url={str(ws.url)} />
@@ -279,6 +280,7 @@ export function McpView({ name, i }: { name: { server: string; tool: string }; i
         <Mono>{name.tool}</Mono>
       </div>
       {code && <Pre>{code}</Pre>}
+      <CommandSize text={code} />
       {Object.keys(i).length ? <Rest input={i} skip={code ? ["code"] : []} /> : <div className="text-sm text-muted">{t("인자 없음")}</div>}
     </Fields>
   );
