@@ -188,7 +188,7 @@ const FRAMED = /^(i?frame|embed|object)$/;
 // How often the log tells of requests refused for their host name.
 const HOST_LOG_MS = 60_000;
 // How often the audit log tells of one address's requests refused for their device, and how many addresses it counts
-// at most, the least lately told going first.
+// one by one, the least lately told making room once its minute is over; while none is, the others count together.
 const DENIED_LOG_MS = 60_000;
 const DENIED_KEEP = 256;
 const brotli = promisify(zlib.brotliCompress);
@@ -241,6 +241,7 @@ export async function buildServer(d: ServerDeps) {
   // By address, or by why for a refusal without one (never by Host, as a request may name any address there): when the
   // audit log last told of its refusals, and how many came since.
   const denied = new Map<string, { at: number; refused: number }>();
+  let others = { at: 0, refused: 0 };
   app.addHook("onRequest", async (req, reply) => {
     // The installer and `ccrc update` ask for the version on this machine whether or not allowLocal lets it in.
     if (req.method === "GET" && req.url.split("?")[0] === "/api/ping" && DeviceGate.direct(req.socket.remoteAddress, req.headers["x-forwarded-for"])) {
@@ -250,12 +251,17 @@ export async function buildServer(d: ServerDeps) {
     const check = await d.gate.check(req.socket.remoteAddress, req.headers["x-forwarded-for"], req.headers.host);
     if (!check.ok) {
       const key = check.ip ?? check.reason ?? "";
-      const told = denied.get(key);
-      if (told && Date.now() - told.at < DENIED_LOG_MS) told.refused++;
-      else {
+      const now = Date.now();
+      const full = !denied.has(key) && denied.size >= DENIED_KEEP && now - denied.values().next().value!.at < DENIED_LOG_MS;
+      const told = full ? others : denied.get(key);
+      if (told && now - told.at < DENIED_LOG_MS) told.refused++;
+      else if (full) {
+        d.audit.log("device_denied", { refused: others.refused + 1, reason: "many" });
+        others = { at: now, refused: 0 };
+      } else {
         d.audit.log("device_denied", { ip: check.ip, refused: (told?.refused ?? 0) + 1, reason: check.reason, host: check.host });
         denied.delete(key);
-        denied.set(key, { at: Date.now(), refused: 0 });
+        denied.set(key, { at: now, refused: 0 });
         if (denied.size > DENIED_KEEP) denied.delete(denied.keys().next().value!);
       }
       return reply.code(403).type("text/plain").send("Forbidden");

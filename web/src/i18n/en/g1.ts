@@ -565,6 +565,7 @@ export const g1: Record<string, string> = {
   "노트북 접속 꺼짐": "Laptop access off",
   "tailscale serve 거치지 않음": "Not through tailscale serve",
   "루프백 밖 연결": "Not from loopback",
+  "그 밖의 여러 주소": "Many other addresses",
   "메시지 전송": "Message sent",
   "새 세션": "New session",
   "요청에 응답": "Request answered",

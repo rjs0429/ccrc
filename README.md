@@ -896,7 +896,7 @@ elsewhere: it says so and leaves it.
     from a tried-out folder (such as `~/.cargo/env` while `~/.cargo` is tried out) runs as the session left it.
   - Commands share System V shared memory and message queues with your other programs, unless the session tries out a
     folder, and can use the kernel keys the broker's session keyring holds or links (your user keyring under systemd).
-- **Audit log.** Logins, failed logins, denied devices (a line a minute per address, or per reason for a request without one, counting the requests refused),
+- **Audit log.** Logins, failed logins, denied devices (a line a minute per address, or per reason for a request without one, and past 256 addresses one line for the others, counting the requests refused),
   messages sent, answers, mode and model changes, file reads and
   saves, git changes and commit diffs read (with the repository, when it is one under the session's folder), side
   questions, conversation exports, new sessions, forks, hand-overs to VS Code and turns the broker ran on after VS

@@ -163,11 +163,13 @@ const READ_OUTCOME: Record<string, string> = {
 
 const DIFF_OUTCOME: Record<string, string> = { ok: "", hidden: k("내용 숨김"), large: k("크기 초과"), binary: k("바이너리") };
 
-// Why a device was refused when no tailnet address names it (device_denied).
+// Why a device was refused when no tailnet address names it, or that the line counts addresses past those the audit
+// log tells one by one (device_denied).
 const DENIED_REASON: Record<string, string> = {
   local: k("노트북 접속 꺼짐"),
   no_forward: k("tailscale serve 거치지 않음"),
   not_loopback: k("루프백 밖 연결"),
+  many: k("그 밖의 여러 주소"),
 };
 
 const WORD: Record<string, string | Placed> = {

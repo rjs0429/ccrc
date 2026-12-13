@@ -151,14 +151,28 @@ test("an address's refused requests go to the audit log once a minute, with how 
   t.mock.timers.tick(60_000);
   await refuse("100.64.0.9");
   assert.deepEqual(lines().at(-1), { ts: new Date().toISOString(), event: "device_denied", ip: "100.64.0.9", refused: 100 }, "the 99 held back and this one");
+});
 
+test("addresses past the many the audit log counts one by one within a minute are told together, once a minute", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
+  const { app, auditFile } = await setup();
+  const refuse = async (ip: string) => assert.equal((await app.inject({ method: "GET", url: "/api/me", headers: { "x-forwarded-for": ip } })).statusCode, 403);
+  const lines = () => fs.readFileSync(auditFile, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as Record<string, unknown>);
   const many = Array.from({ length: 300 }, (_, i) => `100.64.${1 + (i >> 8)}.${i & 255}`);
   for (const ip of many) await refuse(ip);
-  const before = lines().length;
-  await refuse(many[299]);
-  assert.equal(lines().length, before, "an address counted lately");
+  assert.deepEqual(lines().filter((l) => l.ip).length, 256);
+  assert.deepEqual(lines().at(-1), { ts: new Date().toISOString(), event: "device_denied", refused: 1, reason: "many" });
   await refuse(many[0]);
-  assert.equal(lines().length, before + 1, "the oldest of more than the table keeps is told again");
+  await refuse(many[299]);
+  assert.equal(lines().length, 257, "an address counted lately, and one more of the others");
+
+  t.mock.timers.tick(60_000);
+  await refuse(many[299]);
+  assert.deepEqual(lines().at(-1), { ts: new Date().toISOString(), event: "device_denied", ip: many[299], refused: 1 }, "the least lately told makes room once its minute is over");
+  for (const ip of many) await refuse(ip);
+  const many2 = lines().filter((l) => l.reason === "many");
+  assert.deepEqual(many2.at(-1), { ts: new Date().toISOString(), event: "device_denied", refused: 45, reason: "many" }, "the others held back and this one");
+  assert.equal(lines().length, 257 + 1 + 255 + 1);
 });
 
 test("refusals without a tailnet address go to the audit log by why, with the Host a request not through tailscale serve gave", async (t) => {
