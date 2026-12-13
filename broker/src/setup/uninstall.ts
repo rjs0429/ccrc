@@ -249,7 +249,7 @@ export async function runUninstall(ctx: UninstallCtx): Promise<boolean> {
   removeDir(at.dataDir, "data", "installed versions and Node", nodeKept ? NODE_ENTRY : undefined);
   if (o.purge) {
     removeDir(at.configDir, "config", "settings");
-    removeDir(at.stateDir, "state", "state and logs");
+    removeDir(at.stateDir, "state", "state and logs, the trash and file history");
   } else {
     notes.push(`Settings and state stay in ${at.configDir} and ${at.stateDir} (--purge removes them).`);
     // The search index is a copy of conversation text that the broker makes again from the transcripts.

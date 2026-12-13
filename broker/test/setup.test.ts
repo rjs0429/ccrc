@@ -1162,6 +1162,16 @@ test("uninstall --purge removes settings and state; it leaves a service and sett
   assert.ok(!m.calls.some((c) => c.includes("disable")));
 });
 
+test("uninstall --purge names the trash and file history among what the state folder takes with it", async () => {
+  const m = machine(readyWorld());
+  installed(m);
+  fs.mkdirSync(path.join(m.at.stateDir, "trash", "a-00000000"), { recursive: true });
+  fs.mkdirSync(path.join(m.at.stateDir, "file-history", "a"), { recursive: true });
+  const { ctx, lines } = uninstallCtx(m, { purge: true, dryRun: true });
+  assert.equal(await runUninstall(ctx), true);
+  assert.ok(lines.includes(`  - remove ${m.at.stateDir} (state and logs, the trash and file history)`), lines.join("\n"));
+});
+
 test("uninstall asks first, and --no-system leaves the service and serve", async () => {
   const m = machine(readyWorld());
   installed(m);
