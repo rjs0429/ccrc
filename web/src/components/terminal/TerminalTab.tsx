@@ -186,7 +186,7 @@ export default function TerminalTab({ place, shown, beside }: ToolBodyProps) {
   const here = placeOrder(terminals, place).filter((x) => place.kind === "home" || ofSession(x, place.sessionId, place.cwd));
   const others = terminals.length - here.length;
   const empty: ReactNode =
-    !listed && phase !== "ready" ? (
+    phase !== "ready" && (!listed || !sel) ? (
       <div className="flex h-full items-center justify-center text-muted" data-term-connecting>
         <Spinner className="size-6" />
       </div>
