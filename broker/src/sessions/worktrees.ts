@@ -278,24 +278,35 @@ async function marked(dir: string, rec: Buffer): Promise<Marked | undefined> {
 }
 
 // Whether a marked file holds other bytes than its object, hashed as git hashes a blob, with no filter run. One that
-// cannot be read, or past the files and bytes left to read, counts.
+// cannot be read, reads to another length than its size, or is past the files and bytes left to read, counts.
 async function differs(m: Marked, left: { files: number; bytes: number }): Promise<boolean> {
   const link = m.mode === "120000";
   if (!m.st || link !== m.st.isSymbolicLink() || (!link && !m.st.isFile())) return true;
-  if (--left.files < 0 || (left.bytes -= m.st.size) < 0) return true;
+  if (--left.files < 0 || (link && (left.bytes -= m.st.size) < 0)) return true;
   let data: Buffer | undefined;
   if (link) data = await fs.promises.readlink(m.file, { encoding: "buffer" }).catch(() => undefined);
   else {
     const fh = await fs.promises.open(m.file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK).catch(() => undefined);
     try {
       const st = await fh?.stat();
-      data = fh && st?.isFile() && st.ino === m.st.ino ? await fh.readFile() : undefined;
+      if (fh && st?.isFile() && st.ino === m.st.ino && (left.bytes -= st.size) >= 0) data = await readSized(fh, st.size).catch(() => undefined);
     } finally {
       await fh?.close();
     }
   }
   if (!data) return true;
   return createHash(m.oid.length === 64 ? "sha256" : "sha1").update(`blob ${data.length}\0`).update(data).digest("hex") !== m.oid;
+}
+
+// The bytes of an open file when it holds just `size` of them, read no further than one past.
+async function readSized(fh: fs.promises.FileHandle, size: number): Promise<Buffer | undefined> {
+  const buf = Buffer.alloc(size + 1);
+  let n = 0;
+  for (;;) {
+    const { bytesRead } = await fh.read(buf, n, buf.length - n, null);
+    n += bytesRead;
+    if (!bytesRead || n === buf.length) return n === size ? buf.subarray(0, n) : undefined;
+  }
 }
 
 // How many tracked files marked skip-worktree or assume-unchanged (tag "S" or a lower-case one of ls-files -v), which

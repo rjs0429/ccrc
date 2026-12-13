@@ -389,6 +389,42 @@ test("a tracked file git is told to pass over counts once it holds other bytes; 
   assert.equal((await worktreeStatus(target(sha256, "wide"))).changed, 1);
 });
 
+test("a file git is told to pass over is read no further than its size says, also one a link in its path takes to /proc, and one it cannot read counts", { skip: !fs.existsSync("/proc/self/status") }, async (t) => {
+  const root = repo();
+  fs.appendFileSync(path.join(root, ".git", "info", "exclude"), "/sub\n");
+  const wt = worktree(root, "proc");
+  const oid = git(wt, "hash-object", "-w", "a.txt").trim();
+  fs.symlinkSync("/proc/self", path.join(wt, "sub"));
+  for (const f of ["sub/status", "sub/mem"]) {
+    git(wt, "update-index", "--add", "--cacheinfo", `100644,${oid},${f}`);
+    git(wt, "update-index", "--skip-worktree", f);
+  }
+  git(wt, "commit", "-qm", "proc");
+  let opened = 0;
+  let read = 0;
+  const open = fs.promises.open;
+  t.mock.method(fs.promises, "open", async (file: fs.PathLike, ...rest: unknown[]) => {
+    const fh = await (open as (...a: unknown[]) => Promise<fs.promises.FileHandle>)(file, ...rest);
+    if (!String(file).endsWith("/sub/status")) return fh;
+    opened++;
+    const [some, all] = [fh.read.bind(fh) as (...a: unknown[]) => Promise<{ bytesRead: number }>, fh.readFile.bind(fh) as (...a: unknown[]) => Promise<Buffer>];
+    fh.read = (async (...a: unknown[]) => {
+      const r = await some(...a);
+      read += r.bytesRead;
+      return r;
+    }) as typeof fh.read;
+    fh.readFile = (async (...a: unknown[]) => {
+      const r = await all(...a);
+      read += r.length;
+      return r;
+    }) as typeof fh.readFile;
+    return fh;
+  });
+  assert.equal((await worktreeStatus(target(root, "proc"))).changed, 2);
+  assert.equal(opened, 1);
+  assert.ok(read <= 1, `${read} bytes read`);
+});
+
 test("a branch of the user's checked out in the worktree stays; only the worktree's own branch is judged", async () => {
   const root = repo();
   git(root, "branch", "release-1.2");
