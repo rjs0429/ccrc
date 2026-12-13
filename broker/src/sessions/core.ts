@@ -642,7 +642,7 @@ export abstract class SessionCore extends EventEmitter {
     if (!entry) throw Error("request is no longer pending");
     if (entry.request.localOnly) throw Error("this request can only be answered where the session is open");
     if (entry.request.kind !== answer?.kind) throw Error("answer does not match the request");
-    if (answer.kind === "permission" && answer.decision !== "deny" && entry.request.commandClipped) throw Error("the command is too long to approve from here");
+    if (answer.kind === "permission" && answer.decision !== "deny" && entry.request.commandClipped) throw Error("the request is too long to approve from here");
     if (answer.kind === "elicitation") {
       this.settleElicitation(requestId, elicitResult(entry.request.elicitation!, answer.action, answer.content));
       this.unask(requestId);
@@ -734,7 +734,7 @@ export abstract class SessionCore extends EventEmitter {
 
   protected ask(a: Ask): PendingRequest {
     const kind = a.kind ?? (a.toolName === "AskUserQuestion" ? "question" : a.toolName === "ExitPlanMode" ? "plan" : "permission");
-    const shown = kind === "plan" ? { input: a.input, cut: false } : requestInput(a.toolName, a.input);
+    const shown = kind === "plan" ? { input: a.input, cut: false } : requestInput(a.input);
     const request: PendingRequest = {
       id: a.requestId,
       kind,

@@ -221,8 +221,8 @@ function PermissionCard({ request, reply, agent }: { request: PendingRequest; re
         <div className="grid gap-2">
           <p className="rounded-xl bg-surface-2 px-3 py-2.5 text-sm text-warn" data-command-clipped>
             {attached
-              ? t("명령이 너무 길어 휴대폰에서 전체를 표시할 수 없습니다. 허용하려면 VS Code에서 답하세요.")
-              : t("명령이 너무 길어 휴대폰에서 전체를 표시할 수 없습니다. 거부만 할 수 있습니다.")}
+              ? t("내용이 너무 길어 휴대폰에서 전체를 표시할 수 없습니다. 허용하려면 VS Code에서 답하세요.")
+              : t("내용이 너무 길어 휴대폰에서 전체를 표시할 수 없습니다. 거부만 할 수 있습니다.")}
           </p>
           {deny}
         </div>

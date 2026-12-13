@@ -133,23 +133,22 @@ export function clipInput(value: unknown, depth = 0): unknown {
   return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, clipInput(v, depth + 1)]));
 }
 
-// The field an approval runs as it is, by tool: a shell command, or Python in VS Code's notebook tool.
-const COMMAND_FIELDS = new Map([
-  ["Bash", "command"],
-  ["PowerShell", "command"],
-  ["Monitor", "command"],
-  ["mcp__ide__executeCode", "code"],
-]);
 export const COMMAND_LIMIT = 64 * 1024;
 
-// A request's input as the phone is sent it: a command to approve goes whole up to COMMAND_LIMIT, so what the phone
-// approves is what it shows; cut says it is longer.
-export function requestInput(toolName: string, input: Record<string, unknown>): { input: Record<string, unknown>; cut: boolean } {
-  const shown = clipInput(input) as Record<string, unknown>;
-  const field = COMMAND_FIELDS.get(toolName);
-  const command = field === undefined ? undefined : input[field];
-  if (field === undefined || typeof command !== "string") return { input: shown, cut: false };
-  return { input: { ...shown, [field]: clipped(command, COMMAND_LIMIT) }, cut: command.length > COMMAND_LIMIT };
+// A request's input as the phone is sent it: each string goes whole up to COMMAND_LIMIT, as an approval runs or writes
+// all of it, so what the phone approves is what it shows; cut says one is longer.
+export function requestInput(input: Record<string, unknown>): { input: Record<string, unknown>; cut: boolean } {
+  let cut = false;
+  const shown = (value: unknown, depth: number): unknown => {
+    if (typeof value === "string") {
+      cut ||= value.length > COMMAND_LIMIT;
+      return clipped(value, COMMAND_LIMIT);
+    }
+    if (depth > 6 || value === null || typeof value !== "object") return value;
+    if (Array.isArray(value)) return value.map((v) => shown(v, depth + 1));
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, shown(v, depth + 1)]));
+  };
+  return { input: shown(input, 0) as Record<string, unknown>, cut };
 }
 
 // A plan is shown whole, so it gets more room than other input strings.

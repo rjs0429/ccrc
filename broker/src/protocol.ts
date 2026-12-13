@@ -1159,7 +1159,8 @@ export interface PendingRequest {
   personOnly?: boolean;
   // The answer must not be an approval by a stray tap.
   defaultToNo?: boolean;
-  // The command is longer than the phone is sent: input.command holds its start, and the phone may deny it, not allow it.
+  // A string of the input, such as a command, is longer than the phone is sent: input holds its start, and the phone may
+  // deny the request, not allow it.
   commandClipped?: boolean;
   elicitation?: ElicitInfo;
   dialog?: DialogInfo;
