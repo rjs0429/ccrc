@@ -297,7 +297,7 @@ branches" adds the branches only a remote has, and ↑ and ↓ count the commits
 upstream. A commit opens its whole message, author, full SHA (with a copy button), parents and names, and the files
 it changed against its first parent (a merge) or against nothing (the first commit); a file opens its diff. Key and
 token files are left out, and only files in the session's folders show their lines. Uncommitted changes, at the top,
-open the changes sheet's git view of that repository. The graph is read again when the tab shows and when a turn
+open the changes sheet's git view of that repository; neither looks into a network or FUSE mount inside it. The graph is read again when the tab shows and when a turn
 ends while it shows, if a branch, tag or HEAD moved. When a very large repository takes too long to read, the tab
 suggests running `git commit-graph write --reachable` in it.
 
