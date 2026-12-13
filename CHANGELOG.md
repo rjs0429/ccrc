@@ -8,6 +8,243 @@ your version and the new one, and the lines under "Breaking" separately.
 
 ## [Unreleased]
 
+### Changed
+
+- The activity log now says why it refused a request that has no tailnet address, and counts such refusals by why: this
+  machine while `allowLocal` is off, a request not through `tailscale serve` (with the Host it named), or a connection
+  from an address other than loopback (by that address).
+- Refused requests from ever new addresses (a program on this machine can forge them) each added a line to the activity
+  log. Past 256 addresses told within the last minute, the others now share one line a minute.
+- The activity log now says why the broker removed a push subscription (a device no longer allowed) and whose it was.
+- The activity log now names a folder refused for Claude Code's `additionalDirectories` as such, apart from a refused
+  `fileRoots` folder.
+- The activity log's line for a removed worktree now also counts the files and folders git ignores that went with it.
+- A long command on a permission card (Bash, Monitor, the notebook tool's code) now says its size below its box, so its
+  end is not missed.
+- The editor now says when a file mixes line endings, which a save writes all one way.
+- Each line of `term-host.log` now starts with the time and the host's process ID, as in `wrapper.log`, from the next
+  time the terminal host starts.
+
+### Fixed
+
+- `ccrc status` stopped with an error, and the phone's status screen did not load, when `update-check.json` had a number
+  where the error or the newest version goes (a hand-edited file, say). Fields of another type than ccrc writes now read
+  as missing.
+- The list `ccrc uninstall --purge` asks about named the state folder as "state and logs" only. It now names the trash
+  (what was deleted from the phone, which can be restored for 7 days) and file history that go with it.
+- `ccrc update` refused a tag signed with a key `.ccrc-allowed-signers` does not list with ssh-keygen's own words,
+  `Good "git" signature with … / No principal matched.`, which read as if the signature were fine. It now says the tag
+  is signed with that key, which is not in the file.
+- A VS Code `settings.json` that starts with a byte order mark (left by some editors and sync tools; VS Code reads it
+  fine) stopped `ccrc setup` and `ccrc uninstall` with "cannot read it at line 1, column 1", and the status screen
+  called it unreadable. ccrc now reads it and keeps the mark when it changes the file.
+- With a quote, a backslash or a tab in the path of the install (the home folder, `CCRC_DATA_DIR` or `XDG_DATA_HOME`),
+  `ccrc setup` wrote a systemd unit that systemd refuses to load, and the step failed only with systemctl's "bad unit
+  file setting". setup now stops before it writes or restarts the unit, says why and how to install elsewhere, and
+  leaves a unit already there as it is.
+- When an update left `update.lock` behind (stopped mid-build, say) and two `ccrc update` runs started at nearly the
+  same time, both could take it and run at once, and the first to finish removed the other's lock. A lock left by a
+  process that is gone is now taken by one run only, and an update removes the lock only while it is its own.
+- With the config's `host` set to a loopback name other than `localhost` (such as `ip6-localhost`), a browser on this
+  machine that opened ccrc by that name got HTTP 403. A request made on this machine now counts as this machine's by the
+  name the broker listens on too.
+- A phone that came by a name the broker did not know yet (as just after the machine's Tailscale name changed) read that
+  this device is not allowed in, and its saved conversations were deleted. The broker now answers such a request
+  `{"error":"unknown_host"}`, and the phone says the laptop has not confirmed this address yet, keeps showing the saved
+  conversations and asks again.
+- A login refused because eight password checks were already waiting said to try again in a second, though the tries
+  counted by then could lock logins for up to an hour. It now gives the lock those tries make.
+- A device taken off `allowedDevices` while logged in read that it had logged out, and the activity log said `logout`.
+  It now reads that the device is no longer allowed in, and the log says `not_allowed`.
+- The password screen showed its failures in raw English (`Error: …`), and stayed as it was when the login had ended
+  meanwhile. It now logs out when the login is gone, and words other failures as the other settings do.
+- `ccrc config set`, and the phone's `vscodeArchive` and `continueAfterVscode` switches and their undo, wrote the config
+  back as they had read it, so an edit made in the meantime (by hand or by another command) was lost. They now replace
+  the file only while it reads as they read it, and read it again otherwise.
+- The code of VS Code's notebook tool (`mcp__ide__executeCode`) now sits in a scrolling box on its card, as a Bash
+  command does; opened in full, a long one made the card very long.
+- A plan Claude Code calls without its text (as current versions do) showed "No plan content" on the conversation's plan
+  card until its result came, and kept showing it when you kept planning. The card now takes the plan from its
+  permission request, and keeps it when the call is seen again.
+- On iOS, scrolling up a conversation with request cards could jump: the card hold read where the cards stood inside
+  scroll events, which WebKit does not anchor. It now reads them in the next frame.
+- The keyboard focus on a dialog card's button (continue with another model, the Auto mode billing notice, a message
+  from another session) was lost while answers were held. It now stays.
+- Text cut to a limit (a long command's start, tool input and results) could end in half a character, such as half an
+  emoji. It is now cut between characters.
+- When the settings history sheet could not take back a folder's removal, it showed `refused`. It now says why the
+  folder is refused.
+- Claude Code's additional directories are now read only off the broker's main thread.
+- A file opened through a link inside a file Claude sent no longer shows an Edit button the editor could not open it
+  with.
+- Renaming or deleting a file now tells only the editors of that very file, not one whose name differs only in case.
+- A network or FUSE mount that stops answering, other than the one holding the home folder, no longer stops the broker
+  while it reads the folders the phone may not write to, the home folder's secret links or the instructions a temporary
+  session copies; it reads those instructions off the main thread first. A secret link onto such a mount counts as far
+  as the mount, and a folder on one is not looked through for secret links.
+- Removing a worktree no longer drops changes in files git is told to pass over (`git update-index --skip-worktree` or
+  `--assume-unchanged`): they count as changed files, so the removal asks to discard them first.
+- Applying a temporary session's changes now keeps what it replaces or deletes in the original, as the file manager
+  does: a replaced text file joins the file's history ("Before an apply from a temporary session") and a deleted file
+  goes to the trash. Rolling back to v0.11.5 or earlier loses the whole history of a file that holds such a version
+  (v0.11.6 hides it and keeps it).
+- Renaming a file now keeps what its history index holds that this version does not know, as a save already did.
+- The rewind sheet now says that rewinding the files Claude changed also takes back what you changed in them by hand
+  since, as Claude Code does.
+- Rewinding code now asks Claude Code again for the files it takes back on the last tap; when they are no longer the
+  ones shown, the sheet shows the new list and rewinds nothing.
+- Deleting to the trash now puts the item's folder and its record on the disk before the file or folder moves in, so a
+  power cut right after leaves no item without its record.
+- A trash item 7 days old is no longer listed or restored while it waits for the hourly sweep, and a sweep and a restore
+  never work on the same item at once (restoring during the sweep could bring back a half-emptied folder).
+- A file's history whose index a power cut left empty is rebuilt from the versions kept beside it, instead of showing
+  nothing and keeping no new version of that file; the rebuilt versions show as kept before a save. Versions and indexes
+  now reach the disk before they are named.
+- A file's history now goes into the trash with the file and comes back when it is restored, so a new file made under a
+  deleted one's name no longer shows the deleted file's versions. Renaming a file onto a name where a file deleted
+  elsewhere left versions sets those apart instead of mixing them in, and no longer drops the renamed file's own
+  versions when the two together passed 20.
+- Applying a temporary session's changes no longer leaves a hidden temporary file beside the original when writing a
+  file fails; the temporary file is named as a save names its own, so one a stopped broker left is cleared like a
+  save's.
+- An answer too large to send (a deny reason, a plan comment or a typed answer over 512 KiB) now says it was too large
+  to send, instead of naming the message limit and asking to attach a file.
+- A side question (`/btw`) over 10,000 characters and Compact instructions over the message limit are now refused on the
+  phone with a translated message, keeping the text, instead of showing "invalid request".
+- An upload that cannot be saved (disk full, file size limit, permissions) now leaves no partial file behind and answers
+  `no_space` (507) or `failed` (500) instead of the system's error text; the cause goes to the broker log.
+- With the keyboard up, a sheet now stays over the "Connection lost" band instead of sliding under it.
+- A terminal session that starts waiting for an answer before Claude Code has written its transcript now shows in the
+  session list as soon as the transcript appears, instead of at the next refresh.
+- A message queued from the phone while Claude works is no longer lost without a word when the broker restarts (an
+  update, a crash, a reboot) while the phone has that conversation open: the phone puts it back in the message box and
+  says so. Messages queued in a VS Code session are left to it.
+- In Chrome, an attachment removed after the laptop answered its upload but before the page read the answer no longer
+  stays in the upload folder until the daily sweep: the page sends each upload with a random key and deletes it by that
+  key.
+- A notification tap the app's service worker holds while the app starts is now also kept in the app's cache storage, so
+  the app still opens the tapped conversation when the browser stopped the worker in between.
+- A name given on the laptop (VS Code, `/rename`) to the conversation open on the phone now shows in its header within
+  seconds, instead of only after going back to the list.
+- Photos sent from the phone in a temporary session now show their previews on the message instead of file icons.
+- An HTML page left by one of its links is now back where it was scrolled when the viewer returns to it, instead of at
+  its top. The page's frame reports only its scroll position, which the app keeps as a number.
+- A FIFO or device file named like an entry of Claude Code's session registry (`~/.claude/sessions/*.json`, or the
+  `sessions` folder of `CLAUDE_CONFIG_DIR`) held the broker, or a VS Code tab's wrapper, until something wrote to it.
+  Registry files are now opened without waiting and read only as regular files of an entry's size (1 MB at most).
+- Sending a message to another Claude Code session stopped the whole broker when a key file it reads beside that
+  session's registry file was a FIFO or lay on a mount that did not answer. Those files are now opened without waiting,
+  read only when they are small regular files, and on a network or FUSE mount off the main thread.
+- Whether a session takes messages from other sessions was read from its project's `.claude/settings*.json` on the main
+  thread, so such a file that was a FIFO or lay on a mount that did not answer stopped the broker. It is now read the
+  same way as those key files, and a file not read in time counts as one without the setting.
+- The Git tab's repository look never finished when a folder in the session held a `.git` file naming a repository on a
+  mount that did not answer. That repository's HEAD is now read in the mount's own queue with a time limit, and the
+  repository is left out of the list while the mount does not answer.
+- The Git tab's count of uncommitted changes and the changes sheet's git view ran git over the network and FUSE mounts
+  inside the work tree, so one that stopped answering held git, which cannot be stopped then, and the count or the sheet
+  with it. git now leaves out such a mount on a folder that holds no tracked files, and files on it are no longer
+  counted or listed there; a mount on a folder with tracked files is still opened by git's look for untracked files.
+- Tapping a link in a local folder onto a mount that did not answer said it led outside the folders that open. It now
+  says the folder is not responding.
+- The Git tab's repository look could miss a repository a few folders down when a folder beside it held thousands of
+  subfolders, which took every turn at the depths below. Each depth now takes its folders in turns between every folder
+  above them.
+- Listing a large folder in the file explorer spent longer than the list itself comparing each entry with every place
+  the phone may not open (0.15–0.3 s more for 2,000 entries). Those places are now found once per folder and compared
+  only where they can match, which leaves about 0.05 s.
+- While a mount did not answer, the file tab refused every change, and showed no menus, in local folders too when a
+  folder the phone keeps as it is (a session's folder, a file root) was written as a path on that mount, as that
+  folder's real path could not be read. The real path last found for it on that mount is now used; one never found there
+  (as after a restart) still refuses.
+- On a computer with a network or FUSE mount, listing a folder far down still read every folder above each entry, one by
+  one on the main thread (100 levels down: about 0.2 s, the broker waiting meanwhile). To tell which mount a path is on,
+  the folders above it are now read once and kept for a few seconds.
+- Once the conversations' text passed the search index's limit (about 48 million characters), every search read the
+  transcripts past it again, each read pushing a newer one out, so each search read the same gigabytes over. The
+  conversations changed longest ago now stay out of the index and are found by their title alone until they change or
+  there is room.
+- Warming the search index, or a search, that found no transcript for the session list (an empty list, or
+  `~/.claude/projects` that could not be read for a moment) dropped every entry from the index, so the next search read
+  every transcript again. Nothing is dropped then.
+- When the terminal connection was closed because the login ended, or because the passkey had to confirm the login
+  again, the terminal tab said another window was using the terminals. It now says which.
+- While the terminal tab connected again with no terminal on screen, it showed the empty state with New terminal, and a
+  tap on it opened one terminal more. It now shows a spinner until it is connected.
+- A terminal tab whose first connection kept failing showed only a spinner. It now also says it is connecting again.
+- Restarting an ended terminal whose shell had named its folder (OSC 7) started it in the folder last seen rather than
+  the one the list showed, which is the folder the broker first checks for a mount that does not answer; on such a mount
+  the terminal host could hang. It now starts in the listed folder. This takes effect the next time the terminal host
+  starts.
+
+### Security
+
+- `ccrc setup` and the status screen now warn when `tailscale serve` passes TCP on to the broker (`--tcp`,
+  `--tls-terminated-tcp`, in the background config, a foreground `tailscale serve` or a service), and say how to turn it
+  off. Such a forward adds no `X-Forwarded-For`, so a tailnet device that sends a loopback Host gets in as this machine,
+  past the device allowlist and the passkey. SECURITY.md now lists this as a known limit.
+- `ccrc setup` wrote the `PATH` of the shell it ran in into the service unit as it was, empty and relative entries (`.`,
+  `node_modules/.bin`) included, which find programs in the folder the broker runs a command in, such as a session's
+  repository. The service now gets the absolute folders only, as `ccrc update` already did for what it runs; a unit
+  already in place keeps its `PATH` until setup writes the unit again.
+- `ccrc update` now runs git from `/` when it checks a release tag's signature, so a `PATH` folder that leads to the
+  folder a command runs in (`/proc/self/cwd`) cannot reach the files of a copy of the tag left in `versions/`.
+- Bidirectional embedding, override and isolate characters (U+202A–U+202E, U+2066–U+2069) from an update source now show
+  as `?` too, as control characters do, so they cannot reorder what `ccrc update` and `ccrc status` print.
+- The README now says that the release workflow checks a tag against the `.ccrc-allowed-signers` in the tagged commit,
+  so it does not stop someone who can push tags to the repository; what guards an install is `ccrc update`, which checks
+  each tag against the install's own copy of the file.
+- The README now says that the broker refuses with HTTP 403 a request passed on over TCP whose Host is the machine's
+  tailnet IP address, as it does one with its tailnet name.
+- A push subscription a device sent just as it was taken off `allowedDevices` could be saved after the broker had
+  cleared that device's subscriptions; it stayed in `push.json` and notified the device again if it was allowed back
+  before a restart. The broker now refuses a subscription from a device not allowed when it saves it.
+- The Origin check of POST requests and WebSockets compared the host alone, so a plain-http page on this machine's
+  MagicDNS name (port 80) counted as the app's own. The scheme now has to match too: https through `tailscale serve`,
+  http on loopback.
+- An API answer reached by a percent-encoded path (such as `/%61pi/sessions`) came without `Cache-Control: no-store`. It
+  now carries it like the others.
+- `ccrc passkey remove` ended the remote login only when the removed passkey's device had logged in or confirmed it, so
+  a login confirmed on another device with the same synced passkey went on. A login now keeps which passkey confirmed it
+  last (in `state.json`, kept by v0.11.6 after `ccrc rollback`), and removing that passkey ends it too.
+- A request to approve reached the phone with its other long text (a workflow script, another MCP server's command, a
+  file to write, an edit's new text) cut at 2,000 characters, while an approval ran or wrote all of it. Every string of
+  the request now reaches the card whole up to 65,536 characters, as a command does; a request with a longer one shows
+  in part with a note, and the phone can only deny it.
+- The phone's 0.7-second hold on request cards missed a card whose buttons moved while its top stayed, moves of less
+  than a pixel at a time that added up, and on iOS the visual viewport moving over the page (the keyboard). It now
+  watches both edges of each card where the screen shows them, and counts a move from where the card last stood.
+- A command that asks to run outside the sandbox with the flag given as the string "true" now gets the same warning on
+  its card.
+- A permission card for an Edit that replaces every match now says so, and an "always allow" that adds a folder names
+  its whole path, not only its last name.
+- On a mount the kernel reports as FAT (vfat, msdos), NTFS or SMB, a path with a part shaped as a short 8.3 name
+  (`CLAUDE~1`, `ENV~1`) is now refused as a secret file is, whatever it stands for.
+- A secret's name is now compared on reading as the write rules compare it (case, `ſ`, zero-width characters, trailing
+  dots), so another spelling that a case-folding file system opens as a secret is kept from the viewer too.
+- A session folder whose `.claude/settings.json` names a wide folder in `additionalDirectories` no longer opens ccrc's
+  runtime and temporary-session folders on the phone; what they hold opens only from a temporary session's own folder.
+- A name made or renamed on the phone can no longer hold control characters, line or paragraph separators, or characters
+  that turn the text's direction; a name already there can still be renamed, deleted and restored.
+- Applying a tried-out folder's changes told git's own folder and the files that steer a project (`.claude/`,
+  `CLAUDE.md`, …) only by their exact name, so on a share that folds case or takes short 8.3 names (SMB) a session's
+  `.GIT/config` or `GIT~1/config` could land in the original's git config. They are now told by any case and refused or
+  marked, and a path with a part shaped as a short 8.3 name (`SETTIN~1.JSO`) is refused on any file system and marked in
+  the list.
+- The git ccrc runs takes a folder shaped like a git directory for a repository only as a `.git`
+  (`safe.bareRepository=explicit`), so a git directory planted in a project that names another folder as its work tree
+  no longer turns up as a repository in the Git tab or the explorer. Bare repositories showed none before either, and
+  their worktrees work as before.
+- The terminal host changed the mode of the folder a link pointed to, before refusing it, when the folder of its socket
+  was a link, and replaced a file other than a socket where its socket goes. It now closes the folder through a
+  descriptor that follows no link and does not start while anything but a socket is in the socket's place. This only
+  matters when `CCRC_TERM_SOCKET` points to such a place, and takes effect the next time the terminal host starts: a
+  host already running keeps the version it started with until its last terminal ends or the terminal list or the status
+  screen restarts it (open terminals close).
+- A window that attached to terminals, or asked for their past lines, again and again without reading what it was sent
+  made the broker hold the terminals' screens (replays) and past lines for it without limit. The broker now closes such
+  a window once it holds more than its limit for it, as it does for output.
+
 ## [0.11.6] - 2026-12-13
 
 ### Fixed
