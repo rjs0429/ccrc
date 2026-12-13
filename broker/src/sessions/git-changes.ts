@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { GitChanges, GitFileChange, Hunk } from "../protocol.ts";
-import { pathExists, realPath } from "./folder-state.ts";
+import { gitAway, pathExists, realPath } from "./folder-state.ts";
 import { inside, isSecretPath } from "./secret-paths.ts";
 import { git, ownFilters } from "./worktrees.ts";
 
@@ -150,9 +150,10 @@ export interface Row {
   parts: number;
 }
 
-// git diff --raw -z and --numstat -z against `revs` (the working tree against one, or two commits), as rows in git's order.
-export async function tracked(root: string, revs: string[], diff = DIFF): Promise<Row[] | undefined> {
-  const [raw, num] = await Promise.all([git(root, [...diff, "--raw", "-z", ...revs, "--"], GIT_MS), git(root, [...diff, "--numstat", "-z", ...revs, "--"], GIT_MS)]);
+// git diff --raw -z and --numstat -z against `revs` (the working tree against one, or two commits), as rows in git's order;
+// away: pathspecs it leaves out.
+export async function tracked(root: string, revs: string[], diff = DIFF, away: string[] = []): Promise<Row[] | undefined> {
+  const [raw, num] = await Promise.all([git(root, [...diff, "--raw", "-z", ...revs, "--", ...away], GIT_MS), git(root, [...diff, "--numstat", "-z", ...revs, "--", ...away], GIT_MS)]);
   if (raw.code !== 0 || num.code !== 0) return undefined;
   const counts = new Map<string, { added: number; removed: number; binary: boolean }>();
   const n = num.out.split("\0");
@@ -192,9 +193,9 @@ export async function tracked(root: string, revs: string[], diff = DIFF): Promis
 }
 
 // Untracked files changed since the session began, as Claude Code lists the ones its session made.
-async function untracked(root: string, since: number | undefined, known: Set<string>): Promise<Row[]> {
+async function untracked(root: string, since: number | undefined, known: Set<string>, away: string[]): Promise<Row[]> {
   if (since === undefined) return [];
-  const r = await git(root, ["ls-files", "--others", "--exclude-standard", "--full-name", "-z"], GIT_MS);
+  const r = await git(root, ["ls-files", "--others", "--exclude-standard", "--full-name", "-z", "--", ...away], GIT_MS);
   if (r.code !== 0) return [];
   const rows: Row[] = [];
   for (const p of r.out.split("\0").filter(Boolean).slice(0, UNTRACKED_MAX)) {
@@ -215,25 +216,28 @@ export async function brokerChanges(cwd: string, roots: string[], since?: number
   if (!repo) return { state: "none", files: [], via: "broker" };
   const { root, gitDir } = repo;
   if (await busy(gitDir)) return { state: "busy", root, files: [], via: "broker" };
-  const [base, off] = await Promise.all([baseOf(root), ownFilters(root)]);
+  const [base, off, real] = await Promise.all([baseOf(root), ownFilters(root), realPath(root)]);
   if (!off) throw Error("git config failed");
   const diff = [...off, ...DIFF];
-  const counted = shortStat((await git(root, [...diff, "--shortstat", base.ref, "--"], GIT_MS)).out);
+  // The work tree is read without its remote mounts, left out by pathspec magic, which --literal-pathspecs turns off.
+  const away = gitAway(real);
+  const tree = away.length ? diff.filter((a) => a !== "--literal-pathspecs") : diff;
+  const counted = shortStat((await git(root, [...tree, "--shortstat", base.ref, "--", ...away], GIT_MS)).out);
   if (counted && counted.files > LIST_MAX) {
     return { state: "ok", root, ...(base.base ? { base: base.base } : {}), stats: counted, files: [], more: counted.files, via: "broker" };
   }
-  const rows = await tracked(root, [base.ref], diff);
+  const rows = await tracked(root, [base.ref], tree, away);
   if (!rows) throw Error("git diff failed");
   // Uncommitted changes come first, then untracked files, then what the branch committed, as Claude Code lists them.
   let open = rows;
   let committed: Row[] = [];
   if (base.base) {
-    const now = await tracked(root, ["HEAD"], diff);
+    const now = await tracked(root, ["HEAD"], tree, away);
     const changed = new Set((now ?? []).flatMap((r) => r.paths));
     open = rows.filter((r) => r.paths.some((p) => changed.has(p)));
     committed = rows.filter((r) => !open.includes(r));
   }
-  const extra = rows.length > LIST_MAX ? [] : await untracked(root, since, new Set(rows.flatMap((r) => r.paths)));
+  const extra = rows.length > LIST_MAX ? [] : await untracked(root, since, new Set(rows.flatMap((r) => r.paths)), away);
   const ordered = [...open, ...extra, ...committed];
   const head = {
     state: "ok" as const,

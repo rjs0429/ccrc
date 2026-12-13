@@ -6,7 +6,7 @@ import readline from "node:readline";
 import { claudeSettingsFile } from "../claude-settings.ts";
 import type { GitFolderInfo, WorktreeRemoved, WorktreeSeen, WorktreeStatus } from "../protocol.ts";
 import { suggestWorktreeName, worktreeBranch, worktreeFolder, worktreeOf } from "../worktree-names.ts";
-import { folderState, realPath } from "./folder-state.ts";
+import { folderState, realPath, remoteUnder } from "./folder-state.ts";
 import { startTime } from "./live.ts";
 
 const INFO_MS = 2000;
@@ -142,12 +142,24 @@ export async function ownFilters(dir: string): Promise<string[] | undefined> {
   return [...names].flatMap((n) => ["clean=", "smudge=", "process=", "required=false"].flatMap((k) => ["-c", `filter.${n}.${k}`]));
 }
 
+// git pathspecs leaving out the remote mounts in the work tree dir lies in, for git run in dir on the whole tree.
+async function treeAway(dir: string): Promise<string[]> {
+  if (!remoteUnder("/").length) return [];
+  const r = await git(dir, ["rev-parse", "--path-format=absolute", "--show-toplevel"]);
+  const top = r.code === 0 ? r.out.trim() : "";
+  if (!top) return [];
+  const real = await realPath(top);
+  return remoteUnder(real).map((at) => `:(top,exclude,literal)${path.relative(real, at)}`);
+}
+
 // How many files git status lists in the folder's checkout, a new folder counted once; what Claude Code keeps untracked
-// in .claude is left out, a committed file there that changed is not. Undefined when git cannot say soon.
+// in .claude is left out, a committed file there that changed is not; so are the remote mounts in the work tree.
+// Undefined when git cannot say soon.
 export async function uncommitted(dir: string): Promise<number | undefined> {
   const off = await ownFilters(dir);
   if (!off) return undefined;
-  const r = await git(dir, [...off, "status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=dirty"]);
+  const away = await treeAway(dir);
+  const r = await git(dir, [...off, "status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=dirty", ...(away.length ? ["--", ...away] : [])]);
   return r.code === 0 ? r.out.split("\n").filter((l) => l && !(l.startsWith("?? ") && CLAUDE_OWN.test(l.slice(3)))).length : undefined;
 }
 
