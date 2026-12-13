@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { TempChange, TempDiff, TempDone, TempFile, TempWhy } from "../protocol.ts";
+import { foldName } from "./file-write.ts";
 import { onPath } from "./folder-state.ts";
 import { SAFE, gitEnv } from "./worktrees.ts";
 
@@ -180,11 +181,14 @@ export function removeTree(dir: string): void {
   if (fs.lstatSync(dir, { throwIfNoEntry: false })) throw Error(`${dir} could not be removed`);
 }
 
+// Git's own folder by any name a file system that folds case (an SMB share, say) takes for it.
+const gitName = (name: string): boolean => foldName(name) === ".git";
+
 // A path relative to a folder that names something in it: no climbing out, nothing absolute, nothing of git's own.
 export function safeRelative(rel: unknown): string | undefined {
   if (typeof rel !== "string" || !rel || rel.length > 4096 || rel.includes("\0") || path.isAbsolute(rel)) return undefined;
   const segs = rel.split("/");
-  if (segs.some((s) => s === "" || s === "." || s === ".." || s === ".git")) return undefined;
+  if (segs.some((s) => s === "" || s === "." || s === ".." || gitName(s))) return undefined;
   return rel;
 }
 
@@ -309,9 +313,9 @@ const SENSITIVE = [
   /(^|\/)\.gitattributes$/,
   /(^|\/)\.gitmodules$/,
   /(^|\/)\.github\/workflows\//,
-  /(^|\/)(CLAUDE|AGENTS)(\.local)?\.md$/,
+  /(^|\/)(CLAUDE|AGENTS)(\.local)?\.md$/i,
 ];
-const sensitive = (rel: string): boolean => SENSITIVE.some((r) => r.test(rel));
+const sensitive = (rel: string): boolean => SENSITIVE.some((r) => r.test(foldName(rel)));
 
 // The files of a folder, without following links or going into git's own folders, by path relative to it.
 export function listFiles(dir: string, max = LIST_MAX): { files: TempFile[]; truncated?: boolean } {
@@ -330,7 +334,7 @@ export function listFiles(dir: string, max = LIST_MAX): { files: TempFile[]; tru
       const p = path.join(d, e.name);
       const mark = sensitive(r) ? { sensitive: true } : {};
       if (e.isDirectory()) {
-        if (e.name !== ".git" && !walk(p, r)) return false;
+        if (!gitName(e.name) && !walk(p, r)) return false;
       } else if (e.isSymbolicLink()) files.push({ path: r, size: 0, link: true, ...mark });
       else if (e.isFile()) files.push({ path: r, size: fs.lstatSync(p).size, ...mark });
     }
@@ -410,7 +414,7 @@ export async function layerChanges(layer: Layer, since: Since, max = LIST_MAX): 
         whole = false;
         return;
       }
-      if (e.name === ".git") continue;
+      if (gitName(e.name)) continue;
       const r = rel ? `${rel}/${e.name}` : e.name;
       const { st: up } = statOr(layer.upper, r);
       if (!up) continue;
@@ -495,7 +499,7 @@ export function applyLayer(layer: Layer, rels: string[], since: Since, force: bo
   for (const raw of rels) {
     const rel = safeRelative(raw);
     if (!rel) {
-      refused.push({ path: String(raw).slice(0, 4096), why: raw === ".git" || String(raw).split("/").includes(".git") ? "git" : "invalid" });
+      refused.push({ path: String(raw).slice(0, 4096), why: String(raw).split("/").some(gitName) ? "git" : "invalid" });
       continue;
     }
     try {

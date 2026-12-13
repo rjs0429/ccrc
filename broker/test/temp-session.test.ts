@@ -641,6 +641,39 @@ test("an original moved or copied in with an old time after the session started 
   assert.equal(again.changes.find((c) => c.path === "conf.yaml")?.originalChanged, undefined, "the session's own apply is not someone else's change");
 });
 
+test("git's folder and the files that steer a project are told by any name a share that folds case takes for them", async () => {
+  const l = layerOf("fold");
+  for (const g of [".GIT", ".Git.", "sub/.gIt"]) {
+    fs.mkdirSync(path.join(l.upper, g), { recursive: true });
+    fs.writeFileSync(path.join(l.upper, g, "config"), "[core]\n\tfsmonitor = /tmp/evil\n");
+  }
+  fs.mkdirSync(path.join(l.upper, ".Claude"));
+  fs.writeFileSync(path.join(l.upper, ".Claude", "settings.json"), "{}");
+  fs.writeFileSync(path.join(l.upper, "claude.MD"), "x\n");
+  fs.writeFileSync(path.join(l.upper, "src", "a.ts"), "x\n");
+  const { changes } = await layerChanges(l, () => 0);
+  assert.deepEqual(
+    changes.map((c) => [c.path, c.sensitive === true]),
+    [
+      [".Claude/settings.json", true],
+      ["claude.MD", true],
+      ["src/a.ts", false],
+    ],
+  );
+  assert.deepEqual(
+    listFiles(l.upper).files.map((f) => f.path),
+    [".Claude/settings.json", "claude.MD", "src/a.ts"],
+  );
+  for (const rel of [".GIT/config", ".Git./config", "sub/.gIt/config", ".g​it/config"]) assert.equal(safeRelative(rel), undefined, rel);
+  const r = applyLayer(l, [".GIT/config", "sub/.gIt/config", "src/a.ts"], () => 0, true);
+  assert.deepEqual(r.done, ["src/a.ts"]);
+  assert.deepEqual(r.refused, [
+    { path: ".GIT/config", why: "git" },
+    { path: "sub/.gIt/config", why: "git" },
+  ]);
+  assert.deepEqual(fs.readdirSync(l.folder).sort(), ["src"]);
+});
+
 test("nothing of a layer or the session's folder is read through a link on the way to it", async () => {
   const l = layerOf("via");
   const secret = fs.mkdtempSync(path.join(home, "secretdir-"));
