@@ -3,9 +3,11 @@ import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { TempChange, TempDiff, TempDone, TempFile, TempWhy } from "../protocol.ts";
-import { foldName } from "./file-write.ts";
+import { MAX_EDIT_BYTES, type TempChange, type TempDiff, type TempDone, type TempFile, type TempWhy } from "../protocol.ts";
+import { fileHistory } from "./file-history.ts";
+import { decode, foldName } from "./file-write.ts";
 import { onPath } from "./folder-state.ts";
+import { TrashError, trash } from "./trash.ts";
 import { SAFE, gitEnv } from "./worktrees.ts";
 
 // One tried-out folder of a temporary session: the session sees `folder` as `folder` with `upper` laid over it, which
@@ -489,10 +491,56 @@ function writeBeside(target: string, data: Buffer, mode: number): void {
   }
 }
 
+function unchanged(target: string, low: fs.Stats): void {
+  const now = fs.lstatSync(target, { throwIfNoEntry: false });
+  if (!now || now.dev !== low.dev || now.ino !== low.ino || changedAt(now) !== changedAt(low)) throw Error("original_changed");
+}
+
+// Keeps what the original at `target` holds in the history of the file at `real`, when it is text the editor opens;
+// gives the version's id.
+async function keepOriginal(target: string, real: string, low: fs.Stats): Promise<string | undefined> {
+  if (low.size > MAX_EDIT_BYTES) return undefined;
+  let data: Buffer | undefined;
+  try {
+    const fd = fs.openSync(target, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
+    try {
+      const st = fs.fstatSync(fd);
+      if (st.dev === low.dev && st.ino === low.ino) data = fs.readFileSync(fd);
+    } finally {
+      fs.closeSync(fd);
+    }
+  } catch {}
+  return data && data.length <= MAX_EDIT_BYTES && decode(data) ? fileHistory.keep(real, data, "apply").catch(() => undefined) : undefined;
+}
+
+// Moves the original `name` of the folder `dir` to the trash, listed as `shown`; where the trash lies on another file
+// system, keeps it as keepOriginal does and removes it.
+async function removeOriginal(dir: string, name: string, real: string, shown: string, low: fs.Stats): Promise<void> {
+  const target = path.join(dir, name);
+  const parent = await fs.promises.open(dir, O_RDONLY | O_DIRECTORY);
+  try {
+    await trash.put(parent, name, { path: shown, kind: "file", size: low.size }, async () => unchanged(target, low));
+    return;
+  } catch (e) {
+    if (!(e instanceof TrashError && e.code === "cross_device")) throw e;
+  } finally {
+    await parent.close();
+  }
+  const kept = await keepOriginal(target, real, low);
+  try {
+    unchanged(target, low);
+    fs.unlinkSync(target);
+  } catch (e) {
+    if (kept) await fileHistory.drop(real, kept).catch(() => {});
+    throw e;
+  }
+}
+
 // Puts files of the layer into the original folder: a changed or added file replaces the original's, a deleted one is
 // removed. Links and folders are never applied, nothing is read through a link, and an original changed meanwhile only
-// with force. applied hears each file put in, with the original's time after it.
-export function applyLayer(layer: Layer, rels: string[], since: Since, force: boolean, applied: (rel: string, at: number) => void = () => {}): TempDone {
+// with force. What an original held stays as the file manager keeps it: a replaced one in the file's history, a removed
+// one in the trash. applied hears each file put in, with the original's time after it.
+export async function applyLayer(layer: Layer, rels: string[], since: Since, force: boolean, applied: (rel: string, at: number) => void = () => {}): Promise<TempDone> {
   const done: string[] = [];
   const refused: TempDone["refused"] = [];
   const upper = fs.realpathSync(layer.upper);
@@ -508,18 +556,27 @@ export function applyLayer(layer: Layer, rels: string[], since: Since, force: bo
       if (up.isSymbolicLink()) throw Error("link");
       if (!whiteout(up) && !up.isFile()) throw Error("invalid");
       const data = whiteout(up) ? undefined : readUnder(upper, rel);
-      const f = folderUnder(fs.realpathSync(layer.folder), rel, Boolean(data));
+      const root = fs.realpathSync(layer.folder);
+      const f = folderUnder(root, rel, Boolean(data));
       try {
         const target = path.join(f.at, f.name);
+        const real = path.join(root, rel);
         const low = fs.lstatSync(target, { throwIfNoEntry: false });
         if (low?.isSymbolicLink()) throw Error("link");
         if (low && !low.isFile()) throw Error("invalid");
         if (low && changedAt(low) > since(rel) && !force) throw Error("original_changed");
         if (!data) {
-          if (low) fs.unlinkSync(target);
+          if (low) await removeOriginal(f.at, f.name, real, path.join(layer.folder, rel), low);
           applied(rel, Date.now());
         } else {
-          writeBeside(target, data, up.mode);
+          const kept = low && (await keepOriginal(target, real, low));
+          try {
+            if (low) unchanged(target, low);
+            writeBeside(target, data, up.mode);
+          } catch (e) {
+            if (kept) await fileHistory.drop(real, kept).catch(() => {});
+            throw e;
+          }
           applied(rel, changedAt(fs.lstatSync(target)));
         }
       } finally {

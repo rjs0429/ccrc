@@ -963,9 +963,9 @@ export interface FileChange {
 
 export const WATCH_MAX = 8;
 
-// What a version of a file kept by ccrc was replaced by: a save, the undo of a save, a merged save, or a version put
-// back from the history.
-export type VersionWhy = "save" | "undo" | "merge" | "restore";
+// What a version of a file kept by ccrc was replaced by: a save, the undo of a save, a merged save, a version put back
+// from the history, or a temporary session's change applied.
+export type VersionWhy = "save" | "undo" | "merge" | "restore" | "apply";
 
 // Each file keeps its last HISTORY_MAX versions for HISTORY_DAYS; all files together keep HISTORY_BYTES, the oldest
 // versions going first.

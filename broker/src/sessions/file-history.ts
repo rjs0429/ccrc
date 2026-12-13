@@ -12,7 +12,7 @@ const INDEX = "index.json";
 const INDEX_MAX = 1 << 20;
 const KEY = /^[0-9a-f]{64}$/;
 export const VERSION_ID = /^[0-9a-z]{1,12}-[0-9a-f]{8}$/;
-const WHY = new Set<VersionWhy>(["save", "undo", "merge", "restore"]);
+const WHY = new Set<VersionWhy>(["save", "undo", "merge", "restore", "apply"]);
 const GIT_MS = 3000;
 
 export interface Version {
@@ -51,8 +51,8 @@ const known = (v: Kept): v is Version => WHY.has(v.why as VersionWhy);
 const gone = (e: unknown) => (e as NodeJS.ErrnoException).code === "ENOENT";
 
 // The bytes ccrc replaced in a file each time it wrote one (a save, the undo of a save, a merged save, a version put
-// back), kept by the file's real path in a folder of its own: index.json and one file per version, all private to the
-// user. Nothing the laptop changes is kept. One change at a time runs.
+// back, a temporary session's change applied), kept by the file's real path in a folder of its own: index.json and one
+// file per version, all private to the user. Nothing the laptop changes is kept. One change at a time runs.
 export class FileHistory {
   private readonly dirOf: () => string;
   now: () => number;

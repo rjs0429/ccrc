@@ -24,6 +24,8 @@ fs.mkdirSync(path.join(home, "disk"), { mode: 0o700 });
 const { SessionManager } = await import("../src/sessions/manager.ts");
 const { TempSessions, gitHiddenFolders, startupFileIn, tempRules, tempSettings, thisMachineAddress, toolFolders } = await import("../src/sessions/temp-session.ts");
 const { applyLayer, copyOut, launchCommand, layerChanges, layerDiff, layerPatch, listFiles, probeLayers, safeRelative, whyFailed } = await import("../src/sessions/temp-layers.ts");
+const { fileHistory } = await import("../src/sessions/file-history.ts");
+const { TrashError, trash } = await import("../src/sessions/trash.ts");
 const inside = (p: string, root: string) => p === root || p.startsWith(`${root}/`);
 const { transcriptPath, projectDirName } = await import("../src/sessions/history.ts");
 const { tempPayload } = await import("../src/push/rules.ts");
@@ -591,7 +593,7 @@ test("applying puts only regular files in the original, refuses links, git's fil
   fs.symlinkSync(outside, path.join(l.folder, "jump"));
   fs.mkdirSync(path.join(l.upper, "jump"));
   fs.writeFileSync(path.join(l.upper, "jump", "y.ts"), "y\n");
-  const r = applyLayer(l, ["deep/er/x.ts", "link", ".git/config", "late.ts", "jump/y.ts", "../x", "missing.ts"], () => since, false);
+  const r = await applyLayer(l, ["deep/er/x.ts", "link", ".git/config", "late.ts", "jump/y.ts", "../x", "missing.ts"], () => since, false);
   assert.deepEqual(r.done, ["deep/er/x.ts"]);
   assert.deepEqual(
     Object.fromEntries(r.refused.map((x) => [x.path, x.why])),
@@ -600,7 +602,7 @@ test("applying puts only regular files in the original, refuses links, git's fil
   assert.equal(fs.readFileSync(path.join(l.folder, "deep", "er", "x.ts"), "utf8"), "x\n");
   assert.deepEqual(fs.readdirSync(outside), [], "nothing is written through a linked folder");
   const applied: [string, number][] = [];
-  assert.deepEqual(applyLayer(l, ["late.ts"], () => since, true, (rel, at) => applied.push([rel, at])).done, ["late.ts"]);
+  assert.deepEqual((await applyLayer(l, ["late.ts"], () => since, true, (rel, at) => applied.push([rel, at]))).done, ["late.ts"]);
   assert.equal(fs.readFileSync(path.join(l.folder, "late.ts"), "utf8"), "claude edit\n");
   const left = fs.statSync(path.join(l.folder, "late.ts"));
   assert.deepEqual(applied, [["late.ts", Math.max(left.mtimeMs, left.ctimeMs)]], "an apply says when it left the original");
@@ -627,7 +629,7 @@ test("an original moved or copied in with an old time after the session started 
   const { changes } = await layerChanges(l, () => since);
   assert.deepEqual(changes.filter((c) => c.originalChanged).map((c) => c.path), ["conf.yaml", "notes.md", ...(whiteout ? ["plan.txt"] : [])]);
   assert.equal(layerDiff(l, "conf.yaml", () => since).originalChanged, true);
-  const r = applyLayer(l, ["conf.yaml", "notes.md", ...(whiteout ? ["plan.txt"] : [])], () => since, false);
+  const r = await applyLayer(l, ["conf.yaml", "notes.md", ...(whiteout ? ["plan.txt"] : [])], () => since, false);
   assert.deepEqual(r.done, []);
   assert.ok(r.refused.every((x) => x.why === "original_changed") && r.refused.length === (whiteout ? 3 : 2), JSON.stringify(r.refused));
   assert.equal(fs.readFileSync(path.join(l.folder, "conf.yaml"), "utf8"), "draft.yaml as the laptop has it\n");
@@ -635,10 +637,51 @@ test("an original moved or copied in with an old time after the session started 
   assert.ok(fs.existsSync(path.join(l.folder, "plan.txt")), "the session's deletion leaves the file moved in");
 
   const at: Record<string, number> = {};
-  assert.deepEqual(applyLayer(l, ["conf.yaml"], () => since, true, (rel, t) => (at[rel] = t)).done, ["conf.yaml"]);
+  assert.deepEqual((await applyLayer(l, ["conf.yaml"], () => since, true, (rel, t) => (at[rel] = t))).done, ["conf.yaml"]);
   fs.writeFileSync(path.join(l.upper, "conf.yaml"), "the session's again\n");
   const again = await layerChanges(l, (rel) => Math.max(since, at[rel] ?? 0));
   assert.equal(again.changes.find((c) => c.path === "conf.yaml")?.originalChanged, undefined, "the session's own apply is not someone else's change");
+});
+
+test("what an apply replaces stays in the file's history when it is text, and what it deletes goes to the trash", async (t) => {
+  const l = layerOf("keeps");
+  const orig = (n: string) => path.join(l.folder, "src", n);
+  for (const n of ["a.md", "gone.md", "far.md", "raced.md"]) fs.writeFileSync(orig(n), `ORIGINAL ${n}\n`);
+  fs.writeFileSync(orig("b.bin"), Buffer.from([0, 1, 2]));
+  await sleep(20);
+  const since = Date.now();
+  for (const n of ["a.md", "b.bin", "new.md", "raced.md"]) fs.writeFileSync(path.join(l.upper, "src", n), `the session's ${n}\n`);
+  const whiteouts = ["gone.md", "far.md"].every((n) => spawnSync("mknod", [path.join(l.upper, "src", n), "c", "0", "0"]).status === 0);
+  const r = await applyLayer(l, ["src/a.md", "src/b.bin", "src/new.md", ...(whiteouts ? ["src/gone.md"] : [])], () => since, false);
+  assert.deepEqual(r.refused, []);
+  const [v, ...more] = await fileHistory.list(orig("a.md"));
+  assert.deepEqual([v?.why, more], ["apply", []]);
+  assert.equal((await fileHistory.bytes(orig("a.md"), v!.id))?.toString(), "ORIGINAL a.md\n");
+  assert.deepEqual(await fileHistory.list(orig("b.bin")), [], "what the editor does not open as text is not kept");
+  assert.deepEqual(await fileHistory.list(orig("new.md")), []);
+  if (whiteouts) {
+    const item = (await trash.list()).find((i) => i.path === orig("gone.md"));
+    assert.deepEqual([item?.kind, item?.size], ["file", Buffer.byteLength("ORIGINAL gone.md\n")]);
+    assert.equal(fs.readFileSync(trash.itemPath(item!.id), "utf8"), "ORIGINAL gone.md\n");
+    assert.ok(!fs.existsSync(orig("gone.md")));
+    t.mock.method(trash, "put", async () => {
+      throw new TrashError("cross_device");
+    });
+    assert.deepEqual((await applyLayer(l, ["src/far.md"], () => since, false)).done, ["src/far.md"]);
+    assert.ok(!fs.existsSync(orig("far.md")));
+    const [far] = await fileHistory.list(orig("far.md"));
+    assert.equal((await fileHistory.bytes(orig("far.md"), far!.id))?.toString(), "ORIGINAL far.md\n", "a trash on another file system: the history keeps it");
+    t.mock.restoreAll();
+  }
+  const keep = fileHistory.keep.bind(fileHistory);
+  t.mock.method(fileHistory, "keep", async (...args: Parameters<typeof keep>) => {
+    const id = await keep(...args);
+    fs.writeFileSync(orig("raced.md"), "the laptop's edit meanwhile\n");
+    return id;
+  });
+  assert.deepEqual((await applyLayer(l, ["src/raced.md"], () => since, false)).refused, [{ path: "src/raced.md", why: "original_changed" }]);
+  assert.equal(fs.readFileSync(orig("raced.md"), "utf8"), "the laptop's edit meanwhile\n");
+  assert.deepEqual(await fileHistory.list(orig("raced.md")), [], "the copy of bytes no longer there goes");
 });
 
 test("git's folder and the files that steer a project are told by any name a share that folds case takes for them", async () => {
@@ -665,7 +708,7 @@ test("git's folder and the files that steer a project are told by any name a sha
     [".Claude/settings.json", "claude.MD", "src/a.ts"],
   );
   for (const rel of [".GIT/config", ".Git./config", "sub/.gIt/config", ".g​it/config"]) assert.equal(safeRelative(rel), undefined, rel);
-  const r = applyLayer(l, [".GIT/config", "sub/.gIt/config", "src/a.ts"], () => 0, true);
+  const r = await applyLayer(l, [".GIT/config", "sub/.gIt/config", "src/a.ts"], () => 0, true);
   assert.deepEqual(r.done, ["src/a.ts"]);
   assert.deepEqual(r.refused, [
     { path: ".GIT/config", why: "git" },
@@ -681,7 +724,7 @@ test("nothing of a layer or the session's folder is read through a link on the w
   fs.mkdirSync(path.join(l.upper, "sub_real"));
   fs.writeFileSync(path.join(l.upper, "sub_real", "f.txt"), "made in the session\n");
   fs.symlinkSync(secret, path.join(l.upper, "sub"));
-  const r = applyLayer(l, ["sub/f.txt"], () => 0, true);
+  const r = await applyLayer(l, ["sub/f.txt"], () => 0, true);
   assert.deepEqual([r.done, r.refused], [[], [{ path: "sub/f.txt", why: "link" }]]);
   assert.ok(!fs.existsSync(path.join(l.folder, "sub")), "the original gets nothing");
   assert.throws(() => layerDiff(l, "sub/f.txt", () => 0), /link/);

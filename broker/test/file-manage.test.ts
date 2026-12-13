@@ -701,7 +701,7 @@ test("a version kept for a cause this ccrc does not list stays unlisted, and it 
   const later = JSON.parse(fs.readFileSync(index, "utf8"));
   const id = `${Date.now().toString(36)}-0badc0de`;
   fs.writeFileSync(path.join(dir, id), "kept by a later ccrc\n");
-  const entry = { id, at: Date.now(), size: 21, why: "apply", by: "later" };
+  const entry = { id, at: Date.now(), size: 21, why: "later", by: "later" };
   later.versions.push(entry);
   later.format = 2;
   fs.writeFileSync(index, JSON.stringify(later));
@@ -712,7 +712,7 @@ test("a version kept for a cause this ccrc does not list stays unlisted, and it 
   await h.keep(real, Buffer.from("version four\n"), "save");
   await h.sweep();
   const now = JSON.parse(fs.readFileSync(index, "utf8"));
-  assert.deepEqual(now.versions.map((v: { why: string }) => v.why), ["save", "save", "save", "apply", "save"]);
+  assert.deepEqual(now.versions.map((v: { why: string }) => v.why), ["save", "save", "save", "later", "save"]);
   assert.deepEqual([now.versions[3], now.format], [entry, 2], "a save writes the index again with what it does not know as it was");
   assert.equal((await h.list(real)).length, 4);
   for (let i = 0; i < 20; i++) await h.keep(real, Buffer.from(`v${i}\n`), "save");

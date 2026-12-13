@@ -419,6 +419,7 @@ export const g4: Record<string, string> = {
   "저장을 되돌리기 전": "Before undoing a save",
   "병합 저장 전": "Before a merged save",
   "기록에서 되돌리기 전": "Before a restore from history",
+  "임시 세션 적용 전": "Before an apply from a temporary session",
   "지금과 {n}줄 다름": "{n|# line differs|# lines differ} from now",
   "지금과 같음": "Same as now",
   "홈 폴더 파일의 기록 보기": "View the history of a file in your home folder",

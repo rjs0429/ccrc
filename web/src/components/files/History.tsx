@@ -17,6 +17,7 @@ const WHY: Record<VersionWhy, string> = {
   undo: k("저장을 되돌리기 전"),
   merge: k("병합 저장 전"),
   restore: k("기록에서 되돌리기 전"),
+  apply: k("임시 세션 적용 전"),
 };
 
 const linesText = (n?: number): string => (n === undefined ? t("글이 아님") : n ? t("지금과 {n}줄 다름", { n }) : t("지금과 같음"));

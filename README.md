@@ -252,7 +252,8 @@ the list: one erased when ended goes with its folder and transcript; one kept un
 resumes it by the same rules, with the model, mode and effort it last had) or erased now. Take out files stops it
 first, then copies files of its folder into a folder new sessions start in or the file viewer opens, opens them in the
 viewer to download, and lists each tried-out folder's changes with their diffs to apply to the original or copy as a
-patch; a file changed in the original meanwhile is applied only when you overwrite it. Once it is erased, nothing of it
+patch; a file changed in the original meanwhile is applied only when you overwrite it. What an apply replaces joins the
+file's history when it is text the editor opens, and what it deletes goes to the trash. Once it is erased, nothing of it
 stays on the phone.
 
 A conversation's files button (the folder in its header) opens its files tab: the session's folders, the folders
@@ -280,8 +281,8 @@ over something already there. A long press on a file or folder (a right click on
 within the same folder, Delete, History for a file, and Copy path. Delete moves a file to ccrc's trash at once and a
 folder after a sheet that counts what it holds; the row then offers Undo, as it does after a rename. The trash, in the
 folder's ⋯ menu, lists what was deleted where the tab opens now, each to restore for 7 days, under a free name such as
-`a (2).txt` when its own is taken. Each time ccrc writes a file (a save, its undo, a merged save, a restore) it keeps
-what the file held before: History, in the ⋯ menu of the viewer and the editor, lists those versions, up to 20 a file
+`a (2).txt` when its own is taken. Each time ccrc writes a file (a save, its undo, a merged save, a restore, an apply
+from a temporary session) it keeps what the file held before: History, in the ⋯ menu of the viewer and the editor, lists those versions, up to 20 a file
 for 30 days, with what each came before and how many lines differ from now, and for a file git tracks, the committed
 one (HEAD). A version opens read only, with Restore this version. What the phone may change is under "Managing files"
 in [Security model](#security-model).
