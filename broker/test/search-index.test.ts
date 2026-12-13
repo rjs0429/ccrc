@@ -175,6 +175,26 @@ test("warming drops the sessions no longer searched, and a temporary session's t
   assert.match(fs.readFileSync(indexFile, "utf8"), /word-0/);
 });
 
+test("an empty list, or a projects folder that cannot be read for a while, drops nothing from the index", async () => {
+  const { projects, sessions, files, indexFile } = transcripts(2);
+  const a = new SessionSearch({ warmGapMs: 0 }, projects, indexFile);
+  await a.prewarm(sessions);
+  await a.save();
+  const saved = fs.readFileSync(indexFile, "utf8");
+  await a.prewarm([]);
+  assert.equal((await a.search("word", [])).total, 0);
+  fs.renameSync(projects, `${projects}.away`);
+  await a.prewarm(sessions);
+  await a.search("word", sessions);
+  fs.renameSync(`${projects}.away`, projects);
+  assert.equal(a.stats.transcripts, 2);
+  await a.save();
+  assert.equal(fs.readFileSync(indexFile, "utf8"), saved, "the saved index is left as it was");
+  const done = reads();
+  assert.equal((await a.search("word", sessions)).total, 2);
+  assert.deepEqual([...done().keys()].filter((f) => files.includes(f)), [], "no transcript is read again");
+});
+
 test("the index is this user's alone, in a folder of its own, and written only when it changed", async () => {
   const { projects, sessions, indexFile } = transcripts(1);
   const a = new SessionSearch({ warmGapMs: 0 }, projects, indexFile);

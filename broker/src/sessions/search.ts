@@ -479,9 +479,9 @@ export class SessionSearch {
     return p;
   }
 
-  // Reads the transcripts of these sessions ahead of any search, newest first and one file at a time with a
-  // pause between files; those unchanged since the index file was saved are not read. A file that could push older
-  // ones out of the index is left for a search to read. Other sessions' entries go.
+  // Reads the transcripts of these sessions ahead of any search, newest first and one file at a time with a pause
+  // between files; one unchanged since the index file was saved is not read, and one that could push older ones out is
+  // left for a search. Other sessions' entries go, here and in a search, unless no file is found for the list at all.
   async prewarm(sessions: SessionSummary[]): Promise<void> {
     await this.load();
     const files = await this.locate(sessions);
@@ -621,6 +621,7 @@ export class SessionSearch {
   }
 
   private forget(listed: Set<string>): void {
+    if (!listed.size) return;
     for (const f of this.entries.keys()) {
       if (listed.has(f)) continue;
       this.entries.delete(f);
