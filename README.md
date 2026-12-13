@@ -768,10 +768,10 @@ elsewhere: it says so and leaves it.
   through a link written: one a link directly in those folders points to (a settings file kept elsewhere and linked
   in), or one `.git`, `.claude/settings*.json` or `.vscode/settings.json` points to from a folder above the file or one
   the file rule opens. Links deeper in those folders or in other folders, a `*.code-workspace` link and a `.git` file
-  naming a repository folder called otherwise are not followed back. On a FAT (vfat), NTFS or SMB file system, where a
-  file also answers to its short 8.3 name (`CLAUDE~1`, `APP~1.COD`, `ENV~1`), a path with a part shaped as such a name
-  is refused as a secret file is, whatever it stands for. A temporary session's files only show too. The
-  editor opens and writes files itself, so a session's Claude Code read rules, which the viewer follows in the
+  naming a repository folder called otherwise are not followed back. On a mount the kernel reports as FAT (vfat, msdos),
+  NTFS or SMB, where a file also answers to its short 8.3 name (`CLAUDE~1`, `APP~1.COD`, `ENV~1`), a path with a part
+  shaped as such a name is refused as a secret file is, whatever it stands for. A temporary session's files only show
+  too. The editor opens and writes files itself, so a session's Claude Code read rules, which the viewer follows in the
   session's own folders, do not apply to it. A save names the SHA-256 of the bytes the editor opened, and the broker
   writes only while the file still holds them: a temporary file in the same folder takes the text with the file's line
   ends (all CRLF when at least half of them were, which the editor tells when they were mixed), byte order mark and

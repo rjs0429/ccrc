@@ -84,8 +84,10 @@ file that no longer holds the bytes the save names, or leaving it half written; 
 log. Known limits, described there: a change made between a save's last check and its rename is lost, a folder moved
 in the instant between the broker's last look at it and the rename takes the save along, a save
 breaks the file's hard links and leaves a file of yours without the old one's extended attributes, ACLs and setuid,
-setgid or sticky bits, links into those places are followed back only from the places named there, and the editor
-does not follow a session's Claude Code read rules.
+setgid or sticky bits, links into those places are followed back only from the places named there, a short 8.3 name is
+recognised only in its `~` form on a mount the kernel reports as vfat, msdos, NTFS or SMB (cifs, smb3), so an alias
+without `~` (vfat `nonumtail`) or a Windows share reached another way (gvfs, a VM's shared folder, sshfs) is not taken
+for the name it stands for, and the editor does not follow a session's Claude Code read rules.
 
 Managing files is in scope too ("Managing files" in the README's security model): the phone making, renaming,
 deleting or bringing back what the editing rule would not let it write, renaming or deleting a folder that holds such
