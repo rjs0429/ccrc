@@ -330,6 +330,43 @@ test("each new file counts, also those in a new folder git lists as one", async 
   assert.equal(done.discarded, 7);
 });
 
+test("a tracked file git is told to pass over counts once it holds other bytes; one gone or as committed does not", async () => {
+  const root = repo();
+  for (const f of ["b.txt", "c.txt", "d.txt", "e.txt"]) fs.writeFileSync(path.join(root, f), `${f}\n`);
+  fs.symlinkSync("a.txt", path.join(root, "l"));
+  git(root, "add", ".");
+  git(root, "commit", "-qm", "more");
+  const wt = worktree(root, "marked");
+  fs.writeFileSync(path.join(wt, "a.txt"), "kept apart by skip-worktree\n");
+  fs.writeFileSync(path.join(wt, "b.txt"), "kept apart by assume-unchanged\n");
+  fs.rmSync(path.join(wt, "d.txt"));
+  fs.rmSync(path.join(wt, "l"));
+  fs.symlinkSync("b.txt", path.join(wt, "l"));
+  git(wt, "update-index", "--skip-worktree", "a.txt", "d.txt", "e.txt");
+  git(wt, "update-index", "--assume-unchanged", "b.txt", "c.txt", "l");
+  assert.equal(git(wt, "status", "--porcelain"), "", "git status passes over all of them");
+  assert.equal((await worktreeStatus(target(root, "marked"))).changed, 3);
+  await assert.rejects(removeWorktree(target(root, "marked"), false), /worktree has work to keep/);
+  await assert.rejects(removeWorktree(target(root, "marked"), true, { changed: 0, commits: 0 }), /worktree changed since it was shown/);
+  assert.equal(fs.readFileSync(path.join(wt, "a.txt"), "utf8"), "kept apart by skip-worktree\n");
+  const done = await removeWorktree(target(root, "marked"), true, { changed: 3, commits: 0 });
+  assert.equal(done.discarded, 3);
+  assert.equal(fs.existsSync(wt), false);
+
+  const sha256 = path.join(home, `repo${++repos}`);
+  fs.mkdirSync(sha256);
+  git(sha256, "init", "-q", "-b", "main", "--object-format=sha256");
+  fs.writeFileSync(path.join(sha256, ".gitignore"), ".claude/worktrees/\n");
+  fs.writeFileSync(path.join(sha256, "a.txt"), "a\n");
+  git(sha256, "add", ".");
+  git(sha256, "commit", "-qm", "init");
+  const wide = worktree(sha256, "wide");
+  git(wide, "update-index", "--assume-unchanged", "a.txt");
+  assert.equal((await worktreeStatus(target(sha256, "wide"))).changed, 0, "a SHA-256 object is hashed so");
+  fs.writeFileSync(path.join(wide, "a.txt"), "changed\n");
+  assert.equal((await worktreeStatus(target(sha256, "wide"))).changed, 1);
+});
+
 test("a branch of the user's checked out in the worktree stays; only the worktree's own branch is judged", async () => {
   const root = repo();
   git(root, "branch", "release-1.2");

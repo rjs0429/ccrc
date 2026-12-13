@@ -1,4 +1,5 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import readline from "node:readline";
@@ -13,6 +14,9 @@ const STATUS_MS = 10_000;
 const REMOVE_MS = 60_000;
 const NAMES_MAX = 200;
 const IGNORED_SAMPLE = 3;
+const MARKED_MS = 60_000;
+const MARKED_FILES = 2000;
+const MARKED_BYTES = 64 << 20;
 // Repositories here are not vouched for: git runs without their hooks or fsmonitor command, reaches no remote (each
 // transport by name, as a repository's protocol.<name>.allow outranks protocol.allow), fetches nothing a partial
 // clone lacks, and never prompts.
@@ -246,6 +250,79 @@ async function notLinks(dir: string, listed: string[]): Promise<string[]> {
   return out;
 }
 
+// A tracked file marked skip-worktree or assume-unchanged, as the worktree holds it; st is undefined when it cannot be
+// looked at.
+interface Marked {
+  mode: string;
+  oid: string;
+  file: Buffer;
+  st?: fs.Stats;
+}
+
+// The file of an ls-files -v -s record ("<tag> <mode> <object> <stage>\t<path>") when the worktree holds something at
+// its path; one gone, or a submodule, loses nothing.
+async function marked(dir: string, rec: Buffer): Promise<Marked | undefined> {
+  const tab = rec.indexOf(9);
+  if (tab < 0) return undefined;
+  const [, mode = "", oid = ""] = rec.subarray(0, tab).toString("latin1").split(" ");
+  if (mode === "160000") return undefined;
+  const file = Buffer.concat([Buffer.from(`${dir}/`), rec.subarray(tab + 1)]);
+  try {
+    return { mode, oid, file, st: await fs.promises.lstat(file) };
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    return code === "ENOENT" || code === "ENOTDIR" ? undefined : { mode, oid, file };
+  }
+}
+
+// Whether a marked file holds other bytes than its object, hashed as git hashes a blob, with no filter run. One that
+// cannot be read, or past the files and bytes left to read, counts.
+async function differs(m: Marked, left: { files: number; bytes: number }): Promise<boolean> {
+  const link = m.mode === "120000";
+  if (!m.st || link !== m.st.isSymbolicLink() || (!link && !m.st.isFile())) return true;
+  if (--left.files < 0 || (left.bytes -= m.st.size) < 0) return true;
+  let data: Buffer | undefined;
+  if (link) data = await fs.promises.readlink(m.file, { encoding: "buffer" }).catch(() => undefined);
+  else {
+    const fh = await fs.promises.open(m.file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK).catch(() => undefined);
+    try {
+      const st = await fh?.stat();
+      data = fh && st?.isFile() && st.ino === m.st.ino ? await fh.readFile() : undefined;
+    } finally {
+      await fh?.close();
+    }
+  }
+  if (!data) return true;
+  return createHash(m.oid.length === 64 ? "sha256" : "sha1").update(`blob ${data.length}\0`).update(data).digest("hex") !== m.oid;
+}
+
+// How many tracked files marked skip-worktree or assume-unchanged (tag "S" or a lower-case one of ls-files -v), which
+// git status passes over, the worktree holds otherwise than the index: a removal loses them too.
+async function markedChanges(dir: string): Promise<number> {
+  const child = spawn("git", [...SAFE, "-C", dir, "ls-files", "-v", "-s", "-z"], { stdio: ["ignore", "pipe", "ignore"], env: gitEnv(), timeout: MARKED_MS });
+  const ended = new Promise<number | null>((resolve) => {
+    child.on("error", () => resolve(-1));
+    child.on("close", (code) => resolve(code));
+  });
+  const left = { files: MARKED_FILES, bytes: MARKED_BYTES };
+  let n = 0;
+  let rest = Buffer.alloc(0);
+  for await (const chunk of child.stdout) {
+    const buf = Buffer.concat([rest, chunk as Buffer]);
+    const recs: Buffer[] = [];
+    let start = 0;
+    for (let end = buf.indexOf(0); end >= 0; end = buf.indexOf(0, start)) {
+      const tag = buf[start]!;
+      if (tag === 0x53 || (tag >= 0x61 && tag <= 0x7a)) recs.push(buf.subarray(start, end));
+      start = end + 1;
+    }
+    rest = buf.subarray(start);
+    for (const m of await Promise.all(recs.map((r) => marked(dir, r)))) if (m && (await differs(m, left))) n++;
+  }
+  if ((await ended) !== 0) throw Error("git ls-files failed");
+  return n;
+}
+
 // The status, and the detached HEAD the worktree's own branch is set to before removal so that commits no branch has
 // stay on it. That is done only when the branch holds nothing the HEAD lacks and no other branch or remote has.
 async function inspect(t: WorktreeTarget): Promise<{ st: WorktreeStatus; keep?: string }> {
@@ -273,6 +350,7 @@ async function inspect(t: WorktreeTarget): Promise<{ st: WorktreeStatus; keep?: 
       }
     }
     ignoredPaths = await notLinks(t.path, listed);
+    changed += await markedChanges(t.path);
   }
   const detached = reg?.head && !reg.branch ? reg.head : undefined;
   const loose = detached ? await count(t.root, [detached, "--not", "--branches", "--remotes"]) : 0;
