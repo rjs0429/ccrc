@@ -588,3 +588,14 @@ test("a page Claude sent reads in its folder too, and links from it open there; 
     process.env.HOME = realHome;
   }
 });
+
+test("a link followed from a file Claude sent opens without the edit mark, as the editor opens nothing through it", async () => {
+  const proj = tree({ "a.md": "x" });
+  const out = tree({ "page.html": PAGE, "notes.md": "# notes" });
+  const { api } = await server({ start: proj, calls: { toolu_a: { files: [sentFile(path.join(out, "page.html"))] } } });
+  const view = async (href: string, within = "") => (await api(`/api/sessions/s1/file?href=${encodeURIComponent(href)}${within && `&within=${within}`}`)).json() as FileView;
+  assert.equal((await view(path.join(proj, "a.md"))).edit, true);
+  assert.equal((await view(path.join(out, "notes.md"), "toolu_a.0")).text, "# notes");
+  assert.equal((await view(path.join(out, "notes.md"), "toolu_a.0")).edit, undefined);
+  assert.equal((await view(path.join(proj, "a.md"), "toolu_a.0")).edit, undefined);
+});
