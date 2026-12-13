@@ -668,14 +668,23 @@ function checkAlive(): void {
 window.setInterval(() => document.visibilityState === "visible" && caps.size > 0 && checkAlive(), PING_MS);
 
 // A message larger than the broker takes closes the connection with TOO_BIG: it is not sent again, and stays in its
-// composer saying why.
+// composer saying why. Anything else that large (an answer) is only said to be too large.
 const TOO_BIG = 1009;
 
 function dropTooBig(): void {
   const big = (msg: ClientMsg) => new Blob([JSON.stringify(msg)]).size > MAX_WS_BYTES;
-  for (const o of state.sending ?? []) if (big(sendMsg(o))) settle(o.id, false);
-  if (startingSent && big(startingSent.msg)) startDone();
-  toast(tooLong());
+  let dropped = false;
+  for (const o of state.sending ?? []) {
+    if (big(sendMsg(o))) {
+      settle(o.id, false);
+      dropped = true;
+    }
+  }
+  if (startingSent && big(startingSent.msg)) {
+    startDone();
+    dropped = true;
+  }
+  toast(dropped ? tooLong() : t("보낸 내용이 너무 커서 보내지 못했습니다"));
 }
 
 // The connection closed, or stopped carrying anything: what waited on it fails, and the page connects again unless the
