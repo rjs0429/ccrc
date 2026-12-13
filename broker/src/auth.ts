@@ -30,6 +30,9 @@ export type LoginCheck = { ok: true } | { ok: false; reason: "not_configured" | 
 
 const lockedFor = (until: number, now: number): LoginCheck => ({ ok: false, reason: "locked", retryAfterSec: Math.ceil((until - now) / 1000) });
 
+// How long this many failures in a row lock logins.
+const lockMs = (failures: number): number => (failures < FREE_FAILURES ? 0 : Math.min(BASE_LOCK_MS * 2 ** (failures - FREE_FAILURES), MAX_LOCK_MS));
+
 // The checks of one store's logins: the last one in line, and how many are in it, the one running included.
 const lines = new WeakMap<Store, { last: Promise<unknown>; size: number }>();
 
@@ -45,7 +48,7 @@ export async function checkCredentials(store: Store, id: string, password: strin
 
   let line = lines.get(store);
   if (!line) lines.set(store, (line = { last: Promise.resolve(), size: 0 }));
-  if (line.size >= LINE_MAX) return lockedFor(now + 1000, now);
+  if (line.size >= LINE_MAX) return lockedFor(now + Math.max(lockMs(store.state.lockout.failures), 1000), now);
   const held = line;
   held.size++;
   const run = held.last.then(async (): Promise<LoginCheck> => {
@@ -64,8 +67,7 @@ export async function checkCredentials(store: Store, id: string, password: strin
       return { ok: true };
     }
     const failures = store.state.lockout.failures;
-    const extra = failures - FREE_FAILURES;
-    const lockedUntil = extra >= 0 ? now + Math.min(BASE_LOCK_MS * 2 ** extra, MAX_LOCK_MS) : 0;
+    const lockedUntil = failures >= FREE_FAILURES ? now + lockMs(failures) : 0;
     store.state.lockout = { failures, lockedUntil };
     store.save();
     return lockedUntil ? lockedFor(lockedUntil, now) : { ok: false, reason: "invalid" };

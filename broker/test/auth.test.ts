@@ -51,11 +51,13 @@ test("past the line of checks a login is refused at once, without a check", asyn
   const store = tempStore();
   await setCredentials(store, "owner", "correct horse battery");
   const t0 = 3_000_000;
-  const tries = Array.from({ length: 20 }, (_, i) => checkCredentials(store, "owner", `nope-nope-${i}`, t0));
+  const answered: number[] = [];
+  const tries = Array.from({ length: 20 }, (_, i) => checkCredentials(store, "owner", `nope-nope-${i}`, t0).finally(() => answered.push(i)));
   const first = await Promise.race(tries);
-  assert.deepEqual(first, { ok: false, reason: "locked", retryAfterSec: 1 }, "a try past the line answers before any check ends");
+  assert.deepEqual(first, { ok: false, reason: "locked", retryAfterSec: 3600 }, "a try past the line answers before any check ends, with the lock the failures counted make");
   const all = await Promise.all(tries);
-  assert.equal(all.filter((r) => !r.ok && r.reason === "locked" && r.retryAfterSec === 1).length, 12);
+  assert.deepEqual(answered.slice(0, 12).sort((a, b) => a - b), Array.from({ length: 12 }, (_, i) => i + 8));
+  assert.equal(all.filter((r) => !r.ok && r.reason === "locked" && r.retryAfterSec === 3600).length, 20);
   assert.equal(store.state.lockout.failures, 20);
 });
 
