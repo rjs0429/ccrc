@@ -91,6 +91,9 @@ import { applyLayer, copyOut, layerChanges, layerDiff, layerPatch, listFiles, sa
 import { FOLDERS_MAX as TEMP_FOLDERS_MAX, TempError, TempSessions, freeBytes, gitHiddenFolders, remoteInstructions, remoteMemory, tempRules, type TempEntry } from "./temp-session.ts";
 
 const CATALOG_MS = 3000;
+// How often, and for how long, a session that starts waiting before the list has it is looked for.
+const FIND_EVERY_MS = 1000;
+const FIND_MS = 30_000;
 // The error a start the brokerSessions setting refuses fails with, alone when the setting is "off".
 export const BROKER_SESSIONS_OFF = "broker_sessions_off";
 
@@ -283,6 +286,7 @@ export class SessionManager extends EventEmitter {
   turns = new TurnStore({ dir: path.join(paths.stateDir, "turns") });
   private catalog?: { at: number; list: SDKSessionInfo[] };
   private listing = new SessionCatalog();
+  private finding = new Map<string, NodeJS.Timeout>();
   private viewed: string | null = null;
   private sweeper: NodeJS.Timeout;
   private timing: ManagerTiming;
@@ -440,15 +444,31 @@ export class SessionManager extends EventEmitter {
     return this.outside.now(fresh).get(sessionId);
   }
 
-  // The list, the app icon's number and the conversation on the phone follow a wait that starts or ends.
+  // The list, the app icon's number and the conversation on the phone follow a wait that starts or ends. A session that
+  // starts waiting before the list has it changes the list again once it does.
   private outsideChanged(sessionId: string, wait?: OutsideWaitInfo): void {
     this.emit("outside_wait", sessionId, wait);
     this.emit("changed");
     if (sessionId === this.viewed) void this.restate(sessionId).catch(() => {});
+    if (wait && !this.catalog?.list.some((i) => i.sessionId === sessionId)) this.findListed(sessionId, Date.now() + FIND_MS);
   }
 
-  private async infos(): Promise<SDKSessionInfo[]> {
-    if (this.catalog && Date.now() - this.catalog.at < CATALOG_MS) return this.catalog.list;
+  private findListed(sessionId: string, until: number): void {
+    if (this.finding.has(sessionId)) return;
+    const timer = setTimeout(async () => {
+      const list = await this.infos(true).catch(() => []);
+      if (this.finding.get(sessionId) !== timer) return;
+      this.finding.delete(sessionId);
+      if (list.some((i) => i.sessionId === sessionId)) this.emit("changed");
+      else if (Date.now() < until && this.outside.now().has(sessionId)) this.findListed(sessionId, until);
+    }, FIND_EVERY_MS);
+    timer.unref();
+    this.finding.set(sessionId, timer);
+  }
+
+  // fresh: read again, however recently it was.
+  private async infos(fresh = false): Promise<SDKSessionInfo[]> {
+    if (!fresh && this.catalog && Date.now() - this.catalog.at < CATALOG_MS) return this.catalog.list;
     const list = await this.cwds.fill(await this.listing.read());
     this.catalog = { at: Date.now(), list };
     return list;
@@ -1720,6 +1740,8 @@ export class SessionManager extends EventEmitter {
     clearInterval(this.sweeper);
     clearInterval(this.tempWatch);
     this.outside.stop();
+    for (const timer of this.finding.values()) clearTimeout(timer);
+    this.finding.clear();
     for (const id of [...this.left.keys()]) this.cancelLeft(id);
     await Promise.all([...this.owned.values()].map((s) => s.close("shutdown")));
   }

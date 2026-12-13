@@ -211,6 +211,24 @@ test("following the registry folder tells when a session starts, waits anew and 
   assert.deepEqual(events[8], [C, undefined]);
 });
 
+test("a terminal session that starts waiting before its transcript is listed changes the list again once it is", async (t) => {
+  const D = "44444444-5555-4666-8777-888888888888";
+  const { manager, events, changed } = await managerSetup(t);
+  assert.equal((await manager.list()).some((s) => s.id === D), false);
+  const stop = register(D, waiting("permission prompt", 40));
+  try {
+    manager.watchOutside();
+    await until(() => events.some(([id, w]) => id === D && w), "told it waits");
+    assert.equal((await manager.list()).some((s) => s.id === D), false, "no transcript yet");
+    const before = changed();
+    transcript(D, "Rename the exports");
+    await until(() => changed() > before, "the list changes once the transcript is there", 5000);
+    assert.equal((await manager.list()).find((s) => s.id === D)?.waitingFor, "permission");
+  } finally {
+    stop();
+  }
+});
+
 test("a session a VS Code tab takes over leaves the waits at once; the wait in its terminal is the tab's to show", async (t) => {
   transcript(B, "Write the release notes");
   const { manager, events, tab } = await managerSetup(t);
