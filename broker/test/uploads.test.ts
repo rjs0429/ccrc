@@ -230,6 +230,38 @@ test("an upload whose window left before the answer is not kept, nor recorded; o
   assert.deepEqual(events, [["upload", { device: "local", kind: "image", size: PNG.length }]]);
 });
 
+test("an upload not saved whole leaves no file and answers a code, not what the system said", async (t) => {
+  const { app, events, uploads } = await serve();
+  const writeFile = fs.promises.writeFile;
+  t.after(() => {
+    fs.promises.writeFile = writeFile;
+  });
+  // The nth write fails with code, after writing part of what it was given.
+  const failAt = (nth: number, code: string) => {
+    let n = 0;
+    fs.promises.writeFile = (async (file: Parameters<typeof writeFile>[0], data: Buffer | string, options?: Parameters<typeof writeFile>[2]) => {
+      if (++n < nth) return writeFile(file, data, options);
+      await writeFile(file, data.slice(0, 4), options);
+      throw Object.assign(Error(`${code}: what the system said, write`), { code });
+    }) as typeof writeFile;
+  };
+  const upload = () => app.inject({ method: "POST", url: "/api/upload", headers: { cookie: "ccrc=ok", "content-type": "image/png", "x-file-name": "a.png" }, payload: PNG });
+  for (const [nth, code, status, error] of [
+    [1, "ENOSPC", 507, "no_space"],
+    [2, "EDQUOT", 507, "no_space"],
+    [1, "EFBIG", 500, "failed"],
+    [2, "EACCES", 500, "failed"],
+  ] as const) {
+    failAt(nth, code);
+    const r = await upload();
+    assert.deepEqual([r.statusCode, r.json()], [status, { error }], `${code} on write ${nth}`);
+    assert.deepEqual(fs.readdirSync(uploads.dir), [], `${code} on write ${nth} leaves nothing`);
+  }
+  assert.equal(events.length, 0);
+  fs.promises.writeFile = writeFile;
+  assert.equal((await upload()).statusCode, 200);
+});
+
 test("other routes keep the small JSON body limit", async () => {
   const { app } = await serve();
   const echo = (payload: unknown) => app.inject({ method: "POST", url: "/api/echo", payload: payload as Record<string, unknown> });

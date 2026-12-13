@@ -31,8 +31,9 @@ export async function registerUploads(app: FastifyInstance, d: RouteDeps): Promi
         d.audit.log("upload", { device: req.device, kind: info.kind, size: info.size });
         return info;
       } catch (e) {
-        if (e instanceof UploadError) return reply.code(e.status).send({ error: e.message });
-        throw e;
+        if (!(e instanceof UploadError)) throw e;
+        if (e.cause) req.log.warn({ err: e.cause }, "upload not saved");
+        return reply.code(e.status).send({ error: e.message });
       }
     });
   });

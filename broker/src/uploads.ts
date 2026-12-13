@@ -35,12 +35,13 @@ const TEXT_EXT = new Set(
 const TEXT_NAMES = new Set(["makefile", "dockerfile", "license", "readme", "changelog", "procfile", "gemfile", "rakefile", "jenkinsfile"]);
 const TEXT_MIME = new Set(["application/json", "application/xml", "application/yaml", "application/x-yaml", "application/javascript", "application/x-sh", "application/toml", "application/sql"]);
 
-// An upload the route answers with an HTTP status; `message` is the error code sent to the client.
+// An upload the route answers with an HTTP status; `message` is the error code sent to the client, `cause` what the
+// system said, for the log.
 export class UploadError extends Error {
   status: number;
 
-  constructor(status: number, code: string) {
-    super(code);
+  constructor(status: number, code: string, cause?: unknown) {
+    super(code, cause === undefined ? undefined : { cause });
     this.status = status;
   }
 }
@@ -103,9 +104,16 @@ export class Uploads {
     if (data.length > LIMITS[type.kind]) throw new UploadError(413, "too_large");
     const id = randomBytes(16).toString("hex");
     const stored: Stored = { name: cleanName(name), ...type, size: data.length, at: Date.now() };
-    await fs.promises.mkdir(this.dir, { recursive: true, mode: 0o700 });
-    await fs.promises.writeFile(path.join(this.dir, id), data, { mode: 0o600, flag: "wx" });
-    await fs.promises.writeFile(path.join(this.dir, `${id}.json`), JSON.stringify(stored), { mode: 0o600, flag: "wx" });
+    // A file not saved whole leaves nothing behind.
+    try {
+      await fs.promises.mkdir(this.dir, { recursive: true, mode: 0o700 });
+      await fs.promises.writeFile(path.join(this.dir, id), data, { mode: 0o600, flag: "wx" });
+      await fs.promises.writeFile(path.join(this.dir, `${id}.json`), JSON.stringify(stored), { mode: 0o600, flag: "wx" });
+    } catch (e) {
+      await this.take([id]).catch(() => {});
+      const full = ["ENOSPC", "EDQUOT"].includes((e as NodeJS.ErrnoException).code ?? "");
+      throw new UploadError(full ? 507 : 500, full ? "no_space" : "failed", e);
+    }
     return { id, name: stored.name, kind: stored.kind, size: stored.size };
   }
 
