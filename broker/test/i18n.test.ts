@@ -186,6 +186,12 @@ test("labels read in English once English is chosen", () => {
   assert.equal(usageResetText(new Date(2026, 9, 20, 16, 0).toISOString(), new Date(2026, 9, 18, 9, 0)), "10월 20일 16:00 초기화");
 });
 
+test("the always-allow button names the whole folder it adds", () => {
+  const add = [{ type: "addDirectories", directories: ["/home/user", "/srv/data/notes"], destination: "session" }];
+  assert.equal(allowAlwaysLabel(add), "이번 세션에 폴더 추가: ~, /srv/data/notes");
+  english(() => assert.equal(allowAlwaysLabel(add), "Add folders for this session: ~, /srv/data/notes"));
+});
+
 test("a count of one reads singular in English", () => {
   english(() => {
     assert.equal(t("최근 {n}개 · 백업 {m}개", { n: 1, m: 1 }), "1 recent · 1 backup");
