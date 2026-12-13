@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { GitRepo, GitRepos } from "../protocol.ts";
-import { mountPoints } from "./folder-state.ts";
+import { mountPoints, onPath } from "./folder-state.ts";
 import { topOf } from "./git-graph.ts";
 import { isSecretPath } from "./secret-paths.ts";
 
@@ -58,7 +58,7 @@ function headOf(text: string): Pick<GitRepo, "branch" | "head"> {
 
 // The checkout a folder's .git makes of it: a git folder holding HEAD, or a file naming a git folder ("gitdir: <path>"),
 // which a superproject keeps in its modules (a submodule) or a repository in its worktrees (a linked worktree). The
-// branch is read from the HEAD file, with no git run.
+// branch is read from the HEAD file, with no git run; one on a remote mount that does not answer makes no checkout.
 async function checkout(dir: string, dotGit: "dir" | "file"): Promise<Found | undefined> {
   let gitDir = path.join(dir, ".git");
   let kind: GitRepo["kind"] = "repo";
@@ -71,7 +71,8 @@ async function checkout(dir: string, dotGit: "dir" | "file"): Promise<Found | un
     const [w, m] = [gitDir.lastIndexOf("/worktrees/"), gitDir.lastIndexOf("/modules/")];
     if (w >= 0 || m >= 0) kind = w > m ? "worktree" : "submodule";
   }
-  const text = await start(path.join(gitDir, "HEAD"), HEAD_MAX);
+  const head = path.join(gitDir, "HEAD");
+  const text = await onPath(head, () => start(head, HEAD_MAX)).catch(() => undefined);
   return text === undefined ? undefined : { kind, ...headOf(text) };
 }
 
