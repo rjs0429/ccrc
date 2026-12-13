@@ -58,11 +58,38 @@ export function usePendingHold(list: RefObject<HTMLElement | null>, content: Ref
       const now = performance.now();
       if (h.again(now)) start(now);
     };
+    // A scroll is looked at in the next frame, not in its event, as WebKit does not anchor what changes in a layout made
+    // inside a scroll event; a press first looks at a scroll still waiting. mine: all of it was the user's own scroll.
+    let frame = 0;
+    let mine = true;
+    const flush = () => {
+      const m = mine;
+      frame = 0;
+      mine = true;
+      see(m);
+    };
+    const scrolled = (own: boolean) => {
+      mine &&= own;
+      frame ||= requestAnimationFrame(flush);
+    };
     return {
       see,
       again,
-      stop: () => clearTimeout(timer),
-      holding: () => see(),
+      scrolled,
+      stop: () => {
+        clearTimeout(timer);
+        timer = undefined;
+        tell(false);
+        cancelAnimationFrame(frame);
+        frame = 0;
+      },
+      holding: () => {
+        if (frame) {
+          cancelAnimationFrame(frame);
+          flush();
+        }
+        return see();
+      },
       listen: (fn: (held: boolean) => void) => {
         fns.add(fn);
         fn(timer !== undefined);
@@ -78,7 +105,8 @@ export function usePendingHold(list: RefObject<HTMLElement | null>, content: Ref
   useEffect(() => {
     const el = list.current;
     if (!el) return;
-    const scrolled = (e: Event) => hold.see(e.target === el && own.current());
+    const scrolled = (e: Event) => hold.scrolled(e.target === el && own.current());
+    const viewScrolled = () => hold.scrolled(false);
     const moved = () => hold.see();
     const shown = () => {
       if (document.visibilityState === "visible") hold.again();
@@ -89,14 +117,14 @@ export function usePendingHold(list: RefObject<HTMLElement | null>, content: Ref
     const vv = window.visualViewport;
     window.addEventListener("scroll", scrolled, { capture: true, passive: true });
     vv?.addEventListener("resize", moved);
-    vv?.addEventListener("scroll", moved);
+    vv?.addEventListener("scroll", viewScrolled);
     document.addEventListener("visibilitychange", shown);
     window.addEventListener("pageshow", shown);
     return () => {
       resized.disconnect();
       window.removeEventListener("scroll", scrolled, { capture: true });
       vv?.removeEventListener("resize", moved);
-      vv?.removeEventListener("scroll", moved);
+      vv?.removeEventListener("scroll", viewScrolled);
       document.removeEventListener("visibilitychange", shown);
       window.removeEventListener("pageshow", shown);
       hold.stop();
