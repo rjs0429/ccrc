@@ -816,6 +816,47 @@ test("an index this user cannot read keeps its versions through a sweep and a sa
   assert.equal((await h.list(real)).length, 3);
 });
 
+test("an index a crash left empty or as zeros is made again from its folder's versions, which a sweep drops once past their days", async (t) => {
+  const own = fs.realpathSync(tempDir());
+  let now = Date.now();
+  const h = new FileHistory(() => own, () => now);
+  const real = "/x/crashed.md";
+  for (const s of ["1", "2", "3"]) {
+    await h.keep(real, Buffer.from(`v${s}\n`), "save");
+    now += 1000;
+  }
+  const [key] = fs.readdirSync(own);
+  const dir = path.join(own, key!);
+  const index = path.join(dir, "index.json");
+  const listed = (await h.list(real)).map((v) => [v.id, v.at, v.size, v.why]);
+  for (const lost of ["", "\0".repeat(64)]) {
+    fs.writeFileSync(index, lost);
+    assert.deepEqual((await h.list(real)).map((v) => [v.id, v.at, v.size, v.why]), listed);
+  }
+  await h.sweep();
+  assert.equal(fs.readdirSync(dir).length, 4, "a sweep that does not know the file's path leaves its versions");
+
+  const synced: string[] = [];
+  const probe = await fs.promises.open(dir, fs.constants.O_RDONLY | fs.constants.O_DIRECTORY);
+  const proto = Object.getPrototypeOf(probe);
+  await probe.close();
+  const sync = proto.sync as () => Promise<void>;
+  t.mock.method(proto, "sync", async function (this: fs.promises.FileHandle) {
+    synced.push(path.basename(fs.readlinkSync(`/proc/self/fd/${this.fd}`)));
+    return sync.call(this);
+  });
+  const id = await h.keep(real, Buffer.from("v4\n"), "save");
+  assert.ok(synced.includes(id) && synced.some((n) => /^\.index\.json-.*\.tmp$/.test(n)), `version and index reach the disk before they are named: ${synced}`);
+  const ix = JSON.parse(fs.readFileSync(index, "utf8"));
+  assert.deepEqual([ix.path, ix.versions.length], [real, 4], "a save writes the index again");
+  assert.equal((await h.bytes(real, listed[2]![0] as string))?.toString(), "v1\n");
+
+  fs.writeFileSync(index, "");
+  now += 31 * DAY;
+  await h.sweep();
+  assert.deepEqual(fs.readdirSync(own), []);
+});
+
 test("putting a version back checks the base like a save and keeps what it replaced", async () => {
   const start = tree({ "f.txt": "one\r\ntwo\r\n" });
   const s = await server({ start });

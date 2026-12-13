@@ -50,6 +50,19 @@ const known = (v: Kept): v is Version => WHY.has(v.why as VersionWhy);
 
 const gone = (e: unknown) => (e as NodeJS.ErrnoException).code === "ENOENT";
 
+class IndexLost extends Error {}
+
+// A new file whose bytes reach the disk before anything names it.
+async function writeNew(file: string, data: string | Buffer): Promise<void> {
+  const fh = await fs.promises.open(file, "wx", 0o600);
+  try {
+    await fh.writeFile(data);
+    await fh.sync().catch(() => {});
+  } finally {
+    await fh.close();
+  }
+}
+
 // The bytes ccrc replaced in a file each time it wrote one (a save, the undo of a save, a merged save, a version put
 // back, a temporary session's change applied), kept by the file's real path in a folder of its own: index.json and one
 // file per version, all private to the user. Nothing the laptop changes is kept. One change at a time runs.
@@ -78,9 +91,10 @@ export class FileHistory {
     return path.join(this.dirOf(), keyOf(real));
   }
 
-  // The file's index, or undefined when it has none. One that cannot be read or made out throws and is never written
-  // over.
-  private async read(dir: string): Promise<Index | undefined> {
+  // The file's index, or undefined when it has none. One a crash left empty or as zero bytes is made again from the
+  // versions in the folder when the caller names the file's real path, and throws IndexLost otherwise; any other that
+  // cannot be read or made out throws and is never written over.
+  private async read(dir: string, real?: string): Promise<Index | undefined> {
     let fh: fs.promises.FileHandle;
     try {
       fh = await fs.promises.open(path.join(dir, INDEX), fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
@@ -88,23 +102,42 @@ export class FileHistory {
       if (gone(e)) return undefined;
       throw e;
     }
+    let raw: Buffer;
     try {
       if ((await fh.stat()).size > INDEX_MAX) throw Error("index too large");
-      const v: unknown = JSON.parse(await fh.readFile("utf8"));
-      if (!isIndex(v)) throw Error("index not understood");
-      return v;
+      raw = await fh.readFile();
     } finally {
       await fh.close();
     }
+    if (raw.every((b) => b === 0)) {
+      if (real === undefined) throw new IndexLost("index lost");
+      return { path: real, versions: await this.versionFiles(dir) };
+    }
+    const v: unknown = JSON.parse(raw.toString("utf8"));
+    if (!isIndex(v)) throw Error("index not understood");
+    return v;
+  }
+
+  // The versions a folder holds by their names, each kept at the time its name tells and taken for a save's.
+  private async versionFiles(dir: string): Promise<Kept[]> {
+    const out: Kept[] = [];
+    for (const id of await fs.promises.readdir(dir)) {
+      if (!VERSION_ID.test(id)) continue;
+      const st = await fs.promises.lstat(path.join(dir, id)).catch(() => undefined);
+      if (st?.isFile()) out.push({ id, at: parseInt(id, 36), size: st.size, why: "save" });
+    }
+    return out.sort((x, y) => x.at - y.at);
   }
 
   private async write(dir: string, ix: Index): Promise<void> {
     const tmp = path.join(dir, `.${INDEX}-${randomBytes(6).toString("hex")}.tmp`);
-    await fs.promises.writeFile(tmp, JSON.stringify(ix), { mode: 0o600, flag: "wx" });
-    await fs.promises.rename(tmp, path.join(dir, INDEX)).catch(async (e: unknown) => {
+    try {
+      await writeNew(tmp, JSON.stringify(ix));
+      await fs.promises.rename(tmp, path.join(dir, INDEX));
+    } catch (e) {
       await fs.promises.rm(tmp, { force: true });
       throw e;
-    });
+    }
   }
 
   private async rid(dir: string, versions: Kept[]): Promise<void> {
@@ -119,10 +152,10 @@ export class FileHistory {
       await fs.promises.mkdir(dir, { mode: 0o700 }).catch((e: NodeJS.ErrnoException) => {
         if (e.code !== "EEXIST") throw e;
       });
-      const ix = (await this.read(dir)) ?? { path: real, versions: [] };
+      const ix = (await this.read(dir, real)) ?? { path: real, versions: [] };
       const at = this.now();
       const id = `${at.toString(36)}-${randomBytes(4).toString("hex")}`;
-      await fs.promises.writeFile(path.join(dir, id), data, { mode: 0o600, flag: "wx" });
+      await writeNew(path.join(dir, id), data);
       const out: Kept[] = [...ix.versions, { id, at, size: data.length, why, ...(device ? { device } : {}) }];
       const over = out.splice(0, Math.max(0, out.length - HISTORY_MAX));
       await this.write(dir, { ...ix, path: real, versions: out });
@@ -137,7 +170,7 @@ export class FileHistory {
   drop(real: string, id: string): Promise<void> {
     return this.serial(async () => {
       const dir = this.folder(real);
-      const ix = await this.read(dir);
+      const ix = await this.read(dir, real);
       const v = ix?.versions.find((x) => x.id === id);
       if (!ix || !v) return;
       await this.write(dir, { ...ix, versions: ix.versions.filter((x) => x !== v) });
@@ -148,7 +181,7 @@ export class FileHistory {
 
   // The versions of the file at `real` within HISTORY_DAYS, newest first.
   async list(real: string): Promise<Version[]> {
-    const ix = await this.read(this.folder(real)).catch(() => undefined);
+    const ix = await this.read(this.folder(real), real).catch(() => undefined);
     const since = this.now() - HISTORY_DAYS * DAY_MS;
     return (ix?.path === real ? ix.versions : []).filter((v): v is Version => known(v) && v.at > since).reverse();
   }
@@ -175,13 +208,13 @@ export class FileHistory {
       const pairs: [string, string][] = folder ? await this.under(from, to) : [[from, to]];
       for (const [a, b] of pairs) {
         const src = this.folder(a);
-        const ix = await this.read(src).catch(() => undefined);
+        const ix = await this.read(src, a).catch(() => undefined);
         if (!ix) continue;
         const dst = this.folder(b);
         await fs.promises.mkdir(dst, { mode: 0o700 }).catch((e: NodeJS.ErrnoException) => {
           if (e.code !== "EEXIST") throw e;
         });
-        const there = await this.read(dst).then((x) => x?.versions ?? [], () => undefined);
+        const there = await this.read(dst, b).then((x) => x?.versions ?? [], () => undefined);
         if (!there) continue;
         for (const v of ix.versions) await fs.promises.rename(path.join(src, v.id), path.join(dst, v.id)).catch(() => {});
         const all = [...there, ...ix.versions].sort((x, y) => x.at - y.at);
@@ -205,7 +238,7 @@ export class FileHistory {
 
   // Drops what is past HISTORY_DAYS, whatever lies in a file's folder besides its index and versions, folders left
   // empty, and then the oldest versions while all of them take more than they may. A folder whose index cannot be
-  // read or made out is left as it is.
+  // read or made out is left as it is, or once every version in it is past HISTORY_DAYS when a crash emptied the index.
   sweep(): Promise<void> {
     return this.serial(async () => {
       const root = this.dirOf();
@@ -226,7 +259,8 @@ export class FileHistory {
         let ix: Index | undefined;
         try {
           ix = await this.read(dir);
-        } catch {
+        } catch (e) {
+          if (e instanceof IndexLost && !(await this.versionFiles(dir)).some((v) => v.at > since)) await fs.promises.rm(dir, { recursive: true, force: true });
           continue;
         }
         const names = new Set(await fs.promises.readdir(dir));
