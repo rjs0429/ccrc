@@ -9,7 +9,7 @@ import { unitFile } from "../setup/service.ts";
 import { fileHistory } from "./file-history.ts";
 import { ReadError, lexicallyWithin, scopedPath } from "./file-read.ts";
 import { PathSlow, fsOn, onPath, realOf, remoteMount } from "./folder-state.ts";
-import { inside, isSecretPath } from "./secret-paths.ts";
+import { foldName, inside, isSecretPath } from "./secret-paths.ts";
 
 // Why the phone may read a file but never write it: a secret, git's own files, ccrc's own folders, or settings that
 // decide how Claude Code starts and what it may do (Claude Code's and VS Code's), which only the laptop changes.
@@ -60,17 +60,7 @@ export class ChangedOnDisk extends Error {
   }
 }
 
-// Names and paths are compared folded as a file system that folds case may fold them: composition, full case folding
-// (ſ to s, ẞ to ss), the characters it may ignore (a zero-width space) and the dots that end a name (exFAT, FAT).
-export const foldName = (s: string) =>
-  s
-    .replace(/\p{Default_Ignorable_Code_Point}/gu, "")
-    .replace(/(?<=[^/.])\.+(?=\/|$)/g, "")
-    .normalize("NFC")
-    .toLowerCase()
-    .toUpperCase()
-    .toLowerCase()
-    .normalize("NFC");
+export { foldName };
 
 export const fold = (p: string) => foldName(path.resolve(p));
 

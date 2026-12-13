@@ -111,6 +111,14 @@ test("a secret of the home folder kept elsewhere through a link is a secret wher
   assert.ok(!isSecretPath(path.join(dot, "notes.md")));
 });
 
+test("a secret is named as a file system that folds case may name it: ſ, ß, a joiner, a dot at the end", () => {
+  const p = path.join(home, "p");
+  for (const q of [path.join(p, ".ſsh", "config"), path.join(p, ".ßh", "config"), path.join(p, ".e\u{200b}nv"), path.join(p, "id_rsa."), path.join(home, ".claude", "ſettings.json"), path.join(dot, "ſsh", "config"), path.join(dot, "ssh.", "config")]) {
+    assert.ok(isSecretPath(q), q);
+  }
+  for (const q of [path.join(p, "notes."), path.join(p, "ssh", "config"), path.join(dot, "ſshx")]) assert.ok(!isSecretPath(q), q);
+});
+
 test("in the folder such links lead to, they are not listed, found, shown, opened, watched nor read at HEAD", async () => {
   const s = await server(dot);
   assert.deepEqual(await s.list(dot), ["aws", "claude", "gh", "notes.md"]);

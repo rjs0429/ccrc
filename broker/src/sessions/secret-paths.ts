@@ -3,6 +3,18 @@ import path from "node:path";
 import { paths } from "../paths.ts";
 import { shortNamesAt } from "./folder-state.ts";
 
+// Names and paths are compared folded as a file system that folds case may fold them: composition, full case folding
+// (ſ to s, ẞ to ss), the characters it may ignore (a zero-width space) and the dots that end a name (exFAT, FAT).
+export const foldName = (s: string) =>
+  s
+    .replace(/\p{Default_Ignorable_Code_Point}/gu, "")
+    .replace(/(?<=[^/.])\.+(?=\/|$)/g, "")
+    .normalize("NFC")
+    .toLowerCase()
+    .toUpperCase()
+    .toLowerCase()
+    .normalize("NFC");
+
 export function inside(p: string, root: string): boolean {
   const rel = path.relative(root, p);
   return rel !== "" && rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
@@ -61,7 +73,7 @@ const HOLDERS = [".config", ".config/gh", ".config/rclone", ".cargo", ".local/sh
 const LINKED_MS = 1000;
 let linked: { at: number; to: string[] } | undefined;
 
-const keyOf = (p: string) => path.resolve(p).normalize("NFC").toLowerCase();
+const keyOf = (p: string) => foldName(path.resolve(p));
 
 // Where the home folder's secrets kept elsewhere lie: the real path of each secret by name or place in the home folder,
 // in HOLDERS and right in a secret folder of those, when it differs from the path the secret is named by (a link, or a
@@ -134,7 +146,7 @@ function shortName(abs: string): boolean {
 // A secret by its name and place.
 function named(p: string): boolean {
   if (shortName(path.resolve(p))) return true;
-  const lower = path.resolve(p).toLowerCase();
+  const lower = keyOf(p);
   const segs = lower.split(path.sep).filter(Boolean);
   const name = segs[segs.length - 1] ?? "";
   if (segs.slice(0, -1).some((s) => SECRET_DIRS.has(s))) return true;
@@ -142,7 +154,7 @@ function named(p: string): boolean {
   if (SECRET_SUBPATHS.some((s) => `${lower}/`.includes(s))) return true;
   if (segs[0] === "proc") return true;
   // The user's Claude Code settings hold env values the settings screen hides, and so do the copies ccrc keeps of them.
-  const claudeDirs = [path.join(paths.home, ".claude"), paths.claudeConfigDir].map((d) => d.toLowerCase());
+  const claudeDirs = [path.join(paths.home, ".claude"), paths.claudeConfigDir].map(keyOf);
   if (/^settings(\.local)?\.json/.test(name) && claudeDirs.includes(path.dirname(lower))) return true;
-  return [paths.configDir, paths.stateDir].some((d) => inside(path.resolve(p), d));
+  return [paths.configDir, paths.stateDir].some((d) => inside(lower, keyOf(d)));
 }
