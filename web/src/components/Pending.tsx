@@ -187,7 +187,8 @@ function PermissionCard({ request, reply, agent }: { request: PendingRequest; re
   const inner = host !== undefined && innerHost(host);
   const cautious = request.defaultToNo || inner;
   const what = host !== undefined ? t("인터넷 접속") : `${request.toolName}${request.description ? ` · ${request.description}` : ""}`;
-  const unsandboxed = COMMAND_TOOLS.has(request.toolName) && request.input.dangerouslyDisableSandbox === true;
+  const flag = request.input.dangerouslyDisableSandbox;
+  const unsandboxed = COMMAND_TOOLS.has(request.toolName) && (flag === true || flag === "true");
   // Claude Code gives the flag's own name as the reason for such a command; the warning below says it in words.
   const reason = unsandboxed && request.decisionReason === "dangerouslyDisableSandbox" ? undefined : request.decisionReason;
   return (
