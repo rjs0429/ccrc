@@ -1046,8 +1046,8 @@ export const SEARCH_MAX = 200;
 export const SEARCH_MS = 5000;
 
 // git: changed (M), added (A) or not tracked yet (U); a folder takes what lies under it. ignored: .gitignore leaves it
-// out. link: a symbolic link; away: it leads outside what opens here, or nowhere, so it shows and does not open.
-// fixed: the phone neither renames nor deletes it, nor shows its history.
+// out. link: a symbolic link; away: it leads outside what opens here, or nowhere, so it shows and does not open; slow:
+// the mount it leads onto does not answer. fixed: the phone neither renames nor deletes it, nor shows its history.
 export interface ListEntry {
   name: string;
   dir: boolean;
@@ -1055,6 +1055,7 @@ export interface ListEntry {
   mtime: number;
   link?: true;
   away?: true;
+  slow?: true;
   ignored?: true;
   git?: "M" | "A" | "U";
   fixed?: true;

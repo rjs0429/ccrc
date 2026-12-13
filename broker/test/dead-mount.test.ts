@@ -380,12 +380,13 @@ test("file roots on a remote mount are judged by their real folder at each reque
   await manager.closeAll();
 });
 
-test("a local folder with a link onto a mount that stops answering lists at once, the link shown as leading nowhere", async () => {
+test("a local folder with a link onto a mount that stops answering lists at once, the link shown away as slow", async () => {
   const LINKS = "8192a3b4-c5d6-4e2f-b304-7f8091a2b3c4";
   const folder = path.join(home, "with-link");
   fs.mkdirSync(folder);
   fs.symlinkSync(path.join(dead, "files"), path.join(folder, "data"));
   fs.symlinkSync(path.join(deadProj, "a.txt"), path.join(folder, "a-link.txt"));
+  fs.symlinkSync("/usr", path.join(folder, "outside"));
   fs.writeFileSync(path.join(folder, "c.txt"), "local\n");
   writeTranscript(LINKS, folder);
   const manager = new SessionManager(config);
@@ -397,10 +398,10 @@ test("a local folder with a link onto a mount that stops answering lists at once
   const t = Date.now();
   const list = await within(send(`${at}/files/list?path=${q(folder)}`));
   assert.equal(list.status, 200);
-  const rows = Object.fromEntries((list.body.entries as { name: string; away?: true }[]).map((e) => [e.name, e.away === true]));
-  assert.deepEqual(rows, { data: true, "a-link.txt": true, "c.txt": false });
+  const rows = Object.fromEntries((list.body.entries as { name: string; away?: true; slow?: true }[]).map((e) => [e.name, [e.away === true, e.slow === true]]));
+  assert.deepEqual(rows, { data: [true, true], "a-link.txt": [true, true], "c.txt": [false, false], outside: [true, false] }, "away, as a phone without slow reads it, and slow");
   const shown = await within(send(`${at}/file?href=${q(folder)}`));
-  assert.deepEqual([shown.status, (shown.body.entries as { name: string }[] | undefined)?.map((e) => e.name).sort()], [200, ["a-link.txt", "c.txt", "data"]], "the folder shown from a link");
+  assert.deepEqual([shown.status, (shown.body.entries as { name: string }[] | undefined)?.map((e) => e.name).sort()], [200, ["a-link.txt", "c.txt", "data", "outside"]], "the folder shown from a link");
   assert.ok(Date.now() - t < 2500, `the requests took ${Date.now() - t} ms`);
   assert.equal(held.length, was, `no synchronous call reached the mount: ${held.slice(was).join(", ")}`);
   await manager.closeAll();

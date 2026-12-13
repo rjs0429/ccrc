@@ -24,6 +24,7 @@ interface Found {
   dir: boolean;
   link: boolean;
   away: boolean;
+  slow?: boolean;
 }
 
 interface RealScope {
@@ -54,7 +55,7 @@ async function openFolder(abs: string, a: Access): Promise<string> {
 }
 
 // A page of a folder's entries (FolderListing). Secret files and folders, links to them and .git are left out; a link
-// that leads outside what opens here, nowhere, or to a mount that does not answer, shows as away.
+// that leads outside what opens here, nowhere, or to a mount that does not answer (slow too) shows as away.
 export async function listPage(abs: string, a: Access, from = 0): Promise<FolderListing> {
   const real = await openFolder(abs, a);
   const names = folderEntries(real);
@@ -71,11 +72,16 @@ export async function listPage(abs: string, a: Access, from = 0): Promise<Folder
       found.push({ name: e.name, dir: e.isDirectory(), link: false, away: false });
       continue;
     }
-    const target = await fsOn.realpath(path.join(real, e.name)).catch(() => undefined);
-    const st = target ? await fsOn.stat(target).catch(() => undefined) : undefined;
+    let slow = false;
+    const failed = (err: unknown): undefined => {
+      slow ||= err instanceof PathSlow;
+      return undefined;
+    };
+    const target = await fsOn.realpath(path.join(real, e.name)).catch(failed);
+    const st = target ? await fsOn.stat(target).catch(failed) : undefined;
     const isDir = Boolean(st?.isDirectory());
     if (target && (secret(target, isDir) || secret(path.join(abs, e.name), isDir))) continue;
-    found.push({ name: e.name, dir: isDir, link: true, away: !st || !opens(scope, target!, isDir) });
+    found.push({ name: e.name, dir: isDir, link: true, away: !st || !opens(scope, target!, isDir), slow });
   }
   found.sort((x, y) => Number(y.dir) - Number(x.dir) || NAMES.compare(x.name, y.name));
   const page = found.slice(from, from + LIST_PAGE);
@@ -96,6 +102,7 @@ export async function listPage(abs: string, a: Access, from = 0): Promise<Folder
       mtime: st ? Math.round(st.mtimeMs) : 0,
       ...(f.link ? { link: true as const } : {}),
       ...(f.away ? { away: true as const } : {}),
+      ...(f.slow ? { slow: true as const } : {}),
       ...(marks.ignored.has(f.name) ? { ignored: true as const } : {}),
       ...(mark ? { git: mark } : {}),
     };

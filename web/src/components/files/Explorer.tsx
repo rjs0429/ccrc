@@ -88,7 +88,7 @@ export function EntryRow({
     <button
       type="button"
       {...(onActions && !gone ? press : {})}
-      onClick={() => (gone ? undefined : entry.away ? toast(t("열 수 있는 폴더 밖을 가리키는 링크입니다")) : onOpen(at(folder, entry.name), entry.dir))}
+      onClick={() => (gone ? undefined : entry.away ? toast(entry.slow ? t("폴더가 응답하지 않습니다.") : t("열 수 있는 폴더 밖을 가리키는 링크입니다")) : onOpen(at(folder, entry.name), entry.dir))}
       className={`flex min-h-12 items-center gap-3 px-safe-4 py-1.5 text-left select-none [-webkit-touch-callout:none] ${gone ? "" : "active:bg-surface-2"} ${inline ? "min-w-0 flex-1" : "w-full border-b border-line"} ${entry.ignored || entry.away || gone ? "text-muted" : ""}`}
       data-entry={entry.name}
       data-git={entry.git}
