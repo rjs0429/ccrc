@@ -108,7 +108,7 @@ async function empty(fh: fs.promises.FileHandle, real: string, dev: number, keep
 }
 
 // Removes the item folder at the real path `where` with what it holds, on its own file system only, its meta.json last so
-// an item that stays in part stays listed; nothing at all while a file system is mounted in it.
+// an item that stays in part keeps its time for the next sweep; nothing at all while a file system is mounted in it.
 async function remove(where: string): Promise<boolean> {
   if (holdsMount(where, true)) return false;
   const fh = await fs.promises.open(where, DIR_FLAGS).catch(() => undefined);
@@ -134,6 +134,8 @@ async function remove(where: string): Promise<boolean> {
 export class Trash {
   private readonly dirOf: () => string;
   now: () => number;
+  // The items a sweep removes or a restore takes out now, each by one of them only.
+  private readonly busy = new Set<string>();
 
   constructor(dir: () => string, now = () => Date.now()) {
     this.dirOf = dir;
@@ -186,7 +188,13 @@ export class Trash {
     }
   }
 
+  // An item the trash keeps: one TRASH_DAYS old is gone, removed by a sweep or not yet.
   async get(id: string): Promise<TrashItem | undefined> {
+    const item = await this.meta(id);
+    return item && item.at > this.now() - TRASH_DAYS * DAY_MS ? item : undefined;
+  }
+
+  private async meta(id: string): Promise<TrashItem | undefined> {
     if (!TRASH_ID.test(id)) return undefined;
     const dir = path.join(this.dirOf(), id);
     try {
@@ -218,10 +226,15 @@ export class Trash {
   }
 
   // Moves the item `id` back into the folder held by `parent` as `name`, never over something there; `ready` may refuse
-  // it right before the move.
+  // it right before the move. One the trash no longer keeps, or a sweep is removing, is not found.
   async takeOut(id: string, parent: fs.promises.FileHandle, name: string, ready?: () => Promise<void>): Promise<void> {
     if (!TRASH_ID.test(id)) throw new TrashError("exists");
-    const trash = await this.open();
+    if (!(await this.get(id)) || this.busy.has(id)) throw Object.assign(new Error("not in the trash"), { code: "ENOENT" });
+    this.busy.add(id);
+    const trash = await this.open().catch((e: unknown) => {
+      this.busy.delete(id);
+      throw e;
+    });
     try {
       const item = await fs.promises.open(at(trash, id), DIR_FLAGS);
       try {
@@ -239,6 +252,7 @@ export class Trash {
       }
       await fs.promises.rmdir(at(trash, id)).catch(() => {});
     } finally {
+      this.busy.delete(id);
       await trash.close();
     }
   }
@@ -253,9 +267,14 @@ export class Trash {
     let removed = 0;
     for (const id of names) {
       if (!TRASH_ID.test(id)) continue;
-      const when = (await this.get(id))?.at ?? (await fs.promises.lstat(path.join(dir, id)).catch(() => undefined))?.mtimeMs;
-      if (when === undefined || when > since) continue;
-      if (await remove(path.join(real, id))) removed++;
+      const when = (await this.meta(id))?.at ?? (await fs.promises.lstat(path.join(dir, id)).catch(() => undefined))?.mtimeMs;
+      if (when === undefined || when > since || this.busy.has(id)) continue;
+      this.busy.add(id);
+      try {
+        if (await remove(path.join(real, id))) removed++;
+      } finally {
+        this.busy.delete(id);
+      }
     }
     return removed;
   }

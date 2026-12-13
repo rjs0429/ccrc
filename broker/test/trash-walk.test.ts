@@ -50,7 +50,7 @@ test("emptying the trash removes links as links, never what they lead to nor its
   fs.chmodSync(path.join(outside, "ro"), 0o755);
 });
 
-test("a folder turned into a link while the trash empties is not followed, and its item stays listed for the next sweep", async () => {
+test("a folder turned into a link while the trash empties is not followed, and its item keeps its time for the next sweep", async () => {
   const box = path.join(root, "trash-2");
   const other = path.join(root, "other");
   const stash = path.join(root, "stash");
@@ -74,7 +74,8 @@ test("a folder turned into a link while the trash empties is not followed, and i
     beforeOpen = undefined;
   }
   assert.deepEqual(fs.readdirSync(other), ["keep.txt"], "what the link leads to stays");
-  assert.deepEqual((await t.list()).map((i) => i.id), ["b2-00000002"], "the item is still listed, with its time");
+  assert.ok(fs.existsSync(path.join(box, "b2-00000002", "meta.json")), "the item keeps its time");
+  assert.deepEqual(await t.list(), [], "a week old, it is not listed");
   assert.equal(await t.sweep(), 1, "the next sweep takes it");
   assert.deepEqual([fs.readdirSync(other), fs.readdirSync(stash)], [["keep.txt"], ["s.txt"]]);
 });

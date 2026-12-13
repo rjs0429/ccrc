@@ -639,6 +639,31 @@ test("a thing goes into the trash only after its item's folder and meta.json rea
   }
 });
 
+test("an item a week old is gone from the list and a restore, and a sweep leaves one a restore is taking out", async () => {
+  const dir = fs.realpathSync(tempDir());
+  let t = 1_000_000;
+  const box = new Trash(() => path.join(dir, "trash"), () => t);
+  const src = tree({ "a.txt": "a", "b.txt": "b" });
+  const fh = await fs.promises.open(src, fs.constants.O_RDONLY | fs.constants.O_DIRECTORY);
+  try {
+    const a = await box.put(fh, "a.txt", { path: path.join(src, "a.txt"), kind: "file", size: 1 });
+    t += 7 * DAY;
+    assert.deepEqual([await box.list(), await box.get(a.id)], [[], undefined]);
+    await assert.rejects(box.takeOut(a.id, fh, "a.txt"), { code: "ENOENT" });
+    assert.ok(!fs.existsSync(path.join(src, "a.txt")));
+    const b = await box.put(fh, "b.txt", { path: path.join(src, "b.txt"), kind: "file", size: 1 });
+    let swept = -1;
+    await box.takeOut(b.id, fh, "b.txt", async () => {
+      t += 7 * DAY;
+      swept = await box.sweep();
+    });
+    assert.equal(swept, 1, "the sweep removes the other item only");
+    assert.equal(fs.readFileSync(path.join(src, "b.txt"), "utf8"), "b");
+  } finally {
+    await fh.close();
+  }
+});
+
 test("a trash of its own folder: items it cannot read are left out, and a sweep by folder time", async () => {
   const dir = fs.realpathSync(tempDir());
   let t = 1_000_000;
