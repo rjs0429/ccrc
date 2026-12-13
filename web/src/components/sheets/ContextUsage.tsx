@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
-import type { ContextDetail, LiveState, SessionState, UsageInfo } from "../../../../broker/src/protocol.ts";
+import { MAX_TEXT, type ContextDetail, type LiveState, type SessionState, type UsageInfo } from "../../../../broker/src/protocol.ts";
+import { num } from "../../i18n/format.ts";
 import { t } from "../../i18n/index.ts";
 import { errorText, hostLabel } from "../../labels.ts";
-import { call } from "../../state.ts";
+import { call, toast } from "../../state.ts";
 import { useCacheNow } from "../CacheClock.tsx";
 import { cacheText } from "../promptCache.ts";
 import { Ring } from "../ContextRing.tsx";
@@ -89,6 +90,8 @@ export function ContextUsageSheet({ sessionId, state, kind, starting, cannotStar
   const compact = () => {
     if (blocked) return;
     const text = keep.trim().replace(/\s+/g, " ");
+    const max = MAX_TEXT - "/compact ".length;
+    if (text.length > max) return toast(t("입력한 내용이 너무 깁니다 ({n}자까지)", { n: num(max) }));
     if (onCompact(text ? `/compact ${text}` : "/compact")) onClose();
   };
 

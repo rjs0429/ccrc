@@ -1256,6 +1256,8 @@ export interface LiveState {
 // string's length counts it. A page's WebSocket message of more UTF-8 bytes than MAX_WS_BYTES closes its connection (1009).
 export const MAX_TEXT = 100_000;
 export const MAX_WS_BYTES = 512 * 1024;
+// The longest side question (/btw), as the wrapper takes it.
+export const QUESTION_MAX = 10_000;
 
 export type ClientMsg =
   | { t: "take_window" }

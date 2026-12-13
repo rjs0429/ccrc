@@ -151,6 +151,7 @@ export const g5: Record<string, string> = {
   "꺼진 세션이라 이 노트북에서 세션을 계속 실행한 후 묻습니다. 대화에는 아무것도 보내지 않습니다. 대화가 길면 첫 질문에 사용량이 더 듭니다.":
     "The session isn't running, so it resumes on the laptop before asking. Nothing is sent to the conversation. With a long conversation, the first question uses more.",
   "무엇이 궁금하십니까?": "What would you like to know?",
+  "입력한 내용이 너무 깁니다 ({n}자까지)": "The text is too long ({n} characters at most)",
   "기록 삭제": "Clear history",
   "계속 실행 후 묻기": "Resume and ask",
   묻기: "Ask",

@@ -10,6 +10,7 @@ import {
   MAX_TEXT,
   PERMISSION_MODES,
   PHONE_CAPS,
+  QUESTION_MAX,
   SIDE_THREAD_BYTES,
   type Answer,
   type CallOp,
@@ -65,8 +66,7 @@ const DRAFT_ID = /^[A-Za-z0-9-]{1,64}$/;
 // the same id, the answer of the first.
 const DRAFT_KEEP_MS = 10 * 60_000;
 const SENDS_KEPT = 500;
-// A side question and the thread it is asked in, as the wrapper takes them, and the phone's id for it.
-const QUESTION_MAX = 10_000;
+// A side question's thread, as the wrapper takes it, and the phone's id for the question.
 const ANSWER_MAX = 100_000;
 const THREAD_MAX = 20;
 const ASK_ID = /^[A-Za-z0-9-]{1,64}$/;

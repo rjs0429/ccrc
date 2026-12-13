@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from "react";
+import { QUESTION_MAX } from "../../../../broker/src/protocol.ts";
+import { num } from "../../i18n/format.ts";
 import { k, t } from "../../i18n/index.ts";
 import { brokerSessionsBlocked, clock, hostLabel } from "../../labels.ts";
 import { askInstead, askSide, cancelSide, clearSide, useSideThread, type SideEntry, type SidePending } from "../../sideQuestions.ts";
-import { useApp } from "../../state.ts";
+import { toast, useApp } from "../../state.ts";
 import { Markdown } from "../Markdown.tsx";
 import { Button, Sheet, Spinner } from "../ui.tsx";
 import { SmallButton } from "./parts.tsx";
@@ -101,6 +103,7 @@ export function SideQuestionSheet({ sessionId, question, ask, onAsked, onClose }
 
   const submit = () => {
     if (!q || pending || blocked) return;
+    if (q.length > QUESTION_MAX) return toast(t("입력한 내용이 너무 깁니다 ({n}자까지)", { n: num(QUESTION_MAX) }));
     setText("");
     onAsked?.();
     void askSide(sessionId, q, start);
@@ -147,7 +150,7 @@ export function SideQuestionSheet({ sessionId, question, ask, onAsked, onClose }
             value={text}
             onChange={(e) => setText(e.target.value)}
             rows={2}
-            maxLength={10_000}
+            maxLength={QUESTION_MAX}
             aria-label={t("곁질문")}
             placeholder={t("무엇이 궁금하십니까?")}
             className="block max-h-[30vh] w-full resize-none rounded-xl border border-line bg-bg px-3 py-2 text-[16px] leading-snug outline-none placeholder:text-muted focus:border-accent"
