@@ -17,15 +17,17 @@ const IGNORED_SAMPLE = 3;
 const MARKED_MS = 60_000;
 const MARKED_FILES = 2000;
 const MARKED_BYTES = 64 << 20;
-// Repositories here are not vouched for: git runs without their hooks or fsmonitor command, reaches no remote (each
-// transport by name, as a repository's protocol.<name>.allow outranks protocol.allow), fetches nothing a partial
-// clone lacks, and never prompts.
+// Repositories here are not vouched for: git runs without their hooks or fsmonitor command, takes a folder shaped like
+// a git directory for a repository only as a .git, reaches no remote (each transport by name, as a repository's
+// protocol.<name>.allow outranks protocol.allow), fetches nothing a partial clone lacks, and never prompts.
 const TRANSPORTS = ["ext", "fd", "file", "git", "ssh", "http", "https", "ftp", "ftps"];
 export const SAFE = [
   "-c",
   "core.hooksPath=/dev/null",
   "-c",
   "core.fsmonitor=",
+  "-c",
+  "safe.bareRepository=explicit",
   "-c",
   "protocol.allow=never",
   ...TRANSPORTS.flatMap((t) => ["-c", `protocol.${t}.allow=never`]),

@@ -156,6 +156,28 @@ test("a folder below the top of its checkout is told apart, in a worktree too", 
   assert.equal(await belowTop(plain), undefined);
 });
 
+test("a folder shaped like a git directory is no repository, even one naming a work tree; a worktree of a bare one is", async () => {
+  const root = repo();
+  const aimed = path.join(root, "vendor", "aimed");
+  git(root, "init", "-q", "--bare", aimed);
+  git(root, "--git-dir", aimed, "config", "core.bare", "false");
+  git(root, "--git-dir", aimed, "config", "core.worktree", "../../elsewhere");
+  fs.mkdirSync(path.join(root, "elsewhere"));
+  fs.writeFileSync(path.join(root, "elsewhere", "t.txt"), "t\n");
+  assert.equal((await gitFolderInfo(aimed)).repo, false);
+  assert.equal(await uncommitted(aimed), undefined);
+
+  const bare = path.join(home, "only-bare.git");
+  git(home, "clone", "-q", "--bare", root, bare);
+  assert.equal((await gitFolderInfo(bare)).repo, false);
+  const linked = path.join(home, "linked-of-bare");
+  git(home, "--git-dir", bare, "worktree", "add", "-q", linked, "main");
+  const info = await gitFolderInfo(linked);
+  assert.equal(info.repo, true);
+  assert.equal(info.root, linked);
+  assert.equal(await uncommitted(linked), 0);
+});
+
 test("a repository without commits has no head to start a worktree from", async () => {
   const dir = path.join(home, "empty-repo");
   fs.mkdirSync(dir);
