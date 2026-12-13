@@ -6,6 +6,8 @@ ccrc 의 주요 변경을 여기에 적는다. 형식은 [Keep a Changelog](http
 
 ## [Unreleased]
 
+## [0.11.6] - 2026-12-13
+
 ### 고침
 
 - 휴대폰에서 worktree 를 삭제할 때 변경된 파일과 커밋만 세어, 시트가 변경 사항이 없다고 한 worktree 와 함께 git 이 무시하는 파일(빌드 결과, 로그, `.env`)이 한 번 누름으로 지워졌다. 이제 두 시트가 그것을 세고(git 이 통째로 무시하는 폴더는 하나로, 링크는 빼고) 몇 개의 이름을 보인 뒤 한 번 더 확인한다.
@@ -648,7 +650,8 @@ ccrc 의 주요 변경을 여기에 적는다. 형식은 [Keep a Changelog](http
 - 쉬는 브로커 세션 프로세스는 15분 뒤 닫는다. 메시지 내용 없는 감사 로그. 라이트·다크 테마.
 - `ccrc serve | passwd | status | logout` 과 `deploy/install-service.sh`.
 
-[Unreleased]: https://github.com/rjs0429/ccrc/compare/v0.11.5...HEAD
+[Unreleased]: https://github.com/rjs0429/ccrc/compare/v0.11.6...HEAD
+[0.11.6]: https://github.com/rjs0429/ccrc/compare/v0.11.5...v0.11.6
 [0.11.5]: https://github.com/rjs0429/ccrc/compare/v0.11.4...v0.11.5
 [0.11.4]: https://github.com/rjs0429/ccrc/compare/v0.11.3...v0.11.4
 [0.11.3]: https://github.com/rjs0429/ccrc/compare/v0.11.2...v0.11.3

@@ -8,6 +8,8 @@ your version and the new one, and the lines under "Breaking" separately.
 
 ## [Unreleased]
 
+## [0.11.6] - 2026-12-13
+
 ### Fixed
 
 - Removing a worktree from the phone counted only changed files and commits, so files git ignores (build output, logs,
@@ -1509,7 +1511,8 @@ The first public release: an installer, updates, and the changes needed to run o
 - Idle broker session processes close after 15 minutes; an audit log without message contents; light and dark themes.
 - `ccrc serve | passwd | status | logout` and `deploy/install-service.sh`.
 
-[Unreleased]: https://github.com/rjs0429/ccrc/compare/v0.11.5...HEAD
+[Unreleased]: https://github.com/rjs0429/ccrc/compare/v0.11.6...HEAD
+[0.11.6]: https://github.com/rjs0429/ccrc/compare/v0.11.5...v0.11.6
 [0.11.5]: https://github.com/rjs0429/ccrc/compare/v0.11.4...v0.11.5
 [0.11.4]: https://github.com/rjs0429/ccrc/compare/v0.11.3...v0.11.4
 [0.11.3]: https://github.com/rjs0429/ccrc/compare/v0.11.2...v0.11.3
