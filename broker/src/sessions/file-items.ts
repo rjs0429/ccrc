@@ -291,7 +291,7 @@ export async function renameItem(g: Guard, abs: string, name: string): Promise<{
   return { kind: it.kind, real: it.real, path: to, to: toReal };
 }
 
-// Moves a thing to the trash, with what it held.
+// Moves a thing to the trash, with what it held and the history of its files, which comes back with it.
 export async function trashItem(g: Guard, abs: string, device?: string): Promise<{ item: TrashItem; real: string }> {
   const it = await itemAt(g, abs);
   const held = it.kind === "folder" ? await checkInside(it.real, [abs, it.real]) : undefined;
@@ -311,6 +311,7 @@ export async function trashItem(g: Guard, abs: string, device?: string): Promise
         () => still(fh, it.parent),
       ),
     );
+    if (it.kind !== "link") await fileHistory.move(it.real, trash.itemPath(item.id), it.kind === "folder").catch(() => {});
     return { item, real: it.real };
   } catch (e) {
     throw failure(e);
@@ -391,6 +392,7 @@ export async function restoreItem(g: Guard, id: string): Promise<{ item: TrashIt
         if (e instanceof TrashError && e.code === "exists") continue;
         throw e;
       }
+      if (kind !== "link") await fileHistory.move(trash.itemPath(id), path.join(parent, name), kind === "folder", false).catch(() => {});
       return { item, path: abs, name };
     }
     throw new EditError("exists");

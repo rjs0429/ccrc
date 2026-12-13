@@ -797,6 +797,59 @@ test("a rename takes a file's index along with what it holds that this ccrc does
   assert.deepEqual([ix.path, ix.format, ix.versions.length], ["/x/new.md", 2, 1]);
 });
 
+test("a file's history goes into the trash and back with it, and one taking a deleted file's name does not show that file's", async () => {
+  const start = tree({ "report.md": "r0\n", "draft.md": "d0\n", "old.md": "o0\n", "d/x.txt": "x0\n" });
+  const s = await server({ start });
+  const at = (...p: string[]) => path.join(start, ...p);
+  for (const f of [at("report.md"), at("draft.md"), at("old.md"), at("d", "x.txt")]) for (let i = 1; i <= 2; i++) await saved(s, f, `${path.basename(f)} ${i}\n`);
+  const texts = async (p: string) => {
+    const h = (await s.history(p)).json() as FileVersions;
+    return Promise.all(h.versions.map(async (v) => ((await s.version(p, v.id)).json() as { text: string }).text));
+  };
+
+  const gone = (await s.del(at("report.md"))).json() as ItemDone;
+  fs.writeFileSync(at("report.md"), "a new report\n");
+  assert.deepEqual(await texts(at("report.md")), [], "a new file under a deleted one's name starts on its own");
+  fs.rmSync(at("old.md"));
+  assert.equal((await s.rename(at("draft.md"), "old.md")).statusCode, 200);
+  assert.deepEqual(await texts(at("old.md")), ["draft.md 1\n", "d0\n"], "a file renamed onto a name one deleted elsewhere left keeps only its own");
+
+  assert.equal((await s.restore(gone.id!)).statusCode, 200);
+  assert.deepEqual(await texts(at("report (2).md")), ["report.md 1\n", "r0\n"], "the history comes back under the name the file takes");
+  assert.deepEqual(await texts(at("report.md")), []);
+  const folder = (await s.del(at("d"))).json() as ItemDone;
+  assert.equal((await s.restore(folder.id!)).statusCode, 200);
+  assert.deepEqual(await texts(at("d", "x.txt")), ["x.txt 1\n", "x0\n"]);
+});
+
+test("a rename sets apart what a deleted file left under the new name instead of mixing it in; a restore only when it brings its own", async () => {
+  const own = fs.realpathSync(tempDir());
+  let t = Date.now() - 10 * DAY;
+  const h = new FileHistory(() => own, () => (t += 1000));
+  const text = async (p: string) => Promise.all((await h.list(p)).map(async (v) => (await h.bytes(p, v.id))?.toString()));
+  for (let i = 0; i < 20; i++) await h.keep("/x/a.txt", Buffer.from(`A ${i}\n`), "save");
+  for (let i = 0; i < 20; i++) await h.keep("/x/b.txt", Buffer.from(`B ${i}\n`), "save");
+  await h.move("/x/a.txt", "/x/b.txt", false);
+  const b = await text("/x/b.txt");
+  assert.equal(b.length, 20);
+  assert.ok(b.every((x) => x?.startsWith("A ")), "the renamed file keeps all its own versions");
+
+  await h.keep("/x/c.txt", Buffer.from("C\n"), "save");
+  await h.move("/x/none.txt", "/x/c.txt", false, false);
+  assert.deepEqual(await text("/x/c.txt"), ["C\n"], "a restore that brings nothing leaves what the name had");
+  await h.move("/x/none.txt", "/x/c.txt", false);
+  assert.deepEqual(await text("/x/c.txt"), [], "a rename sets it apart");
+
+  await h.keep("/x/f/in.txt", Buffer.from("F\n"), "save");
+  await h.keep("/x/g/in.txt", Buffer.from("G\n"), "save");
+  await h.keep("/x/g/only.txt", Buffer.from("G only\n"), "save");
+  await h.move("/x/f", "/x/g", true);
+  assert.deepEqual([await text("/x/g/in.txt"), await text("/x/g/only.txt")], [["F\n"], []]);
+  t += 31 * DAY;
+  await h.sweep();
+  assert.deepEqual(fs.readdirSync(own), [], "what was set apart goes once past its days");
+});
+
 test("an index this user cannot read keeps its versions through a sweep and a save", { skip: process.getuid?.() === 0 }, async () => {
   const own = fs.realpathSync(tempDir());
   const h = new FileHistory(() => own);

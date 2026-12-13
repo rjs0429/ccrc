@@ -203,37 +203,41 @@ export class FileHistory {
   }
 
   // A file renamed from `from` to `to` takes its versions along; a folder renamed so takes those of every file in it.
-  move(from: string, to: string, folder: boolean): Promise<void> {
+  // The versions `to` had, left by a file deleted there, are set apart rather than mixed in: all of them, or with clear
+  // false only those a moved file's versions replace.
+  move(from: string, to: string, folder: boolean, clear = true): Promise<void> {
     return this.serial(async () => {
-      const pairs: [string, string][] = folder ? await this.under(from, to) : [[from, to]];
+      const { pairs, there } = folder ? await this.under(from, to) : { pairs: new Map([[from, to]]), there: [to] };
+      if (clear) for (const p of there) await this.setApart(p);
       for (const [a, b] of pairs) {
         const src = this.folder(a);
         const ix = await this.read(src, a).catch(() => undefined);
         if (!ix) continue;
-        const dst = this.folder(b);
-        await fs.promises.mkdir(dst, { mode: 0o700 }).catch((e: NodeJS.ErrnoException) => {
-          if (e.code !== "EEXIST") throw e;
-        });
-        const there = await this.read(dst, b).then((x) => x?.versions ?? [], () => undefined);
-        if (!there) continue;
-        for (const v of ix.versions) await fs.promises.rename(path.join(src, v.id), path.join(dst, v.id)).catch(() => {});
-        const all = [...there, ...ix.versions].sort((x, y) => x.at - y.at);
-        const over = all.splice(0, Math.max(0, all.length - HISTORY_MAX));
-        await this.write(dst, { ...ix, path: b, versions: all });
-        await this.rid(dst, over);
-        await fs.promises.rm(src, { recursive: true, force: true });
+        await this.setApart(b);
+        await this.write(src, { ...ix, path: b });
+        await fs.promises.rename(src, this.folder(b));
       }
     });
   }
 
-  private async under(from: string, to: string): Promise<[string, string][]> {
-    const out: [string, string][] = [];
+  // The files with versions under `from`, each to its path under `to`, and those with versions under `to`.
+  private async under(from: string, to: string): Promise<{ pairs: Map<string, string>; there: string[] }> {
+    const pairs = new Map<string, string>();
+    const there: string[] = [];
     for (const key of await fs.promises.readdir(this.dirOf()).catch(() => [] as string[])) {
       if (!KEY.test(key)) continue;
       const ix = await this.read(path.join(this.dirOf(), key)).catch(() => undefined);
-      if (ix && inside(ix.path, from)) out.push([ix.path, path.join(to, path.relative(from, ix.path))]);
+      if (ix && inside(ix.path, from)) pairs.set(ix.path, path.join(to, path.relative(from, ix.path)));
+      if (ix && inside(ix.path, to)) there.push(ix.path);
     }
-    return out;
+    return { pairs, there };
+  }
+
+  // Moves the versions kept for `p` under a key no path has, where they stay unlisted until they expire.
+  private async setApart(p: string): Promise<void> {
+    await fs.promises.rename(this.folder(p), this.folder(`${p}\0${randomBytes(6).toString("hex")}`)).catch((e: unknown) => {
+      if (!gone(e)) throw e;
+    });
   }
 
   // Drops what is past HISTORY_DAYS, whatever lies in a file's folder besides its index and versions, folders left

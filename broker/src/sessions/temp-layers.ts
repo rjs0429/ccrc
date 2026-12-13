@@ -513,13 +513,14 @@ async function keepOriginal(target: string, real: string, low: fs.Stats): Promis
   return data && data.length <= MAX_EDIT_BYTES && decode(data) ? fileHistory.keep(real, data, "apply").catch(() => undefined) : undefined;
 }
 
-// Moves the original `name` of the folder `dir` to the trash, listed as `shown`; where the trash lies on another file
-// system, keeps it as keepOriginal does and removes it.
+// Moves the original `name` of the folder `dir` to the trash, listed as `shown`, with its history as a deletion takes
+// it; where the trash lies on another file system, keeps it as keepOriginal does and removes it.
 async function removeOriginal(dir: string, name: string, real: string, shown: string, low: fs.Stats): Promise<void> {
   const target = path.join(dir, name);
   const parent = await fs.promises.open(dir, O_RDONLY | O_DIRECTORY);
   try {
-    await trash.put(parent, name, { path: shown, kind: "file", size: low.size }, async () => unchanged(target, low));
+    const item = await trash.put(parent, name, { path: shown, kind: "file", size: low.size }, async () => unchanged(target, low));
+    await fileHistory.move(real, trash.itemPath(item.id), false).catch(() => {});
     return;
   } catch (e) {
     if (!(e instanceof TrashError && e.code === "cross_device")) throw e;
