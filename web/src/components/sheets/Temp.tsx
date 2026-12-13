@@ -16,6 +16,8 @@ import { Failed, SmallButton } from "./parts.tsx";
 
 // Listing a tried-out folder's changes walks its layer, which may hold a build's output.
 const CHANGES_MS = 60_000;
+// An apply first puts on the disk what each file it replaces or deletes held, so its wait grows with the files.
+const applyMs = (files: number): number => 30_000 + files * 100;
 
 function useLoad<T>(load: () => Promise<T>, key: string): { data?: T; error?: string; retry: () => void } {
   const [got, setGot] = useState<{ data?: T; error?: string }>({});
@@ -320,7 +322,7 @@ export function TempTakeOutSheet({ sessionId, onClose, onFile, onEnd }: { sessio
       const paths = list.filter((c) => c.layer === layer).map((c) => c.path);
       for (const p of paths) setLine(`c:${layer}:${p}`, { state: "busy", what: t("적용하는 중") });
       try {
-        const done: TempDone = await call(sessionId, "temp_apply", { layer, paths, force });
+        const done: TempDone = await call(sessionId, "temp_apply", { layer, paths, force }, applyMs(paths.length));
         for (const p of done.done) setLine(`c:${layer}:${p}`, { state: "done", what: t("원본에 적용됨") });
         for (const r of done.refused) {
           const c = list.find((x) => x.layer === layer && x.path === r.path);
