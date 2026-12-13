@@ -376,8 +376,8 @@ export class TermService {
           s.attached.delete(e.id);
           return send(ws, { t: "detached", id: e.id });
         }
-        if (e.t === "replay") return send(ws, { t: "replay", id: e.id, data: e.data, cols: e.cols, rows: e.rows });
-        send(ws, { t: "data", id: e.id, data: e.data });
+        if (e.t === "replay") send(ws, { t: "replay", id: e.id, data: e.data, cols: e.cols, rows: e.rows });
+        else send(ws, { t: "data", id: e.id, data: e.data });
         if (ws.bufferedAmount > (this.d.bufferMax ?? BUFFER_MAX)) {
           ws.close(TERM_CLOSE.behind, "behind");
           this.closed(ws, s);

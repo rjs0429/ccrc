@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, test } from "node:test";
@@ -324,6 +325,51 @@ test("a window that leaves its output unread while it acknowledges it is closed 
   assert.equal(a.closed, TERM_CLOSE.behind);
   assert.ok(most > BUFFER_MAX / 2 && most < BUFFER_MAX + 1024 * 1024, `${most} bytes held`);
   assert.equal((await t.client.request({ t: "list" })).terminals?.[0].attached, false, "the host sends it nothing more");
+});
+
+// A window's /ws/term that never reads: all the broker sends it stays in its buffer.
+class Unread extends EventEmitter {
+  readonly OPEN = 1;
+  readyState = 1;
+  bufferedAmount = 0;
+  frames: TermServerMsg[] = [];
+  closedWith?: number;
+  send(data: string): void {
+    this.bufferedAmount += Buffer.byteLength(data);
+    this.frames.push(JSON.parse(data) as TermServerMsg);
+  }
+  close(code: number): void {
+    this.closedWith ??= code;
+    this.readyState = 2;
+  }
+  ping(): void {}
+  terminate(): void {}
+}
+
+test("a window that leaves its replays unread while it attaches again and again is closed with 1013 once the broker holds more than its limit", async () => {
+  const t = await setup();
+  const ph = await t.login(PHONE);
+  const big = { cols: 500, rows: 300 };
+  const id = ((await t.post(ph, "/api/terminals", { w: W1, ...big })).body.terminal as TermInfo).id;
+  t.client.send({ t: "input", id, data: "head -c 1200000 /dev/urandom | base64 -w 499; echo FILLED-$((2+2))\r" });
+  const tail = async () => (await t.client.request({ t: "history", id, lines: 3 })).history?.text ?? "";
+  for (let end = Date.now() + 20_000; !(await tail()).includes("FILLED-4"); await sleep(100)) if (Date.now() > end) throw Error("timed out filling the screen");
+  const w = new Unread();
+  t.terminals.open(w as unknown as WebSocket, "phone", ph.cookie.slice(ph.cookie.indexOf("=") + 1), W1);
+  await until(() => w.frames.some((f) => f.t === "ready"), "ready");
+  const replays = () => w.frames.filter((f) => f.t === "replay").length;
+  for (let i = 0; i < 40 && w.closedWith === undefined; i++) {
+    const before = replays();
+    w.emit("message", JSON.stringify({ t: "attach", id, ...big }));
+    await until(() => replays() > before || w.closedWith !== undefined, "the replay");
+  }
+  const one = (w.frames.find((f) => f.t === "replay") as { data: string }).data.length;
+  assert.ok(one > 100_000, `${one} characters in a replay`);
+  assert.equal(w.closedWith, TERM_CLOSE.behind, `${replays()} replays, ${w.bufferedAmount} bytes held`);
+  assert.ok(w.bufferedAmount > BUFFER_MAX && w.bufferedAmount < BUFFER_MAX + 2 * one, `${w.bufferedAmount} bytes held`);
+  let attached = true;
+  for (let end = Date.now() + 5000; attached && Date.now() < end; await sleep(50)) attached = Boolean((await t.client.request({ t: "list" })).terminals?.[0].attached);
+  assert.equal(attached, false, "the host sends it nothing more");
 });
 
 test("a terminal keeps the folder it was opened in and the conversation it was opened from, wherever its shell goes", async () => {
