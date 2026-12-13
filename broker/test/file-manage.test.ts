@@ -264,6 +264,22 @@ test("a rename stays in its folder, checks both names, never replaces, and takes
   noContent(s.events, ["one", "two"]);
 });
 
+test("a rename tells the windows editing that very file, or a file in that very folder, not one whose name differs only in case", async () => {
+  const start = tree({ "a.txt": "small\n", "A.txt": "big\n", "D/x.txt": "x\n", "d/y.txt": "y\n" });
+  const s = await server({ start });
+  const watched = [path.join(start, "a.txt"), path.join(start, "d", "y.txt")];
+  const files = [];
+  for (const p of watched) files.push({ path: p, sha256: ((await s.open(p)).json() as FileEdit).base.sha256, sessionId: SID });
+  await s.watch().set(files, "local");
+  const before = s.changes.length;
+  assert.equal((await s.rename(path.join(start, "A.txt"), "B.txt")).statusCode, 200);
+  assert.equal((await s.rename(path.join(start, "D"), "E")).statusCode, 200);
+  assert.deepEqual(s.changes.slice(before), []);
+  assert.equal((await s.rename(path.join(start, "d"), "f")).statusCode, 200);
+  assert.deepEqual(s.changes.slice(before), [{ sessionId: SID, path: watched[1], gone: true }]);
+  s.watch().clear();
+});
+
 test("links named as a repository or a settings folder stay, and settings a link leads to are not made", async () => {
   const start = tree({ "conf/settings.json": "{}", "proj/.vscode/": "", "pkg/sub/a.txt": "a", "staging/settings.json": "{}", "conf_d/y.json": "{}", "real/.claude/": "" });
   const s = await server({ start });

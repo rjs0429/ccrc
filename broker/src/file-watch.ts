@@ -3,7 +3,7 @@ import path from "node:path";
 import { HOME_PLACE, type Access, type Place } from "./file-scope.ts";
 import { WATCH_MAX, type FileBase, type FileChange, type WatchedFile } from "./protocol.ts";
 import { changedLines } from "./sessions/diff3.ts";
-import { EditError, fold, openText, writable } from "./sessions/file-write.ts";
+import { EditError, openText, writable } from "./sessions/file-write.ts";
 import { PathSlow, fsOn, remoteMount } from "./sessions/folder-state.ts";
 import { inside } from "./sessions/secret-paths.ts";
 
@@ -121,11 +121,11 @@ export class FileWatch {
   }
 
   // The phone renamed or deleted the thing at `abs` (real: `real`): windows editing it, or a file in it, are told at once
-  // that the file is gone.
+  // that the file is gone. Paths match exactly: a name that differs in case may be another file.
   moved(abs: string, real: string): void {
-    const at = [fold(abs), fold(real)];
+    const at = [abs, real];
     for (const w of this.watches.values()) {
-      const mine = [fold(w.file.path), fold(w.real)];
+      const mine = [w.file.path, w.real];
       if (!mine.some((p) => at.some((q) => p === q || inside(p, q)))) continue;
       w.told = "gone";
       this.d.post({ ...(w.file.sessionId ? { sessionId: w.file.sessionId } : {}), path: w.file.path, gone: true });
