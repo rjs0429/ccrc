@@ -1072,7 +1072,9 @@ release a failed run left out; releases that exist are left alone. A release has
 source archives: `install.sh` and `ccrc update` build ccrc on your machine from the tag.
 
 From 0.7.2, release tags are signed with an SSH key listed in `.ccrc-allowed-signers` at the repository root, and the
-workflow makes a release only when the tag's signature checks out against that file.
+workflow makes a release only when the tag's signature checks out against that file. That file is the one in the
+tagged commit, so this does not stop someone who can push tags to the repository. What guards an install is
+`ccrc update`, which checks each tag against the install's own copy of the file (below).
 
 ### Verifying a release
 

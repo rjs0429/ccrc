@@ -478,7 +478,7 @@ ccrc 는 [Semantic Versioning](https://semver.org) 을 따른다. 1.0 전에는 
 
 릴리스 태그마다 [Releases 페이지](https://github.com/rjs0429/ccrc/releases)에 GitHub Release 가 있다. 거기에는 그 버전의 CHANGELOG 절(영어), 그 버전으로 설치하거나 업데이트하는 명령, 바로 앞 릴리스부터 바뀐 것으로 가는 링크가 있다. Release 는 자동으로 만든다. 태그를 push 하면 `.github/workflows/release.yml` 이 `scripts/sync-releases.sh` 를 돌린다(본문은 `scripts/release-notes.sh` 가 만든다). `-` 가 든 태그(`v0.8.0-rc.1`)는 pre-release 가 되고, 나머지 중 가장 높은 태그에 latest 표시가 붙는다. `main` 으로 push 하거나 워크플로를 손으로 돌리면, 실패한 실행이 빠뜨린 Release 를 채운다. 이미 있는 Release 는 건드리지 않는다. Release 에는 GitHub 의 소스 압축 말고는 파일이 없다. `install.sh` 와 `ccrc update` 는 태그에서 ccrc 를 내 컴퓨터에 빌드한다.
 
-0.7.2 부터 릴리스 태그는 저장소 루트의 `.ccrc-allowed-signers` 에 적힌 SSH 키로 서명한다. 워크플로는 태그 서명이 그 파일과 맞을 때만 Release 를 만든다.
+0.7.2 부터 릴리스 태그는 저장소 루트의 `.ccrc-allowed-signers` 에 적힌 SSH 키로 서명한다. 워크플로는 태그 서명이 그 파일과 맞을 때만 Release 를 만든다. 그 파일은 태그가 가리키는 커밋의 것이므로, 이 확인은 저장소에 태그를 push 할 수 있는 사람을 막지 못한다. 설치본을 지키는 것은 `ccrc update` 다. 태그마다 설치본 자신의 파일 사본으로 확인한다(아래).
 
 ### 릴리스 확인하기
 
