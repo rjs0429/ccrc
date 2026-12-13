@@ -6,7 +6,8 @@ import { test } from "node:test";
 import { tempDir } from "./helpers.ts";
 
 // A git repository whose work tree holds "mnt", a folder nothing tracks, and "data", a tracked one, both listed as sshfs
-// mounts: git run on the whole work tree for the Git tab and the change sheet leaves them out.
+// mounts: git run on the whole work tree for the Git tab and the change sheet leaves them out. The changes are written
+// well after since, as file times come from a coarse clock that can trail Date.now().
 const repo = fs.realpathSync(tempDir("ccrc-git-away-"));
 const sh = (...args: string[]) => execFileSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", "-C", repo, ...args], { encoding: "utf8" });
 const write = (rel: string, text: string) => {
@@ -18,8 +19,8 @@ for (const [rel, text] of [["a.txt", "a\n"], ["data/t.txt", "t\n"], ["sub/s.txt"
 sh("add", "-A");
 sh("commit", "-q", "-m", "base");
 fs.mkdirSync(path.join(repo, "mnt"));
-await new Promise((r) => setTimeout(r, 30));
 const since = Date.now();
+await new Promise((r) => setTimeout(r, 30));
 write("a.txt", "a changed\n");
 write("data/t.txt", "t changed on the mount\n");
 write("w[ab].txt", "glob changed\n");
