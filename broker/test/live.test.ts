@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
@@ -87,8 +87,9 @@ test("a file of a process that ended is read again only once it changes; a runni
   const self = `/proc/${process.pid}/stat`;
   fs.writeFileSync(file, entry(A, process.pid, { procStart: "1" }));
   const running = entry(A, process.pid, { status: "busy" });
+  const opens = t.mock.method(fs, "openSync");
   const reads = t.mock.method(fs, "readFileSync");
-  const readsOf = (f: string) => reads.mock.calls.filter((c) => c.arguments[0] === f).length;
+  const readsOf = (f: string) => [...opens.mock.calls, ...reads.mock.calls].filter((c) => c.arguments[0] === f).length;
   for (let i = 0; i < 3; i++) assert.equal(liveProcesses({ dir }).length, 0);
   assert.deepEqual([readsOf(file), readsOf(self)], [1, 1], "the ended file once");
   // A new process with the same pid writes the file again.
@@ -125,6 +126,19 @@ test("a registry file that cannot be read for a while reads as before", { skip: 
   fs.chmodSync(file, 0);
   t.after(() => fs.chmodSync(file, 0o600));
   assert.deepEqual(ids(dir), [[A, "waiting", "permission"]]);
+});
+
+test("a FIFO named like a registry file is passed over at once, the files beside it read", (t) => {
+  const dir = tempDir("ccrc-live-");
+  fs.writeFileSync(path.join(dir, "a.json"), entry(A));
+  const fifo = path.join(dir, "b.json");
+  assert.equal(spawnSync("mkfifo", [fifo]).status, 0);
+  // A writer late enough that a read waiting on the FIFO shows in the time it takes.
+  const writer = spawn("sh", ["-c", `sleep 1.5; exec 3>"${fifo}"; echo '{}' >&3`], { stdio: "ignore" });
+  t.after(() => writer.kill("SIGKILL"));
+  const started = Date.now();
+  assert.deepEqual(ids(dir), [[A, "waiting", "permission"]]);
+  assert.ok(Date.now() - started < 1000, `${Date.now() - started} ms`);
 });
 
 test("the ccrc terminal of a process is the first CCRC_TERMINAL entry of its environment, and only a terminal id", () => {

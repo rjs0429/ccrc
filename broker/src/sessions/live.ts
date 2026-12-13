@@ -109,10 +109,25 @@ function statusOf(r: Record<string, unknown>): Pick<LiveProcess, "status" | "wai
   return typeof r.status === "string" ? { status: r.status, ...at } : {};
 }
 
+const ENTRY_MAX = 1024 * 1024;
+
+// A registry file's text. It is opened without waiting and read only as a regular file of a registry entry's size, so
+// a FIFO or device of that name holds nothing.
+function entryText(file: string): string {
+  const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK);
+  try {
+    const st = fs.fstatSync(fd);
+    if (!st.isFile() || st.size > ENTRY_MAX) throw Object.assign(Error(`not a registry entry: ${file}`), { code: "EINVAL" });
+    return fs.readFileSync(fd, "utf8");
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
 // The process a registry file names while it runs; ENDED when it names none, or its pid is gone or now another
 // process's; undefined when /proc cannot be read. Throws when the file cannot be read or parsed.
 function processOf(file: string): LiveProcess | typeof ENDED | undefined {
-  const r = JSON.parse(fs.readFileSync(file, "utf8"));
+  const r = JSON.parse(entryText(file));
   if (typeof r?.pid !== "number" || typeof r.sessionId !== "string") return ENDED;
   const start = procStart(r.pid);
   if (start !== String(r.procStart)) return start === undefined ? undefined : ENDED;
