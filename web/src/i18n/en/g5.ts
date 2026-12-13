@@ -320,6 +320,8 @@ export const g5: Record<string, string> = {
   "노트북에서 ccrc config set terminal on 으로 켭니다.": "Turn them on at the laptop with ccrc config set terminal on.",
   "노트북의 terminalDevices 설정에 이 기기가 없습니다.": "The laptop's terminalDevices setting leaves this device out.",
   "이 창이 다시 사용 중인 창이 되면 계속됩니다.": "It goes on once this window is the one in use again.",
+  "로그인이 종료되었습니다": "The login ended",
+  "다시 로그인하면 계속됩니다.": "It goes on once you log in again.",
   "다시 확인해야 합니다": "Confirm it is you",
   "터미널에 연결하려면 이 기기의 로그인을 다시 확인하세요.": "Confirm this device's login again to connect to the terminals.",
   "확인하고 연결": "Confirm and connect",

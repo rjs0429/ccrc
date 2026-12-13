@@ -18,8 +18,9 @@ import { palette, termTheme } from "./theme.ts";
 
 // connecting: the first connection; again: connecting again after one was ready; step_up: a passkey confirmation is
 // due first; off, device: the laptop's setting does not let this device use terminals; elsewhere: another window uses
-// them; down: no connection for now, tried again later.
-export type Phase = "idle" | "connecting" | "ready" | "again" | "step_up" | "off" | "device" | "elsewhere" | "down";
+// them; login: the login ended; passkey: the login waits for its passkey's confirmation; down: no connection for now,
+// tried again later.
+export type Phase = "idle" | "connecting" | "ready" | "again" | "step_up" | "off" | "device" | "elsewhere" | "login" | "passkey" | "down";
 
 export interface TermState {
   phase: Phase;
@@ -430,9 +431,11 @@ function closed(code: number): void {
     case TERM_CLOSE.notWindow:
       return notWindow();
     case TERM_CLOSE.windowTaken:
-    case TERM_CLOSE.login:
-    case TERM_CLOSE.passkey:
       return set({ phase: "elsewhere" });
+    case TERM_CLOSE.login:
+      return set({ phase: "login" });
+    case TERM_CLOSE.passkey:
+      return set({ phase: "passkey" });
     default:
       return later();
   }

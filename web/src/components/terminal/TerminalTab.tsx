@@ -166,6 +166,10 @@ export default function TerminalTab({ place, shown, beside }: ToolBodyProps) {
       <EmptyState icon={<Icon.terminal className="size-6" />} title={t("이 기기는 터미널을 사용할 수 없습니다")} detail={t("노트북의 terminalDevices 설정에 이 기기가 없습니다.")} />
     ) : phase === "elsewhere" ? (
       <EmptyState icon={<Icon.terminal className="size-6" />} title={t("다른 창에서 사용하고 있습니다")} detail={t("이 창이 다시 사용 중인 창이 되면 계속됩니다.")} />
+    ) : phase === "login" ? (
+      <EmptyState icon={<Icon.terminal className="size-6" />} title={t("로그인이 종료되었습니다")} detail={t("다시 로그인하면 계속됩니다.")} />
+    ) : phase === "passkey" ? (
+      <EmptyState icon={<Icon.shield className="size-6" />} title={t("다시 확인해야 합니다")} detail={t("로그인을 계속하려면 이 기기의 패스키(Face ID)로 확인하세요.")} />
     ) : phase === "step_up" ? (
       <EmptyState
         icon={<Icon.shield className="size-6" />}
