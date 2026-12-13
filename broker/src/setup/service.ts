@@ -35,6 +35,11 @@ function word(s: string): string {
 }
 
 export const execLine = (s: Pick<UnitSpec, "ccrc">) => `ExecStart=${word(s.ccrc)} serve`;
+
+export function programRefusal(s: Pick<UnitSpec, "ccrc">): string | undefined {
+  if (!/["'\\\x00-\x1f\x7f]/.test(s.ccrc)) return undefined;
+  return `systemd does not run a program whose path holds a quote, a backslash or a control character, as ${JSON.stringify(s.ccrc)} does. Install ccrc in a folder without them (CCRC_DATA_DIR=<folder> for install.sh and ccrc setup), then run setup again`;
+}
 export const nodeLine = (s: Pick<UnitSpec, "node">) => `Environment=${word(`CCRC_NODE=${s.node}`)}`;
 
 export function unitText(s: UnitSpec): string {

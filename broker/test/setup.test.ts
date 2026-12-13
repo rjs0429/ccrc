@@ -9,7 +9,7 @@ import type { Runner as RunFn } from "../src/run.ts";
 import { SetupUsageError, runSetup, type Ctx, type SetupOptions, type Where } from "../src/setup/engine.ts";
 import { realRunner, withDefaults, type Choice, type Prompt, type RunResult, type Runner } from "../src/setup/io.ts";
 import { parseSetupArgs, rootRefusal } from "../src/setup/cli.ts";
-import { dropInFile, ensureOomPolicy, unitMatches, unitProgram, unitText } from "../src/setup/service.ts";
+import { dropInFile, ensureOomPolicy, programRefusal, unitMatches, unitProgram, unitText } from "../src/setup/service.ts";
 import { FILE_ROOTS_HINT, STEPS } from "../src/setup/steps.ts";
 import { gitSshKeygenProblem, sshKeygenFix, sshKeygenInstall, sshKeygenTooOld } from "../src/ssh-keygen.ts";
 import { phones, reachesBroker, type TsNode } from "../src/setup/tailscale.ts";
@@ -506,6 +506,25 @@ test("a unit that runs other code is copied aside, then written for this install
   assert.match(fs.readFileSync(unitFile, "utf8"), new RegExp(`^ExecStart=${m.at.ccrc} serve$`, "m"));
   assert.equal(fs.readFileSync(path.join(m.at.stateDir, "backup", "ccrc.service-20261017T000000Z"), "utf8"), old);
   assert.ok(m.calls.includes("run systemctl --user restart ccrc.service"));
+});
+
+test("the service step stops before the unit when systemd would refuse the program's path, and leaves the unit there", async () => {
+  for (const odd of ["o'brien", 'q"t', "b\\c", "t\tab"]) {
+    const m = machine(readyWorld());
+    m.at = { ...m.at, ccrc: path.join(m.at.home, odd, "ccrc", "current", "bin", "ccrc") };
+    const unitFile = path.join(m.at.xdgConfigHome, "systemd", "user", "ccrc.service");
+    const old = unitText({ ccrc: "/home/user/ccrc/bin/ccrc", node: "/usr/bin/node", path: "/usr/bin", env: {} });
+    fs.mkdirSync(path.dirname(unitFile), { recursive: true });
+    fs.writeFileSync(unitFile, old);
+    const ctx = ctxOf(m, { only: ["service"] });
+    const r = await runSetup([...STEPS], ctx);
+    assert.deepEqual(outcomes(r), { service: "failed" }, odd);
+    assert.match(ctx.lines.join("\n"), /failed: systemd does not run a program whose path holds a quote, a backslash or a control character, as ".+" does\. Install ccrc in a folder without them/);
+    assert.equal(fs.readFileSync(unitFile, "utf8"), old);
+    assert.ok(!fs.existsSync(path.join(m.at.stateDir, "backup")), odd);
+    assert.ok(!m.calls.some((c) => c.startsWith("run systemctl --user daemon-reload") || c.startsWith("run systemctl --user restart")), m.calls.join("\n"));
+  }
+  assert.equal(programRefusal({ ccrc: "/home/user/my apps/100%/사용자 $x;y/ccrc/current/bin/ccrc" }), undefined);
 });
 
 test("the unit file quotes what systemd would split, and a change of PATH alone is no change", () => {

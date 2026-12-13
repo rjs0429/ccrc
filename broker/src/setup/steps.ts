@@ -23,7 +23,7 @@ import { SUDO_CONSENT_HINT, askSudo, type Ctx, type Step } from "./engine.ts";
 import type { Choice } from "./io.ts";
 import { inServiceRefusal } from "../service-cgroup.ts";
 import { NEEDED_SSH_KEYGEN, sshKeygenFix, sshKeygenTooOld, type SshKeygenProblem } from "../ssh-keygen.ts";
-import { SERVICE, keptLines, unitFile, unitMatches, unitText, writeUnit } from "./service.ts";
+import { SERVICE, keptLines, programRefusal, unitFile, unitMatches, unitText, writeUnit } from "./service.ts";
 import { dnsName, httpsReady, phones, reachesBroker, servedPorts, tailscaleStatus, type Phone, type Phones } from "./tailscale.ts";
 import { WRAPPER_SETTING, changeSetting, readSettingsFile, settingsFile } from "./vscode-settings.ts";
 
@@ -500,6 +500,8 @@ const service: Step = {
     const s = await serviceState(ctx);
     const spec = { ccrc: ctx.at.ccrc, node: ctx.at.node, path: ctx.at.path, env: ctx.at.keepEnv };
     if (!s.unitOk) {
+      const refusal = programRefusal(spec);
+      if (refusal) throw Error(refusal);
       const file = unitFile(ctx.at.xdgConfigHome);
       let kept: string[] = [];
       if (s.text !== undefined) {
