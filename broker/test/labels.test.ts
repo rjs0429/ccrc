@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ModelOption } from "../src/protocol.ts";
-import { effortLevels, errorText, fastReasonText, findModel, hostLabel, inboxNotes, modelLabel, modelOffers, noteText } from "../../web/src/labels.ts";
+import { effortLevels, errorText, fastReasonText, findModel, hostLabel, inboxNotes, loggedOutText, modelLabel, modelOffers, noteText } from "../../web/src/labels.ts";
 
 test("the errors a stopped session's chips can meet read in Korean", () => {
   for (const message of ["session is starting", "session started meanwhile", "unknown model"]) assert.match(errorText(message), /[가-힣]/, message);
@@ -104,6 +104,12 @@ test("taking back a message VS Code's wrapper no longer holds reads as already r
   for (const message of ["rejected by the wrapper: message not allowed", "message is no longer queued"]) {
     assert.equal(errorText(message), "Claude Code가 이미 받은 메시지라 되돌릴 수 없습니다", message);
   }
+});
+
+test("a login ended because its device may no longer come in says so; a reason the app does not know says nothing", () => {
+  assert.equal(loggedOutText("not_allowed"), "이 기기의 접속이 더 이상 허용되지 않아 로그아웃되었습니다.");
+  assert.equal(loggedOutText("logout"), "로그아웃되었습니다.");
+  assert.equal(loggedOutText("some_later_reason"), undefined);
 });
 
 test("a rename refused by the broker, Claude Code or an old wrapper reads in Korean", () => {

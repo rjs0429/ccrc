@@ -174,6 +174,7 @@ export const g1: Record<string, string> = {
   "오래 사용하지 않아 로그아웃되었습니다.": "Logged out after a long time unused.",
   "로그아웃되었습니다.": "Logged out.",
   "로그인이 만료되었습니다. 다시 로그인하세요.": "Your login expired. Log in again.",
+  "이 기기의 접속이 더 이상 허용되지 않아 로그아웃되었습니다.": "Logged out because this device is no longer allowed in.",
   "{where} 동안 편집 모두 허용": "Allow all edits for {where}",
   "{where} 동안 {mode} 모드": "{mode} mode for {where}",
   "{where}에서 항상 허용: {rules}": "Always allow for {where}: {rules}",

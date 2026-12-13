@@ -103,7 +103,7 @@ export class Leases extends EventEmitter {
   endUnless(allowed: (device: string) => boolean): boolean {
     const lease = this.current();
     if (!lease || allowed(lease.device)) return false;
-    this.revoke("logout");
+    this.revoke("not_allowed");
     return true;
   }
 }

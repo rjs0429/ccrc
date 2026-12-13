@@ -174,6 +174,7 @@ const WORD: Record<string, string | Placed> = {
   idle: k("오래 사용하지 않음"),
   logout: kc("audit", "로그아웃"),
   expired: k("만료"),
+  not_allowed: k("허용되지 않은 기기"),
   accept: k("전송"),
   decline: k("거절"),
   cancel: k("취소"),

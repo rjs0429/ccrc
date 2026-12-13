@@ -423,6 +423,8 @@ export function loggedOutText(reason?: string): string | undefined {
       return t("로그아웃되었습니다.");
     case "expired":
       return t("로그인이 만료되었습니다. 다시 로그인하세요.");
+    case "not_allowed":
+      return t("이 기기의 접속이 더 이상 허용되지 않아 로그아웃되었습니다.");
     default:
       return undefined;
   }

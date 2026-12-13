@@ -98,5 +98,5 @@ test("a login whose device may no longer come in ends, and one still let in stay
   assert.equal(leases.endUnless((device) => device === "phone"), true);
   assert.equal(leases.validate(token, Date.now()), false);
   assert.equal(leases.endUnless(() => false), false, "no login left to end");
-  assert.deepEqual(reasons, ["logout"]);
+  assert.deepEqual(reasons, ["not_allowed"]);
 });
