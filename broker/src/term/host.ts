@@ -57,6 +57,9 @@ function sizeOf(m: Record<string, unknown>): Size | undefined {
 
 const nameOk = (v: unknown): v is string => typeof v === "string" && v.length <= TERM_NAME_MAX && !/[\u0000-\u001f\u007f]/.test(v);
 
+// The host's output goes to term-host.log, each line starting with the time and the host's pid.
+const stamped = (line: string) => `${new Date().toISOString()} [${process.pid}] ${line}`;
+
 function isFolder(p: string): boolean {
   try {
     return path.isAbsolute(p) && fs.statSync(p).isDirectory();
@@ -470,7 +473,7 @@ export class TermHost {
     try {
       p = spawnPty(this.shell.file, this.shell.args, { name: "xterm-256color", cols: size.cols, rows: size.rows, cwd, env: shellEnv(this.env, term.id), encoding: "utf8" });
     } catch (e) {
-      console.error(`term-host: cannot start ${this.shell.file}: ${e instanceof Error ? e.message : String(e)}`);
+      console.error(stamped(`term-host: cannot start ${this.shell.file}: ${e instanceof Error ? e.message : String(e)}`));
       return false;
     }
     Object.assign(term, { pty: p, exit: undefined, paused: false, bytesIn: 0, bytesOut: 0, startedAt: Date.now(), activeAt: Date.now(), cwd });
@@ -693,18 +696,18 @@ export class TermHost {
 
 // `ccrc term-host`: run by the broker when a window first opens a terminal, in a systemd scope of its own.
 export async function runTermHost(): Promise<void> {
-  watchProcessErrors();
+  watchProcessErrors(process, (line) => console.error(stamped(line)));
   const socket = termSocketPath();
   const host = new TermHost({ socket, stateFile: paths.termHostFile, audit: new Audit(), version: brokerVersion(), codeRoot: paths.codeRoot, unit: paths.termUnit });
   try {
     await host.listen();
   } catch (e) {
     if (!(e instanceof HostRunning)) throw e;
-    console.log(`term-host: ${e.message}`);
+    console.log(stamped(`term-host: ${e.message}`));
     return;
   }
   const s = host.state();
-  console.log(`term-host: pid ${s.pid} on ${socket}${s.unit ? ` in ${s.unit}` : ""}, ${s.version ?? "unknown version"}`);
+  console.log(stamped(`term-host: pid ${s.pid} on ${socket}${s.unit ? ` in ${s.unit}` : ""}, ${s.version ?? "unknown version"}`));
   for (const signal of ["SIGTERM", "SIGINT"] as const) process.on(signal, () => void host.quit("signal"));
   process.on("SIGHUP", () => {});
   await host.closed;

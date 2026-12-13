@@ -364,6 +364,35 @@ test("a scope systemd-run cannot make is tried again without its property, then 
   assert.equal(fs.existsSync(p.socket), false, "no host was started beside it");
 });
 
+test("each line a host writes starts with the time and its pid: started, finding one already there, or stopping on an error", async () => {
+  const p = place();
+  const log = path.join(p.dir, "host.log");
+  const env = { PATH: process.env.PATH, HOME: p.home, CCRC_STATE_DIR: p.dir, CCRC_CONFIG_DIR: p.dir, CCRC_DATA_DIR: p.dir };
+  const c = new TermClient({ socket: p.socket, stateFile: p.stateFile, logFile: log, launch: "direct", env });
+  assert.equal(await c.ensure(true), true, fs.existsSync(log) ? fs.readFileSync(log, "utf8") : "no log");
+  const pid = c.hello!.pid;
+  const entry = path.join(import.meta.dirname, "..", "src", "term", "main.ts");
+  const host = (socket: string) => spawnSync(process.execPath, [entry, "term-host"], { env: { ...env, CCRC_TERM_SOCKET: socket }, encoding: "utf8", timeout: 10_000 });
+  const second = host(p.socket);
+  const notSocket = path.join(p.dir, "other", "term.sock");
+  fs.mkdirSync(path.dirname(notSocket), { mode: 0o700 });
+  fs.writeFileSync(notSocket, "");
+  const failed = host(notSocket);
+  await c.quit("test");
+  c.close();
+
+  const stamp = (who: number) => new RegExp(`^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d\\.\\d{3}Z \\[${who}\\] `);
+  const started = fs.readFileSync(log, "utf8").split("\n")[0];
+  assert.match(started, stamp(pid));
+  assert.match(started, /term-host: pid \d+ on /);
+  assert.equal(second.status, 0);
+  assert.match(second.stdout, stamp(second.pid!));
+  assert.match(second.stdout, /term-host: a terminal host already answers on /);
+  assert.equal(failed.status, 1);
+  assert.match(failed.stderr, stamp(failed.pid!));
+  assert.match(failed.stderr, /stopping on an exception nothing caught: .*is there and is not a socket/);
+});
+
 test("a host that quits holding an ended terminal leaves no timer behind", async () => {
   const t = await startHost({ emptyQuitMs: 600_000 });
   const term = await open(t.c);
