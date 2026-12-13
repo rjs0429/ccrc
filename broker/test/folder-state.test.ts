@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { folderReach } from "../src/file-roots.ts";
-import { folderState, knownFolder, onPath, pathSlow, remoteMount } from "../src/sessions/folder-state.ts";
+import { folderReal, folderState, knownFolder, onPath, pathSlow, remoteMount } from "../src/sessions/folder-state.ts";
 import { tempDir } from "./helpers.ts";
 
 // Folders here are listed as sshfs mounts. A stat or realpath under one held by hold() waits until released, then
@@ -91,6 +91,28 @@ test("a mount whose late call fails as a dead one does stays slow", async () => 
 test("a link that cannot be read on the way counts as not leading to a mount, with no error", () => {
   assert.equal(remoteMount(path.join(flaky, "x")), undefined);
   assert.doesNotThrow(() => knownFolder(flaky));
+});
+
+test("the folders above many paths are read once to tell their mount, and a folder's real path is read anew", async () => {
+  const deep = path.join(root, "deep", ...Array.from({ length: 60 }, (_, i) => `d${i}`));
+  fs.mkdirSync(deep, { recursive: true });
+  fs.symlinkSync(path.join(back, "proj"), path.join(deep, "to-mount"));
+  for (const d of ["swap-a", "swap-b"]) fs.mkdirSync(path.join(root, d));
+  fs.symlinkSync(path.join(root, "swap-a"), path.join(root, "swap"));
+  const lstatSync = fsx.lstatSync!;
+  let calls = 0;
+  fsx.lstatSync = (...a: unknown[]) => (calls++, lstatSync(...a));
+  try {
+    for (let i = 0; i < 50; i++) assert.equal(remoteMount(path.join(deep, `f${i}`)), undefined);
+    assert.equal(remoteMount(path.join(deep, "to-mount", "x")), back);
+  } finally {
+    fsx.lstatSync = lstatSync;
+  }
+  assert.ok(calls < 300, `${calls} lstat calls`);
+  assert.equal(remoteMount(path.join(root, "swap", "x")), undefined);
+  fs.rmSync(path.join(root, "swap"));
+  fs.symlinkSync(path.join(root, "swap-b"), path.join(root, "swap"));
+  assert.deepEqual(await folderReal(path.join(root, "swap")), { state: "ok", real: path.join(root, "swap-b") });
 });
 
 test("a call's limit counts from its start, so calls waiting their turn on a busy mount that answers are not slow", async () => {

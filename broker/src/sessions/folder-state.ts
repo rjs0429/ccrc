@@ -91,40 +91,58 @@ function keep<V>(map: Map<string, V>, key: string, v: V): void {
   if (map.size > KNOWN_MAX) map.delete(map.keys().next().value!);
 }
 
+const walked = new Map<string, { at: number; real: string; links: number }>();
+
 // p's real path by its links, each part read with lstat until one lies on a remote mount: undefined when a part is
-// missing, and where the path reaches a remote mount, the mount and the path from there.
-function walk(p: string): { real: string } | { mount: string; rest: string } | undefined {
-  const todo = path.resolve(p).split("/").filter(Boolean);
+// missing, and where the path reaches a remote mount, the mount and the path from there. kept, used to tell the mount
+// alone: where p led up to each of its parts is kept for MOUNTS_MS, and the walk starts from the longest of these kept.
+function walk(p: string, kept = false): { real: string } | { mount: string; rest: string } | undefined {
+  const abs = path.resolve(p);
+  const parts = abs.split("/").filter(Boolean);
+  let end = 0;
+  const ends = parts.map((name) => (end += name.length + 1));
+  const now = Date.now();
   let at = "/";
-  for (let links = 0; todo.length; ) {
+  let links = 0;
+  let from = 0;
+  for (let i = kept ? parts.length : 0; i > 0; i--) {
+    const k = walked.get(abs.slice(0, ends[i - 1]));
+    if (!k || now - k.at >= MOUNTS_MS) continue;
+    [at, links, from] = [k.real, k.links, i];
+    const mount = mountAt(at);
+    if (mount) return { mount, rest: path.join(at, ...parts.slice(i)) };
+    break;
+  }
+  const todo = parts.slice(from);
+  let left = todo.length;
+  while (todo.length) {
+    if (todo.length === left) left--;
     const name = todo.shift()!;
-    if (name === ".") continue;
-    if (name === "..") {
-      at = path.dirname(at);
-      continue;
+    if (name === "..") at = path.dirname(at);
+    else if (name !== ".") {
+      const step = path.join(at, name);
+      const mount = mountAt(step);
+      if (mount) return { mount, rest: path.join(step, ...todo) };
+      let st: fs.Stats;
+      try {
+        st = fs.lstatSync(step);
+      } catch {
+        return undefined;
+      }
+      if (!st.isSymbolicLink()) at = step;
+      else {
+        if (++links > LINKS_MAX) return undefined;
+        let to: string;
+        try {
+          to = fs.readlinkSync(step);
+        } catch {
+          return undefined;
+        }
+        if (path.isAbsolute(to)) at = "/";
+        todo.unshift(...to.split("/").filter(Boolean));
+      }
     }
-    const step = path.join(at, name);
-    const mount = mountAt(step);
-    if (mount) return { mount, rest: path.join(step, ...todo) };
-    let st: fs.Stats;
-    try {
-      st = fs.lstatSync(step);
-    } catch {
-      return undefined;
-    }
-    if (!st.isSymbolicLink()) {
-      at = step;
-      continue;
-    }
-    if (++links > LINKS_MAX) return undefined;
-    let to: string;
-    try {
-      to = fs.readlinkSync(step);
-    } catch {
-      return undefined;
-    }
-    if (path.isAbsolute(to)) at = "/";
-    todo.unshift(...to.split("/").filter(Boolean));
+    if (kept && todo.length === left) keep(walked, abs.slice(0, ends[parts.length - left - 1]), { at: now, real: at, links });
   }
   return { real: at };
 }
@@ -140,7 +158,7 @@ export function remoteMount(p: string): string | undefined {
   if (direct) return direct;
   const k = reached.get(abs);
   if (k && Date.now() - k.at < MOUNTS_MS) return k.mount;
-  const w = walk(abs);
+  const w = walk(abs, true);
   const mount = w && "mount" in w ? w.mount : undefined;
   keep(reached, abs, { at: Date.now(), mount });
   return mount;
