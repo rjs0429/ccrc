@@ -646,6 +646,7 @@ export const g1: Record<string, string> = {
   "임시 링크": "Temporary link",
   "첨부 {n}개": "{n|# attachment|# attachments}",
   "변경된 파일 {n}개 폐기": "{n|# changed file|# changed files} discarded",
+  "git이 무시하는 파일·폴더 {n}개 삭제": "{n|# file or folder|# files and folders} git ignores deleted",
   "브랜치 유지": "Branch kept",
   "파일 {n}개": "{n|# file|# files}",
   "VS Code 보관 표시 켜짐": "VS Code archive view on",

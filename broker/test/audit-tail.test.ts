@@ -45,8 +45,9 @@ test("skips lines that are not entries, too long to read, or still being written
 test("an entry reaches the activity screen with every field it was written with", async () => {
   const file = path.join(tempDir(), "audit.jsonl");
   const denied = { ts: "2026-10-14T00:00:04Z", event: "device_denied", refused: 3, reason: "no_forward", host: "laptop.example.ts.net" };
-  fs.writeFileSync(file, `${JSON.stringify(denied)}\n`);
-  assert.deepEqual((await readAuditTail(file, 10)).entries, [denied]);
+  const removed = { ts: "2026-10-14T00:00:05Z", event: "worktree_remove", device: "phone", path: "/home/user/p/.claude/worktrees/a", discarded: 0, ignoredFiles: 3 };
+  fs.writeFileSync(file, `${JSON.stringify(denied)}\n${JSON.stringify(removed)}\n`);
+  assert.deepEqual((await readAuditTail(file, 10)).entries, [removed, denied]);
 });
 
 test("a missing or empty log has no entries", async () => {

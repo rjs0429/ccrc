@@ -419,13 +419,15 @@ export interface WorktreeStatus {
 }
 
 // What removing a worktree did: its own branch stays when it holds commits no other branch or remote has; checkedOut
-// is the other branch it had checked out, left as it was.
+// is the other branch it had checked out, left as it was. ignoredFiles: the files and folders git ignores that went
+// with it.
 export interface WorktreeRemoved {
   path: string;
   branch?: string;
   branchKept: boolean;
   commits: number;
   discarded: number;
+  ignoredFiles?: number;
   checkedOut?: string;
 }
 

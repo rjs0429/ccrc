@@ -307,6 +307,7 @@ function detail(e: AuditEntry): string {
       return [
         typeof e.path === "string" ? placeLabel(e.path) : "",
         typeof e.discarded === "number" && e.discarded > 0 ? t("변경된 파일 {n}개 폐기", { n: e.discarded }) : "",
+        typeof e.ignoredFiles === "number" && e.ignoredFiles > 0 ? t("git이 무시하는 파일·폴더 {n}개 삭제", { n: e.ignoredFiles }) : "",
         typeof e.branchKept === "string" ? t("브랜치 유지") : "",
       ]
         .filter(Boolean)

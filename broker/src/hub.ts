@@ -727,7 +727,7 @@ export class Hub {
       // A worktree removal is recorded once done, with what went with it.
       if (msg.op === "worktree_remove") {
         const w = data as WorktreeRemoved;
-        this.audit.log("worktree_remove", { device: this.device, sessionId, path: w.path, discarded: w.discarded, ...(w.branchKept ? { branchKept: w.branch } : {}) });
+        this.audit.log("worktree_remove", { device: this.device, sessionId, path: w.path, discarded: w.discarded, ...(w.ignoredFiles ? { ignoredFiles: w.ignoredFiles } : {}), ...(w.branchKept ? { branchKept: w.branch } : {}) });
       }
       if (msg.op === "resume") {
         if (this.viewing === sessionId) await this.setView(sessionId);

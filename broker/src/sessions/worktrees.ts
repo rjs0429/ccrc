@@ -336,5 +336,13 @@ export async function removeWorktree(t: WorktreeTarget, discard: boolean, seen?:
     commits = await onlyHere(t.root, `refs/heads/${t.branch}`, t.branch);
     kept = commits > 0 || (await git(t.root, ["branch", "-D", t.branch], STATUS_MS)).code !== 0;
   }
-  return { path: t.path, ...(own ? { branch: t.branch } : {}), branchKept: kept, commits, discarded: st.changed, ...(st.checkedOut ? { checkedOut: st.checkedOut } : {}) };
+  return {
+    path: t.path,
+    ...(own ? { branch: t.branch } : {}),
+    branchKept: kept,
+    commits,
+    discarded: st.changed,
+    ...(st.ignoredFiles ? { ignoredFiles: st.ignoredFiles } : {}),
+    ...(st.checkedOut ? { checkedOut: st.checkedOut } : {}),
+  };
 }

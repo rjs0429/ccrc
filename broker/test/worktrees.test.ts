@@ -300,7 +300,7 @@ test("what git ignores counts a folder once and a link not at all, and goes only
   git(wt, "mv", "b c.txt", "a.txt");
   fs.writeFileSync(path.join(wt, "more.log"), "written since\n");
   const done = await removeWorktree(target(root, "ign"), true, { changed: 0, commits: 0, ignoredFiles: 2 });
-  assert.deepEqual(done, { path: wt, branch: "worktree-ign", branchKept: false, commits: 0, discarded: 0 });
+  assert.deepEqual(done, { path: wt, branch: "worktree-ign", branchKept: false, commits: 0, discarded: 0, ignoredFiles: 3 }, "what git ignores, counted as it went");
   assert.equal(fs.existsSync(wt), false);
   assert.ok(fs.existsSync(path.join(shared, "p", "i.js")), "a link goes by itself");
 
