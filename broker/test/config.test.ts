@@ -184,3 +184,19 @@ test("setting one key leaves the others as the file has them", () => {
   assert.throws(() => setConfigKey("vscodeArchive", "on", f), ConfigError);
   assert.equal(JSON.parse(fs.readFileSync(f, "utf8")).vscodeArchive, true, "a wrong value is never written");
 });
+
+test("setting one key keeps what another writer changed while it wrote", (t) => {
+  const f = file({ ...OLD, schemaVersion: 1 });
+  const write = fs.writeFileSync;
+  let raced = false;
+  t.mock.method(fs, "writeFileSync", (target: fs.PathOrFileDescriptor, data: string, opts?: fs.WriteFileOptions) => {
+    if (!raced && String(target).endsWith(".tmp")) {
+      raced = true;
+      write(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f, "utf8")), continueAfterVscode: false }, null, 2));
+    }
+    write(target, data, opts);
+  });
+  setConfigKey("vscodeArchive", true, f);
+  const saved = JSON.parse(fs.readFileSync(f, "utf8"));
+  assert.deepEqual([raced, saved.vscodeArchive, saved.continueAfterVscode], [true, true, false]);
+});

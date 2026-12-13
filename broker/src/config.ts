@@ -379,10 +379,7 @@ export function writeConfig(raw: Obj, file = paths.configFile): void {
 
 // Sets one key of the config file, the others left as the file has them, checked as the broker reads it.
 export function setConfigKey(key: string, value: unknown, file = paths.configFile): void {
-  const raw = fs.existsSync(file) ? readConfig(file).raw : (newConfig() as unknown as Obj);
-  const next = { ...raw, [key]: value };
-  checkConfig(applyMigrations(next, file).config, file);
-  writeConfig(next, file);
+  changeConfigKey(key, () => value, file);
 }
 
 const CHANGE_TRIES = 5;

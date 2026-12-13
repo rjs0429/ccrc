@@ -177,6 +177,7 @@ test("ccrc config sets keys as the broker reads them, refuses wrong types, and k
     assert.equal(named.status, 1, k);
     assert.match(named.stderr, new RegExp(`${k} cannot name "local": ccrc calls this machine local`));
   }
+  assert.match(runCcrc(env, ["config", "set", "allowedDevices", "[5]"]).stderr, /"allowedDevices" must be a list of strings/);
   assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")).allowedDevices, ["phone"], "nothing written");
   const raw = JSON.parse(fs.readFileSync(file, "utf8"));
   fs.writeFileSync(file, JSON.stringify({ ...raw, terminalDevices: ["local"] }));

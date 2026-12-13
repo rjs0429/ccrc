@@ -11,16 +11,14 @@ import {
   CONFIG_KEYS,
   ConfigError,
   SWITCH_KEYS,
-  applyMigrations,
   brokerSessionsOf,
-  checkConfig,
   damagedLine,
   loadConfig,
   newConfig,
   paths,
   readConfig,
   setAsideCopy,
-  writeConfig,
+  setConfigKey,
   type Config,
 } from "./config.ts";
 import { LOCAL_NAMED_DETAIL } from "./admin-protocol.ts";
@@ -449,17 +447,13 @@ async function config(): Promise<void> {
       if (!key || rest.length !== 1) throw Error("usage: ccrc config set <key> <value>");
       if (!CONFIG_KEYS.includes(key) || key === "schemaVersion") throw new ConfigError(`unknown key "${key}"; keys: ${CONFIG_KEYS.filter((k) => k !== "schemaVersion").join(", ")}`);
       migrateConfigFile();
-      const raw = fs.existsSync(file) ? readConfig(file).raw : (newConfig() as unknown as Record<string, unknown>);
-      const onOff = SWITCH_KEYS.includes(key) && (rest[0] === "on" || rest[0] === "off");
-      const next = { ...raw, [key]: onOff ? rest[0] === "on" : configValue(rest[0]) };
-      // Checked as the broker will read it, so a value of the wrong type is never written.
-      checkConfig(applyMigrations(next, file).config, file);
-      if ((key === "allowedDevices" || key === "terminalDevices") && Array.isArray(next[key]) && namesLocal(next[key] as string[])) {
+      const value = SWITCH_KEYS.includes(key) && (rest[0] === "on" || rest[0] === "off") ? rest[0] === "on" : configValue(rest[0]);
+      if ((key === "allowedDevices" || key === "terminalDevices") && Array.isArray(value) && namesLocal(value.filter((n) => typeof n === "string"))) {
         throw new ConfigError(`${key} cannot name "local": ccrc calls this machine local and lets no tailnet machine in by that name`);
       }
-      writeConfig(next, file);
-      console.log(`${key} = ${JSON.stringify(next[key])}`);
-      if (key === "brokerSessions" && next[key] === "apiKey" && !readApiKey()) console.log("No API key is stored yet: run ccrc config set-api-key");
+      setConfigKey(key, value, file);
+      console.log(`${key} = ${JSON.stringify(value)}`);
+      if (key === "brokerSessions" && value === "apiKey" && !readApiKey()) console.log("No API key is stored yet: run ccrc config set-api-key");
       return;
     }
     case "set-api-key": {
