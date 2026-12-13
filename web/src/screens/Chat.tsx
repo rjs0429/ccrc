@@ -47,7 +47,7 @@ import type { FileTarget } from "../components/viewer/FileViewer.tsx";
 import { brokerSessionsBlocked, closedText, errorText, hostLabel, inboxNotes, needsAnswer, sessionTitle, shortPath } from "../labels.ts";
 import { api } from "../api.ts";
 import { layered, nameLayer, nav, renameLayer, useLayerState, useReviver } from "../nav.ts";
-import { call, composerInsert, dropParked, fieldHidden, focusDone, getState, joinParked, listMoved, loadMore, onReading, openAt, openSettingsFrom, parkedFor, refreshChat, requestShown, send, sendMessage, toast, trimChat, useApp, type ListMoved } from "../state.ts";
+import { call, composerInsert, dropParked, fieldHidden, focusDone, getState, joinParked, listMoved, loadMore, onReading, onReturned, openAt, openSettingsFrom, parkedFor, refreshChat, requestShown, send, sendMessage, toast, trimChat, useApp, type ListMoved } from "../state.ts";
 import { withEarlier } from "../chatItems.ts";
 import { markShown, newest, type PeerSent } from "../peerSent.ts";
 import { usePrefs } from "../prefs.ts";
@@ -1249,6 +1249,17 @@ export function Chat({ sessionId }: { sessionId: string }) {
       .catch((e: Error) => toast(errorText(e.message)))
       .finally(() => setTaking(null));
   };
+  // Messages a broker that started anew lost from the queue come back the same way.
+  useEffect(
+    () =>
+      onReturned((id, queued) => {
+        if (id !== sessionId) return;
+        composerInsert(queued.map((q) => q.text).filter(Boolean).join("\n\n"));
+        const lost = queued.reduce((n, q) => n + reattach(sessionId, q.attachments ?? [], takeSent(q.id)), 0);
+        toast(lost ? t("Claude Code가 받지 못한 메시지를 입력창에 다시 넣었습니다. 첨부 {n}개는 다시 선택하세요", { n: lost }) : t("Claude Code가 받지 못한 메시지를 입력창에 다시 넣었습니다"));
+      }),
+    [sessionId],
+  );
 
   const stop = () => send({ t: "interrupt", sessionId });
 

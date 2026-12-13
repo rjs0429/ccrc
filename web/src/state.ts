@@ -568,6 +568,38 @@ export function onSent(fn: (o: Outgoing) => void): () => void {
   return () => sentHooks.delete(fn);
 }
 
+// Messages this page sent that wait in the queue of a session this broker runs, as they stood when the connection
+// dropped. A broker that starts anew has no queue: those its first snapshot neither queues nor shows go back to the
+// composer (onReturned). A session in VS Code keeps its queue.
+type Queued = NonNullable<LiveState["queued"]>[number];
+const queuedAtLoss = new Map<string, { at: number; queued: Queued[] }>();
+const sentTexts: { sessionId: string; text: string }[] = [];
+const SENT_TEXTS_KEPT = 50;
+const returnHooks = new Set<(sessionId: string, queued: Queued[]) => void>();
+
+export function onReturned(fn: (sessionId: string, queued: Queued[]) => void): () => void {
+  returnHooks.add(fn);
+  return () => returnHooks.delete(fn);
+}
+
+function keepQueued(): void {
+  const c = state.chat;
+  if (c?.state?.state !== "owned" || queuedAtLoss.has(c.sessionId)) return;
+  const mine = (c.state.queued ?? []).filter((q) => q.from === "remote" && sentTexts.some((s) => s.sessionId === c.sessionId && s.text === q.text));
+  if (mine.length) queuedAtLoss.set(c.sessionId, { at: Date.now(), queued: mine });
+}
+
+function returnQueued(sessionId: string, items: DisplayItem[], live: LiveState): void {
+  const kept = queuedAtLoss.get(sessionId);
+  if (!kept) return;
+  queuedAtLoss.delete(sessionId);
+  if (live.state === "owned" || Date.now() - kept.at > SEND_KEEP_MS) return;
+  const seen = new Set([...(live.queued ?? []), ...items].map((i) => i.id));
+  const shown = new Set(items.map((i) => (i.kind === "user" ? i.text : undefined)));
+  const back = kept.queued.filter((q) => !seen.has(q.id) && !seen.has(`unsent-${q.id}`) && !shown.has(q.text));
+  if (back.length) for (const fn of returnHooks) fn(sessionId, back);
+}
+
 function sendMsg(o: Omit<Outgoing, "at" | "id"> & { id?: string }): ClientMsg {
   return { t: "send", sessionId: o.sessionId, text: o.text, ...(o.attachments.length ? { attachments: o.attachments } : {}), ...(o.id ? { id: o.id } : {}) };
 }
@@ -601,6 +633,8 @@ function settle(id: string, took: boolean): void {
   if (!o) return;
   setState((s) => ({ sending: s.sending?.filter((x) => x.id !== id) }));
   if (!took) return;
+  sentTexts.push({ sessionId: o.sessionId, text: o.text });
+  if (sentTexts.length > SENT_TEXTS_KEPT) sentTexts.shift();
   for (const fn of sentHooks) fn(o);
   // A message that came back before the broker's word gets the images the hooks kept of it.
   const c = state.chat;
@@ -705,6 +739,7 @@ function lost(ws: WebSocket, code?: number): void {
   if (code === 4003) return passkeyNeeded();
   if (code === 4000) return setState({ conn: "taken" });
   if (code === TOO_BIG) dropTooBig();
+  keepQueued();
   setState({ conn: "offline" });
   retryTimer = window.setTimeout(connect, Math.min(1000 * 2 ** retry++, 15000));
   void probe();
@@ -1114,6 +1149,7 @@ function onServer(msg: ServerMsg): void {
       note("snap", msg.items.length);
       if (parked?.sessionId === msg.sessionId) parked = undefined;
       for (const item of [...msg.items, ...(msg.state.queued ?? [])]) bindSent(msg.sessionId, item);
+      returnQueued(msg.sessionId, msg.items, msg.state);
       wholeAsked = undefined;
       setState((s) =>
         s.chat?.sessionId !== msg.sessionId
