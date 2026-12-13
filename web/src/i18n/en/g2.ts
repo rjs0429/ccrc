@@ -23,6 +23,7 @@ export const g2: Record<string, string> = {
   "묻기 규칙": "Ask rules",
   "거부 규칙": "Deny rules",
   "추가 폴더": "Additional directories",
+  "추가 폴더 거절": "Additional directory refused",
   "Effort · 이전 모델 공통": "Effort · older models",
   "Thinking 요약 표시": "Show Thinking summaries",
   "응답 언어": "Response language",

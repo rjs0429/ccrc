@@ -195,10 +195,12 @@ const COPY_OF: Record<string, string> = {
   ccrc: k("원본은 휴대폰에서 긴 작업 중"),
 };
 const COPY_OF_OTHER = k("원본은 다른 Claude Code 프로세스");
+const DIR_REFUSED = k("추가 폴더 거절");
 
 function eventLabel(e: AuditEntry): string {
   if (e.event === "handoff" && e.moved) return t(MOVED);
   if (e.event === "handoff" && e.forked) return t(COPY);
+  if (e.event === "file_root_refused" && e.key === "permissions.additionalDirectories") return t(DIR_REFUSED);
   return named(e.event, EVENT_LABEL);
 }
 
