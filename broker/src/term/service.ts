@@ -341,7 +341,12 @@ export class TermService {
         const a = await this.ask({ t: "history", id, lines: m.lines }, false).catch(() => undefined);
         if (!a) return send(ws, { t: "error", id, rid, error: "host_unavailable" });
         if (!a.history) return send(ws, { t: "error", id, rid, error: a.error ?? "invalid" });
-        return send(ws, { t: "history", rid, id, ...a.history });
+        send(ws, { t: "history", rid, id, ...a.history });
+        if (ws.bufferedAmount > (this.d.bufferMax ?? BUFFER_MAX)) {
+          ws.close(TERM_CLOSE.behind, "behind");
+          this.closed(ws, s);
+        }
+        return;
       }
     }
   }

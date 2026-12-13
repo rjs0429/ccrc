@@ -372,6 +372,34 @@ test("a window that leaves its replays unread while it attaches again and again 
   assert.equal(attached, false, "the host sends it nothing more");
 });
 
+test("a window that leaves the past lines it asks for unread while it asks again and again is closed with 1013 once the broker holds more than its limit", async () => {
+  const t = await setup();
+  const ph = await t.login(PHONE);
+  const big = { cols: 500, rows: 300 };
+  const id = ((await t.post(ph, "/api/terminals", { w: W1, ...big })).body.terminal as TermInfo).id;
+  t.client.send({ t: "input", id, data: "head -c 1200000 /dev/urandom | base64 -w 499; echo FILLED-$((2+2))\r" });
+  const tail = async () => (await t.client.request({ t: "history", id, lines: 3 })).history?.text ?? "";
+  for (let end = Date.now() + 20_000; !(await tail()).includes("FILLED-4"); await sleep(100)) if (Date.now() > end) throw Error("timed out filling the screen");
+  const w = new Unread();
+  t.terminals.open(w as unknown as WebSocket, "phone", ph.cookie.slice(ph.cookie.indexOf("=") + 1), W1);
+  await until(() => w.frames.some((f) => f.t === "ready"), "ready");
+  w.emit("message", JSON.stringify({ t: "attach", id, ...big }));
+  await until(() => w.frames.some((f) => f.t === "replay"), "the replay");
+  const answers = () => w.frames.filter((f) => f.t === "history").length;
+  for (let i = 0; i < 20 && w.closedWith === undefined; i++) {
+    const before = answers();
+    w.emit("message", JSON.stringify({ t: "history", rid: i + 1, id, lines: 5300 }));
+    await until(() => answers() > before || w.closedWith !== undefined, "the answer");
+  }
+  const one = (w.frames.find((f) => f.t === "history") as { text: string }).text.length;
+  assert.ok(one > 1_000_000, `${one} characters in an answer`);
+  assert.equal(w.closedWith, TERM_CLOSE.behind, `${answers()} answers, ${w.bufferedAmount} bytes held`);
+  assert.ok(w.bufferedAmount > BUFFER_MAX && w.bufferedAmount < BUFFER_MAX + 2 * one, `${w.bufferedAmount} bytes held`);
+  let attached = true;
+  for (let end = Date.now() + 5000; attached && Date.now() < end; await sleep(50)) attached = Boolean((await t.client.request({ t: "list" })).terminals?.[0].attached);
+  assert.equal(attached, false, "the host sends it nothing more");
+});
+
 test("a terminal keeps the folder it was opened in and the conversation it was opened from, wherever its shell goes", async () => {
   const t = await setup();
   await t.app.listen({ host: "127.0.0.1", port: 0 });
