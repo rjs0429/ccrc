@@ -16,10 +16,10 @@ import { afterKey, asksSecret, backoff, onTermData, pasteData, TermLink, withMod
 import { onPicked, takePicked } from "./pick.ts";
 import { palette, termTheme } from "./theme.ts";
 
-// connecting: the first connection; again: connecting again after one was ready; step_up: a passkey confirmation is
-// due first; off, device: the laptop's setting does not let this device use terminals; elsewhere: another window uses
-// them; login: the login ended; passkey: the login waits for its passkey's confirmation; down: no connection for now,
-// tried again later.
+// connecting: the first connection; again: connecting again after one was ready or failed; step_up: a passkey
+// confirmation is due first; off, device: the laptop's setting does not let this device use terminals; elsewhere:
+// another window uses them; login: the login ended; passkey: the login waits for its passkey's confirmation; down: no
+// connection for now, tried again later.
 export type Phase = "idle" | "connecting" | "ready" | "again" | "step_up" | "off" | "device" | "elsewhere" | "login" | "passkey" | "down";
 
 export interface TermState {
@@ -385,8 +385,9 @@ async function start(): Promise<void> {
   clearTimeout(retryTimer);
   if (!wanted || ws || document.visibilityState === "hidden") return;
   const app = getState();
-  if (!app.me?.loggedIn || app.conn !== "ready") return set({ phase: state.listed ? "again" : "connecting" });
-  set({ phase: state.phase === "ready" || state.listed ? "again" : "connecting" });
+  const phase = state.listed || state.phase === "ready" || state.phase === "again" || state.phase === "down" ? "again" : "connecting";
+  if (!app.me?.loggedIn || app.conn !== "ready") return set({ phase });
+  set({ phase });
   try {
     await request("POST", "/api/terminals/ready", { w: WINDOW });
   } catch (e) {

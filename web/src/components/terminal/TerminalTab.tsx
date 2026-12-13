@@ -227,7 +227,7 @@ export default function TerminalTab({ place, shown, beside }: ToolBodyProps) {
       <div className="relative flex min-h-0 flex-1 flex-col" data-terminal data-term-dark={dark || undefined}>
         {blocked ?? (
           <>
-            {listed && (phase === "again" || phase === "down") && <Band text={t("다시 연결하는 중…")} />}
+            {(phase === "again" || phase === "down") && <Band text={t("다시 연결하는 중…")} />}
             {clip !== undefined && (
               <Band
                 text={t("복사할 글을 받았습니다")}
