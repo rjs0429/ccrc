@@ -103,8 +103,11 @@ const AGENT_ID = /^agentId: ([A-Za-z0-9_-]+)/gm;
 const ENTITIES: Record<string, string> = { "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&apos;": "'" };
 const ANSI = /\x1b\[[0-9;?]*[ -/]*[@-~]/g;
 
+// Cuts between characters, never inside a surrogate pair.
 function clipText(text: string, limit: number): { text: string; truncated: boolean } {
-  return text.length > limit ? { text: text.slice(0, limit), truncated: true } : { text, truncated: false };
+  if (text.length <= limit) return { text, truncated: false };
+  const high = text.charCodeAt(limit - 1);
+  return { text: text.slice(0, high >= 0xd800 && high <= 0xdbff ? limit - 1 : limit), truncated: true };
 }
 
 function clipped(text: string, limit: number): string {

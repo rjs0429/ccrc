@@ -49,6 +49,14 @@ test("a string past the limit reaches the phone cut, marked so, wherever it is",
   assert.deepEqual(nested.input, { edits: [{ new_string: "b" }, { new_string: `${huge.slice(0, COMMAND_LIMIT)}…` }], file_path: "a.txt" });
 });
 
+test("a cut at the limit falls between characters, not inside one", () => {
+  const head = "a".repeat(COMMAND_LIMIT - 1);
+  const r = requestInput({ command: `${head}😀 and more` });
+  assert.equal(r.cut, true);
+  assert.equal(r.input.command, `${head}…`);
+  assert.equal(requestInput({ command: `${head}😀` }).cut, true, "a pair that ends past the limit is past it");
+});
+
 test("the phone sees the whole command it approves, and an approval sends what Claude Code asked", async () => {
   const { s, added, ask } = asking();
   const long = command(10_000);
