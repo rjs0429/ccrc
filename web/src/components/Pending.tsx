@@ -415,7 +415,7 @@ type Dialog<K extends DialogInfo["kind"]> = Extract<DialogInfo, { kind: K }>;
 function RefusalCard({ info, reply }: { info: Dialog<"refusal_fallback_prompt">; reply: Reply }) {
   const models = useApp((s) => s.options?.models) ?? [];
   const { held } = useContext(Held);
-  const ready = useSettled() && !held;
+  const ready = useSettled();
   const model = modelLabel(models, info.model);
   const fallback = modelLabel(models, info.fallback);
   const choose = (choice: string) => reply({ kind: "dialog", choice });
@@ -439,7 +439,7 @@ function RefusalCard({ info, reply }: { info: Dialog<"refusal_fallback_prompt">;
 
 function AutoFallbackCard({ info, reply }: { info: Dialog<"auto_mode_server_fallback">; reply: Reply }) {
   const { held } = useContext(Held);
-  const ready = useSettled() && !held;
+  const ready = useSettled();
   const choose = (choice: string) => reply({ kind: "dialog", choice });
   return (
     <Card title={t("확인 요청")} sub={t("Auto 모드 분류기 과금")} data-dialog={info.kind}>
@@ -476,7 +476,7 @@ function AutoFallbackCard({ info, reply }: { info: Dialog<"auto_mode_server_fall
 // The sender's words are untrusted: they show as plain text, and Claude reads them only once delivered.
 function PeerHoldCard({ info, reply }: { info: Dialog<"peer_message_hold">; reply: Reply }) {
   const { held } = useContext(Held);
-  const ready = useSettled() && !held;
+  const ready = useSettled();
   const choose = (choice: string) => reply({ kind: "dialog", choice });
   return (
     <Card title={t("확인 요청")} sub={t("다른 세션에서 온 메시지")} data-dialog={info.kind}>
