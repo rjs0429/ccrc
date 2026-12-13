@@ -241,7 +241,7 @@ test("API answers say no-store unless their route says how to keep them; the res
   app.get("/api/kept", async (_req, reply) => reply.header("Cache-Control", "private, no-cache").send({ ok: true }));
   await setCredentials(store, "owner", "correct horse battery");
   const cookie = cookieOf(await app.inject({ method: "POST", url: "/api/login", headers: ORIGIN, payload: { id: "owner", password: "correct horse battery" } }));
-  for (const url of ["/api/sessions", "/api/options", "/api/me", "/api/push/key", "/api/ping", "/api/nowhere"]) {
+  for (const url of ["/api/sessions", "/api/options", "/api/me", "/api/push/key", "/api/ping", "/api/nowhere", "/%61pi/sessions", "/api/%73essions"]) {
     assert.equal((await app.inject({ method: "GET", url, headers: { cookie } })).headers["cache-control"], "no-store", url);
   }
   assert.equal((await app.inject({ method: "GET", url: "/api/sessions" })).headers["cache-control"], "no-store", "a refusal too");
