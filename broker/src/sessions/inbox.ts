@@ -107,9 +107,9 @@ export async function lastPermissionMode(file: string): Promise<string | undefin
   }
 }
 
-function inboundOf(file: string): Inbound | undefined {
+async function inboundOf(file: string): Promise<Inbound | undefined> {
   try {
-    const v = (JSON.parse(fs.readFileSync(file, "utf8")) as { crossSessionInbound?: unknown }).crossSessionInbound;
+    const v = (JSON.parse(await smallText(file)) as { crossSessionInbound?: unknown }).crossSessionInbound;
     return LADDER.includes(v as Inbound) ? (v as Inbound) : undefined;
   } catch {
     return undefined;
@@ -117,10 +117,10 @@ function inboundOf(file: string): Inbound | undefined {
 }
 
 // crossSessionInbound from the user's settings, or a stricter value from the project's; Claude Code ignores a
-// project value that is not stricter, so only the user's own accept counts.
-export function inboundSetting(userFile: string, cwd: string): Inbound | undefined {
-  const user = inboundOf(userFile);
-  const project = [path.join(cwd, ".claude", "settings.json"), path.join(cwd, ".claude", "settings.local.json")].map(inboundOf);
+// project value that is not stricter, so only the user's own accept counts. A file that cannot be read in time counts
+// as one without the setting.
+export async function inboundSetting(userFile: string, cwd: string): Promise<Inbound | undefined> {
+  const [user, ...project] = await Promise.all([userFile, path.join(cwd, ".claude", "settings.json"), path.join(cwd, ".claude", "settings.local.json")].map(inboundOf));
   const all = [user, ...project].filter((v): v is Inbound => v !== undefined);
   if (all.includes("refuse")) return "refuse";
   if (all.includes("hold")) return "hold";

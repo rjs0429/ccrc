@@ -181,23 +181,39 @@ test("the gate follows the settings, then the last permission mode and where the
   assert.deepEqual(inboxInfo("Terminal", "default", "refuse"), { gate: "refused" });
 });
 
-test("crossSessionInbound: the user's value, or a stricter one from the project", () => {
+test("crossSessionInbound: the user's value, or a stricter one from the project", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ccrc-inbound-"));
   const user = path.join(dir, "user.json");
   const proj = path.join(dir, "proj");
   fs.mkdirSync(path.join(proj, ".claude"), { recursive: true });
-  assert.equal(inboundSetting(user, proj), undefined);
+  assert.equal(await inboundSetting(user, proj), undefined);
   fs.writeFileSync(user, JSON.stringify({ crossSessionInbound: "accept" }));
-  assert.equal(inboundSetting(user, proj), "accept");
+  assert.equal(await inboundSetting(user, proj), "accept");
   fs.writeFileSync(path.join(proj, ".claude", "settings.local.json"), JSON.stringify({ crossSessionInbound: "hold" }));
-  assert.equal(inboundSetting(user, proj), "hold");
+  assert.equal(await inboundSetting(user, proj), "hold");
   fs.writeFileSync(path.join(proj, ".claude", "settings.json"), JSON.stringify({ crossSessionInbound: "refuse" }));
-  assert.equal(inboundSetting(user, proj), "refuse");
+  assert.equal(await inboundSetting(user, proj), "refuse");
   fs.writeFileSync(user, "{ not json");
   fs.rmSync(path.join(proj, ".claude", "settings.json"));
   fs.writeFileSync(path.join(proj, ".claude", "settings.local.json"), JSON.stringify({ crossSessionInbound: "accept" }));
-  assert.equal(inboundSetting(user, proj), undefined, "a project accept alone does not count");
+  assert.equal(await inboundSetting(user, proj), undefined, "a project accept alone does not count");
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("a FIFO named like a project's settings file is passed over at once, the other settings read", async (t) => {
+  const dir = tempDir("ccrc-inbound-");
+  const user = path.join(dir, "user.json");
+  const proj = path.join(dir, "proj");
+  fs.mkdirSync(path.join(proj, ".claude"), { recursive: true });
+  fs.writeFileSync(user, JSON.stringify({ crossSessionInbound: "accept" }));
+  fs.writeFileSync(path.join(proj, ".claude", "settings.local.json"), JSON.stringify({ crossSessionInbound: "hold" }));
+  const fifo = path.join(proj, ".claude", "settings.json");
+  assert.equal(spawnSync("mkfifo", [fifo]).status, 0);
+  const writer = spawn("sh", ["-c", `sleep 1.5; while :; do printf '{"crossSessionInbound":"refuse"}' > "${fifo}"; done`], { stdio: "ignore" });
+  t.after(() => writer.kill("SIGKILL"));
+  const started = Date.now();
+  assert.equal(await inboundSetting(user, proj), "hold");
+  assert.ok(Date.now() - started < 1000, `${Date.now() - started} ms`);
 });
 
 test("the last permission mode a transcript recorded", async () => {
