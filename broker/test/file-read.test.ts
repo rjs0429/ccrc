@@ -8,9 +8,10 @@ import type { Audit } from "../src/audit.ts";
 import { registerFiles } from "../src/routes/files.ts";
 import type { RouteDeps } from "../src/routes/types.ts";
 import type { SessionCore } from "../src/sessions/core.ts";
+import * as fileRead from "../src/sessions/file-read.ts";
 import {
   ReadError,
-  additionalDirectories,
+  additionalDirectoriesOf,
   isSecretPath,
   kindOf,
   looksBinary,
@@ -196,10 +197,11 @@ test("file kinds, served types and binary text", () => {
   );
 });
 
-test("additional directories come from the user's and the project's settings", () => {
+test("additional directories come from the user's and the project's settings, read only off the main thread", async () => {
   const proj = tree({ ".claude/settings.local.json": JSON.stringify({ permissions: { additionalDirectories: ["../shared"] } }) });
   const user = path.join(tree({ "settings.json": JSON.stringify({ permissions: { additionalDirectories: ["/opt/docs", "~/notes"] } }) }), "settings.json");
-  assert.deepEqual(additionalDirectories(user, proj).sort(), [path.join(os.homedir(), "notes"), "/opt/docs", path.resolve(proj, "../shared")].sort());
+  assert.deepEqual((await additionalDirectoriesOf(user, proj)).sort(), [path.join(os.homedir(), "notes"), "/opt/docs", path.resolve(proj, "../shared")].sort());
+  assert.ok(!("additionalDirectories" in fileRead));
 });
 
 async function server(session: { start: string; latest?: string; core?: Partial<SessionCore> }) {

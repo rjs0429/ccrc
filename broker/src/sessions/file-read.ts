@@ -421,20 +421,8 @@ function dirsIn(text: string, base: string): string[] {
 
 const settingsFiles = (userSettings: string, cwd: string) => [userSettings, path.join(cwd, ".claude", "settings.json"), path.join(cwd, ".claude", "settings.local.json")];
 
-// Additional working directories from the user's and the project's Claude Code settings.
-export function additionalDirectories(userSettings: string, cwd: string): string[] {
-  const read = (f: string) => {
-    try {
-      return dirsIn(fs.readFileSync(f, "utf8"), cwd);
-    } catch {
-      return [];
-    }
-  };
-  return [...new Set(settingsFiles(userSettings, cwd).flatMap(read))];
-}
-
-// The same, read off the main thread and through a remote mount's lane, for a folder that may lie on a mount that stops
-// answering.
+// Additional working directories from the user's and the project's Claude Code settings, read off the main thread and
+// through a remote mount's lane, for a folder that may lie on a mount that stops answering.
 export async function additionalDirectoriesOf(userSettings: string, cwd: string): Promise<string[]> {
   const read = (f: string) => onPath(f, () => fs.promises.readFile(f, "utf8")).then((text) => dirsIn(text, cwd), () => []);
   return [...new Set((await Promise.all(settingsFiles(userSettings, cwd).map(read))).flat())];
