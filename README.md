@@ -679,7 +679,8 @@ elsewhere: it says so and leaves it.
 - **Login.** An ID and password, stored as an Argon2id hash. After five failed logins, logins lock for 5 minutes,
   doubling up to an hour, also across restarts; logins sent at once count one by one. Passwords are checked one at a
   time, and a login that finds eight checks waiting is refused as locked without one. The session cookie is HttpOnly,
-  Secure and SameSite=Strict; POST requests and WebSockets have their Origin checked, and pages carry a Content
+  Secure and SameSite=Strict; POST requests and WebSockets have their Origin checked, scheme included (https through
+  `tailscale serve`, http on loopback), and pages carry a Content
   Security Policy. Every request has to name this machine in its Host, on any port: an IP address, `localhost`, the
   `host` the broker listens on, or the MagicDNS name `tailscale status` last gave for it. Any other host name gets
   HTTP 403, so a web page whose own name was made to lead to this machine gets nothing, and neither does a proxy

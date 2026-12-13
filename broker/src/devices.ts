@@ -31,7 +31,7 @@ function hostName(host: string | undefined): string | undefined {
 }
 
 // Whether a Host names this machine by loopback, by any port: 127.0.0.0/8, [::1] or localhost.
-function loopbackHost(host: string | undefined): boolean {
+export function loopbackHost(host: string | undefined): boolean {
   const name = hostName(host);
   return name === "localhost" || name === "::1" || (name !== undefined && net.isIPv4(name) && name.startsWith("127."));
 }

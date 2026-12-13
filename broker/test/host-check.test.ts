@@ -135,6 +135,32 @@ test("a phone through tailscale serve works whether the Host it passes is the ma
   await app.close();
 });
 
+test("an Origin counts as this host's only by the page's scheme: http on loopback, https through tailscale serve", async () => {
+  const { app } = await setup(looks({ Self: SELF, Peer: PEER }).status);
+  const phone = { "x-forwarded-for": "100.64.0.2" };
+  const origin = async (headers: Record<string, string>) => {
+    const res = await app.inject({ method: "POST", url: "/api/login", headers, payload: { id: "owner", password: "a wrong guess" } });
+    return res.statusCode === 403 ? res.json().error : "passed";
+  };
+  const cases: [Record<string, string>, string][] = [
+    [{ host: "localhost:8737", origin: "http://localhost:8737" }, "passed"],
+    [{ host: "127.0.0.1:8737", origin: "http://127.0.0.1:8737" }, "passed"],
+    [{ host: "localhost:8737", origin: "https://localhost:8737" }, "bad_origin"],
+    [{ host: "localhost", origin: "https://localhost" }, "bad_origin"],
+    [{ ...phone, host: NAME, origin: `https://${NAME}` }, "passed"],
+    [{ ...phone, host: `${NAME}:443`, origin: `https://${NAME}` }, "passed"],
+    [{ ...phone, host: `${NAME}:8443`, origin: `https://${NAME}:8443` }, "passed"],
+    [{ ...phone, host: "127.0.0.1:8737", "x-forwarded-host": NAME, origin: `https://${NAME}` }, "passed"],
+    [{ ...phone, host: NAME, origin: `http://${NAME}` }, "bad_origin"],
+    [{ ...phone, host: `${NAME}:8443`, origin: `http://${NAME}:8443` }, "bad_origin"],
+    [{ ...phone, host: "127.0.0.1:8737", "x-forwarded-host": NAME, origin: `http://${NAME}` }, "bad_origin"],
+    [{ ...phone, host: "localhost:8737", origin: "http://localhost:8737" }, "passed"],
+    [{ ...phone, host: "localhost:8737", origin: "https://localhost:8737" }, "bad_origin"],
+  ];
+  for (const [headers, expected] of cases) assert.equal(await origin(headers), expected, JSON.stringify(headers));
+  await app.close();
+});
+
 test("a request by the machine's tailnet name without X-Forwarded-For, as a TCP forward passes it on, is refused", async () => {
   const { app } = await setup(looks({ Self: SELF, Peer: PEER }).status);
   const forwarded = { host: NAME, origin: `https://${NAME}` };

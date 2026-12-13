@@ -236,7 +236,9 @@ test("removing a passkey asks for the password; with none left the phone is not 
 test("a page over plain http on a tailnet name cannot register a passkey", async () => {
   const t = await setup();
   const headers = { ...PHONE, origin: `http://${HOST}` };
-  const { cookie } = await login(t.app, headers);
+  const refused = await t.app.inject({ method: "POST", url: "/api/login", headers, payload: { id: "owner", password: PASSWORD, takeover: true } });
+  assert.deepEqual([refused.statusCode, refused.json().error], [403, "bad_origin"]);
+  const { cookie } = await login(t.app);
   const res = await t.app.inject({ method: "POST", url: "/api/passkeys/register/options", headers: { ...headers, cookie }, payload: { password: PASSWORD } });
-  assert.deepEqual([res.statusCode, res.json().error], [400, "insecure_origin"]);
+  assert.deepEqual([res.statusCode, res.json().error], [403, "bad_origin"]);
 });

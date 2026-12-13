@@ -12,7 +12,7 @@ import type { Audit } from "./audit.ts";
 import { LoginGone, checkCredentials, setCredentials } from "./auth.ts";
 import { setConfigKey } from "./config.ts";
 import { ClaudeSettings } from "./claude-settings.ts";
-import { DeviceGate, LOCAL_DEVICE } from "./devices.ts";
+import { DeviceGate, LOCAL_DEVICE, loopbackHost } from "./devices.ts";
 import type { Doctor } from "./doctor.ts";
 import type { UpdateCheck } from "./update-check.ts";
 import type { Hub, WindowTag } from "./hub.ts";
@@ -133,8 +133,9 @@ export function loggedUrl(url: string): string {
   return url.replace(/^(\/api\/(?:file-ticket|view)\/)[^/?#]+/, "$1[redacted]");
 }
 
-// Browsers send Origin on POST and WebSocket requests; it must name this host. Hosts are compared
-// as URLs under the origin's scheme, so a default port written out on one side still matches.
+// Browsers send Origin on POST and WebSocket requests; it must name this host by the scheme the page has: https through
+// `tailscale serve` (X-Forwarded-For) unless the host is loopback, http otherwise. Hosts are compared as URLs, so a
+// default port written out on one side still matches.
 function sameOrigin(req: FastifyRequest): boolean {
   let origin: URL;
   try {
@@ -142,8 +143,9 @@ function sameOrigin(req: FastifyRequest): boolean {
   } catch {
     return false;
   }
+  const forwarded = !DeviceGate.direct(req.socket.remoteAddress, req.headers["x-forwarded-for"]);
   return [req.headers.host, req.headers["x-forwarded-host"]].flat().some((h) => {
-    if (!h) return false;
+    if (!h || origin.protocol !== (forwarded && !loopbackHost(h) ? "https:" : "http:")) return false;
     try {
       return new URL(`${origin.protocol}//${h}`).host === origin.host;
     } catch {
