@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { paths } from "../paths.ts";
 
 // A folder on a network, FUSE or automounted file system can stop answering; a call on it then holds its thread (the
 // broker's own when synchronous) until the mount answers. Such a path is called off the main thread, one call per mount
@@ -143,6 +144,27 @@ export function remoteMount(p: string): string | undefined {
   const mount = w && "mount" in w ? w.mount : undefined;
   keep(reached, abs, { at: Date.now(), mount });
   return mount;
+}
+
+// The remote mount p reaches, as written or by its links, unless it holds the home folder: ccrc's own files and Claude
+// Code's lie there and are read without a lane.
+export function farMount(p: string): string | undefined {
+  const mount = remoteMount(p);
+  return mount !== undefined && mount !== remoteMount(paths.home) ? mount : undefined;
+}
+
+// p's real path, undefined where it cannot be had; on a remote mount farMount names, where p's links lead up to the
+// mount and the rest as written, with no call on the mount.
+export function realNear(p: string): string | undefined {
+  if (farMount(p)) {
+    const w = walk(p);
+    return w && "mount" in w ? w.rest : path.resolve(p);
+  }
+  try {
+    return fs.realpathSync(p);
+  } catch {
+    return undefined;
+  }
 }
 
 const SLOW = Symbol("slow");

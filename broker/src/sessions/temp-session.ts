@@ -6,12 +6,12 @@ import path from "node:path";
 import type { McpServerConfig, Settings } from "@anthropic-ai/claude-agent-sdk";
 import { claudeSignInDir, paths, tempPaths } from "../paths.ts";
 import type { StartSettings, TempAvailability, TempChip, TempFolder, TempInfo, TempMark, TempRead, TempRules } from "../protocol.ts";
-import { PathSlow, fsOn, onPath as onLane, remoteMount } from "./folder-state.ts";
+import { PathSlow, farMount, fsOn, realNear, remoteMount } from "./folder-state.ts";
 import { projectDirName } from "./history.ts";
 import { isSecretPath } from "./secret-paths.ts";
 import { startSettingsOf } from "./start-store.ts";
 import { setTempClaudeDir } from "./temp-dirs.ts";
-import { launchCommand, probeLayers, probeSandbox, readUnder, removeTree, spaceOf, unlayerable, type Layer } from "./temp-layers.ts";
+import { launchCommand, probeLayers, probeSandbox, readUnder, readUnderOn, removeTree, spaceOf, unlayerable, type Layer } from "./temp-layers.ts";
 import { SAFE, gitEnv } from "./worktrees.ts";
 
 export const FOLDERS_MAX = 8;
@@ -291,7 +291,8 @@ export function sharedPlaces(): string[] {
 
 // Folders of programs the session's commands may run, read only, by their real paths: the broker's own Node, and the
 // folders on its PATH that lie in the home folder. A PATH folder that holds or lies in the sign-in, Claude Code's or
-// ccrc's folders or a secret is left out. bin goes first on the session's PATH.
+// ccrc's folders or a secret is left out, and one on a remote mount farMount names. bin goes first on the session's
+// PATH.
 export function toolFolders(signIn: string): { dirs: string[]; bin?: string } {
   const home = realOrSelf(paths.home);
   const kept = [
@@ -303,7 +304,7 @@ export function toolFolders(signIn: string): { dirs: string[]; bin?: string } {
     tempPaths.memory,
     tempPaths.disk,
     ...HOME_SECRETS.map((s) => path.join(paths.home, s)),
-  ].map(realOrSelf);
+  ].map((p) => realNear(p) ?? p);
   const holdsKept = (d: string) => d === home || inside(home, d) || kept.some((k) => inside(k, d)) || isSecretPath(d);
   const dirs: string[] = [];
   const add = (d: string) => {
@@ -317,7 +318,7 @@ export function toolFolders(signIn: string): { dirs: string[]; bin?: string } {
     bin = path.dirname(node);
   }
   for (const entry of (process.env.PATH ?? "").split(":")) {
-    if (!path.isAbsolute(entry) || dirs.length >= TOOLS_MAX) continue;
+    if (!path.isAbsolute(entry) || dirs.length >= TOOLS_MAX || farMount(entry)) continue;
     const real = realOrSelf(entry);
     if (!inside(real, home) || !fs.existsSync(real)) continue;
     const up = ["bin", "sbin", "shims"].includes(path.basename(real)) ? path.dirname(real) : real;
@@ -342,16 +343,19 @@ export function userMcpServers(): Record<string, McpServerConfig> {
 }
 
 // Where a copied file may come from: one of the real folders `roots`, read without a link anywhere on the way, and not
-// refused.
+// refused. ahead: those of its files on a remote mount farMount names that were read ahead (remoteInstructions); no
+// other there is copied.
 interface CopyScope {
   roots: string[];
   refuse: (p: string) => boolean;
+  ahead?: Map<string, string>;
 }
 
 function readSmall(file: string, scope: CopyScope): string | undefined {
   const abs = path.resolve(file);
   const root = scope.roots.find((r) => abs.startsWith(`${r}/`));
   if (!root || scope.refuse(abs)) return undefined;
+  if (scope.ahead && farMount(abs)) return scope.ahead.get(abs);
   try {
     return readUnder(root, abs.slice(root.length + 1), COPY_FILE_MAX).toString("utf8");
   } catch {
@@ -361,6 +365,10 @@ function readSmall(file: string, scope: CopyScope): string | undefined {
 
 const shown = (p: string): string => (inside(p, paths.home) ? `~${p.slice(paths.home.length)}` : p);
 
+// What an instruction file imports with @path.
+const importsOf = (file: string, text: string): string[] =>
+  [...text.matchAll(/(?:^|\s)@((?:~\/|\/|\.{1,2}\/)[^\s`)]+)/g)].map((m) => path.resolve(path.dirname(file), m[1].replace(/^~(?=\/)/, paths.home)));
+
 // An instruction file with what it imports with @path, one level deep, each part under a line naming where it came from,
 // as far as the budget the session's copies share goes.
 function instructionCopy(file: string, own: CopyScope, imports: CopyScope, budget: { left: number }): string | undefined {
@@ -369,8 +377,7 @@ function instructionCopy(file: string, own: CopyScope, imports: CopyScope, budge
   budget.left -= text.length;
   const parts = [`# Copied from ${shown(file)}\n\n${text.trim()}\n`];
   const seen = new Set<string>([file]);
-  for (const m of text.matchAll(/(?:^|\s)@((?:~\/|\/|\.{1,2}\/)[^\s`)]+)/g)) {
-    const p = path.resolve(path.dirname(file), m[1].replace(/^~(?=\/)/, paths.home));
+  for (const p of importsOf(file, text)) {
     if (seen.has(p) || budget.left <= 0) continue;
     seen.add(p);
     const got = readSmall(p, imports);
@@ -408,26 +415,43 @@ export async function remoteMemory(folders: TempFolder[]): Promise<Map<string, M
       real = await fsOn.realpath(dir);
       const files: { name: string; text: string }[] = [];
       for (const e of await fsOn.entries(real)) {
-        const p = path.join(real, e.name);
         if (!e.isFile()) continue;
-        const text = await onLane(p, async () => {
-          const fh = await fs.promises.open(p, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
-          try {
-            const st = await fh.stat();
-            return st.isFile() && st.size <= COPY_FILE_MAX ? (await fh.readFile()).toString("utf8") : undefined;
-          } finally {
-            await fh.close();
-          }
-        }).catch((err: unknown) => {
-          if (err instanceof PathSlow) throw err;
-          return undefined;
-        });
+        const text = await readAhead(real, e.name);
         if (text !== undefined) files.push({ name: e.name, text });
       }
       out.set(dir, { real, files });
     } catch (err) {
       out.set(dir, err instanceof PathSlow ? "slow" : { real, files: [] });
     }
+  }
+  return out;
+}
+
+// A file readSmall would copy from under `root` on a remote mount, read on the mount's lane: undefined for one it
+// would not. Throws PathSlow for a mount that does not answer.
+const readAhead = (root: string, rel: string): Promise<string | undefined> =>
+  readUnderOn(root, rel, COPY_FILE_MAX).then(
+    (b) => b.toString("utf8"),
+    (err: unknown) => {
+      if (err instanceof PathSlow) throw err;
+      return undefined;
+    },
+  );
+
+// The instruction files of `folders`, and the files of those folders they import, that lie on a remote mount farMount
+// names, read ahead for the copies; none on a mount that does not answer.
+export async function remoteInstructions(folders: TempFolder[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  const roots = folders.map((f) => f.path);
+  const ahead = async (root: string | undefined, file: string): Promise<string | undefined> => {
+    if (!root || out.has(file) || !farMount(file)) return undefined;
+    const text = await readAhead(root, file.slice(root.length + 1)).catch(() => undefined);
+    if (text !== undefined) out.set(file, text);
+    return text;
+  };
+  for (const i of folders.flatMap((f) => folderInstructions(f.path))) {
+    const text = farMount(i.file) ? await ahead(i.dir, i.file) : readSmall(i.file, { roots: [i.dir], refuse: () => false });
+    for (const p of text === undefined ? [] : importsOf(i.file, text)) await ahead(roots.find((r) => p.startsWith(`${r}/`)), p);
   }
   return out;
 }
@@ -640,9 +664,10 @@ export class TempSessions {
   }
 
   // Lays the session's folder out: its own folders, the user's display settings, its rules and the copies of
-  // instructions and memory they ask for as its instructions, the layers' folders and the policy file. `memory`: the
-  // memory folders on a remote mount, read ahead (remoteMemory); one not there is not copied.
-  make(id: string, rules: TempRules, start?: StartSettings, memory?: Map<string, MemoryRead>): TempEntry {
+  // instructions and memory they ask for as its instructions, the layers' folders and the policy file. `memory` and
+  // `instructions`: what lies on a remote mount, read ahead (remoteMemory, remoteInstructions); what is not there is not
+  // copied.
+  make(id: string, rules: TempRules, start?: StartSettings, memory?: Map<string, MemoryRead>, instructions?: Map<string, string>): TempEntry {
     if (!ID.test(id)) throw new TempError("invalid session id");
     const base = ownBase(this.base(rules.place));
     const root = path.join(base, id);
@@ -652,7 +677,7 @@ export class TempSessions {
       const limit = Math.max(LIMIT.least, Math.min(LIMIT[rules.place], Math.floor(free / 2)));
       const e = this.entry(id, root, rules, Date.now(), limit, startSettingsOf(start));
       for (const d of [e.work, e.claude, e.tmp, ...e.layers.flatMap((l) => [l.upper, l.work])]) fs.mkdirSync(d, { recursive: true, mode: 0o700 });
-      this.writeClaudeFolder(e, memory);
+      this.writeClaudeFolder(e, memory, instructions);
       fs.writeFileSync(path.join(root, POLICY), this.policy(e), { mode: 0o600 });
       this.entries.set(id, e);
       setTempClaudeDir(id, e.claude);
@@ -687,7 +712,7 @@ export class TempSessions {
     }
   }
 
-  private writeClaudeFolder(e: TempEntry, memory?: Map<string, MemoryRead>): void {
+  private writeClaudeFolder(e: TempEntry, memory?: Map<string, MemoryRead>, instructions?: Map<string, string>): void {
     const user = (() => {
       try {
         return JSON.parse(fs.readFileSync(path.join(paths.claudeConfigDir, "settings.json"), "utf8")) as { language?: unknown; promptSuggestionEnabled?: unknown };
@@ -701,13 +726,13 @@ export class TempSessions {
     };
     fs.writeFileSync(path.join(e.claude, "settings.json"), JSON.stringify(kept) + "\n", { mode: 0o600 });
     const parts = [guidance(e)];
-    if (e.rules.memory === "copy") parts.push(...this.copies(e, memory));
+    if (e.rules.memory === "copy") parts.push(...this.copies(e, memory, instructions));
     fs.writeFileSync(path.join(e.claude, "CLAUDE.md"), parts.join("\n"), { mode: 0o600 });
   }
 
   // The user's instructions and the folders' instructions and memory, as copies: each read only where it is meant to
   // lie, never through a link, and never a secret, a blocked file or a record of Claude Code's sessions.
-  private copies(e: TempEntry, read?: Map<string, MemoryRead>): string[] {
+  private copies(e: TempEntry, read?: Map<string, MemoryRead>, ahead = new Map<string, string>()): string[] {
     const signIn = claudeSignInDir().dir;
     const kept = alwaysBlocked(signIn);
     const named = (p: string) => isSecretPath(p) || blockedBy(p, e.rules.blocked);
@@ -723,13 +748,13 @@ export class TempSessions {
       const text = instructionCopy(path.join(claude, "CLAUDE.md"), { roots: [claude], refuse: named }, global, instructions);
       if (text !== undefined) out.push(text);
     }
-    const inFolders: CopyScope = { roots: e.rules.folders.map((f) => f.path), refuse: (p) => named(p) || kept.some((k) => inside(p, k)) };
+    const inFolders: CopyScope = { roots: e.rules.folders.map((f) => f.path), refuse: (p) => named(p) || kept.some((k) => inside(p, k)), ahead };
     const seen = new Set<string>();
     for (const f of e.rules.folders)
       for (const i of folderInstructions(f.path)) {
         if (seen.has(i.file)) continue;
         seen.add(i.file);
-        const text = instructionCopy(i.file, { roots: [i.dir], refuse: (p) => named(p) || kept.some((k) => inside(p, k)) }, inFolders, instructions);
+        const text = instructionCopy(i.file, { ...inFolders, roots: [i.dir] }, inFolders, instructions);
         if (text !== undefined) out.push(text);
       }
     const budget = { left: MEMORY_COPY_MAX };

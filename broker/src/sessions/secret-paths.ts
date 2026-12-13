@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { paths } from "../paths.ts";
-import { shortNamesAt } from "./folder-state.ts";
+import { farMount, realNear, shortNamesAt } from "./folder-state.ts";
 
 // Names and paths are compared folded as a file system that folds case may fold them: composition, full case folding
 // (ſ to s, ẞ to ss), the characters it may ignore (a zero-width space) and the dots that end a name (exFAT, FAT).
@@ -78,6 +78,7 @@ const keyOf = (p: string) => foldName(path.resolve(p));
 // Where the home folder's secrets kept elsewhere lie: the real path of each secret by name or place in the home folder,
 // in HOLDERS and right in a secret folder of those, when it differs from the path the secret is named by (a link, or a
 // linked folder on the way). One that is the home folder or holds it is left out. Read again once a second at most.
+// Nothing on a remote mount farMount names is read: a folder there is not looked through, and a link leads as far as it.
 function linkedSecrets(): string[] {
   const now = Date.now();
   if (linked && now - linked.at < LINKED_MS) return linked.to;
@@ -85,7 +86,7 @@ function linkedSecrets(): string[] {
   const to = new Set<string>();
   const seen = new Set<string>();
   const look = (dir: string, deeper: boolean): void => {
-    if (seen.has(dir)) return;
+    if (seen.has(dir) || farMount(dir)) return;
     seen.add(dir);
     let real: string;
     let entries: fs.Dirent[];
@@ -102,7 +103,7 @@ function linkedSecrets(): string[] {
       const p = path.join(dir, e.name);
       const whole = named(path.join(p, "_"));
       if (!whole && !named(p)) continue;
-      const at = link ? realIfThere(p) : path.join(real, e.name);
+      const at = link ? realNear(p) : path.join(real, e.name);
       if (at === undefined) continue;
       const k = keyOf(at);
       if (homes.some((h) => k === h || inside(h, k))) continue;

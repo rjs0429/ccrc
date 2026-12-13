@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { TempChange, TempDiff, TempDone, TempFile, TempWhy } from "../protocol.ts";
+import { onPath } from "./folder-state.ts";
 import { SAFE, gitEnv } from "./worktrees.ts";
 
 // One tried-out folder of a temporary session: the session sees `folder` as `folder` with `upper` laid over it, which
@@ -272,6 +273,25 @@ export function readUnder(root: string, rel: string, max = Infinity): Buffer {
   } finally {
     f.done();
   }
+}
+
+// readUnder for a folder on a remote mount, made on the mount's lane. Throws PathSlow for a mount that does not answer.
+export function readUnderOn(root: string, rel: string, max = Infinity): Promise<Buffer> {
+  const segs = rel.split("/");
+  return onPath(root, async () => {
+    const open = [await fs.promises.open(root, O_RDONLY | O_DIRECTORY)];
+    try {
+      for (const [n, s] of segs.entries()) {
+        const at = LINUX ? `/proc/self/fd/${open[n]!.fd}/${s}` : path.join(root, ...segs.slice(0, n + 1));
+        open.push(await fs.promises.open(at, n < segs.length - 1 ? O_RDONLY | O_DIRECTORY | O_NOFOLLOW : O_RDONLY | O_NOFOLLOW | O_NONBLOCK));
+      }
+      const st = await open.at(-1)!.stat();
+      if (!st.isFile() || st.size > max) throw Error(st.isFile() ? "too_large" : "invalid");
+      return await open.at(-1)!.readFile();
+    } finally {
+      await Promise.all(open.map((fh) => fh.close()));
+    }
+  });
 }
 
 // Files that make programs run, or decide what they or Claude Code may do, once they are in a project.

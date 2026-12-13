@@ -8,7 +8,7 @@ import { MAX_EDIT_BYTES, type FileBase, type VersionWhy } from "../protocol.ts";
 import { unitFile } from "../setup/service.ts";
 import { fileHistory } from "./file-history.ts";
 import { ReadError, lexicallyWithin, scopedPath } from "./file-read.ts";
-import { PathSlow, fsOn, onPath, realOf, remoteMount } from "./folder-state.ts";
+import { PathSlow, farMount, fsOn, onPath, realNear, realOf, remoteMount } from "./folder-state.ts";
 import { foldName, inside, isSecretPath } from "./secret-paths.ts";
 
 // Why the phone may read a file but never write it: a secret, git's own files, ccrc's own folders, or settings that
@@ -103,8 +103,7 @@ function linksIn(dir: string): string[] {
   }
 }
 
-// The places refused by where they are, as written and as real paths, with where the links they hold lead: a settings
-// file kept in a dotfiles folder and linked in is still that settings file.
+// The places refused by where they are.
 function refusedFolders(): [string, WriteRefusal][] {
   const unit = unitFile(paths.xdgConfigHome);
   const ccrc = [paths.configDir, paths.stateDir, paths.dataDir, path.dirname(runtimeSocket("_")), tempPaths.memory, tempPaths.disk, unit, `${unit}.d`];
@@ -115,7 +114,31 @@ function refusedFolders(): [string, WriteRefusal][] {
     ...claude.map((d): [string, WriteRefusal] => [d, "claude"]),
     ...vscode.map((d): [string, WriteRefusal] => [d, "vscode"]),
   ];
-  return all.flatMap(([d, why]) => [d, realOr(d), ...linksIn(d).map(realOr)].map((p): [string, WriteRefusal] => [fold(p), why]));
+  return all;
+}
+
+// The refused places as written and as real paths, with where the links they hold lead: a settings file kept in a
+// dotfiles folder and linked in is still that settings file. A place on a remote mount farMount names is taken as far
+// as the mount, and the rest is read ahead by farFolders.
+function refusedPaths(): [string, WriteRefusal][] {
+  const real = (p: string) => realNear(p) ?? p;
+  return refusedFolders().flatMap(([d, why]) => [d, real(d), ...(farMount(d) ? [] : linksIn(d).map(real))].map((p): [string, WriteRefusal] => [fold(p), why]));
+}
+
+// The real paths of the refused places on a remote mount farMount names and where the links they hold lead, read
+// through their lanes; nothing of a mount that does not answer.
+async function farFolders(): Promise<[string, WriteRefusal][]> {
+  const found: [string, WriteRefusal][] = [];
+  for (const [d, why] of refusedFolders()) {
+    const real = farMount(d) ? await realOf(d) : "missing";
+    if (real === "missing" || real === "slow") continue;
+    found.push([fold(real), why]);
+    for (const e of await fsOn.entries(real).catch(() => [])) {
+      const to = e.isSymbolicLink() ? await realOf(path.join(real, e.name)) : "missing";
+      if (to !== "missing" && to !== "slow") found.push([fold(to), why]);
+    }
+  }
+  return found;
 }
 
 // What git, Claude Code and VS Code read in a folder as its repository and its settings, by the first name and what
@@ -198,9 +221,11 @@ async function remoteTargets(d: string): Promise<[string, WriteRefusal][]> {
 
 // The refusal rule for one request: the refused places are read once, and what each folder's names lead to once.
 // near: folders whose settings links count besides those above a path (a session's own folders). Folders whose names
-// reach a remote mount are read ahead by load(); a check that reaches one not read throws PathSlow.
+// reach a remote mount, and the refused places on one, are read ahead by load(); a check that reaches a folder not read
+// throws PathSlow.
 export class Refusals {
-  private readonly folders: [string, WriteRefusal][] = refusedFolders();
+  private readonly folders: [string, WriteRefusal][] = refusedPaths();
+  private far?: Promise<void>;
   private readonly targets = new Map<string, [string, WriteRefusal][]>();
   private readonly near: readonly string[];
 
@@ -208,8 +233,10 @@ export class Refusals {
     this.near = near;
   }
 
-  // Reads ahead the folders whose names reach a remote mount that the checks of `paths` look at.
+  // Reads ahead the refused places on a remote mount and the folders whose names reach one that the checks of `paths`
+  // look at.
   async load(...paths: string[]): Promise<void> {
+    await (this.far ??= farFolders().then((found) => void this.folders.push(...found)));
     for (const p of paths) for (const d of this.dirs(p)) if (!this.targets.has(d) && namedMount(d)) this.targets.set(d, await remoteTargets(d));
   }
 

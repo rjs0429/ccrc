@@ -748,8 +748,9 @@ elsewhere: it says so and leaves it.
   of files inside the session's folders only. Where a secret of the home folder leads when it is a link (into a
   dotfiles folder, say) is secret too, for a link right in the home folder, in a folder that holds the secrets above
   (`~/.config/gh`, Claude Code's folder, say) or right in a secret folder (`~/.ssh`), within a second of a change;
-  where a link deeper down or elsewhere (a project's `.env`, say) leads is not. The Git tab reads the repository the
-  session's folder belongs to and those the broker finds under that folder (by a path with no link in it), never one
+  where a link deeper down or elsewhere (a project's `.env`, say) leads is not. A link onto a network or FUSE mount
+  other than the home folder's counts as far as the mount, and a folder on one is not looked through. The Git tab
+  reads the repository the session's folder belongs to and those the broker finds under that folder (by a path with no link in it), never one
   the request names otherwise, with no write command. Known limit: a session folder's own settings decide its own
   folders as they do for its Claude Code, so a repository whose `.claude/settings.json` names a wide folder in
   `additionalDirectories` (`/`, say) opens all of it in that conversation's files tab, but for ccrc's runtime and

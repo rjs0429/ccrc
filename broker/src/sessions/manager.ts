@@ -88,7 +88,7 @@ import { WrappedSession } from "./wrapped.ts";
 import { claudeSignInDir, tempPaths } from "../paths.ts";
 import { isSecretPath } from "./secret-paths.ts";
 import { applyLayer, copyOut, layerChanges, layerDiff, layerPatch, listFiles, safeRelative, type Layer } from "./temp-layers.ts";
-import { FOLDERS_MAX as TEMP_FOLDERS_MAX, TempError, TempSessions, freeBytes, gitHiddenFolders, remoteMemory, tempRules, type TempEntry } from "./temp-session.ts";
+import { FOLDERS_MAX as TEMP_FOLDERS_MAX, TempError, TempSessions, freeBytes, gitHiddenFolders, remoteInstructions, remoteMemory, tempRules, type TempEntry } from "./temp-session.ts";
 
 const CATALOG_MS = 3000;
 // The error a start the brokerSessions setting refuses fails with, alone when the setting is "off".
@@ -2173,9 +2173,10 @@ export class SessionManager extends EventEmitter {
     if (rules.folders.some((f) => f.mode === "tryout") && !av.tryout) throw Error(`folders cannot be tried out here: ${av.why?.tryout ?? ""}`);
     const hidden = await gitHiddenFolders(rules);
     const memory = rules.memory === "copy" ? await remoteMemory(rules.folders) : undefined;
+    const instructions = rules.memory === "copy" ? await remoteInstructions(rules.folders) : undefined;
     const cli = await this.claude();
     const start = { ...opts, mode: opts.mode ?? TEMP_MODE };
-    const e = this.temps.make(randomUUID(), hidden.length ? { ...rules, gitHidden: hidden } : rules, start, memory);
+    const e = this.temps.make(randomUUID(), hidden.length ? { ...rules, gitHidden: hidden } : rules, start, memory, instructions);
     let s: BrokerSession;
     try {
       s = this.startTemp(e, { ...start, claudePath: cli.path, env });
