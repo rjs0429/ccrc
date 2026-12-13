@@ -110,6 +110,7 @@ export class Push {
   }
 
   subscribe(subscription: unknown, prefs: unknown, from: { device: string; origin?: string }): Subscription {
+    if (!this.allowed(from.device)) throw new PushError("not_allowed");
     const { endpoint, keys } = parseSubscription(subscription, this.allow);
     const known = this.store.get(endpoint);
     const origin = contact(from.origin);

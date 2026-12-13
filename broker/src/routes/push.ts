@@ -7,7 +7,7 @@ type EndpointBody = { Body: { endpoint?: unknown } };
 function refuse(reply: FastifyReply, e: unknown) {
   if (!(e instanceof PushError)) throw e;
   if (e.message === "push_failed") return reply.code(502).send({ error: e.message, status: e.status });
-  return reply.code(e.message === "not_subscribed" ? 404 : 400).send({ error: e.message });
+  return reply.code(e.message === "not_subscribed" ? 404 : e.message === "not_allowed" ? 403 : 400).send({ error: e.message });
 }
 
 const service = (endpoint: string) => new URL(endpoint).host;

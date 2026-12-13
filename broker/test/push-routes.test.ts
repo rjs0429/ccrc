@@ -14,9 +14,9 @@ import { newBrowser } from "./push-browser.ts";
 const APPLE = "https://web.push.apple.com/QGuQyavXutnMHTEoWSwlHyGUyzlLkqPA";
 const AUTHED = { cookie: "ccrc=ok" };
 
-async function setup() {
+async function setup(allowed?: (device: string) => boolean) {
   const dir = tempDir();
-  const push = new Push(dir, { log: () => {} });
+  const push = new Push(dir, { log: () => {}, allowed });
   const audited: { event: string; detail: Record<string, unknown> }[] = [];
   const audit = { log: (event: string, detail: Record<string, unknown> = {}) => audited.push({ event, detail }) } as unknown as Audit;
   const app = Fastify();
@@ -99,6 +99,19 @@ test("subscribing keeps the device, the page's https origin and the settings", a
   const resaved = JSON.parse(fs.readFileSync(file, "utf8")).subscriptions;
   assert.equal(resaved.length, 1);
   assert.equal("origin" in resaved[0], false, "only an https origin is a contact");
+});
+
+test("a device taken off the allowed list after its request passed the gate is not subscribed", async () => {
+  let allowed = true;
+  const { post, audited, file, push } = await setup((device) => allowed || device !== "phone");
+  allowed = false;
+  const res = await post("/api/push/subscribe", { subscription: { endpoint: APPLE, keys: newBrowser().keys } });
+  assert.equal(res.statusCode, 403);
+  assert.equal(res.json().error, "not_allowed");
+  assert.equal(fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")).subscriptions?.length ?? 0 : 0, 0);
+  assert.deepEqual(audited, []);
+  allowed = true;
+  assert.equal(push.status(APPLE).subscribed, false);
 });
 
 test("settings, status and unsubscribing work on this device's endpoint", async () => {
