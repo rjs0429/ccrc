@@ -83,7 +83,8 @@ your version and the new one, and the lines under "Breaking" separately.
   session copies; it reads those instructions off the main thread first. A secret link onto such a mount counts as far
   as the mount, and a folder on one is not looked through for secret links.
 - Removing a worktree no longer drops changes in files git is told to pass over (`git update-index --skip-worktree` or
-  `--assume-unchanged`): they count as changed files, so the removal asks to discard them first.
+  `--assume-unchanged`): they count as changed files, so the removal asks to discard them first. One on a mount that
+  does not answer counts as changed.
 - Applying a temporary session's changes now keeps what it replaces or deletes in the original, as the file manager
   does: a replaced text file joins the file's history ("Before an apply from a temporary session") and a deleted file
   goes to the trash. Rolling back to v0.11.5 or earlier loses the whole history of a file that holds such a version
@@ -103,7 +104,8 @@ your version and the new one, and the lines under "Breaking" separately.
 - A file's history now goes into the trash with the file and comes back when it is restored, so a new file made under a
   deleted one's name no longer shows the deleted file's versions. Renaming a file onto a name where a file deleted
   elsewhere left versions sets those apart instead of mixing them in, and no longer drops the renamed file's own
-  versions when the two together passed 20.
+  versions when the two together passed 20. A file this version deleted comes back without its history if v0.11.6
+  restores it after a rollback.
 - Applying a temporary session's changes no longer leaves a hidden temporary file beside the original when writing a
   file fails; the temporary file is named as a save names its own, so one a stopped broker left is cleared like a
   save's.
@@ -214,6 +216,7 @@ your version and the new one, and the lines under "Breaking" separately.
 - The phone's 0.7-second hold on request cards missed a card whose buttons moved while its top stayed, moves of less
   than a pixel at a time that added up, and on iOS the visual viewport moving over the page (the keyboard). It now
   watches both edges of each card where the screen shows them, and counts a move from where the card last stood.
+  A card you type or tap in can grow or shrink at the bottom without being held.
 - A command that asks to run outside the sandbox with the flag given as the string "true" now gets the same warning on
   its card.
 - A permission card for an Edit that replaces every match now says so, and an "always allow" that adds a folder names
