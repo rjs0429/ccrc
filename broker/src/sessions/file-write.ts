@@ -235,6 +235,8 @@ export class Refusals {
   private readonly folders: [string, WriteRefusal][] = refusedPaths();
   private far?: Promise<void>;
   private readonly targets = new Map<string, [string, WriteRefusal][]>();
+  private readonly reachedFrom = new Map<string, [string, WriteRefusal][]>();
+  private readonly resolvedPaths = new Map<string, string>();
   private readonly near: readonly string[];
 
   constructor(near: readonly string[] = []) {
@@ -281,9 +283,19 @@ export class Refusals {
     return dirs;
   }
 
-  // What those names lead to from a folder above `p` or in `near`.
+  // What those names lead to from a folder above `p` or in `near`, the same for every path in one folder.
   private reached(p: string): [string, WriteRefusal][] {
-    return [...this.dirs(p)].flatMap((d) => this.targetsOf(d));
+    const key = path.dirname(p) === p ? "" : path.dirname(p);
+    let found = this.reachedFrom.get(key);
+    if (!found) this.reachedFrom.set(key, (found = [...this.dirs(p)].flatMap((d) => this.targetsOf(d))));
+    return found;
+  }
+
+  // p resolved, once per path: a path inside a folder starts with the folder's resolved path.
+  private resolved(p: string): string {
+    let r = this.resolvedPaths.get(p);
+    if (r === undefined) this.resolvedPaths.set(p, (r = path.resolve(p)));
+    return r;
   }
 
   private refusalOf(p: string): WriteRefusal | undefined {
@@ -291,10 +303,11 @@ export class Refusals {
     const f = fold(p);
     const segs = f.split(path.sep).filter(Boolean);
     if (segs.includes(".git")) return "git";
-    for (const [dir, why] of this.folders) if (f === dir || inside(f, dir)) return why;
+    const r = path.resolve(f);
+    for (const [dir, why] of this.folders) if (f === dir || (r.startsWith(this.resolved(dir)) && inside(f, dir))) return why;
     const named = nameRefusal(segs.at(-2), segs.at(-1) ?? "");
     if (named) return named;
-    for (const [to, why] of this.reached(p)) if (f === to || inside(f, to)) return why;
+    for (const [to, why] of this.reached(p)) if (f === to || (r.startsWith(this.resolved(to)) && inside(f, to))) return why;
     return undefined;
   }
 
@@ -312,7 +325,8 @@ export class Refusals {
   holds(dir: string, real?: string): WriteRefusal | undefined {
     for (const q of new Set([dir, ...(real ? [real] : [])])) {
       const f = fold(q);
-      for (const [at, why] of [...this.folders, ...this.reached(q)]) if (inside(at, f)) return why;
+      const r = path.resolve(f);
+      for (const [at, why] of [...this.folders, ...this.reached(q)]) if (this.resolved(at).startsWith(r) && inside(at, f)) return why;
     }
     return undefined;
   }

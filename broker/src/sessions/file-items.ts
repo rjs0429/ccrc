@@ -414,7 +414,7 @@ const writableFolder = (real: string): Promise<boolean> => fsOn.access(real, fs.
 async function fixedEntry(g: Guard, abs: string, real: string, e: ListEntry, until: number): Promise<boolean> {
   const p = path.join(abs, e.name);
   const r = path.join(real, e.name);
-  if (nameProblem(e.name) || secret(p) || secret(r) || g.refusals.of(p, r) || holdsKept(g, p, r)) return true;
+  if (nameProblem(e.name) || g.refusals.of(p, r) || holdsKept(g, p, r)) return true;
   if (e.link && linkNameRefusal(lower(e.name))) return true;
   if (e.link) return false;
   if (holdsMount(r)) return true;
