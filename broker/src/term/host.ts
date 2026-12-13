@@ -170,7 +170,7 @@ class Term {
   readonly shell: string;
   readonly startCwd: string;
   readonly session?: string;
-  // The folder last seen, where a restart starts.
+  // The folder last seen.
   cwd: string;
   name?: string;
   title?: string;
@@ -412,7 +412,9 @@ export class TermHost {
         if (!size || !device) return reply({ error: "invalid" });
         if (term.pty) return reply({ error: "running" });
         if (!this.room(0, term)) return reply({ error: "too_many" });
-        const cwd = isFolder(term.cwd) ? term.cwd : os.homedir();
+        // It starts in the folder the list names, the one the broker looked at before asking.
+        const listed = this.where(term).cwd;
+        const cwd = isFolder(listed) ? listed : os.homedir();
         term.head.resize(size.cols, size.rows);
         if (!this.start(term, size, cwd)) return reply({ error: "spawn_failed" });
         this.o.audit.log("terminal_open", { device, id: term.id, cwd, shell: term.shell, restart: true });
@@ -476,7 +478,7 @@ export class TermHost {
       console.error(stamped(`term-host: cannot start ${this.shell.file}: ${e instanceof Error ? e.message : String(e)}`));
       return false;
     }
-    Object.assign(term, { pty: p, exit: undefined, paused: false, bytesIn: 0, bytesOut: 0, startedAt: Date.now(), activeAt: Date.now(), cwd });
+    Object.assign(term, { pty: p, exit: undefined, paused: false, bytesIn: 0, bytesOut: 0, startedAt: Date.now(), activeAt: Date.now(), cwd, oscCwd: undefined });
     p.onData((d) => this.output(term, p, d));
     p.onExit(({ exitCode, signal }) => this.ended(term, p, exitCode, signal));
     return true;

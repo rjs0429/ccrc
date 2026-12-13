@@ -199,6 +199,40 @@ test("a terminal opened or restarted stands in the folder it was given, with no 
   await t.stop();
 });
 
+test("a restart starts in the folder the list names, which an ended shell named last, or home once that is gone", async (tt) => {
+  const [a, b] = [tempDir("ccrc-cwd-"), tempDir("ccrc-cwd-")].map((d) => fs.realpathSync(d));
+  const named = path.join(tempDir("ccrc-osc-"), "folder");
+  fs.writeFileSync(named, b);
+  const script = `if [ -e '${named}' ]; then printf '\\033]7;file://laptop%s\\007' "$(cat '${named}')"; rm '${named}'; fi; exit 3`;
+  const t = await startHost({ shell: { file: "/bin/sh", args: ["-c", script] } });
+  const home = process.env.HOME;
+  process.env.HOME = t.home;
+  tt.after(() => (home === undefined ? delete process.env.HOME : (process.env.HOME = home)));
+  let listed: TermInfo[] = [];
+  let exits = 0;
+  t.c.on("event", (e: HostEvent) => {
+    if (e.t === "list") listed = e.terminals;
+    if (e.t === "exit") exits++;
+  });
+  const ended = (n: number, cwd: string) => until(() => exits === n && listed[0]?.exit !== undefined && listed[0].cwd === cwd, `shell ${n} ended, listed in ${cwd}`);
+  const term = (await t.c.request({ t: "create", cwd: a, cols: 80, rows: 24, device: "local" })).terminal!;
+  const restart = async () => (await t.c.request({ t: "restart", id: term.id, cols: 80, rows: 24, device: "local" })).terminal?.cwd;
+
+  await ended(1, b);
+  assert.equal(await restart(), b);
+  await ended(2, b);
+  fs.rmSync(b, { recursive: true });
+  assert.equal(await restart(), t.home);
+  await ended(3, t.home);
+  assert.deepEqual(
+    t.audits()
+      .filter((x) => x.event === "terminal_open" && x.restart)
+      .map((x) => x.cwd),
+    [b, t.home],
+  );
+  await t.stop();
+});
+
 test("output stops while the window lags far behind and goes on once it catches up", async () => {
   const t = await startHost();
   const term = await open(t.c);
