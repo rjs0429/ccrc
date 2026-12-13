@@ -247,6 +247,12 @@ body {
   }
 }
 
+/* With the keyboard up a keyboard-screen is fixed, so its sheets stack no higher than it does: while one is open it
+   takes their level, over the connection band and its own z- class. */
+[data-keyboard] .keyboard-screen:has(.overlay) {
+  z-index: 40;
+}
+
 .md {
   line-height: 1.65;
 }
