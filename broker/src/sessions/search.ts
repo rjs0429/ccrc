@@ -269,6 +269,8 @@ export class SessionSearch {
   private saving?: Promise<void>;
   // Whether the entries differ from those the index file holds.
   private dirty = false;
+  // Transcripts dropped for room, as they were then.
+  private left = new Map<string, { size: number; mtimeMs: number; chars: number }>();
 
   constructor(limits: Partial<SearchLimits> = {}, root = paths.claudeProjectsDir, indexFile?: string) {
     this.limits = { ...LIMITS, ...limits };
@@ -461,6 +463,8 @@ export class SessionSearch {
     if (!st) return undefined;
     const have = this.entries.get(file);
     if (have && have.size === st.size && have.mtimeMs === st.mtimeMs) return { entry: have, fresh: true };
+    const left = this.left.get(file);
+    if (left?.size === st.size && left.mtimeMs === st.mtimeMs && this.stats.chars + left.chars > this.limits.totalChars) return { fresh: true };
     if (Date.now() > deadline) {
       this.queue.add(file);
       return { entry: have, fresh: false };
@@ -551,8 +555,9 @@ export class SessionSearch {
       const entry = append ? this.extend(prev, messages) : this.build(messages);
       Object.assign(entry, { size: st.size, mtimeMs: st.mtimeMs, offset: consumed, head });
       this.entries.set(file, entry);
+      this.left.delete(file);
       this.dirty = true;
-      this.trim(file);
+      this.trim();
       return entry;
     } finally {
       if (spare.length < SPARE_MAX) spare.push(buf);
@@ -607,14 +612,16 @@ export class SessionSearch {
     return this.build([...old, ...added]);
   }
 
-  // Over the total, the transcripts changed longest ago are dropped; a later search reads them again.
-  private trim(keep: string): void {
+  // Over the total, the transcripts changed longest ago are dropped, the one just read too when it is among them. One
+  // dropped is searched by its title alone, and not read again, while it is unchanged and its text does not fit.
+  private trim(): void {
     let total = this.stats.chars;
     if (total <= this.limits.totalChars) return;
-    const byAge = [...this.entries.entries()].filter(([f]) => f !== keep).sort((a, b) => a[1].mtimeMs - b[1].mtimeMs);
+    const byAge = [...this.entries.entries()].sort((a, b) => a[1].mtimeMs - b[1].mtimeMs);
     for (const [f, e] of byAge) {
       if (total <= this.limits.totalChars) break;
       this.entries.delete(f);
+      this.left.set(f, { size: e.size, mtimeMs: e.mtimeMs, chars: e.text.length });
       this.dirty = true;
       total -= e.text.length;
     }
@@ -628,5 +635,6 @@ export class SessionSearch {
       this.dirty = true;
     }
     for (const f of this.queue) if (!listed.has(f)) this.queue.delete(f);
+    for (const f of this.left.keys()) if (!listed.has(f)) this.left.delete(f);
   }
 }

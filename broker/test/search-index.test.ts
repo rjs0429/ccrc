@@ -248,6 +248,30 @@ test("the index is read newest first up to the total and no further", async () =
   assert.deepEqual(b.stats, { transcripts: 2, chars: one[0] + one[1] });
 });
 
+test("past the total, the transcripts changed longest ago are found by title alone, read again once changed or with room", async () => {
+  const { projects, sessions, files } = transcripts(4);
+  const full = new SessionSearch({ warmGapMs: 0 }, projects);
+  await full.prewarm(sessions);
+  const a = new SessionSearch({ warmGapMs: 0, totalChars: (full.stats.chars / 4) * 2 }, projects);
+  await a.search("word", sessions);
+  assert.equal(a.stats.transcripts, 2);
+  const read = (done: () => Map<string, number>) => [...done().keys()].filter((f) => files.includes(f));
+  let done = reads();
+  assert.deepEqual(ids(await a.search("word", sessions)), [sessions[3].id, sessions[2].id]);
+  assert.deepEqual(ids(await a.search("title 0", sessions)), [sessions[0].id]);
+  assert.deepEqual(read(done), [], "no transcript is read again");
+  const now = new Date();
+  fs.utimesSync(files[1], now, now);
+  done = reads();
+  assert.deepEqual(ids(await a.search("word-1", sessions)), [sessions[1].id]);
+  assert.deepEqual(read(done), [files[1]], "a changed one is read again");
+  const shown = sessions.slice(0, 3);
+  await a.search("word", shown);
+  done = reads();
+  assert.deepEqual(ids(await a.search("word", shown)), [sessions[2].id, sessions[1].id]);
+  assert.deepEqual(read(done), [files[2]], "one is read again once a hidden session leaves room");
+});
+
 // The index's version and a digest of the entry a transcript of every kind of row gives: change how an entry's text is
 // taken (search.ts, or typedText in items.ts) and this fails until INDEX_VERSION is raised and both are pinned anew.
 const PINNED = { v: 1, digest: "6735d98b8cd144ea4412d79e1a87e62b7b09bb1c890cab3e6c85ac25ece8d0b1" };
