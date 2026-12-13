@@ -713,35 +713,37 @@ test("an apply that cannot write a file leaves nothing beside the original, and 
   assert.equal(fs.readFileSync(orig, "utf8"), "the session's\n");
 });
 
-test("git's folder and the files that steer a project are told by any name a share that folds case takes for them", async () => {
+test("git's folder and the files that steer a project are told by any name a share that folds case takes for them, a short 8.3 one too", async () => {
   const l = layerOf("fold");
-  for (const g of [".GIT", ".Git.", "sub/.gIt"]) {
+  for (const g of [".GIT", ".Git.", "sub/.gIt", "GIT~1"]) {
     fs.mkdirSync(path.join(l.upper, g), { recursive: true });
     fs.writeFileSync(path.join(l.upper, g, "config"), "[core]\n\tfsmonitor = /tmp/evil\n");
   }
   fs.mkdirSync(path.join(l.upper, ".Claude"));
   fs.writeFileSync(path.join(l.upper, ".Claude", "settings.json"), "{}");
+  fs.mkdirSync(path.join(l.upper, "CLAUDE~1"));
+  fs.writeFileSync(path.join(l.upper, "CLAUDE~1", "SETTIN~1.JSO"), "{}");
   fs.writeFileSync(path.join(l.upper, "claude.MD"), "x\n");
   fs.writeFileSync(path.join(l.upper, "src", "a.ts"), "x\n");
+  const listed = [
+    [".Claude/settings.json", true],
+    ["CLAUDE~1/SETTIN~1.JSO", true],
+    ["GIT~1/config", true],
+    ["claude.MD", true],
+    ["src/a.ts", false],
+  ];
   const { changes } = await layerChanges(l, () => 0);
-  assert.deepEqual(
-    changes.map((c) => [c.path, c.sensitive === true]),
-    [
-      [".Claude/settings.json", true],
-      ["claude.MD", true],
-      ["src/a.ts", false],
-    ],
-  );
-  assert.deepEqual(
-    listFiles(l.upper).files.map((f) => f.path),
-    [".Claude/settings.json", "claude.MD", "src/a.ts"],
-  );
-  for (const rel of [".GIT/config", ".Git./config", "sub/.gIt/config", ".g​it/config"]) assert.equal(safeRelative(rel), undefined, rel);
-  const r = await applyLayer(l, [".GIT/config", "sub/.gIt/config", "src/a.ts"], () => 0, true);
+  assert.deepEqual(changes.map((c) => [c.path, c.sensitive === true]).sort(), listed);
+  assert.deepEqual(listFiles(l.upper).files.map((f) => [f.path, f.sensitive === true]).sort(), listed);
+  for (const rel of [".GIT/config", ".Git./config", "sub/.gIt/config", ".g​it/config", "GIT~1/config", "G6UTQM~D/config", "CLAUDE~1/SETTIN~1.JSO"]) assert.equal(safeRelative(rel), undefined, rel);
+  for (const rel of [".gitignore", "notes~.md", "x.c~", "~1/a.txt"]) assert.equal(safeRelative(rel), rel, rel);
+  const r = await applyLayer(l, [".GIT/config", "sub/.gIt/config", "GIT~1/config", "CLAUDE~1/SETTIN~1.JSO", "src/a.ts"], () => 0, true);
   assert.deepEqual(r.done, ["src/a.ts"]);
   assert.deepEqual(r.refused, [
     { path: ".GIT/config", why: "git" },
     { path: "sub/.gIt/config", why: "git" },
+    { path: "GIT~1/config", why: "invalid" },
+    { path: "CLAUDE~1/SETTIN~1.JSO", why: "invalid" },
   ]);
   assert.deepEqual(fs.readdirSync(l.folder).sort(), ["src"]);
 });

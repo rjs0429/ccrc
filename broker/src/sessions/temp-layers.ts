@@ -186,11 +186,19 @@ export function removeTree(dir: string): void {
 // Git's own folder by any name a file system that folds case (an SMB share, say) takes for it.
 const gitName = (name: string): boolean => foldName(name) === ".git";
 
-// A path relative to a folder that names something in it: no climbing out, nothing absolute, nothing of git's own.
+// A name shaped as a short 8.3 one (`SETTIN~1.JSO`), which FAT and SMB may open as any name in its folder, git's
+// folder among them.
+const shortName = (name: string): boolean => {
+  const m = /^([^.]{1,8})(\.[^.]{1,3})?$/.exec(name.replace(/\.+$/, "").toLowerCase());
+  return Boolean(m && /.~[0-9a-z]/.test(m[1]));
+};
+
+// A path relative to a folder that names something in it: no climbing out, nothing absolute, nothing of git's own, no
+// part shaped as a short name.
 export function safeRelative(rel: unknown): string | undefined {
   if (typeof rel !== "string" || !rel || rel.length > 4096 || rel.includes("\0") || path.isAbsolute(rel)) return undefined;
   const segs = rel.split("/");
-  if (segs.some((s) => s === "" || s === "." || s === ".." || gitName(s))) return undefined;
+  if (segs.some((s) => s === "" || s === "." || s === ".." || gitName(s) || shortName(s))) return undefined;
   return rel;
 }
 
@@ -317,7 +325,7 @@ const SENSITIVE = [
   /(^|\/)\.github\/workflows\//,
   /(^|\/)(CLAUDE|AGENTS)(\.local)?\.md$/i,
 ];
-const sensitive = (rel: string): boolean => SENSITIVE.some((r) => r.test(foldName(rel)));
+const sensitive = (rel: string): boolean => rel.split("/").some(shortName) || SENSITIVE.some((r) => r.test(foldName(rel)));
 
 // The files of a folder, without following links or going into git's own folders, by path relative to it.
 export function listFiles(dir: string, max = LIST_MAX): { files: TempFile[]; truncated?: boolean } {
