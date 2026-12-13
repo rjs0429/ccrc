@@ -6,7 +6,7 @@ import readline from "node:readline";
 import { claudeSettingsFile } from "../claude-settings.ts";
 import type { GitFolderInfo, WorktreeRemoved, WorktreeSeen, WorktreeStatus } from "../protocol.ts";
 import { suggestWorktreeName, worktreeBranch, worktreeFolder, worktreeOf } from "../worktree-names.ts";
-import { folderState, realPath, remoteUnder } from "./folder-state.ts";
+import { LONG_MS, folderState, onPath, realPath, remoteUnder } from "./folder-state.ts";
 import { startTime } from "./live.ts";
 
 const INFO_MS = 2000;
@@ -273,8 +273,12 @@ interface Marked {
   st?: fs.Stats;
 }
 
+// The folder whose mount's lane a call on a marked file is made on: lstat, readlink and an O_NOFOLLOW open stop at the
+// file's own name, so a link in the folders on its way decides where the call goes.
+const laneOf = (file: Buffer) => path.dirname(file.toString());
+
 // The file of an ls-files -v -s record ("<tag> <mode> <object> <stage>\t<path>") when the worktree holds something at
-// its path; one gone, or a submodule, loses nothing.
+// its path; one gone, or a submodule, loses nothing. One on a remote mount that does not answer cannot be looked at.
 async function marked(dir: string, rec: Buffer): Promise<Marked | undefined> {
   const tab = rec.indexOf(9);
   if (tab < 0) return undefined;
@@ -282,7 +286,7 @@ async function marked(dir: string, rec: Buffer): Promise<Marked | undefined> {
   if (mode === "160000") return undefined;
   const file = Buffer.concat([Buffer.from(`${dir}/`), rec.subarray(tab + 1)]);
   try {
-    return { mode, oid, file, st: await fs.promises.lstat(file) };
+    return { mode, oid, file, st: await onPath(laneOf(file), () => fs.promises.lstat(file)) };
   } catch (e) {
     const code = (e as NodeJS.ErrnoException).code;
     return code === "ENOENT" || code === "ENOTDIR" ? undefined : { mode, oid, file };
@@ -295,16 +299,21 @@ async function differs(m: Marked, left: { files: number; bytes: number }): Promi
   const link = m.mode === "120000";
   if (!m.st || link !== m.st.isSymbolicLink() || (!link && !m.st.isFile())) return true;
   if (--left.files < 0 || (link && (left.bytes -= m.st.size) < 0)) return true;
+  const lane = laneOf(m.file);
+  const ino = m.st.ino;
   let data: Buffer | undefined;
-  if (link) data = await fs.promises.readlink(m.file, { encoding: "buffer" }).catch(() => undefined);
+  if (link) data = await onPath(lane, () => fs.promises.readlink(m.file, { encoding: "buffer" })).catch(() => undefined);
   else {
-    const fh = await fs.promises.open(m.file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK).catch(() => undefined);
-    try {
-      const st = await fh?.stat();
-      if (fh && st?.isFile() && st.ino === m.st.ino && (left.bytes -= st.size) >= 0) data = await readSized(fh, st.size).catch(() => undefined);
-    } finally {
-      await fh?.close();
-    }
+    const read = async () => {
+      const fh = await fs.promises.open(m.file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+      try {
+        const st = await fh.stat();
+        return st.isFile() && st.ino === ino && (left.bytes -= st.size) >= 0 ? await readSized(fh, st.size) : undefined;
+      } finally {
+        await fh.close();
+      }
+    };
+    data = await onPath(lane, read, LONG_MS).catch(() => undefined);
   }
   if (!data) return true;
   return createHash(m.oid.length === 64 ? "sha256" : "sha1").update(`blob ${data.length}\0`).update(data).digest("hex") !== m.oid;
