@@ -20,7 +20,7 @@ type Way = "both" | "conversation" | "code";
 const RESUME_WAIT_MS = 60_000;
 // A rewind that cannot happen in place starts a copy of the conversation first.
 const REWIND_WAIT_MS = 100_000;
-const FILES_NOTE = k("Claude가 편집 도구로 변경한 파일만 되돌립니다. 명령(Bash)이나 직접 수정한 파일, 백그라운드 에이전트가 수정한 파일은 그대로입니다.");
+const FILES_NOTE = k("Claude가 편집 도구로 변경한 파일을 이 시점으로 되돌립니다. 그 파일을 그 후 직접 수정한 내용도 함께 되돌아갑니다. 명령(Bash)이나 백그라운드 에이전트만 수정한 파일은 그대로입니다.");
 
 function when(ts?: string): string {
   const d = ts ? new Date(ts) : undefined;

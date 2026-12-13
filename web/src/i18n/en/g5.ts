@@ -76,8 +76,8 @@ export const g5: Record<string, string> = {
     "A foreground command. When it ends, its result shows in the conversation or in the parent agent's transcript.",
   "실행한 에이전트 기록 보기 ›": "Open the parent agent's transcript ›",
 
-  "Claude가 편집 도구로 변경한 파일만 되돌립니다. 명령(Bash)이나 직접 수정한 파일, 백그라운드 에이전트가 수정한 파일은 그대로입니다.":
-    "Only files Claude changed with its edit tools are rewound. Files changed by commands (Bash), by hand or by background agents stay as they are.",
+  "Claude가 편집 도구로 변경한 파일을 이 시점으로 되돌립니다. 그 파일을 그 후 직접 수정한 내용도 함께 되돌아갑니다. 명령(Bash)이나 백그라운드 에이전트만 수정한 파일은 그대로입니다.":
+    "Files Claude changed with its edit tools go back to this point, and so do changes you made to them by hand since. Files changed only by commands (Bash) or background agents stay as they are.",
   "이 시점으로는 코드를 되돌릴 수 없습니다": "Code can't be rewound to this point",
   "이 시점 이후 변경된 파일이 없습니다": "No files changed after this point",
   "다른 폴더의 파일도 되돌립니다: {folders}": "Also rewinds files in other folders: {folders}",
