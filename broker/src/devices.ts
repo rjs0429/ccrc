@@ -140,6 +140,13 @@ export class DeviceGate {
     return name !== undefined && (net.isIP(name) !== 0 || name === "localhost" || name === this.listening || name === this.self);
   }
 
+  // Whether a Host is the name the broker listens on (config `host`) when that is a name, as a loopback alias such as
+  // ip6-localhost is: a page of this machine opens it by that name.
+  private listensAt(host: string | undefined): boolean {
+    const name = hostName(host);
+    return name !== undefined && name === this.listening && net.isIP(name) === 0;
+  }
+
   // The same, with `tailscale status` looked at again for a name not known once the last look is MISS_REFRESH_MS old.
   async knownHost(host: string | undefined): Promise<boolean> {
     if (this.namesThis(host)) return true;
@@ -151,7 +158,7 @@ export class DeviceGate {
   async check(remoteAddress: string | undefined, forwardedFor: string | string[] | undefined, host?: string): Promise<DeviceCheck> {
     if (!remoteAddress || !LOOPBACK.has(remoteAddress)) return { ok: false };
     const header = Array.isArray(forwardedFor) ? forwardedFor.join(",") : forwardedFor;
-    if (!header) return this.allowLocal && loopbackHost(host) ? { ok: true, device: LOCAL_DEVICE } : { ok: false };
+    if (!header) return this.allowLocal && (loopbackHost(host) || this.listensAt(host)) ? { ok: true, device: LOCAL_DEVICE } : { ok: false };
 
     const ip = normalizeIp(header.split(",").filter((s) => s.trim()).at(-1) ?? "");
     const age = Date.now() - this.refreshedAt;

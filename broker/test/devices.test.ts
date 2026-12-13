@@ -26,6 +26,14 @@ test("a request without X-Forwarded-For is this machine's only by a loopback Hos
   assert.deepEqual(await gate.check("127.0.0.1", "100.64.0.2", "laptop.example.ts.net"), { ok: true, device: "phone" }, "through tailscale serve");
 });
 
+test("without X-Forwarded-For, the name the broker listens on counts as loopback; an address it listens on does not", async () => {
+  const alias = new DeviceGate(["phone"], true, status, "ip6-localhost");
+  assert.deepEqual(await alias.check("::1", undefined, "ip6-localhost:8737"), { ok: true, device: LOCAL_DEVICE });
+  assert.deepEqual(await alias.check("::1", undefined, "laptop.example.ts.net:8443"), { ok: false });
+  assert.deepEqual(await new DeviceGate(["phone"], false, status, "ip6-localhost").check("::1", undefined, "ip6-localhost"), { ok: false });
+  assert.deepEqual(await new DeviceGate(["phone"], true, status, "0.0.0.0").check("127.0.0.1", undefined, "0.0.0.0:8737"), { ok: false });
+});
+
 test("requests that do not come through loopback are refused", async () => {
   assert.equal((await new DeviceGate(["phone"], true, status).check("100.64.0.2", undefined)).ok, false);
 });
