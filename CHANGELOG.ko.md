@@ -6,6 +6,8 @@ ccrc 의 주요 변경을 여기에 적는다. 형식은 [Keep a Changelog](http
 
 ## [Unreleased]
 
+## [0.11.7] - 2026-12-14
+
 ### 변경
 
 - 활동 기록이 tailnet 주소 없이 거부한 요청의 까닭을 보이고, 그런 거부를 까닭마다 센다. 까닭은 `allowLocal` 이 꺼진 이 컴퓨터, `tailscale serve` 를 거치지 않은 요청(보낸 Host 와 함께), 루프백 밖에서 온 연결(그 주소로)이다.
@@ -748,7 +750,8 @@ ccrc 의 주요 변경을 여기에 적는다. 형식은 [Keep a Changelog](http
 - 쉬는 브로커 세션 프로세스는 15분 뒤 닫는다. 메시지 내용 없는 감사 로그. 라이트·다크 테마.
 - `ccrc serve | passwd | status | logout` 과 `deploy/install-service.sh`.
 
-[Unreleased]: https://github.com/rjs0429/ccrc/compare/v0.11.6...HEAD
+[Unreleased]: https://github.com/rjs0429/ccrc/compare/v0.11.7...HEAD
+[0.11.7]: https://github.com/rjs0429/ccrc/compare/v0.11.6...v0.11.7
 [0.11.6]: https://github.com/rjs0429/ccrc/compare/v0.11.5...v0.11.6
 [0.11.5]: https://github.com/rjs0429/ccrc/compare/v0.11.4...v0.11.5
 [0.11.4]: https://github.com/rjs0429/ccrc/compare/v0.11.3...v0.11.4

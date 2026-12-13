@@ -8,6 +8,8 @@ your version and the new one, and the lines under "Breaking" separately.
 
 ## [Unreleased]
 
+## [0.11.7] - 2026-12-14
+
 ### Changed
 
 - The activity log now says why it refused a request that has no tailnet address, and counts such refusals by why: this
@@ -1752,7 +1754,8 @@ The first public release: an installer, updates, and the changes needed to run o
 - Idle broker session processes close after 15 minutes; an audit log without message contents; light and dark themes.
 - `ccrc serve | passwd | status | logout` and `deploy/install-service.sh`.
 
-[Unreleased]: https://github.com/rjs0429/ccrc/compare/v0.11.6...HEAD
+[Unreleased]: https://github.com/rjs0429/ccrc/compare/v0.11.7...HEAD
+[0.11.7]: https://github.com/rjs0429/ccrc/compare/v0.11.6...v0.11.7
 [0.11.6]: https://github.com/rjs0429/ccrc/compare/v0.11.5...v0.11.6
 [0.11.5]: https://github.com/rjs0429/ccrc/compare/v0.11.4...v0.11.5
 [0.11.4]: https://github.com/rjs0429/ccrc/compare/v0.11.3...v0.11.4
