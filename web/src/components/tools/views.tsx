@@ -269,14 +269,17 @@ export function SpecificView({ name, i }: { name: string; i: Input }): ReactNode
   return undefined;
 }
 
+// The code of VS Code's notebook tool shows in a box of its own height, as a Bash command does.
 export function McpView({ name, i }: { name: { server: string; tool: string }; i: Input }) {
+  const code = name.server === "ide" && name.tool === "executeCode" ? str(i.code) : "";
   return (
     <Fields>
       <div className="flex flex-wrap items-center gap-1.5">
         <Chip>{name.server}</Chip>
         <Mono>{name.tool}</Mono>
       </div>
-      {Object.keys(i).length ? <Rest input={i} /> : <div className="text-sm text-muted">{t("인자 없음")}</div>}
+      {code && <Pre>{code}</Pre>}
+      {Object.keys(i).length ? <Rest input={i} skip={code ? ["code"] : []} /> : <div className="text-sm text-muted">{t("인자 없음")}</div>}
     </Fields>
   );
 }
