@@ -5,6 +5,7 @@ import path from "node:path";
 import { isPrivateDir } from "../link/protocol.ts";
 import type { Lang } from "../lang.ts";
 import { INBOX_SENDER, type InboxInfo } from "../protocol.ts";
+import { onPath } from "./folder-state.ts";
 
 // The line format of a session's inbox socket (cross-session messaging) that its registry file names peerProtocol 1.
 // Claude takes such a message as one from another session, never from the user.
@@ -12,6 +13,7 @@ export const INBOX_PROTOCOL = 1;
 const TAG = "cross-session-message";
 const SEND_MS = 5000;
 const TAIL_BYTES = 256 * 1024;
+const FILE_MAX = 1024 * 1024;
 const TOKEN = /^[A-Za-z0-9_-]{16,256}$/;
 // A closing tag in the body gets the escape Claude Code gives one, so the body cannot end the message early.
 const CLOSING = /<(?!\\)(?=[^A-Za-z0-9_\-<>/]*\/[^A-Za-z0-9_\-<>]*cross[-_]session[-_]message(?:[^A-Za-z0-9_-]|$))/giu;
@@ -25,15 +27,30 @@ export function inboxLine(sessionId: string, text: string, id: string = randomUU
   return JSON.stringify({ msgV: INBOX_PROTOCOL, msg_id: id, type: "user", session_id: sessionId, message: { role: "user", content }, priority: "next" });
 }
 
+// A small file's text, opened without waiting and read only as a regular file of at most FILE_MAX bytes, so a FIFO or
+// device of that name holds nothing; on a remote mount, through its lane.
+function smallText(file: string): Promise<string> {
+  return onPath(file, async () => {
+    const fh = await fs.promises.open(file, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK);
+    try {
+      const st = await fh.stat();
+      if (!st.isFile() || st.size > FILE_MAX) throw Object.assign(Error(`not a small file: ${file}`), { code: "EINVAL" });
+      return await fh.readFile("utf8");
+    } finally {
+      await fh.close();
+    }
+  });
+}
+
 // The peer token in <pid>.<hash>.key beside the registry file, for the process that started at procStart.
-export function inboxToken(dir: string, pid: number, procStart: string): string | undefined {
+export async function inboxToken(dir: string, pid: number, procStart: string): Promise<string | undefined> {
   let names: string[] = [];
   try {
     names = fs.readdirSync(dir).filter((n) => n.startsWith(`${pid}.`) && n.endsWith(".key"));
   } catch {}
   for (const name of names) {
     try {
-      const k = JSON.parse(fs.readFileSync(path.join(dir, name), "utf8")) as { peerToken?: unknown; procStart?: unknown };
+      const k = JSON.parse(await smallText(path.join(dir, name))) as { peerToken?: unknown; procStart?: unknown };
       if (String(k.procStart) === procStart && typeof k.peerToken === "string" && TOKEN.test(k.peerToken)) return k.peerToken;
     } catch {}
   }

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
 import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import net from "node:net";
@@ -112,17 +113,31 @@ test("a message carries its body in the frame Claude Code's sessions use, its cl
   assert.match(JSON.parse(inboxLine("x", "a <b>c</b> <\\/cross-session-message>")).message.content, /\na <b>c<\/b> <\\\/cross-session-message>\n/, "other tags and an escaped one stay");
 });
 
-test("the peer token is the one published for the process that started then", () => {
+test("the peer token is the one published for the process that started then", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ccrc-keys-"));
   fs.writeFileSync(path.join(dir, "42.aa.key"), JSON.stringify({ peerToken: "a".repeat(32), procStart: "100" }));
   fs.writeFileSync(path.join(dir, "42.bb.key"), JSON.stringify({ peerToken: "b".repeat(32), procStart: "200" }));
   fs.writeFileSync(path.join(dir, "420.cc.key"), JSON.stringify({ peerToken: "c".repeat(32), procStart: "200" }));
   fs.writeFileSync(path.join(dir, "43.dd.key"), JSON.stringify({ peerToken: "not a token!", procStart: "200" }));
-  assert.equal(inboxToken(dir, 42, "200"), "b".repeat(32));
-  assert.equal(inboxToken(dir, 42, "300"), undefined);
-  assert.equal(inboxToken(dir, 43, "200"), undefined);
-  assert.equal(inboxToken(path.join(dir, "missing"), 42, "200"), undefined);
+  assert.equal(await inboxToken(dir, 42, "200"), "b".repeat(32));
+  assert.equal(await inboxToken(dir, 42, "300"), undefined);
+  assert.equal(await inboxToken(dir, 43, "200"), undefined);
+  assert.equal(await inboxToken(path.join(dir, "missing"), 42, "200"), undefined);
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("a FIFO named like a key file is passed over at once, the key files beside it read", async (t) => {
+  const dir = tempDir("ccrc-keys-");
+  fs.writeFileSync(path.join(dir, "42.bb.key"), JSON.stringify({ peerToken: "b".repeat(32), procStart: "200" }));
+  const fifo = path.join(dir, "42.aa.key");
+  assert.equal(spawnSync("mkfifo", [fifo]).status, 0);
+  // A writer late enough that a read waiting on the FIFO shows in the time it takes, and again for each read after.
+  const writer = spawn("sh", ["-c", `sleep 1.5; while :; do printf '{}' > "${fifo}"; done`], { stdio: "ignore" });
+  t.after(() => writer.kill("SIGKILL"));
+  const started = Date.now();
+  assert.equal(await inboxToken(dir, 42, "300"), undefined);
+  assert.equal(await inboxToken(dir, 42, "200"), "b".repeat(32));
+  assert.ok(Date.now() - started < 1000, `${Date.now() - started} ms`);
 });
 
 test("only a socket of this user's in a private folder is used", async () => {

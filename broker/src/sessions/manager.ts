@@ -1141,7 +1141,7 @@ export class SessionManager extends EventEmitter {
     if (!l) throw Error("session is not open elsewhere");
     const socket = inboxOf(l);
     if (!socket) throw Error("session takes no messages");
-    const token = inboxToken(paths.claudeSessionsDir, l.pid, l.procStart);
+    const token = await inboxToken(paths.claudeSessionsDir, l.pid, l.procStart);
     const msgId = randomUUID();
     try {
       await postToInbox(socket, [...(token ? [JSON.stringify({ type: "auth", token })] : []), inboxLine(sessionId, text, msgId, lang)]);
