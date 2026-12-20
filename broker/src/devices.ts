@@ -150,10 +150,11 @@ export class DeviceGate {
     return name !== undefined && name === this.listening && net.isIP(name) === 0;
   }
 
-  // The same, with `tailscale status` looked at again for a name not known once the last look is MISS_REFRESH_MS old.
+  // The same, with `tailscale status` looked at again for a name not known once the last look is MISS_REFRESH_MS old, and
+  // the look under way awaited.
   async knownHost(host: string | undefined): Promise<boolean> {
     if (this.namesThis(host)) return true;
-    if (hostName(host) === undefined || Date.now() - this.lookedAt < MISS_REFRESH_MS) return false;
+    if (hostName(host) === undefined || (!this.looking && Date.now() - this.lookedAt < MISS_REFRESH_MS)) return false;
     await this.refresh().catch(() => {});
     return this.namesThis(host);
   }

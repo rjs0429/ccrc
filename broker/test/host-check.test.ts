@@ -79,6 +79,15 @@ test("a name not known looks at tailscale again only once the last look is old",
   assert.equal(await gate.knownHost(NAME), true);
 });
 
+test("requests that come while a look is under way wait for it, and a name it does not give is still refused", async () => {
+  let calls = 0;
+  const status = () => (calls++, new Promise<object>((resolve) => setTimeout(() => resolve({ Self: SELF }), 20)));
+  const gate = new DeviceGate([], true, status);
+  const got = await Promise.all([gate.knownHost(NAME), gate.knownHost(`${NAME}:8443`), gate.knownHost("rebind.example"), gate.knownHost(NAME)]);
+  assert.deepEqual(got, [true, true, false, true]);
+  assert.equal(calls, 1);
+});
+
 async function setup(status: () => Promise<object>, log?: NodeJS.WritableStream) {
   const store = tempStore();
   const leases = new Leases(store, 60);
