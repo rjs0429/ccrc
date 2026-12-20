@@ -15,6 +15,9 @@ your version and the new one, and the lines under "Breaking" separately.
   The message box now has a label and a form of its own, which Safari reads when it decides what to fill.
 - Right after the broker restarted, requests that came by the computer's tailnet name while the broker was still
   looking that name up were refused, so the phone could meet an error as it connected again. They now wait for the look.
+- On an iPhone whose keyboard shrinks the page, the screens took their landscape layout while the keyboard was up: the
+  home header's tabs broke into two lines, its search box shrank to the icon, and the message box grew shorter. Only a
+  screen that is short and also wide takes the landscape layout now.
 
 ## [0.11.7] - 2026-12-14
 
