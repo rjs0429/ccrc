@@ -8,6 +8,12 @@ your version and the new one, and the lines under "Breaking" separately.
 
 ## [Unreleased]
 
+### Fixed
+
+- On an iPhone, Safari could take the message box for part of a contact form and offer contact AutoFill in it: the bar
+  over the keyboard said "AutoFill Contact", and the keyboard suggested the person's own addresses instead of words.
+  The message box now has a label and a form of its own, which Safari reads when it decides what to fill.
+
 ## [0.11.7] - 2026-12-14
 
 ### Changed

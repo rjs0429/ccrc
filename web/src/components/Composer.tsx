@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type { EffortName, LiveState, ModelOption, PermissionModeName, StartSettings } from "../../../broker/src/protocol.ts";
 import { k, t } from "../i18n/index.ts";
@@ -266,6 +266,8 @@ export function Composer({
   const [dismissed, setDismissed] = useState(false);
   const [sheet, setSheet] = useLayerState<"mode" | "model" | "effort" | "fast">("composer");
   const ref = useRef<HTMLTextAreaElement>(null);
+  const fieldId = useId();
+  const formId = useId();
   const fileRef = useRef<HTMLInputElement>(null);
   const picking = useRef(false);
   const nextCaret = useRef<number | null>(null);
@@ -667,23 +669,33 @@ export function Composer({
     }
   };
 
+  // The textarea has a label and a form of its own: iPhone Safari picks what to AutoFill from a field's label and the
+  // fields grouped with it, and ignores autocomplete="off".
   const field = (
-    <textarea
-      ref={ref}
-      value={text}
-      rows={1}
-      readOnly={locked}
-      enterKeyHint={enterToSend ? "send" : "enter"}
-      placeholder={peer ? t("다른 세션 메시지로 보내기") : busy ? t("대기열에 추가할 메시지…") : placeholder}
-      onChange={(e) => {
-        setText(e.target.value);
-        setCaret(e.target.selectionStart);
-        setDismissed(false);
-      }}
-      onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
-      onKeyDown={onKeyDown}
-      className="block max-h-42 w-full resize-none bg-transparent text-[16px] leading-relaxed outline-none placeholder:text-muted short:max-h-20 short:leading-snug tiny:max-h-11 keyboard:overscroll-y-contain"
-    />
+    <>
+      <form id={formId} onSubmit={(e) => e.preventDefault()} />
+      <label htmlFor={fieldId} className="sr-only">
+        {t("메시지")}
+      </label>
+      <textarea
+        ref={ref}
+        id={fieldId}
+        form={formId}
+        value={text}
+        rows={1}
+        readOnly={locked}
+        enterKeyHint={enterToSend ? "send" : "enter"}
+        placeholder={peer ? t("다른 세션 메시지로 보내기") : busy ? t("대기열에 추가할 메시지…") : placeholder}
+        onChange={(e) => {
+          setText(e.target.value);
+          setCaret(e.target.selectionStart);
+          setDismissed(false);
+        }}
+        onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
+        onKeyDown={onKeyDown}
+        className="block max-h-42 w-full resize-none bg-transparent text-[16px] leading-relaxed outline-none placeholder:text-muted short:max-h-20 short:leading-snug tiny:max-h-11 keyboard:overscroll-y-contain"
+      />
+    </>
   );
 
   if (peer && !disabledReason) {
