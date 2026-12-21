@@ -1,4 +1,5 @@
 import { useEffect, type RefObject } from "react";
+import { NO_AUTOFILL } from "./fields.ts";
 import { note } from "./trail.ts";
 
 // Mirrors the visual viewport into CSS variables. The keyboard shrinks only the visual viewport, as the page's viewport
@@ -14,18 +15,16 @@ export function trackViewport(): void {
   if (!vv) return;
   const root = document.documentElement;
   let last = "";
-  // iOS takes the keyboard down while a screenshot is on screen and may leave the field focused when the page has focus
-  // again, showing only the bar above the keyboard; letting go of the field takes that bar down too.
+  // iOS takes the keyboard down while another window, such as a screenshot's preview, has the page's focus, but leaves
+  // the page scrolled for it and the bar above it on screen until the next touch. A field that takes no AutoFill is let
+  // go of then, and the page scrolls back and lays out without the keyboard until it has focus and its whole height.
   let away = false;
-  const back = () => {
-    if (!away || !document.hasFocus() || root.hasAttribute("data-keyboard")) return;
-    away = false;
-    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-  };
   const update = () => {
     const height = `${Math.round(vv.height)}px`;
     const top = `${Math.max(0, Math.round(vv.offsetTop))}px`;
-    const keyboard = root.clientHeight - vv.height * vv.scale > KEYBOARD_MIN_PX;
+    const shrunk = root.clientHeight - vv.height * vv.scale > KEYBOARD_MIN_PX;
+    if (away && !shrunk && document.hasFocus()) away = false;
+    const keyboard = shrunk && !away;
     const tiny = keyboard && vv.height * vv.scale < TINY_PX;
     const zoomed = vv.scale > ZOOMED_SCALE;
     const key = `${height} ${top} ${keyboard} ${tiny} ${zoomed}`;
@@ -37,14 +36,23 @@ export function trackViewport(): void {
     root.toggleAttribute("data-keyboard", keyboard);
     root.toggleAttribute("data-tiny", tiny);
     root.toggleAttribute("data-zoomed", zoomed);
-    back();
   };
   vv.addEventListener("resize", update);
   vv.addEventListener("scroll", update);
   window.addEventListener("blur", () => {
-    if (root.hasAttribute("data-keyboard")) away = true;
+    const field = document.activeElement;
+    if (!root.hasAttribute("data-keyboard") || !(field instanceof HTMLElement) || field.getAttribute("name") !== NO_AUTOFILL.name) return;
+    away = true;
+    field.blur();
+    update();
+    // A Home Screen web app's page rests 1px down and goes back there by itself (topTap.ts).
+    window.scrollTo(0, 0);
   });
-  window.addEventListener("focus", back);
+  document.addEventListener("focusin", () => {
+    if (!away) return;
+    away = false;
+    update();
+  });
   update();
 }
 
