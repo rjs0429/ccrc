@@ -21,6 +21,9 @@ your version and the new one, and the lines under "Breaking" separately.
   and the message box grew shorter), and the message box stood a home indicator's height above the keyboard. The page
   no longer asks, so the keyboard covers its bottom as on earlier iOS versions, and only a screen that is wide as well
   as short takes the landscape layout.
+- On iOS 27.2, a screenshot taken with the keyboard up took the keyboard down, but the text field stayed focused once
+  the screenshot was closed, and the bar that sits over the keyboard stayed on its own over the bottom of the screen.
+  The field now lets go then, which takes the bar down too.
 
 ## [0.11.7] - 2026-12-14
 

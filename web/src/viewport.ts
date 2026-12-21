@@ -14,6 +14,14 @@ export function trackViewport(): void {
   if (!vv) return;
   const root = document.documentElement;
   let last = "";
+  // iOS takes the keyboard down while a screenshot is on screen and may leave the field focused when the page has focus
+  // again, showing only the bar above the keyboard; letting go of the field takes that bar down too.
+  let away = false;
+  const back = () => {
+    if (!away || !document.hasFocus() || root.hasAttribute("data-keyboard")) return;
+    away = false;
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+  };
   const update = () => {
     const height = `${Math.round(vv.height)}px`;
     const top = `${Math.max(0, Math.round(vv.offsetTop))}px`;
@@ -29,9 +37,14 @@ export function trackViewport(): void {
     root.toggleAttribute("data-keyboard", keyboard);
     root.toggleAttribute("data-tiny", tiny);
     root.toggleAttribute("data-zoomed", zoomed);
+    back();
   };
   vv.addEventListener("resize", update);
   vv.addEventListener("scroll", update);
+  window.addEventListener("blur", () => {
+    if (root.hasAttribute("data-keyboard")) away = true;
+  });
+  window.addEventListener("focus", back);
   update();
 }
 
