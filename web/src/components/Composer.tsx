@@ -267,7 +267,6 @@ export function Composer({
   const [sheet, setSheet] = useLayerState<"mode" | "model" | "effort" | "fast">("composer");
   const ref = useRef<HTMLTextAreaElement>(null);
   const fieldId = useId();
-  const formId = useId();
   const fileRef = useRef<HTMLInputElement>(null);
   const picking = useRef(false);
   const nextCaret = useRef<number | null>(null);
@@ -669,18 +668,16 @@ export function Composer({
     }
   };
 
-  // The textarea has a label and a form of its own: iPhone Safari picks what to AutoFill from a field's label and the
-  // fields grouped with it, and ignores autocomplete="off".
+  // Marked as search, as iPhone Safari offers contact AutoFill in it otherwise, even with a label or autocomplete="off".
   const field = (
-    <>
-      <form id={formId} onSubmit={(e) => e.preventDefault()} />
+    <form role="search" onSubmit={(e) => e.preventDefault()}>
       <label htmlFor={fieldId} className="sr-only">
         {t("메시지")}
       </label>
       <textarea
         ref={ref}
         id={fieldId}
-        form={formId}
+        name="search"
         value={text}
         rows={1}
         readOnly={locked}
@@ -695,7 +692,7 @@ export function Composer({
         onKeyDown={onKeyDown}
         className="block max-h-42 w-full resize-none bg-transparent text-[16px] leading-relaxed outline-none placeholder:text-muted short:max-h-20 short:leading-snug tiny:max-h-11 keyboard:overscroll-y-contain"
       />
-    </>
+    </form>
   );
 
   if (peer && !disabledReason) {
