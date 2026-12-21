@@ -6,6 +6,8 @@ ccrc 의 주요 변경을 여기에 적는다. 형식은 [Keep a Changelog](http
 
 ## [Unreleased]
 
+## [0.11.8] - 2026-12-21
+
 ### 고침
 
 - 아이폰 Safari 가 메시지 입력칸과 세션 이름·폴더 찾기 같은 다른 입력칸을 연락처 양식의 일부로 보고 연락처 자동 완성을 제안할 수 있었다. 키보드 위 막대에 "자동 완성 연락처" 가 뜨고, 키보드 추천에 낱말 대신 본인 이름과 주소가 나왔다. 이제 입력칸을 Safari 가 연락처 자동 완성을 제안하지 않는 검색칸으로 표시한다.
@@ -757,7 +759,8 @@ ccrc 의 주요 변경을 여기에 적는다. 형식은 [Keep a Changelog](http
 - 쉬는 브로커 세션 프로세스는 15분 뒤 닫는다. 메시지 내용 없는 감사 로그. 라이트·다크 테마.
 - `ccrc serve | passwd | status | logout` 과 `deploy/install-service.sh`.
 
-[Unreleased]: https://github.com/rjs0429/ccrc/compare/v0.11.7...HEAD
+[Unreleased]: https://github.com/rjs0429/ccrc/compare/v0.11.8...HEAD
+[0.11.8]: https://github.com/rjs0429/ccrc/compare/v0.11.7...v0.11.8
 [0.11.7]: https://github.com/rjs0429/ccrc/compare/v0.11.6...v0.11.7
 [0.11.6]: https://github.com/rjs0429/ccrc/compare/v0.11.5...v0.11.6
 [0.11.5]: https://github.com/rjs0429/ccrc/compare/v0.11.4...v0.11.5
