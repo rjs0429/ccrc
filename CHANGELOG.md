@@ -23,8 +23,8 @@ your version and the new one, and the lines under "Breaking" separately.
   as short takes the landscape layout.
 - On iOS 27.2, a screenshot taken with the keyboard up took the keyboard down but left the screen laid out for it until
   the next touch: the composer halfway up, an empty space below, and the bar that sits over the keyboard on its own at
-  the bottom. The text field now lets go as the screenshot opens and the screen lays out without the keyboard; the bar
-  goes at the next touch.
+  the bottom. The screen now lays out without the keyboard as the screenshot opens, and the text field lets go at the
+  next touch, which takes the bar down.
 
 ## [0.11.7] - 2026-12-14
 
