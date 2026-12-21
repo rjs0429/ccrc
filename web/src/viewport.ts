@@ -18,8 +18,8 @@ export function trackViewport(): void {
   const root = document.documentElement;
   let last = "";
   // iOS takes the keyboard down while another window, such as a screenshot's preview, has the focus, but keeps the page
-  // scrolled for it until the next touch gives the focus back, and the bar above it until the field is let go of with
-  // the focus back. So meanwhile the page scrolls back and lays out without the keyboard, and lets go then.
+  // scrolled for it until the next touch gives the focus back; the bar above it stays even after the field is let go of.
+  // Meanwhile the page scrolls back and lays out without the keyboard, and lets go of the field once the focus is back.
   let away = false;
   const update = () => {
     const height = `${Math.round(vv.height)}px`;
