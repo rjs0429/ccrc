@@ -1,7 +1,8 @@
 import { useEffect, type RefObject } from "react";
 import { note } from "./trail.ts";
 
-// Mirrors the visual viewport into CSS variables; on iOS the keyboard shrinks only the visual viewport.
+// Mirrors the visual viewport into CSS variables. The keyboard shrinks only the visual viewport, as the page's viewport
+// asks for no interactive-widget (index.html).
 const KEYBOARD_MIN_PX = 120;
 // The tiny variant's 15rem, for a visible area the keyboard leaves that short.
 const TINY_PX = 240;

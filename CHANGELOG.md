@@ -16,9 +16,11 @@ your version and the new one, and the lines under "Breaking" separately.
   marked as search fields, which Safari offers no contact AutoFill in.
 - Right after the broker restarted, requests that came by the computer's tailnet name while the broker was still
   looking that name up were refused, so the phone could meet an error as it connected again. They now wait for the look.
-- On an iPhone whose keyboard shrinks the page, the screens took their landscape layout while the keyboard was up: the
-  home header's tabs broke into two lines, its search box shrank to the icon, and the message box grew shorter. Only a
-  screen that is short and also wide takes the landscape layout now.
+- iOS 27.2 shrinks the whole page for the keyboard when the page asks for it, as ccrc's did. With the keyboard up, the
+  screens took their landscape layout (the home header's tabs broke into two lines, its search box shrank to the icon,
+  and the message box grew shorter), and the message box stood a home indicator's height above the keyboard. The page
+  no longer asks, so the keyboard covers its bottom as on earlier iOS versions, and only a screen that is wide as well
+  as short takes the landscape layout.
 
 ## [0.11.7] - 2026-12-14
 

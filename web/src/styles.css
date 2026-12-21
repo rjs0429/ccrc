@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
-/* A short and wide layout viewport, as a landscape phone's. A portrait phone keeps its layout when the keyboard shrinks
-   the layout viewport (interactive-widget=resizes-content). */
+/* A short and wide layout viewport, as a landscape phone's (not a portrait one whose keyboard shrinks the layout
+   viewport). */
 @custom-variant short (@media (max-height: 30rem) and (min-width: 32rem));
 /* The iOS keyboard is up (viewport.ts): it covers the bottom of the page and leaves --vv-top and --vv-height in view. */
 @custom-variant keyboard ([data-keyboard] &);
