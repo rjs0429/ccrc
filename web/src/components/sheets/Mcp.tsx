@@ -6,6 +6,7 @@ import { call } from "../../state.ts";
 import { Sheet, Skeleton, SkeletonBlock, SkeletonLine, Spinner, skeletonWidth } from "../ui.tsx";
 import { Failed, SmallButton, Waiting } from "./parts.tsx";
 import type { SheetProps } from "./types.ts";
+import { NO_AUTOFILL } from "../../fields.ts";
 
 // Turning a server on or reconnecting it waits until the server has connected.
 const CHANGE_WAIT_MS = 90_000;
@@ -94,6 +95,7 @@ function AuthPanel({ server, start, busy, onSend, onCancel }: { server: string; 
           </p>
           <div className="flex gap-2">
             <input
+              {...NO_AUTOFILL}
               value={url}
               onChange={(e) => setUrl(e.target.value)}
               placeholder="http://localhost:…/callback?code=…"

@@ -16,6 +16,7 @@ import { rememberSent } from "../sentPreviews.ts";
 import { NO_TEMP, chipName, draftErase, draftProblem, eraseName, tempRequest, type TempDraft } from "../temp.ts";
 import { offeredFolder, placeLabel } from "../worktree.ts";
 import { callFolder, onDraftFailed, onDraftStarted, openSettingsFrom, refreshAll, startNewSession, toast, useApp } from "../state.ts";
+import { NO_AUTOFILL } from "../fields.ts";
 
 const EFFORTS: EffortName[] = ["low", "medium", "high", "xhigh", "max"];
 const NO_MODELS: ModelOption[] = [];
@@ -148,7 +149,7 @@ function FolderSearch({ query, onChange }: { query: string; onChange: (q: string
   return (
     <div className="mb-2 flex items-center gap-2 rounded-xl border border-line bg-surface px-3">
       <Icon.search className="size-4 text-muted" />
-      <input value={query} onChange={(e) => onChange(e.target.value)} placeholder={t("폴더 찾기")} className="w-full bg-transparent py-2.5 text-[16px] outline-none" />
+      <input {...NO_AUTOFILL} value={query} onChange={(e) => onChange(e.target.value)} placeholder={t("폴더 찾기")} className="w-full bg-transparent py-2.5 text-[16px] outline-none" />
     </div>
   );
 }

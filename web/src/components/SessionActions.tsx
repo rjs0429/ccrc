@@ -17,6 +17,7 @@ import { TempEndSheet, TempRulesSheet, TempTakeOutSheet } from "./sheets/Temp.ts
 import { ArchiveWorktree } from "./sheets/Worktree.tsx";
 import { FileViewer } from "./viewer/lazy.ts";
 import { Button, Choice, Icon, Sheet, Spinner } from "./ui.tsx";
+import { NO_AUTOFILL } from "../fields.ts";
 
 type Target = Pick<SessionSummary, "id" | "title" | "state" | "host" | "archived" | "vscodeArchived" | "unread" | "muted" | "hidden" | "folderHidden" | "folderMuted" | "temp"> & {
   cwd?: string;
@@ -399,6 +400,7 @@ export function SessionActions({ session, step: first, onClose }: { session: Tar
   return (
     <Sheet title={t("이름 변경")} onClose={onClose}>
       <input
+        {...NO_AUTOFILL}
         ref={input}
         value={value}
         onChange={(e) => setValue([...e.target.value].slice(0, TITLE_MAX).join(""))}
@@ -408,7 +410,6 @@ export function SessionActions({ session, step: first, onClose }: { session: Tar
         aria-label={t("세션 이름")}
         placeholder={t("세션 이름")}
         enterKeyHint="done"
-        autoComplete="off"
         autoCorrect="off"
         spellCheck={false}
         className="w-full rounded-xl border border-line bg-bg px-3 py-2.5 text-[16px] outline-none focus:border-accent"

@@ -5,6 +5,7 @@ import { k, t } from "../i18n/index.ts";
 import { errorText, forkWorktreeText } from "../labels.ts";
 import { Switch } from "../screens/settings/common.tsx";
 import { NAME_PROBLEM } from "../worktree.ts";
+import { NO_AUTOFILL } from "../fields.ts";
 
 // What the new-session screen keeps of the choice; name only once the user typed one.
 export interface WorktreeDraft {
@@ -110,6 +111,7 @@ export function WorktreeOption({
               {t("이름")}
             </label>
             <input
+              {...NO_AUTOFILL}
               id={`${id}-name`}
               value={name}
               onChange={(e) => onChange({ ...draft, name: e.target.value.replace(/\s/g, "") })}
@@ -118,7 +120,6 @@ export function WorktreeOption({
               aria-describedby={problem || reopens ? `${id}-name-note` : undefined}
               autoCapitalize="off"
               autoCorrect="off"
-              autoComplete="off"
               spellCheck={false}
               enterKeyHint="done"
               className="w-full rounded-lg border border-line bg-bg px-3 py-2 font-mono text-[16px] outline-none focus:border-accent aria-invalid:border-danger"

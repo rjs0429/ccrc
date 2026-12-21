@@ -15,6 +15,7 @@ import { reattachNote, type UserMessage } from "../messageActions.ts";
 import { Button, Icon, Sheet, Spinner } from "../ui.tsx";
 import { WorktreeOption, worktreeBlocked, worktreeChoice, type FolderGit, type WorktreeDraft } from "../WorktreeOption.tsx";
 import { Failed } from "./parts.tsx";
+import { NO_AUTOFILL } from "../../fields.ts";
 
 // Claude Code starts the copy and names it before the fork is there.
 const FORK_WAIT_MS = 100_000;
@@ -193,6 +194,7 @@ export function ForkSheet({
         <div className="mt-3 rounded-2xl border border-line bg-bg px-3 pt-2.5 pb-1 focus-within:border-accent">
           <AttachmentChips scope={scope} items={attachments} locked={Boolean(going)} />
           <textarea
+            {...NO_AUTOFILL}
             ref={inputRef}
             value={text}
             rows={3}

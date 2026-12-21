@@ -9,6 +9,7 @@ import type { Line } from "../frame/changes.ts";
 import { ChangeLine, EmptyState } from "../frame/Frame.tsx";
 import { Button, Choice, Icon, Sheet, Skeleton, SkeletonRows, Spinner } from "../ui.tsx";
 import { RetryButton, retryable } from "./FileView.tsx";
+import { NO_AUTOFILL } from "../../fields.ts";
 
 export type Failure = { error: string; reason?: string };
 
@@ -134,6 +135,7 @@ export function NameSheet({
         </div>
       )}
       <input
+        {...NO_AUTOFILL}
         ref={input}
         value={value}
         onChange={(e) => {
@@ -147,7 +149,6 @@ export function NameSheet({
         placeholder={kind === "folder" ? t("폴더 이름") : t("파일 이름")}
         enterKeyHint="done"
         autoCapitalize="off"
-        autoComplete="off"
         autoCorrect="off"
         spellCheck={false}
         className="w-full rounded-xl border border-line bg-bg px-3 py-2.5 font-mono text-[16px] outline-none focus:border-accent"

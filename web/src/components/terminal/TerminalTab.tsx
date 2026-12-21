@@ -50,6 +50,7 @@ import {
 } from "./store.ts";
 import { StaleBand } from "./Stale.tsx";
 import { termTheme } from "./theme.ts";
+import { NO_AUTOFILL } from "../../fields.ts";
 
 const coarseQuery = matchMedia("(pointer: coarse)");
 function useCoarse(): boolean {
@@ -391,6 +392,7 @@ function InputLine({ id, inputRef }: { id: string; inputRef: RefObject<HTMLInput
       data-term-line
     >
       <input
+        {...NO_AUTOFILL}
         ref={inputRef}
         value={text}
         onChange={(e) => change(e.target.value)}
@@ -426,7 +428,6 @@ function InputLine({ id, inputRef }: { id: string; inputRef: RefObject<HTMLInput
         enterKeyHint="send"
         autoCapitalize="off"
         autoCorrect="off"
-        autoComplete="off"
         spellCheck={false}
         aria-label={secret ? t("암호") : t("터미널에 보낼 줄")}
         placeholder={secret ? t("암호 · 기록되지 않음") : t("명령")}

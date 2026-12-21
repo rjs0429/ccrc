@@ -27,6 +27,7 @@ import { ERRORS, PROBLEM, choiceLabels, effortModels, failureText, inheritedEffo
 import { SettingsSaver, same, stored, type SaveResult } from "./claudeSaver.ts";
 import { SectionTitle, Segmented, readError } from "./common.tsx";
 import { REFUSED } from "./FileRoots.tsx";
+import { NO_AUTOFILL } from "../../fields.ts";
 
 type TextField = Extract<SettingField, { kind: "text" }>;
 
@@ -282,6 +283,7 @@ function TextInput({ field, label, value, onSave }: { field: TextField; label: s
   );
   return (
     <input
+      {...NO_AUTOFILL}
       value={text}
       onFocus={() => (editing.current = true)}
       onChange={(e) => setText(e.target.value)}
@@ -340,6 +342,7 @@ function ListEditor({ field, items, busy, line, onChange }: { field: string; ite
       )}
       <div className="mt-2 flex gap-2">
         <input
+          {...NO_AUTOFILL}
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
@@ -404,6 +407,7 @@ function ModelSheet({ value, models, onPick, onClose }: { value: unknown; models
       ))}
       <div className="mt-2 flex gap-2">
         <input
+          {...NO_AUTOFILL}
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {

@@ -11,6 +11,7 @@ import { Button, Icon, Sheet, Skeleton } from "../ui.tsx";
 import { ContextGroups, CountingBones, DETAIL_WAIT_MS, compactLeftText, tokens } from "./Context.tsx";
 import { Failed, SmallButton, Waiting } from "./parts.tsx";
 import { UsageBones, UsageCausesSection, UsageView } from "./Usage.tsx";
+import { NO_AUTOFILL } from "../../fields.ts";
 
 // The broker starts a short-lived process for the plan limits when no session can say.
 const USAGE_WAIT_MS = 60_000;
@@ -178,6 +179,7 @@ export function ContextUsageSheet({ sessionId, state, kind, starting, cannotStar
       <Section name="compact" title="Compact">
         <p className="px-1 text-xs text-muted">{t("대화를 요약해 Context를 비웁니다. 요약에 꼭 포함할 내용을 입력할 수 있습니다.")}</p>
         <input
+          {...NO_AUTOFILL}
           value={keep}
           onChange={(e) => setKeep(e.target.value)}
           onKeyDown={(e) => {

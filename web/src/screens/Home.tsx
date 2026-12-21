@@ -21,6 +21,7 @@ import { loggedOut, openAt, refreshAll, refreshSessions, useApp } from "../state
 import { markText } from "../temp.ts";
 import { toTop } from "../topTap.ts";
 import { groupFolder, placeLabel, shownBranch } from "../worktree.ts";
+import { NO_AUTOFILL } from "../fields.ts";
 
 // "all" leaves archived sessions out; what runs, waits for input or is unread shows archived or not. Hidden sessions
 // show only in "hidden" and, so no request goes unanswered, in "waiting"; the foot of the list opens "hidden" from the
@@ -517,6 +518,7 @@ export function Home() {
           <div className="order-4 flex basis-full items-center gap-2 rounded-xl border border-line bg-surface px-3 short:order-3 short:max-w-xl short:min-w-0 short:flex-1 short:basis-0">
             <Icon.search className="size-4 shrink-0 text-muted" />
             <input
+              {...NO_AUTOFILL}
               value={q}
               onChange={(e) => setQ(e.target.value.slice(0, QUERY_MAX))}
               onKeyDown={(e) => {

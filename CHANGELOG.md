@@ -10,9 +10,10 @@ your version and the new one, and the lines under "Breaking" separately.
 
 ### Fixed
 
-- On an iPhone, Safari could take the message box for part of a contact form and offer contact AutoFill in it: the bar
-  over the keyboard said "AutoFill Contact", and the keyboard suggested the person's own addresses instead of words.
-  The message box is now marked as a search field, which Safari offers no contact AutoFill in.
+- On an iPhone, Safari could take the message box and other text fields, such as a session's name and the folder
+  search, for parts of a contact form and offer contact AutoFill in them: the bar over the keyboard said "AutoFill
+  Contact", and the keyboard suggested the person's own name and addresses instead of words. Text fields are now
+  marked as search fields, which Safari offers no contact AutoFill in.
 - Right after the broker restarted, requests that came by the computer's tailnet name while the broker was still
   looking that name up were refused, so the phone could meet an error as it connected again. They now wait for the look.
 - On an iPhone whose keyboard shrinks the page, the screens took their landscape layout while the keyboard was up: the

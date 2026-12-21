@@ -9,6 +9,7 @@ import { Markdown } from "../Markdown.tsx";
 import { Button, Sheet, Spinner } from "../ui.tsx";
 import { SmallButton } from "./parts.tsx";
 import type { SheetProps } from "./types.ts";
+import { NO_AUTOFILL } from "../../fields.ts";
 
 const OLD_WRAPPER = k("VS Code의 래퍼가 곁질문을 전달하지 못합니다. VS Code에서 Claude Code를 다시 실행하면 사용할 수 있습니다.");
 
@@ -147,6 +148,7 @@ export function SideQuestionSheet({ sessionId, question, ask, onAsked, onClose }
             </p>
           )}
           <textarea
+            {...NO_AUTOFILL}
             value={text}
             onChange={(e) => setText(e.target.value)}
             rows={2}

@@ -9,6 +9,7 @@ import { baseName, shortPath } from "../../labels.ts";
 import { nav } from "../../nav.ts";
 import { toast, useApp } from "../../state.ts";
 import { ListEmpty, ListRow, SectionTitle, readError, showError } from "./common.tsx";
+import { NO_AUTOFILL } from "../../fields.ts";
 
 // Why the broker refuses a folder, said under the entry line.
 export const REFUSED: Record<string, string> = {
@@ -233,6 +234,7 @@ export function FileRootsSection({ again = 0 }: { again?: number }) {
         }}
       >
         <input
+          {...NO_AUTOFILL}
           value={text}
           onChange={(e) => {
             setText(e.target.value);

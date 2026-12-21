@@ -9,6 +9,7 @@ import { Icon, Spinner } from "../ui.tsx";
 import { PageHead, RowsOutline, baseName, useKeptScroll } from "./Explorer.tsx";
 import { LoadError, dirName, shown } from "./FileView.tsx";
 import type { Entry, SearchMode } from "./store.ts";
+import { NO_AUTOFILL } from "../../fields.ts";
 
 const TYPING_MS = 300;
 
@@ -95,6 +96,7 @@ export function Search(props: {
         <div className="flex min-w-0 flex-1 items-center gap-2 rounded-xl border border-line bg-surface px-3">
           <Icon.search className="size-4 shrink-0 text-muted" />
           <input
+            {...NO_AUTOFILL}
             value={q}
             onChange={(e) => setQ(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}

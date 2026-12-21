@@ -9,6 +9,7 @@ import { plain } from "../git/text.ts";
 import { Button, Icon, Sheet, Skeleton, SkeletonBlock, SkeletonLine, SkeletonRows } from "../ui.tsx";
 import { Failed, SmallButton, Waiting, inOrder, useFound } from "./parts.tsx";
 import type { SheetProps } from "./types.ts";
+import { NO_AUTOFILL } from "../../fields.ts";
 
 // agent: the subagent that made the change, by what it is for.
 interface Change {
@@ -95,6 +96,7 @@ function PickBar({ name, pick, onClear, onInsert }: { name: string; pick: Picked
         </button>
       </div>
       <textarea
+        {...NO_AUTOFILL}
         value={comment}
         onChange={(e) => setComment(e.target.value)}
         rows={2}

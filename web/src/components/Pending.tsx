@@ -14,6 +14,7 @@ import { ToolInput } from "./ToolInput.tsx";
 import { WholeInput } from "./tools/parts.tsx";
 import { Button, Icon } from "./ui.tsx";
 import { AnswerHold, type Edges } from "./answerHold.ts";
+import { NO_AUTOFILL } from "../fields.ts";
 
 type Reply = (answer: Answer) => void;
 
@@ -194,6 +195,7 @@ function DenyBox({ placeholder, label, held, onSend }: { placeholder: string; la
   return (
     <div className="flex gap-2">
       <input
+        {...NO_AUTOFILL}
         value={text}
         onChange={(e) => setText(e.target.value)}
         placeholder={placeholder}
@@ -307,6 +309,7 @@ function QuestionCard({ request, reply }: { request: PendingRequest; reply: Repl
             );
           })}
           <input
+            {...NO_AUTOFILL}
             value={other[q.question] ?? ""}
             onChange={(e) => setOther((s) => ({ ...s, [q.question]: e.target.value }))}
             placeholder={t("직접 입력")}
@@ -381,6 +384,7 @@ function PlanCard({ request, reply }: { request: PendingRequest; reply: Reply })
             {pickedQuote && ` · ${pickedQuote}`}
           </div>
           <textarea
+            {...NO_AUTOFILL}
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             rows={2}

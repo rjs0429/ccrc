@@ -6,6 +6,7 @@ import { ListEmpty, ListRow, Segmented, Switch } from "../screens/settings/commo
 import { BLOCK_MAX, CHIPS, CHIP_LINE, FOLDERS_MAX, blockProblem, chipName, chipRules, draftErase, eraseName, whyNot, type TempDraft } from "../temp.ts";
 import { placeLabel } from "../worktree.ts";
 import { Button, Icon } from "./ui.tsx";
+import { NO_AUTOFILL } from "../fields.ts";
 
 // The switch that makes the new session a temporary one; greyed with the laptop's reason when it cannot start one.
 export function TempSwitch({ draft, available, disabled, onChange }: { draft: TempDraft; available: TempAvailability; disabled?: boolean; onChange: (d: TempDraft) => void }) {
@@ -224,7 +225,7 @@ export function TempOptions({
         <Section title={draft.chip === "tryout" ? t("격리 수정할 폴더") : t("읽을 폴더 {n}/{max}", { n: draft.folders.length, max: FOLDERS_MAX })} data-temp-folders>
           <div className="mb-2 flex items-center gap-2 rounded-xl border border-line bg-surface px-3">
             <Icon.search className="size-4 text-muted" />
-            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t("폴더 찾기")} className="w-full bg-transparent py-2.5 text-[16px] outline-none" />
+            <input {...NO_AUTOFILL} value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t("폴더 찾기")} className="w-full bg-transparent py-2.5 text-[16px] outline-none" />
           </div>
           <div className="overflow-hidden rounded-xl border border-line bg-surface">
             {listed.map((f) => {
@@ -316,6 +317,7 @@ export function TempOptions({
             }}
           >
             <input
+              {...NO_AUTOFILL}
               value={entry}
               onChange={(e) => {
                 setEntry(e.target.value);

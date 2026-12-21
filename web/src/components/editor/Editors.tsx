@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { t } from "../../i18n/index.ts";
 import { Button, Spinner } from "../ui.tsx";
 import { CHANGE_MS, indentOf, takesFocus, type EditorHandle, type EditorProps, type Move } from "./handle.ts";
+import { NO_AUTOFILL } from "../../fields.ts";
 
 // CodeMirror, whose code comes the first time an editor shows. The text is the editor's own once it is made; the page
 // reads it through the handle.
@@ -143,6 +144,7 @@ export function PlainEditor(p: EditorProps) {
 
   return (
     <textarea
+      {...NO_AUTOFILL}
       ref={area}
       onInput={() => {
         grow(false);
@@ -163,7 +165,6 @@ export function PlainEditor(p: EditorProps) {
       spellCheck={false}
       autoCapitalize="off"
       autoCorrect="off"
-      autoComplete="off"
       aria-label={p.label}
       className="block w-full flex-1 resize-none overflow-hidden bg-transparent py-2 pr-3 pl-5 font-mono text-[13px] leading-[1.55] outline-none"
       data-editor="plain"
