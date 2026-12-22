@@ -295,8 +295,6 @@ export class SessionManager extends EventEmitter {
   private accountCauses?: { at: number; value: Promise<UsageCauses> };
   // What sessions start with when the broker next starts them.
   private starts = new StartStore(path.join(paths.stateDir, "start-settings.json"));
-  // The VS Code sessions a permission mode was chosen for here: the last one they are in holds, also without a turn.
-  private chosenIn = new WeakSet<SessionCore>();
   private windows = new ContextWindows(path.join(paths.stateDir, "context-windows.json"));
   private ultracodeModels = new UltracodeModels(path.join(paths.stateDir, "ultracode-models.json"));
   private archive = new ArchiveStore(path.join(paths.stateDir, "archived.json"));
@@ -1694,10 +1692,7 @@ export class SessionManager extends EventEmitter {
     if (s) {
       await s.setMode(mode);
       // Kept here too, as VS Code may close the session before a turn runs in it.
-      if (this.wrapped.get(sessionId) === s) {
-        this.starts.set(sessionId, { ...this.starts.get(sessionId), mode });
-        this.chosenIn.add(s);
-      }
+      if (this.wrapped.get(sessionId) === s) this.starts.set(sessionId, { ...this.starts.get(sessionId), mode }, tabOf(s));
       return;
     }
     if (!PERMISSION_MODES.includes(mode)) throw Error(`mode ${mode} is not available remotely`);
@@ -1760,14 +1755,15 @@ export class SessionManager extends EventEmitter {
   }
 
   // A session goes on in the permission mode it last ran in. One VS Code ran keeps its mode when the broker runs its turn
-  // on, or when the user's settings start in another; one it only opened goes on as it did before.
+  // on, or when the user's settings start in another; one it only opened goes on as it did before, or in the mode it is
+  // in last once one was chosen for it here.
   private keepStart(s: SessionCore, reason: string, ran: boolean): StartSettings | undefined {
     if (this.temps.has(s.id)) return undefined;
     if (s instanceof BrokerSession) this.starts.set(s.id, s.goesOnWith());
     else if (ran) {
       const mode = PERMISSION_MODES.find((m) => m === s.permissionMode);
       this.starts.dropMode(s.id);
-      if (mode && (reason === "vscode_left" || mode !== settingsMode())) this.starts.set(s.id, { ...this.starts.get(s.id), mode });
+      if (mode && (reason === "vscode_left" || mode !== settingsMode())) this.starts.set(s.id, { ...this.starts.get(s.id), mode }, tabOf(s));
     }
     return reason === "handed_off" ? undefined : this.starts.get(s.id);
   }
@@ -2172,7 +2168,7 @@ export class SessionManager extends EventEmitter {
       this.ended.set(s.id, { reason, at: Date.now(), unsent });
       this.sent.add(s.id, s.builder.items);
       this.catalog = undefined;
-      const start = this.keepStart(s, reason, ran || reason === "vscode_left" || this.chosenIn.has(s));
+      const start = this.keepStart(s, reason, ran || reason === "vscode_left" || this.starts.chosenIn(s.id, tabOf(s)));
       this.emit("event", s.id, { t: "state", sessionId: s.id, state: { ...s.state(), ...(start ? { start } : {}) } });
       void folderState(s.cwd).then(async (state) => {
         if (state === "missing") await this.restate(s.id).catch(() => {});
@@ -2466,6 +2462,11 @@ function startOptions(start?: StartSettings): Partial<StartOptions> {
   if (!start) return {};
   const later = start.effort || start.ultracode ? { effort: start.effort, ultracode: start.ultracode } : undefined;
   return { model: start.model, mode: start.mode, ...(later ? { later } : {}), ...(start.fast ? { fast: true } : {}), ...(start.thinking === false ? { thinking: false } : {}) };
+}
+
+// The wrapper process a VS Code session runs under, the same one over a new link or a new broker.
+function tabOf(s: SessionCore): number | undefined {
+  return s instanceof WrappedSession ? s.link.hello?.wpid : undefined;
 }
 
 // The permission mode the user's settings start Claude Code in, or nothing when they cannot be read.

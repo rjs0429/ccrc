@@ -12,7 +12,9 @@ const STRICTEST_FIRST: unknown[] = ["plan", "dontAsk", "default", "acceptEdits",
 export const MODEL_NAME = /^[A-Za-z0-9][\w.:[\]\/@-]{0,99}$/;
 const SESSION_ID = /^[0-9a-f-]{36}$/;
 
-type Saved = Record<string, { at: number; start: StartSettings }>;
+// tab: the wrapper process of the VS Code session the permission mode was chosen in.
+type Kept = { at: number; start: StartSettings; tab?: number };
+type Saved = Record<string, Kept>;
 
 // The start settings in `v` of the right form, each checked alone. A switch is kept only when it differs from how
 // Claude Code starts anyway.
@@ -68,7 +70,7 @@ export async function modeSince(file: string, at: number): Promise<string | unde
 export class StartStore {
   private file: string;
   private now: () => number;
-  private loaded?: Map<string, { at: number; start: StartSettings }>;
+  private loaded?: Map<string, Kept>;
 
   constructor(file: string, now: () => number = Date.now) {
     this.file = file;
@@ -83,11 +85,15 @@ export class StartStore {
     return undefined;
   }
 
-  set(sessionId: string, start: StartSettings): void {
+  set(sessionId: string, start: StartSettings, tab?: number): void {
     const m = this.load();
     m.delete(sessionId);
-    if (Object.keys(start).length) m.set(sessionId, { at: this.now(), start });
+    if (Object.keys(start).length) m.set(sessionId, { at: this.now(), start, tab });
     this.save();
+  }
+
+  chosenIn(sessionId: string, tab: number | undefined): boolean {
+    return tab !== undefined && this.load().get(sessionId)?.tab === tab;
   }
 
   delete(sessionId: string): void {
@@ -137,9 +143,9 @@ export class StartStore {
       const saved = JSON.parse(fs.readFileSync(this.file, "utf8")) as unknown;
       if (!saved || typeof saved !== "object" || Array.isArray(saved)) return this.loaded;
       for (const [id, v] of Object.entries(saved as Record<string, unknown>)) {
-        const e = v as { at?: unknown; start?: unknown } | null;
+        const e = v as { at?: unknown; start?: unknown; tab?: unknown } | null;
         const start = startSettingsOf(e?.start);
-        if (SESSION_ID.test(id) && start && typeof e?.at === "number" && Number.isFinite(e.at)) this.loaded.set(id, { at: e.at, start });
+        if (SESSION_ID.test(id) && start && typeof e?.at === "number" && Number.isFinite(e.at)) this.loaded.set(id, { at: e.at, start, tab: typeof e.tab === "number" ? e.tab : undefined });
       }
     } catch {}
     return this.loaded;

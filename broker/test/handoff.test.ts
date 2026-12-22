@@ -444,6 +444,32 @@ test("a permission mode VS Code changes to after one chosen on the phone holds, 
   assert.deepEqual(t.m.startSettings(id), { mode: "plan" });
 });
 
+test("so it does over a lost link and a new broker, and another VS Code tab that only opens the session changes nothing", async () => {
+  const id = "2b3c4d5e-0000-4000-8000-000000000023";
+  transcript(id);
+  const before = await setup();
+  const first = await before.connect({ sessionId: id, wpid: 41 });
+  await until(() => before.m.isControlled(id), "VS Code's session is attached");
+  const set = before.m.setMode(id, "acceptEdits");
+  const asked = await first.wait((f) => f.t === "to_cli" && ((f.m as Msg).request as Msg | undefined)?.subtype === "set_permission_mode", "the request");
+  first.send({ t: "reply", m: { type: "control_response", response: { subtype: "success", request_id: (asked.m as Msg).request_id, response: { mode: "acceptEdits" } } } });
+  await set;
+  first.sock.destroy();
+  await until(() => !before.m.isControlled(id), "the link is lost");
+  const t = await setup();
+  const visit = async (wpid: number, permissionMode: string) => {
+    const w = await t.connect({ sessionId: id, wpid });
+    await until(() => t.m.isControlled(id), "VS Code's session is attached");
+    w.send({ t: "out", m: { type: "system", subtype: "status", status: null, permissionMode } });
+    w.send({ t: "exit", code: 0, signal: null, hostLeft: false, running: false });
+    w.sock.end();
+    await until(() => !t.m.isControlled(id), "VS Code's session ends");
+    return t.m.startSettings(id);
+  };
+  assert.deepEqual(await visit(41, "plan"), { mode: "plan" });
+  assert.deepEqual(await visit(42, "acceptEdits"), { mode: "plan" });
+});
+
 test("a phone turn handed to a VS Code that leaves before it has the session goes on here in its permission mode", async () => {
   const t = await setup();
   const s = await phoneTurn(t.m, "HOLD");
