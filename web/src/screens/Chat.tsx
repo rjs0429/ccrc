@@ -547,7 +547,8 @@ export function Chat({ sessionId }: { sessionId: string }) {
     return true;
   };
 
-  const goBack = () => {
+  const goBack = (atOnce = false) => {
+    clearTimeout(backTimer.current);
     backTimer.current = undefined;
     const el = listRef.current;
     const p = place.current;
@@ -555,13 +556,13 @@ export function Chat({ sessionId }: { sessionId: string }) {
     const at = performance.now();
     const quiet = at - stirAt.current;
     if (at - p.until > BACK_WAIT_MS) return dropPlace();
-    if (quiet < BACK_STILL_MS || scrolling.current || rising.current || glide.current || turning.current) {
+    if (!atOnce && (quiet < BACK_STILL_MS || scrolling.current || rising.current || glide.current || turning.current)) {
       backTimer.current = window.setTimeout(goBack, Math.max(50, BACK_STILL_MS - quiet));
       return;
     }
     const off = offPlace(p);
     if (off === undefined) return dropPlace();
-    if (awayFrom(p, off)) {
+    if (atOnce || awayFrom(p, off)) {
       p.tries++;
       if (owedReport.current) owedReport.current.back = p.tries;
       movedFor("back");
@@ -1475,8 +1476,10 @@ export function Chat({ sessionId }: { sessionId: string }) {
     const came = (id?: string, before?: string) => id !== before && (before === undefined || items.some((i) => i.id === before));
     if (was && was.snaps !== now.snaps) {
       const before = seenGap.current;
-      // A snapshot places the list now: a way up stops where it is. One that adds items at the end is followed as they are.
+      // A snapshot places the list now: a way up stops where it is, and a list about to go back to its bottom goes there.
+      // Items it adds at the end are followed as they are.
       if (rising.current) endGlide();
+      if (backTimer.current !== undefined && place.current?.id === undefined) goBack(true);
       if (scrolling.current) {
         if (keepAnchor(true)) owed.current.hold = true;
         else lost(before);
