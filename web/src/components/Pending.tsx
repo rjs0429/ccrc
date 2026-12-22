@@ -61,9 +61,10 @@ export function usePendingHold(list: RefObject<HTMLElement | null>, content: Ref
     };
     let editing: string | undefined;
     let editFrame = 0;
+    let pressed: string | undefined;
     const see = (mine = false): boolean => {
       const now = performance.now();
-      if (h.see(edgesIn(list.current), now, mine, editing)) start(now);
+      if (h.see(edgesIn(list.current), now, mine, pressed ?? editing)) start(now);
       return h.held(now);
     };
     const again = () => {
@@ -105,11 +106,19 @@ export function usePendingHold(list: RefObject<HTMLElement | null>, content: Ref
         });
       });
     };
+    // The user presses a card's text field, whose corner a mouse may drag: what moved before counts first, then that card
+    // is the one being edited until the press ends (card: none).
+    const press = (card?: string) => {
+      if (card === pressed) return;
+      holding();
+      pressed = card;
+    };
     return {
       see,
       again,
       scrolled,
       edit,
+      press,
       stop: () => {
         clearTimeout(timer);
         timer = undefined;
@@ -119,6 +128,7 @@ export function usePendingHold(list: RefObject<HTMLElement | null>, content: Ref
         cancelAnimationFrame(editFrame);
         editFrame = 0;
         editing = undefined;
+        pressed = undefined;
       },
       holding,
       listen: (fn: (held: boolean) => void) => {
@@ -139,10 +149,13 @@ export function usePendingHold(list: RefObject<HTMLElement | null>, content: Ref
     const scrolled = (e: Event) => hold.scrolled(e.target === el && own.current());
     const viewScrolled = () => hold.scrolled(false);
     const moved = () => hold.see();
+    const cardOf = (e: Event) => (e.target instanceof Element ? e.target.closest<HTMLElement>("[data-pending]")?.dataset.pending : undefined);
     const edited = (e: Event) => {
-      const card = e.target instanceof Element ? e.target.closest<HTMLElement>("[data-pending]")?.dataset.pending : undefined;
+      const card = cardOf(e);
       if (card !== undefined) hold.edit(card);
     };
+    const pressed = (e: PointerEvent) => hold.press(e.button === 0 && e.target instanceof HTMLTextAreaElement ? cardOf(e) : undefined);
+    const released = () => hold.press();
     const shown = () => {
       if (document.visibilityState === "visible") hold.again();
     };
@@ -153,6 +166,9 @@ export function usePendingHold(list: RefObject<HTMLElement | null>, content: Ref
     window.addEventListener("scroll", scrolled, { capture: true, passive: true });
     el.addEventListener("input", edited, true);
     el.addEventListener("click", edited, true);
+    el.addEventListener("pointerdown", pressed, true);
+    window.addEventListener("pointerup", released, true);
+    window.addEventListener("pointercancel", released, true);
     vv?.addEventListener("resize", moved);
     vv?.addEventListener("scroll", viewScrolled);
     document.addEventListener("visibilitychange", shown);
@@ -162,6 +178,9 @@ export function usePendingHold(list: RefObject<HTMLElement | null>, content: Ref
       window.removeEventListener("scroll", scrolled, { capture: true });
       el.removeEventListener("input", edited, true);
       el.removeEventListener("click", edited, true);
+      el.removeEventListener("pointerdown", pressed, true);
+      window.removeEventListener("pointerup", released, true);
+      window.removeEventListener("pointercancel", released, true);
       vv?.removeEventListener("resize", moved);
       vv?.removeEventListener("scroll", viewScrolled);
       document.removeEventListener("visibilitychange", shown);
