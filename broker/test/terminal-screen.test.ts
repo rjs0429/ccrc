@@ -3,7 +3,7 @@ import { test } from "node:test";
 import xterm from "@xterm/headless";
 import type { TermClientMsg, TermOverview } from "../src/term/protocol.ts";
 import { inFolder, termCount } from "../../web/src/components/terminal/count.ts";
-import { color256, escapeHtml, historyHtml, rowsText, type CellLike, type LineLike } from "../../web/src/components/terminal/html.ts";
+import { color256, escapeHtml, historyHtml, outputSince, rowsText, type BufferLike, type CellLike, type LineLike } from "../../web/src/components/terminal/html.ts";
 import { fileHref, fileLinksIn, fileLinksOn, osc52Text } from "../../web/src/components/terminal/links.ts";
 import { Acks, afterKey, asksSecret, backoff, keyData, linePaste, lineText, onTermData, pasteData, splitInput, tapMod, TermLink, withMods, type LinkIO } from "../../web/src/components/terminal/model.ts";
 
@@ -306,6 +306,28 @@ test("the history view keeps colours, swaps them for inverse, joins wrapped rows
   assert.equal(html, `<span style="color:#00ff00">ok</span>\n<span style="color:var(--term-bg);background:var(--term-fg)">ab</span>cd\n한x`);
   assert.equal(rowsText([row(text("one  ")), row(text("two"), true), row(text("three"))]), "onetwo\nthree");
   assert.deepEqual([color256(1, ["#000000", "#aa0000"]), color256(16, []), color256(231, []), color256(196, []), color256(232, []), color256(255, [])], ["#aa0000", "#000000", "#ffffff", "#ff0000", "#080808", "#eeeeee"]);
+});
+
+test("the last output is what came since the command, its wrapped rows left out; without the command's row, what the screen shows", async () => {
+  const t = new xterm.Terminal({ cols: 20, rows: 6, scrollback: 10, allowProposedApi: true });
+  const write = (s: string) => new Promise<void>((r) => t.write(s, r));
+  const since = (enter: number) => outputSince(t.buffer.active as unknown as BufferLike, enter);
+  await write("old\r\n$ ");
+  const enter = t.registerMarker(0)!;
+  await write("echo a line longer than the screen is wide\r\nfirst\r\na second longer than the screen\r\n");
+  assert.deepEqual(since(enter.line), { text: "first\na second longer than the screen", whole: true });
+  await write("$ ");
+  assert.deepEqual(since(enter.line), { text: "first\na second longer than the screen", whole: true }, "the prompt's row is not output");
+  await write("\x1b[?1049h\x1b[Htop row\x1b[6;1Hlast row\x1b[2;1H");
+  assert.deepEqual(since(enter.line), { text: "top row\n\n\n\n\nlast row", whole: false }, "a full-screen program");
+  await write("\x1b[?1049l");
+  assert.equal(since(enter.line).whole, true);
+  await write(`\r\n${Array.from({ length: 30 }, (_, i) => `row ${i}`).join("\r\n")}\r\n$ `);
+  assert.equal(enter.line, -1, "the command's row is gone");
+  assert.deepEqual(since(enter.line), { text: "row 25\nrow 26\nrow 27\nrow 28\nrow 29", whole: false });
+  const cleared = t.registerMarker(0)!;
+  await write("clear\r\n\x1b[H\x1b[2Jshown\r\n$ ");
+  assert.deepEqual(since(cleared.line), { text: "shown", whole: false }, "the command below the cursor");
 });
 
 test("file paths in the output link as the chat's file links do; web addresses are left to the web links", () => {

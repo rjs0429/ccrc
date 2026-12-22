@@ -548,6 +548,11 @@ function KeyBar({ inputRef, direct }: { inputRef: RefObject<HTMLInputElement | n
   return <KeyStrip name="term" keys={keys} />;
 }
 
+function copyLast(): void {
+  const { text, whole } = lastOutput();
+  copyText(text, whole ? t("마지막 출력을 복사했습니다") : t("화면에 보이는 부분을 복사했습니다"));
+}
+
 // The terminal's past output kept on the laptop as text: scrolled, selected and copied as the phone does any text. On a
 // computer it takes the keyboard: the arrow and page keys scroll it, Escape closes it.
 function HistoryView({ term, pc, onClose }: { term: TermInfo; pc: boolean; onClose: () => void }) {
@@ -578,7 +583,7 @@ function HistoryView({ term, pc, onClose }: { term: TermInfo; pc: boolean; onClo
     >
       <div className="flex shrink-0 items-center gap-2 border-b border-line px-safe-3 py-1.5">
         <span className="min-w-0 flex-1 truncate text-[13px] font-medium">{t("출력 기록 · {name}", { name: termName(term) })}</span>
-        <button type="button" onClick={() => copyText(lastOutput(), t("마지막 출력을 복사했습니다"))} className="shrink-0 rounded-lg px-2 py-1 text-[13px] font-semibold text-accent" data-term-copy-last>
+        <button type="button" onClick={copyLast} className="shrink-0 rounded-lg px-2 py-1 text-[13px] font-semibold text-accent" data-term-copy-last>
           {t("마지막 출력 복사")}
         </button>
         <button type="button" onClick={dismiss} aria-label={t("닫기")} className="-m-1 shrink-0 rounded-lg p-2 text-muted" data-term-history-close>
@@ -720,7 +725,7 @@ function MoreSheet({
         <Choice label={t("새 터미널")} onClick={then(onNew)} />
         {!pc && <Choice label={t("터미널 목록")} next onClick={then(onList)} />}
         {sel && <Choice label={t("출력 기록 보기")} onClick={then(onHistory)} />}
-        {sel && <Choice label={t("마지막 출력 복사")} onClick={then(() => copyText(lastOutput(), t("마지막 출력을 복사했습니다")))} />}
+        {sel && <Choice label={t("마지막 출력 복사")} onClick={then(copyLast)} />}
         {sel && !pc && <Choice label={t("직접 입력")} hint={t("글자를 즉시 터미널에 보냅니다. vim·less 를 열면 자동으로 켜집니다.")} selected={direct} onClick={then(() => setDirect(!direct))} />}
         <div className="flex min-h-11 items-center justify-between gap-3 px-3 py-1.5">
           <span className="text-[15px]">{t("글자 크기")}</span>

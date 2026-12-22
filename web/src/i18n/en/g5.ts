@@ -350,6 +350,7 @@ export const g5: Record<string, string> = {
   "출력 기록 보기": "Show output history",
   "출력 기록 · {name}": "Output history · {name}",
   "마지막 출력을 복사했습니다": "Copied the last output",
+  "화면에 보이는 부분을 복사했습니다": "Copied the part shown on the screen",
   "마지막 출력 복사": "Copy last output",
   "기록을 읽지 못했습니다": "Could not read the history",
   "종료 후 닫기": "End and close",

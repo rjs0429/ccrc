@@ -93,3 +93,26 @@ export function rowsText(lines: readonly LineLike[]): string {
   });
   return out;
 }
+
+export interface BufferLike {
+  readonly type: "normal" | "alternate";
+  readonly baseY: number;
+  readonly cursorY: number;
+  readonly length: number;
+  getLine(y: number): LineLike | undefined;
+}
+
+// The output between the command on row `enter` and the cursor's row: whole. Without that row above the cursor (-1 once
+// it is gone) and in a full-screen program, what the screen shows.
+export function outputSince(b: BufferLike, enter: number): { text: string; whole: boolean } {
+  const end = b.type === "alternate" ? b.length : b.baseY + b.cursorY;
+  const whole = b.type === "normal" && enter >= 0 && enter < end;
+  let y = whole ? enter + 1 : b.baseY;
+  while (whole && b.getLine(y)?.isWrapped) y++;
+  const lines: LineLike[] = [];
+  for (; y < end; y++) {
+    const l = b.getLine(y);
+    if (l) lines.push(l);
+  }
+  return { text: rowsText(lines).replace(/\n+$/, ""), whole };
+}

@@ -10,7 +10,7 @@ import { getState, onConnected, WINDOW } from "../../state.ts";
 import type { ToolPlace } from "../frame/toolTabs.ts";
 import { isStepUp } from "../StepUp.tsx";
 import { ofSession } from "./count.ts";
-import { historyHtml, rowsText, type LineLike } from "./html.ts";
+import { historyHtml, outputSince, type BufferLike, type LineLike } from "./html.ts";
 import { fileHref, fileLinksOn, isWebUrl, osc52Text } from "./links.ts";
 import { afterKey, asksSecret, backoff, onTermData, pasteData, TermLink, withMods, type Mod } from "./model.ts";
 import { onPicked, takePicked } from "./pick.ts";
@@ -352,19 +352,10 @@ export const setMods = (patch: Partial<Pick<TermState, "ctrl" | "altKey">>): voi
 export const setDirect = (direct: boolean): void => set({ direct });
 export const dropClip = (): void => set({ clip: undefined });
 
-// The output since Enter was last sent, else what the screen shows.
-export function lastOutput(): string {
-  const s = screen;
-  if (!s) return "";
-  const b = s.term.buffer.active;
-  const end = b.baseY + b.cursorY;
-  const from = s.enter && !s.enter.isDisposed && s.enter.line >= 0 ? s.enter.line + 1 : b.baseY;
-  const lines: LineLike[] = [];
-  for (let y = from; y < end; y++) {
-    const l = b.getLine(y);
-    if (l) lines.push(l as unknown as LineLike);
-  }
-  return rowsText(lines).replace(/\n+$/, "");
+// The output since Enter was last sent, or, not whole, what the screen shows.
+export function lastOutput(): { text: string; whole: boolean } {
+  if (!screen) return { text: "", whole: false };
+  return outputSince(screen.term.buffer.active as unknown as BufferLike, screen.enter?.line ?? -1);
 }
 
 // The connection: open while the app shows once a terminal tab showed, so a connection made stays usable past the
