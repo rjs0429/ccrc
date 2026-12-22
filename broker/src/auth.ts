@@ -96,9 +96,9 @@ export function credentialsWatch(store: Store): () => { passwordSet: boolean } {
 
 export class LoginGone extends Error {}
 
-// Reads the file once the password is hashed and saves in the same step. endLogin: the remote login ends in that save,
-// as `ccrc passwd` on the machine does; whether there was one. tokenHash: that of the login the change comes from, as
-// the phone's; once that login is no longer in the file, nothing is saved and this throws LoginGone.
+// Reads the file once the password is hashed and saves in the same step. endLogin, as for `ccrc passwd`: the remote
+// login ends with it, and the file has to keep both (Store.keep); whether there was one. tokenHash: that of the login
+// the change comes from, as the phone's; once it is no longer in the file, nothing is saved and this throws LoginGone.
 export async function setCredentials(store: Store, id: string, password: string, endLogin = false, tokenHash?: string): Promise<boolean> {
   if (!ID_PATTERN.test(id)) throw Error("ID must be 3-32 characters: letters, digits, . _ -");
   if (password.length < MIN_PASSWORD_LENGTH) throw Error(`Password must be at least ${MIN_PASSWORD_LENGTH} characters`);
@@ -110,5 +110,15 @@ export async function setCredentials(store: Store, id: string, password: string,
   const ended = endLogin && store.state.lease !== undefined;
   if (endLogin) delete store.state.lease;
   store.save();
+  if (endLogin) {
+    const { user } = store.state;
+    await store.keep((s) => {
+      if (s.user?.passwordHash === passwordHash && !s.lease) return false;
+      s.user = user;
+      s.lockout = { failures: 0, lockedUntil: 0 };
+      delete s.lease;
+      return true;
+    });
+  }
   return ended;
 }

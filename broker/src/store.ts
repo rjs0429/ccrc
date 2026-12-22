@@ -24,6 +24,11 @@ export interface StoredState {
   lease?: StoredLease;
 }
 
+// How long a command's change has to stay in the file, well past the time a broker save takes from its read to its
+// write, and how many times the change is made again.
+const KEPT_MS = 500;
+const KEPT_TRIES = 10;
+
 const isObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
 const has = (o: unknown, keys: string[], type: "string" | "number") => isObject(o) && keys.every((k) => typeof o[k] === type);
 
@@ -60,13 +65,26 @@ export class Store {
   }
 
   // Credentials may change from the `ccrc passwd` command while the server runs. A file that cannot be read leaves the
-  // state as it was, and the next save writes it again.
-  reload(): void {
+  // state as it was, and the next save writes it again. Whether it was read.
+  reload(): boolean {
     const r = readOwnJson(this.file, stateShape, false);
     if (r.value) this.state = stateOf(r.value);
+    return r.value !== undefined;
   }
 
   save(): void {
     writeFileAtomic(this.file, JSON.stringify(this.state, null, 2) + "\n");
+  }
+
+  // For a command that has just saved a change. A save of the running broker that read the file before that puts back
+  // what it read, so this returns once the file has kept the change for KEPT_MS, and throws when it never does. redo
+  // makes the change where it is gone; whether it was.
+  async keep(redo: (state: StoredState) => boolean): Promise<void> {
+    for (let left = KEPT_TRIES; ; left--) {
+      await new Promise((r) => setTimeout(r, KEPT_MS));
+      if (this.reload() && !redo(this.state)) return;
+      if (!left) throw Error(`${this.file} is written over each time, so the change does not hold; stop the broker (systemctl --user stop ccrc), run the command again, then start it`);
+      this.save();
+    }
   }
 }

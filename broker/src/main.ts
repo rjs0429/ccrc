@@ -376,7 +376,7 @@ async function passkey(): Promise<void> {
     keys.remove(p.id);
     new Audit().log("passkey_removed", { device: "local", passkey: p.id.slice(0, 12), left: keys.list().length });
     console.log(`Removed the passkey ${p.id.slice(0, 12)} of ${p.device}.`);
-    if (endRemoteLogin((lease) => lease.device === p.device || lease.verifiedBy === p.device || lease.verifiedWith === p.id)) console.log("Remote login ended.");
+    if (await endRemoteLogin((lease) => lease.device === p.device || lease.verifiedBy === p.device || lease.verifiedWith === p.id)) console.log("Remote login ended.");
     return;
   }
   if (sub === "reset" && rest.every((a) => a === "--yes" || a === "-y")) {
@@ -384,29 +384,27 @@ async function passkey(): Promise<void> {
     const n = keys.reset();
     new Audit().log("passkey_reset", { device: "local", ...(n !== undefined ? { removed: n } : {}) });
     console.log(n === undefined ? `Emptied ${keys.file}, which could not be read.` : `Removed ${n} passkey${n === 1 ? "" : "s"}.`);
-    if (endRemoteLogin()) console.log("Remote login ended.");
+    if (await endRemoteLogin()) console.log("Remote login ended.");
     return;
   }
   throw Error("usage: ccrc passkey [list | remove <id> | reset [--yes]]");
 }
 
 // Ends the current remote login when `ends` says so of it; whether it did. The broker sees its lease go from the file.
-function endRemoteLogin(ends: (lease: StoredLease) => boolean = () => true): boolean {
+async function endRemoteLogin(ends: (lease: StoredLease) => boolean = () => true): Promise<boolean> {
   const store = new Store(paths.credentialsFile, false);
   const lease = store.state.lease;
   if (!lease || !ends(lease)) return false;
   delete store.state.lease;
   store.save();
+  await store.keep((s) => s.lease !== undefined && delete s.lease);
   return true;
 }
 
-function logout(): void {
+async function logout(): Promise<void> {
   const store = new Store(paths.credentialsFile, false);
   if (store.damaged) throw Error(`${paths.credentialsFile} cannot be read (${store.damaged.reason}); run ccrc passwd, which moves it aside and sets the login again`);
-  if (!store.state.lease) return console.log("No remote login.");
-  delete store.state.lease;
-  store.save();
-  console.log("Remote login ended.");
+  console.log((await endRemoteLogin()) ? "Remote login ended." : "No remote login.");
 }
 
 const KIND_TEXT = { installed: "installed", git: "development checkout", plain: "unpacked copy" } as const;
