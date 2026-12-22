@@ -89,10 +89,12 @@ export function Bars({ chart, start, legend }: { chart: BarChart; start: string;
 }
 
 export function Share({ chart, start }: { chart: BarChart; start: string }) {
+  // The parts fill the bar only when what they grow by adds up to one or more.
+  const [, largest] = extent([chart.bars.map((b) => b.value)]);
   return (
     <div>
       <div className="flex h-3 gap-0.5 overflow-hidden rounded-full" aria-hidden>
-        {chart.bars.map((b, n) => b.value > 0 && <span key={n} className="min-w-0.5" style={{ flex: `${b.value} 0 0`, background: colorOf(n, b.rest) }} />)}
+        {chart.bars.map((b, n) => b.value > 0 && <span key={n} className="min-w-0.5" style={{ flex: `${b.value / largest} 0 0`, background: colorOf(n, b.rest) }} />)}
       </div>
       <div className="mt-2.5 grid grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-x-2 gap-y-1.5">
         {chart.bars.map((b, n) => (
