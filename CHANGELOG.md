@@ -20,10 +20,11 @@ your version and the new one, and the lines under "Breaking" separately.
 
 - A session the phone or VS Code ran now goes on in the permission mode it last ran in, however it ended and whether
   that mode is stricter or looser than the default in the settings, and with the Effort, Ultracode and Thinking off
-  chosen on the phone. That holds for three days, and never for `bypassPermissions`. The chips of a stopped session show
-  what it will start with. Before, one closed as idle, by a broker restart or by a crash, or left by VS Code in the
-  middle of a turn, started again in the default mode, so a session in Plan could begin to edit files. The sessions the
-  phone runs while you update to this version still do so once.
+  chosen on the phone. That holds for three days, and never for `bypassPermissions`. A VS Code session cut off together
+  with the broker, as by a power cut, starts in the default mode. The chips of a stopped session show what it will start
+  with. Before, one closed as idle, by a broker restart or by a crash, or left by VS Code in the middle of a turn,
+  started again in the default mode, so a session in Plan could begin to edit files. The sessions the phone runs while
+  you update to this version still do so once.
 - A turn that ends while its subagents or a workflow still run is told as "Replied · still working in the background"
   instead of "Finished".
 
