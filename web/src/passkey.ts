@@ -1,5 +1,6 @@
 import { ApiError } from "./api.ts";
 import { t } from "./i18n/index.ts";
+import { errorText } from "./labels.ts";
 
 // Passkeys through the browser's WebAuthn API. The broker sends the options with binary fields base64url and checks
 // everything that comes back; navigator.credentials is called straight from a tap, as Safari asks.
@@ -94,7 +95,7 @@ export function confirmFailure(e: unknown): string {
     case "insecure_origin":
       return t("이 주소에서는 패스키를 사용할 수 없습니다. tailnet HTTPS 주소로 여세요.");
     default:
-      return e.message;
+      return errorText(e.message);
   }
 }
 
@@ -107,5 +108,5 @@ export function passkeyError(e: unknown): string {
   if (name === "NotSupportedError") return t("이 브라우저는 패스키 등록에 필요한 기능이 없습니다");
   if (name === "SecurityError") return t("이 주소에서는 패스키를 사용할 수 없습니다. tailnet HTTPS 주소로 여세요");
   if (e instanceof TypeError || (e instanceof Error && e.message === "no answer")) return t("노트북에 연결하지 못했습니다. 다시 시도하세요");
-  return e instanceof Error ? e.message : String(e);
+  return errorText(e instanceof Error ? e.message : String(e));
 }

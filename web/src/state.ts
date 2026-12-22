@@ -735,7 +735,12 @@ function lost(ws: WebSocket, code?: number): void {
   note("reconnect", code ?? 0);
   settleCalls();
   endFollows();
-  if (code === 4001) return loggedOut(state.loggedOutReason ?? "expired");
+  if (code === 4001) {
+    if (state.loggedOutReason !== "not_allowed") return loggedOut(state.loggedOutReason ?? "expired");
+    // The device that logged in may be this phone under an earlier name, so whether it may still come in is asked at once.
+    denied();
+    return void loadMe();
+  }
   if (code === 4003) return passkeyNeeded();
   if (code === 4000) return setState({ conn: "taken" });
   if (code === TOO_BIG) dropTooBig();

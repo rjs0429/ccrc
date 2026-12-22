@@ -96,8 +96,9 @@ export class ApiError extends Error {
   status: number;
   body: Record<string, unknown>;
 
+  // The broker turns a device it does not let in away before any of its routes, with no error code.
   constructor(status: number, body: Record<string, unknown>) {
-    super(typeof body.error === "string" ? body.error : `HTTP ${status}`);
+    super(typeof body.error === "string" ? body.error : status === 403 ? "not_allowed" : `HTTP ${status}`);
     this.status = status;
     this.body = body;
   }

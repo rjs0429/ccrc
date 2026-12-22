@@ -2,7 +2,7 @@ import { useState } from "react";
 import { api, ApiError } from "../api.ts";
 import { Button, Sheet } from "../components/ui.tsx";
 import { k, t } from "../i18n/index.ts";
-import { loggedOutText, relTime } from "../labels.ts";
+import { errorText, loggedOutText, relTime } from "../labels.ts";
 import { passkeyNeeded, startSession, useApp } from "../state.ts";
 
 const NOT_CONFIGURED = k("로그인 정보가 아직 없습니다. 노트북 터미널에서 ccrc passwd 를 실행해 설정하세요.");
@@ -17,7 +17,7 @@ function failureText(e: unknown): string {
     case "not_configured":
       return t(NOT_CONFIGURED);
     default:
-      return e.message;
+      return errorText(e.message);
   }
 }
 
