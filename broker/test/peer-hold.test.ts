@@ -27,7 +27,7 @@ const recorded = (s: BrokerSession): Rec[] =>
     ? fs
         .readFileSync(files.get(s)!, "utf8")
         .split("\n")
-        .filter(Boolean)
+        .slice(0, -1)
         .map((l) => JSON.parse(l) as Rec)
     : [];
 

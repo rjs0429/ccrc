@@ -909,11 +909,11 @@ test("a temporary session starts in its own folder by its rules, is listed with 
     "the transcript is kept, in the session's folder, and Claude Code's temporary files and git's ignores are there too",
   );
   assert.deepEqual(await until(() => fs.readdirSync(uploads.dir).length === 0 && [], "uploads taken"), [], "what was attached does not stay in the uploads");
-  const args = (fs.readFileSync(process.env.FAKE_REQUESTS!, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)).find((r) => r.args)?.args ?? []) as string[];
+  const args = (fs.readFileSync(process.env.FAKE_REQUESTS!, "utf8").split("\n").slice(0, -1).map((l) => JSON.parse(l)).find((r) => r.args)?.args ?? []) as string[];
   assert.ok(args.includes("--setting-sources=user") || args.join(" ").includes("--setting-sources user"), args.join(" "));
   assert.ok(args.includes("--strict-mcp-config"));
   const init = await until(
-    () => fs.readFileSync(process.env.FAKE_REQUESTS!, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)).find((r) => r.request?.subtype === "initialize"),
+    () => fs.readFileSync(process.env.FAKE_REQUESTS!, "utf8").split("\n").slice(0, -1).map((l) => JSON.parse(l)).find((r) => r.request?.subtype === "initialize"),
     "initialize",
   );
   assert.equal(init.request.promptSuggestions, true, "it asks for suggestions as the other sessions the broker starts do");
@@ -1017,7 +1017,7 @@ test("more files than one request takes are applied, copied and made a patch of 
 test("a stopped temporary session goes on with the settings it started with or was last given, also after the broker starts again, and only its folder keeps them", async (t) => {
   const requests = process.env.FAKE_REQUESTS!;
   fs.writeFileSync(requests, "");
-  const recorded = () => fs.readFileSync(requests, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as { args?: string[]; user?: string });
+  const recorded = () => fs.readFileSync(requests, "utf8").split("\n").slice(0, -1).map((l) => JSON.parse(l) as { args?: string[]; user?: string });
   const launches = () => recorded().flatMap((r) => (r.args ? [r.args] : []));
   const flag = (args: string[], name: string) => args.find((a) => a.startsWith(`${name}=`))?.slice(name.length + 1) ?? (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
   // What a start of Claude Code asks for; Fast mode and Ultracode come as flag settings.

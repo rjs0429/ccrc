@@ -68,7 +68,7 @@ const recorded = (): Record<string, unknown>[] =>
     ? fs
         .readFileSync(requests, "utf8")
         .split("\n")
-        .filter(Boolean)
+        .slice(0, -1)
         .map((l) => JSON.parse(l) as Record<string, unknown>)
     : [];
 

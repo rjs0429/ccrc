@@ -56,7 +56,7 @@ function repoWithSub(): string {
 }
 
 type Recorded = { args: string[]; launched: string; cwd: string };
-const recorded = (): Recorded[] => (fs.existsSync(requests) ? fs.readFileSync(requests, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as Recorded) : []);
+const recorded = (): Recorded[] => (fs.existsSync(requests) ? fs.readFileSync(requests, "utf8").split("\n").slice(0, -1).map((l) => JSON.parse(l) as Recorded) : []);
 
 async function until<T>(fn: () => T | undefined | false | Promise<T | undefined | false>, what: string, ms = 8000): Promise<T> {
   const end = Date.now() + ms;
