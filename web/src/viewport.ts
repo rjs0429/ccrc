@@ -53,6 +53,8 @@ export function trackViewport(): void {
   window.addEventListener("blur", () => {
     const field = document.activeElement;
     if (!root.hasAttribute("data-keyboard") || !(field instanceof HTMLElement) || field.getAttribute("name") !== NO_AUTOFILL.name) return;
+    // The window may be the one that fills a password in, which goes to the field with the focus.
+    if (field.getAttribute("type") === "password") return;
     away = true;
     update();
     // A Home Screen web app's page rests 1px down and goes back there by itself (topTap.ts).
