@@ -20,18 +20,22 @@ test("exactly the characters that reorder or hide text are named", () => {
     [0x0e, 0x1f],
     [0x7f, 0x9f],
     [0xad, 0xad],
+    [0x34f, 0x34f],
     [0x61c, 0x61c],
     [0x115f, 0x1160],
-    [0x180e, 0x180e],
-    [0x200b, 0x200b],
-    [0x200e, 0x200f],
+    [0x17b4, 0x17b5],
+    [0x180b, 0x180f],
+    [0x200b, 0x200f],
     [0x2028, 0x202e],
-    [0x2060, 0x2064],
-    [0x2066, 0x2069],
+    [0x2060, 0x206f],
     [0x3164, 0x3164],
+    [0xfe00, 0xfe0f],
     [0xfeff, 0xfeff],
     [0xffa0, 0xffa0],
-    [0xe0000, 0xe007f],
+    [0xfff0, 0xfff8],
+    [0x1bca0, 0x1bca3],
+    [0x1d173, 0x1d17a],
+    [0xe0000, 0xe0fff],
   ];
   const named: [number, number][] = [];
   for (let c = 0; c <= 0x10ffff; c++) {
@@ -45,8 +49,15 @@ test("exactly the characters that reorder or hide text are named", () => {
   assert.deepEqual(named, ranges);
 });
 
+test("joiners and variation selectors are named where they shape nothing", () => {
+  assert.equal(shownText("./buil\u200dd.sh"), "./buil⟨U+200D⟩d.sh");
+  assert.equal(shownText("build.sh\ufe0f"), "build.sh⟨U+FE0F⟩");
+  assert.equal(shownText("메모\ufe08\u{e0154}"), "메모⟨U+FE08⟩⟨U+E0154⟩");
+  assert.equal(shownText("\u{1f60a}\ufe08\u{e0154}\u{e0155}"), "\u{1f60a}⟨U+FE08⟩⟨U+E0154⟩⟨U+E0155⟩", "text hidden behind an emoji");
+});
+
 test("ordinary text stays as it is", () => {
-  for (const s of ["tab\tand\r\nlines", "한국어 글", "👨‍👩‍👧 ❤️ ☎︎", "می‌خواهم", "שלום"]) {
+  for (const s of ["tab\tand\r\nlines", "한국어 글", "👨‍👩‍👧 ❤️ ☎︎ 1️⃣ 👁️‍🗨️ ©️", "끝❤️ 다음", "می‌خواهم PDF‌ها", "क्‍ष", "葛󠄀", "שלום"]) {
     assert.equal(shownText(s), s);
     assert.equal(hasUnseen(s), false);
   }
@@ -58,4 +69,7 @@ test("such a character is found anywhere in a request", () => {
   assert.equal(hasUnseen({ "key\u2066": 1 }), true, "in a key");
   assert.equal(hasUnseen([undefined, null, 1, true, { command: "ls", nested: { n: ["a"] } }]), false);
   assert.equal(hasUnseen(undefined), false);
+  let deep: unknown = "a\u200b";
+  for (let i = 0; i < 100_000; i++) deep = [deep];
+  assert.equal(hasUnseen(deep), true, "however deep");
 });
