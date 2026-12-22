@@ -9,6 +9,7 @@ import { run, type Runner } from "./run.ts";
 
 const FIRST_DELAY_MS = 60_000;
 const INTERVAL_MS = 24 * 3600_000;
+const TICK_MS = 3600_000;
 const RETRY_MS = 15 * 60_000;
 // After updateChannel or updateRepo changes, so a few edits in a row make one look.
 const RECHECK_DELAY_MS = 5000;
@@ -97,9 +98,17 @@ export class UpdateCheck {
     };
   }
 
+  // The day is counted on the wall clock, as timers stand still while the machine sleeps; a clock set far back counts too.
   start(): void {
-    const tick = () => void this.checkIfOn().catch(() => {});
-    this.timers.push(setTimeout(tick, this.o.firstDelayMs), setInterval(tick, this.o.intervalMs));
+    const look = () => void this.checkIfOn().catch(() => {});
+    let last = this.o.now().getTime();
+    const daily = () => {
+      const now = this.o.now().getTime();
+      if (Math.abs(now - last) < this.o.intervalMs) return;
+      last = now;
+      look();
+    };
+    this.timers.push(setTimeout(look, this.o.firstDelayMs), setInterval(daily, Math.min(TICK_MS, this.o.intervalMs)));
     for (const t of this.timers) t.unref();
   }
 

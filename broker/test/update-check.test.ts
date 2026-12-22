@@ -13,7 +13,7 @@ import { tempDir } from "./helpers.ts";
 const SHA = "0".repeat(40);
 const lsRemote = (...tags: string[]) => tags.map((t) => `${SHA}\trefs/tags/${t}`).join("\n") + "\n";
 
-function setup(o: { tags?: string[]; version?: string; source?: string; kind?: "installed" | "git"; retryMs?: number } = {}) {
+function setup(o: { tags?: string[]; version?: string; source?: string; kind?: "installed" | "git"; retryMs?: number; now?: () => Date } = {}) {
   const stateDir = tempDir();
   const file = path.join(stateDir, "update-check.json");
   const config: Pick<Config, "updateCheck" | "updateChannel" | "updateRepo" | "updateNotify"> = { updateCheck: true, updateChannel: "stable", updateNotify: true };
@@ -34,7 +34,7 @@ function setup(o: { tags?: string[]; version?: string; source?: string; kind?: "
     installSource: () => o.source,
     file,
     runner,
-    now: () => new Date("2026-10-18T03:00:00Z"),
+    now: o.now ?? (() => new Date("2026-10-18T03:00:00Z")),
     notify: (tag, url) => {
       notified.push(`${tag} ${url ?? "-"}`);
       return reach;
@@ -280,4 +280,41 @@ test("the update check keeps the useful line of a failed look", async () => {
   s.setFail("repository 'https://github.com/a/b.git/' not found\n\nPlease make sure you have the correct access rights\nand the repository exists.");
   await s.check.check();
   assert.equal(s.check.info().error, "git ls-remote https://github.com/a/b.git failed: fatal: repository 'https://github.com/a/b.git/' not found");
+});
+
+test("a day is counted over the time the machine sleeps, and a look without a network is made again", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval", "setTimeout"] });
+  let now = Date.parse("2026-10-18T03:00:00Z");
+  const s = setup({ now: () => new Date(now), retryMs: 15 * 60_000 });
+  s.check.start();
+  const awake = async (minutes: number) => {
+    for (let i = 0; i < minutes; i += 10) {
+      now += 600_000;
+      t.mock.timers.tick(600_000);
+      for (let j = 0; j < 8; j++) await new Promise((r) => setImmediate(r));
+    }
+  };
+  const asleep = (hours: number) => (now += hours * 3600_000);
+  await awake(60);
+  assert.equal(s.asked.length, 1, "a minute after the start");
+  for (let day = 0; day < 5; day++) {
+    asleep(20);
+    await awake(240);
+  }
+  assert.equal(s.asked.length, 6);
+  await awake(24 * 60);
+  assert.equal(s.asked.length, 7, "as often while awake");
+
+  s.setFail("Could not resolve host: github.com");
+  asleep(30);
+  await awake(120);
+  const looks = s.asked.length;
+  assert.ok(looks > 8, `${looks} looks`);
+  s.setFail(undefined);
+  await awake(120);
+  assert.equal(s.asked.length, looks + 1);
+  assert.equal(s.check.info().error, undefined);
+  s.check.close();
+  await awake(48 * 60);
+  assert.equal(s.asked.length, looks + 1);
 });
