@@ -50,7 +50,8 @@ test("an axis runs from round number to round number, over what its values need"
   assert.deepEqual(ticks({ kind: "seconds" }, 0.12, 0.52), ["0", "200ms", "400ms", "600ms"], "from zero, which its values come near");
   assert.deepEqual(ticks(number, 85, 170), ["50", "100", "150", "200"], "not from zero, which they do not");
   assert.deepEqual(ticks(number, 85, 170, 4, true), ["0", "50", "100", "150", "200"], "columns stand on it");
-  assert.deepEqual(ticks({ kind: "percent" }, 35, 91, 2), ["0%", "50%", "100%"]);
+  assert.deepEqual(ticks({ kind: "percent" }, 0.3, 4.6, 3), ["0%", "2%", "4%", "6%"]);
+  assert.deepEqual(ticks({ kind: "percent" }, 99.1, 99.9), ["99.0%", "99.2%", "99.4%", "99.6%", "99.8%", "100.0%"]);
   assert.deepEqual(ticks({ kind: "percent" }, 15, 130), ["0%", "50%", "100%", "150%"]);
   assert.deepEqual(ticks(number, -5, 7), ["-5", "0", "5", "10"]);
   assert.deepEqual(ticks(number, -1005, -1000, 3), ["-1,006", "-1,004", "-1,002", "-1,000"]);

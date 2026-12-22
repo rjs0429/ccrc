@@ -66,10 +66,9 @@ function roundStep(least: number, sign: string): number {
 }
 
 // The values an axis runs over, from round number to round number, in about as many steps as asked. Columns stand on
-// zero; lines start from it where their values come near it, and percentages run over the whole of 100.
+// zero; lines start from it where their values come near it.
 export function valueAxis(unit: ChartUnit, lo: number, hi: number, steps: number, zero: boolean): Axis {
   if (zero || lo === hi) [lo, hi] = [Math.min(0, lo), Math.max(0, hi)];
-  else if (unit.kind === "percent" && lo >= 0 && hi <= 100) [lo, hi] = [0, 100];
   else if (lo > 0 && lo * 3 <= hi) lo = 0;
   else if (hi < 0 && hi * 3 >= lo) hi = 0;
   if (lo === hi) [hi, steps] = [1, 1];
