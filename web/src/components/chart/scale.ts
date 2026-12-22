@@ -32,7 +32,7 @@ const SCALES: Record<ChartUnit["kind"], Scale[]> = {
     [1, "B"],
   ],
   percent: [[1, "%"]],
-  money: COUNTS,
+  money: COUNTS.map(([size, sign]) => [size, sign === "G" ? "B" : sign]),
   number: COUNTS,
 };
 
@@ -46,7 +46,7 @@ export function valueText(v: number, unit: ChartUnit): string {
   const [by, sign] = SCALES[unit.kind].find(([s]) => (counted && size < 1e12 ? s === 1 : size ? s <= size : s === 1)) ?? SCALES[unit.kind].at(-1)!;
   const n = size / by;
   const cents = unit.kind === "money" && !Number.isInteger(n) ? 2 : 0;
-  const most = cents || (n >= 100 ? 1 : n >= 10 ? 2 : n >= 1 || !n ? 3 : Math.min(20, 3 - Math.floor(Math.log10(n))));
+  const most = (n >= 1 && cents) || (n >= 100 ? 1 : n >= 10 ? 2 : n >= 1 || !n ? 3 : Math.min(20, 3 - Math.floor(Math.log10(n))));
   return `${written(v / by, sign, unit, most, cents)}${unit.kind === "number" && unit.sign ? ` ${unit.sign}` : ""}`;
 }
 
@@ -86,7 +86,7 @@ export function valueAxis(unit: ChartUnit, lo: number, hi: number, steps: number
   const first = Math.floor(lo / by / step + 1e-9);
   const last = Math.ceil(hi / by / step - 1e-9);
   const decimals = Math.max(0, -Math.floor(Math.log10(step) + 1e-9));
-  const least = unit.kind === "money" && decimals ? 2 : Math.min(20, decimals);
+  const least = Math.min(20, unit.kind === "money" && by === 1 && decimals ? Math.max(2, decimals) : decimals);
   const ticks = Array.from({ length: last - first + 1 }, (_, i) => {
     const n = (first + i) * step;
     return { at: n * by, text: first + i ? written(n, sign, unit, least, least) : none };

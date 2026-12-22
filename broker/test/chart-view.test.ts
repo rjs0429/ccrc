@@ -42,6 +42,7 @@ test("a value is written in full, in the unit its size takes", () => {
     ["1,234,567", "1,234.6", "-3", "0.00012", "2.5T"],
   );
   assert.deepEqual([written(1200, "number", "req/s"), written(-1234.5, "money", "$"), written(20, "money", "€"), written(45.25, "percent")], ["1,200 req/s", "-$1,234.50", "€20", "45.25%"]);
+  assert.deepEqual([0.5, 0.0153, -0.0034, 0.00002, 2.5e12].map((v) => written(v, "money", "$")), ["$0.50", "$0.0153", "-$0.0034", "$0.00002", "$2.50T"]);
 });
 
 test("an axis runs from round number to round number, over what its values need", () => {
@@ -54,6 +55,9 @@ test("an axis runs from round number to round number, over what its values need"
   assert.deepEqual(ticks(number, -5, 7), ["-5", "0", "5", "10"]);
   assert.deepEqual(ticks(number, -1005, -1000, 3), ["-1,006", "-1,004", "-1,002", "-1,000"]);
   assert.deepEqual(ticks({ kind: "money", sign: "$" }, 0.5, 2), ["0", "$0.50", "$1.00", "$1.50", "$2.00"]);
+  assert.deepEqual(ticks({ kind: "money", sign: "$" }, 0.0042, 0.0153), ["0", "$0.005", "$0.010", "$0.015", "$0.020"]);
+  assert.deepEqual(ticks({ kind: "money", sign: "$" }, 1.2e9, 12.3e9, 3), ["0", "$5B", "$10B", "$15B"]);
+  assert.deepEqual(ticks({ kind: "money", sign: "€" }, 1.8e9, 3.9e9, 5), ["€1.5B", "€2.0B", "€2.5B", "€3.0B", "€3.5B", "€4.0B"]);
   assert.deepEqual(ticks({ kind: "seconds" }, 0, 2700), ["0", "15min", "30min", "45min"], "minutes in the steps of a clock");
   assert.deepEqual([ticks(number, 0, 0), ticks(number, 42, 42)], [["0", "1"], ["0", "20", "40", "60"]], "one value alone");
   const { lo, hi } = valueAxis(number, 13, 27, 4, false);
