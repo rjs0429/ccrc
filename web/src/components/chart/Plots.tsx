@@ -148,7 +148,7 @@ export function Plots({ chart, start }: { chart: TimeChart; start: string }) {
   const rows = spot ? readAt(chart, whole, spot.i, start) : [];
   const keys = (plot: number) => (e: KeyboardEvent<HTMLElement>) => {
     const i = spot?.i ?? (e.key === "ArrowLeft" ? moments.length : -1);
-    if (e.key === "Escape") setSpot(undefined);
+    if (e.key === "Escape" && spot) setSpot(undefined);
     else if (e.key === "ArrowLeft") setSpot(spotIn(e.currentTarget, plot, Math.max(0, i - 1)));
     else if (e.key === "ArrowRight") setSpot(spotIn(e.currentTarget, plot, Math.min(moments.length - 1, i + 1)));
     else return;
