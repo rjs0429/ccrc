@@ -314,6 +314,17 @@ test("rows without a header are read by their columns' places", () => {
     assert.equal(timed({}, text, () => [other, counted]).series[0].points, 8, `after ${JSON.stringify(other)}, which has no row`);
 });
 
+test("B is a billion in money, and bytes elsewhere", () => {
+  const read = (cells: unknown[], line: string, unit?: string) =>
+    timed({ x: "year", y: ["v"], ...(unit ? { unit } : {}), data: csv("year,v", cells.map((v, i) => [2022 + i, v])) }, `line chart · v · 2022 → ${2021 + cells.length} · from CSV\n- v: ${line} · ${cells.length} points`).series[0];
+  const plain = read([1.2e9, 9.6e9, 12.3e9], "max $12.3B at 2024 · last $12.3B · min $1.20B · mean $7.70B", "$");
+  assert.deepEqual([plain.unit, plain.values], [{ kind: "money", sign: "$" }, [1.2e9, 9.6e9, 12.3e9]]);
+  assert.deepEqual(read(["$812M", "$1.2B", "$950M", "$2.5B"], "max $2.5B at 2025 · last $2.5B · min $812M · mean $1.37B").values, [812e6, 1.2e9, 950e6, 2.5e9]);
+  const bytes = read(["1.2B", "3.4B", "2.6B"], "max 3.4B at 2023 · last 2.6B · min 1.2B · mean 2.4B");
+  assert.deepEqual([bytes.unit, bytes.values], [{ kind: "bytes" }, [1.2, 3.4, 2.6]]);
+  assert.equal(bars({}, "bar chart · v · from CSV\n- a: $9.6B\n- b: $812M").bars[0].value, 9.6e9);
+});
+
 test("a time spent may be written in its parts", () => {
   const data = csv("d,took", ["4m20s", "4m45s", "5m2s", "4m10s", "1h 2m"].map((v, i) => [`2026-12-0${i + 1}`, v]));
   const text = "line chart · took · Dec 1 2026 → Dec 5 · from CSV\n- took: max 1.03h at Dec 5 · last 1.03h · min 4.17min · mean 16.06min · 5 points";

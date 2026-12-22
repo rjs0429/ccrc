@@ -93,6 +93,7 @@ function read(result: string): Told | undefined {
 const SECONDS: Record<string, number> = { ns: 1e-9, µs: 1e-6, ms: 1e-3, s: 1, min: 60, h: 3600, d: 86_400 };
 const BYTES: Record<string, number> = { B: 1, kB: 1e3, MB: 1e6, GB: 1e9, TB: 1e12, PB: 1e15, EB: 1e18 };
 const COUNTS: Record<string, number> = { "": 1, k: 1e3, M: 1e6, G: 1e9, T: 1e12, P: 1e15, E: 1e18 };
+const MONEY: Record<string, number> = { ...COUNTS, B: 1e9 };
 const BINARY = [1, 2, 3, 4, 5].map((n) => 1024 ** n);
 
 // A number as the result writes it, rounded to the last digit shown; slack: how far the exact one may be from it. Zero
@@ -109,7 +110,7 @@ function figure(written: string): Figure | undefined {
   const [, before, sign, inside, whole, fraction = "", power = "0", suffix, counted] = m;
   if (written === "0") return { value: 0, slack: 0 };
   const [unit, scales]: [ChartUnit, Record<string, number>] = sign
-    ? [{ kind: "money", sign }, COUNTS]
+    ? [{ kind: "money", sign }, MONEY]
     : counted
       ? [{ kind: "number", sign: counted }, COUNTS]
       : suffix === "%"
@@ -146,13 +147,15 @@ const OWN = new Map<string, number>([
 
 function cell(v: unknown): Cell | undefined {
   if (typeof v === "number") return Number.isFinite(v) ? { n: v } : undefined;
-  const m = /^([-+−(]?)[$€£¥]?(?=\.?\d)((?:\d{1,3}(?:,\d{3})+|\d+)?(?:\.\d+)?(?:e[-+]?\d+)?)\s?([^\d\s)]*)\)?$/i.exec(str(v).trim());
+  const m = /^([-+−(]?)([$€£¥]?)(?=\.?\d)((?:\d{1,3}(?:,\d{3})+|\d+)?(?:\.\d+)?(?:e[-+]?\d+)?)\s?([^\d\s)]*)\)?$/i.exec(str(v).trim());
   if (!m) {
     const parts = /^(?=\d)(?:(\d+)d ?)?(?:(\d+)h ?)?(?:(\d+)m ?)?(?:(\d+(?:\.\d+)?)s)?$/.exec(str(v).trim());
     return parts ? { n: [86_400, 3600, 60, 1].reduce((sum, each, i) => sum + each * Number(parts[i + 1] ?? 0), 0), scale: 1 } : undefined;
   }
-  const n = Number(m[2].replaceAll(",", ""));
-  return { n: m[1] === "" || m[1] === "+" ? n : -n, scale: /^[MGTP]$/.test(m[3]) ? COUNTS[m[3]] : OWN.get(m[3].toLowerCase()) };
+  const [, sign, currency, digits, unit] = m;
+  const n = Number(digits.replaceAll(",", ""));
+  const scale = currency && unit === "B" ? MONEY.B : /^[MGTP]$/.test(unit) ? COUNTS[unit] : OWN.get(unit.toLowerCase());
+  return { n: sign === "" || sign === "+" ? n : -n, scale };
 }
 
 const CLOCK = String.raw`(?<h>\d\d):(?<min>\d\d)(?::(?<s>\d\d)(?<part>\.\d+)?)?(?:\s?(?<zone>Z|UTC|GMT|[-+]\d\d(?::?\d\d)?)(?: UTC)?)?`;
