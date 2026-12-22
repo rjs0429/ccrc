@@ -4,7 +4,7 @@ import xterm from "@xterm/headless";
 import type { TermClientMsg, TermOverview } from "../src/term/protocol.ts";
 import { inFolder, termCount } from "../../web/src/components/terminal/count.ts";
 import { color256, escapeHtml, historyHtml, rowsText, type CellLike, type LineLike } from "../../web/src/components/terminal/html.ts";
-import { fileHref, fileLinksIn, osc52Text } from "../../web/src/components/terminal/links.ts";
+import { fileHref, fileLinksIn, fileLinksOn, osc52Text } from "../../web/src/components/terminal/links.ts";
 import { Acks, afterKey, asksSecret, backoff, keyData, linePaste, lineText, onTermData, pasteData, splitInput, tapMod, TermLink, withMods, type LinkIO } from "../../web/src/components/terminal/model.ts";
 
 test("input goes in frames of at most 65,536 UTF-16 units, a surrogate pair never cut, in order", () => {
@@ -319,6 +319,22 @@ test("file paths in the output link as the chat's file links do; web addresses a
   assert.deepEqual(fileLinksIn("drwxr-xr-x 2 user user 4096 Dec  8 12:00 ."), []);
   assert.equal(fileHref("/home/user/100%#a.ts", 3), "/home/user/100%25%23a.ts:3");
   assert.equal(fileHref("src/a.ts"), "src/a.ts");
+});
+
+test("a file path broken over rows is one link on each of its rows, and a row has only the links on it", async () => {
+  const t = new xterm.Terminal({ cols: 20, rows: 12, allowProposedApi: true });
+  // The third line's Hangul does not fit in the last cell of its row and stands on the next.
+  const lines = ["ls", "src/components/form/address.ts:12:5 - error", `${"a".repeat(18)}/한글.ts:3 b.ts:1`, `c.ts:1 ${"d".repeat(20)} e.ts:2`, ""];
+  await new Promise<void>((r) => t.write(lines.join("\r\n"), r));
+  const on = (y: number) => fileLinksOn(t.buffer.active, y, 20).map((l) => [l.text, l.path, l.line, `${l.range.start.x},${l.range.start.y}-${l.range.end.x},${l.range.end.y}`]);
+  const address = ["src/components/form/address.ts:12:5", "src/components/form/address.ts", 12, "1,2-15,3"];
+  const hangul = [`${"a".repeat(18)}/한글.ts:3`, `${"a".repeat(18)}/한글.ts`, 3, "1,5-9,6"];
+  assert.deepEqual([1, 2, 3, 4].map(on), [[], [address], [address], []]);
+  assert.deepEqual(on(5), [hangul]);
+  assert.deepEqual(on(6), [hangul, ["b.ts:1", "b.ts", 1, "11,6-16,6"]]);
+  assert.deepEqual(on(7), [["c.ts:1", "c.ts", 1, "1,7-6,7"]]);
+  assert.deepEqual(on(8), [["e.ts:2", "e.ts", 2, "9,8-14,8"]]);
+  assert.deepEqual([9, 40].map(on), [[], []]);
 });
 
 test("a program's clipboard text (OSC 52) is read as UTF-8; a request to read the clipboard is not", () => {

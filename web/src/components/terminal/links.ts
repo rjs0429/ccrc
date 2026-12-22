@@ -24,6 +24,44 @@ export function fileLinksIn(text: string): FileLink[] {
   return out;
 }
 
+interface Rows {
+  getLine(y: number): { readonly isWrapped: boolean; getCell(x: number): { getChars(): string; getWidth(): number } | undefined } | undefined;
+}
+
+interface Place {
+  x: number;
+  y: number;
+}
+
+// How many characters of a line broken over rows are read on each side of a row.
+const AROUND = 2048;
+
+// The file links on row y of a screen `width` cells wide, each with its text and the cells it covers, counted from 1 as
+// xterm's links are. A line broken over rows is read whole, less the last cell of a row whose next character was too
+// wide for it.
+export function fileLinksOn(rows: Rows, y: number, width: number): (FileLink & { text: string; range: { start: Place; end: Place } })[] {
+  const goesOn = (row: number) => rows.getLine(row)?.isWrapped ?? false;
+  const around = Math.ceil(AROUND / width);
+  let row = y - 1;
+  while (row > 0 && y - 1 - row < around && goesOn(row)) row--;
+  let text = "";
+  const cells: Place[] = [];
+  for (; row < y || (row < y + around && goesOn(row)); row++) {
+    const line = rows.getLine(row);
+    for (let x = 0; x < width; x++) {
+      const c = line?.getCell(x);
+      if (!c || c.getWidth() === 0) continue;
+      const chars = c.getChars();
+      if (!chars && x === width - 1 && goesOn(row + 1) && rows.getLine(row + 1)?.getCell(0)?.getWidth() === 2) continue;
+      text += chars || " ";
+      while (cells.length < text.length) cells.push({ x: x + 1, y: row + 1 });
+    }
+  }
+  return fileLinksIn(text)
+    .map((l) => ({ ...l, text: text.slice(l.start, l.end), range: { start: cells[l.start], end: cells[l.end - 1] } }))
+    .filter((l) => l.range.start.y <= y && l.range.end.y >= y);
+}
+
 // A file link as the chat's links are written: % and # in the path escaped, so the path reads as it is.
 export const fileHref = (path: string, line?: number): string => path.replace(/%/g, "%25").replace(/#/g, "%23") + (line ? `:${line}` : "");
 

@@ -1,7 +1,7 @@
 import { FitAddon } from "@xterm/addon-fit";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { WebLinksAddon } from "@xterm/addon-web-links";
-import { Terminal, type IBufferLine, type IMarker } from "@xterm/xterm";
+import { Terminal, type IMarker } from "@xterm/xterm";
 import { useSyncExternalStore } from "react";
 import { CountClamp } from "../../../../broker/src/term/clamp.ts";
 import { TERM_CLOSE, TERM_MAX, TERM_SCROLLBACK, TERM_SESSION, type TermHistory, type TermHostInfo, type TermInfo, type TermServerMsg, type TermsView } from "../../../../broker/src/term/protocol.ts";
@@ -11,7 +11,7 @@ import type { ToolPlace } from "../frame/toolTabs.ts";
 import { isStepUp } from "../StepUp.tsx";
 import { ofSession } from "./count.ts";
 import { historyHtml, rowsText, type LineLike } from "./html.ts";
-import { fileHref, fileLinksIn, isWebUrl, osc52Text } from "./links.ts";
+import { fileHref, fileLinksOn, isWebUrl, osc52Text } from "./links.ts";
 import { afterKey, asksSecret, backoff, onTermData, pasteData, TermLink, withMods, type Mod } from "./model.ts";
 import { onPicked, takePicked } from "./pick.ts";
 import { palette, termTheme } from "./theme.ts";
@@ -159,12 +159,10 @@ function makeScreen(): Screen {
   term.registerLinkProvider({
     provideLinks: (y, done) => {
       const cwd = state.terminals.find((x) => x.id === state.selected)?.cwd;
-      const line = term.buffer.active.getLine(y - 1);
-      if (!opener || !cwd || !line) return done(undefined);
-      const { text, cols } = cellText(line, term.cols);
-      const links = fileLinksIn(text).map((l) => ({
-        range: { start: { x: cols[l.start] + 1, y }, end: { x: cols[l.end - 1] + 1, y } },
-        text: text.slice(l.start, l.end),
+      if (!opener || !cwd) return done(undefined);
+      const links = fileLinksOn(term.buffer.active, y, term.cols).map((l) => ({
+        range: l.range,
+        text: l.text,
         activate: () => {
           // The keyboard leaves the terminal: beside the screen for its tab, where Escape stays the panel's.
           const tab = term.element?.closest("[data-tool-panel]")?.querySelector<HTMLElement>('[data-tool-tab="terminal"]');
@@ -202,7 +200,9 @@ function makeScreen(): Screen {
   });
   term.onWriteParsed(checkSecret);
   const box = document.createElement("div");
-  box.className = "h-full w-full";
+  // A browser moves a touch to a field near it, and the textarea sits where the cursor is: a finger goes through it
+  // unless it has the keyboard, when a long press there offers to paste.
+  box.className = "h-full w-full pointer-coarse:[&_textarea:not(:focus)]:pointer-events-none";
   // A paste into the screen goes through paste() as the key bar's does, never the xterm's own.
   box.addEventListener(
     "paste",
@@ -214,21 +214,21 @@ function makeScreen(): Screen {
     },
     true,
   );
+  // xterm looks for links again once the pointer moves to another row, which a finger does not: unless a program takes
+  // the mouse, the pointer goes to the far edge and out before each touch.
+  box.addEventListener(
+    "pointerdown",
+    (e) => {
+      const el = box.querySelector(".xterm-screen");
+      if (e.pointerType === "mouse" || !el || term.modes.mouseTrackingMode !== "none") return;
+      const r = el.getBoundingClientRect();
+      const clientY = e.clientY < (r.top + r.bottom) / 2 ? r.bottom - 1 : r.top + 1;
+      el.dispatchEvent(new MouseEvent("mousemove", { clientX: r.right - 1, clientY }));
+      el.dispatchEvent(new MouseEvent("mouseleave"));
+    },
+    true,
+  );
   return { term, fit, box, opened: false, counts: new CountClamp() };
-}
-
-// The text of a row and the column each of its characters starts in; a wide character's second cell is skipped.
-function cellText(line: IBufferLine, width: number): { text: string; cols: number[] } {
-  let text = "";
-  const cols: number[] = [];
-  for (let x = 0; x < width; x++) {
-    const c = line.getCell(x);
-    if (!c || c.getWidth() === 0) continue;
-    const ch = c.getChars() || " ";
-    for (let i = 0; i < ch.length; i++) cols.push(x);
-    text += ch;
-  }
-  return { text, cols };
 }
 
 function checkSecret(): void {
