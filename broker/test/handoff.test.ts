@@ -402,6 +402,9 @@ test("a session VS Code opened without running it goes on as it did on the phone
   const w = await t.connect({ sessionId: id });
   await until(() => t.m.isControlled(id), "VS Code's session is attached");
   assert.deepEqual(t.m.startSettings(id), { effort: "low" });
+  w.send({ t: "out", m: { type: "control_response", response: { subtype: "success", request_id: "init-1", response: { models: [], current_permission_mode: "acceptEdits" } } } });
+  for (let i = 0; i < 100 && (await t.m.snapshot(id)).state.permissionMode !== "acceptEdits"; i++) await later(20);
+  assert.equal((await t.m.snapshot(id)).state.permissionMode, "acceptEdits", "VS Code opened it in a mode of its own");
   w.send({ t: "exit", code: 0, signal: null, hostLeft: true, running: false });
   w.sock.end();
   await until(() => !t.m.isControlled(id), "VS Code's session ends");

@@ -1752,10 +1752,10 @@ export class SessionManager extends EventEmitter {
 
   // A session goes on in the permission mode it last ran in. One VS Code ran keeps its mode when the broker runs its turn
   // on, or when the user's settings start in another; one it only opened goes on as before (taken).
-  private keepStart(s: SessionCore, reason: string, taken?: StartSettings): StartSettings | undefined {
+  private keepStart(s: SessionCore, reason: string, ran: boolean, taken?: StartSettings): StartSettings | undefined {
     if (this.temps.has(s.id)) return undefined;
     if (s instanceof BrokerSession) this.starts.set(s.id, s.goesOnWith());
-    else if (s.permissionMode === undefined) {
+    else if (!ran || s.permissionMode === undefined) {
       if (taken) this.starts.set(s.id, taken);
     } else {
       const mode = PERMISSION_MODES.find((m) => m === s.permissionMode);
@@ -2115,7 +2115,11 @@ export class SessionManager extends EventEmitter {
       send({ t: "pending_remove", sessionId: s.id, requestId });
       this.emit("changed");
     });
-    s.on("state", () => send({ t: "state", sessionId: s.id, state: s.state() }));
+    let ran = false;
+    s.on("state", () => {
+      ran ||= s.busy;
+      send({ t: "state", sessionId: s.id, state: s.state() });
+    });
     // A temporary session's window is learned for its model only, never under its id.
     s.on("window", (model: string | undefined, w: ContextWindow) => this.windows.learn(model, w, this.temps.has(s.id) ? undefined : s.id));
     s.on("models", (models: ModelInfo[]) => this.setModels(models));
@@ -2150,7 +2154,7 @@ export class SessionManager extends EventEmitter {
       this.ended.set(s.id, { reason, at: Date.now(), unsent });
       this.sent.add(s.id, s.builder.items);
       this.catalog = undefined;
-      const start = this.keepStart(s, reason, taken);
+      const start = this.keepStart(s, reason, ran || reason === "vscode_left", taken);
       this.emit("event", s.id, { t: "state", sessionId: s.id, state: { ...s.state(), ...(start ? { start } : {}) } });
       void folderState(s.cwd).then(async (state) => {
         if (state === "missing") await this.restate(s.id).catch(() => {});
