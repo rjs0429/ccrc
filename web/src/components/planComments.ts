@@ -8,8 +8,6 @@ export interface PlanComment {
 }
 
 export const QUOTE_MAX = 80;
-// Comments on a plan stay while the app is open, so a card drawn again keeps them.
-export const planComments = new Map<string, PlanComment[]>();
 
 export const lineSpan = (c: Pick<PlanComment, "line" | "end">) =>
   c.end > c.line ? t("줄 {start}–{end}", { start: c.line, end: c.end }) : t("줄 {line}", { line: c.line });

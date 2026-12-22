@@ -3,13 +3,14 @@ import { fieldProblem, type FieldProblem } from "../../../broker/src/elicit.ts";
 import type { Answer, DialogInfo, ElicitField, ElicitInfo, ElicitValue, OutsideWait, PendingRequest } from "../../../broker/src/protocol.ts";
 import { k, t, tc } from "../i18n/index.ts";
 import { allowAlwaysLabel, creditsText, dialogLabel, modelLabel, outsideWaitText, peerHoldText, refusalText } from "../labels.ts";
-import { useApp } from "../state.ts";
+import { getState, holdReload, onSessions, useApp } from "../state.ts";
 import { innerHost, shownName } from "../temp.ts";
 import { hasUnseen, shownText } from "../unseen.ts";
 import { Switch } from "../screens/settings/common.tsx";
 import { openTool, useToolTabs } from "./frame/toolTabs.ts";
 import { LineMarks, Markdown } from "./Markdown.tsx";
-import { lineSpan, planComments, planFeedback, planQuote, type PlanComment } from "./planComments.ts";
+import { CardInputs, NO_CHOICE, answerOf, pickOption, typeAnswer, typedCounts, type Choice } from "./cardInput.ts";
+import { lineSpan, planFeedback, planQuote, type PlanComment } from "./planComments.ts";
 import { pickTerminal } from "./terminal/pick.ts";
 import { ToolInput } from "./ToolInput.tsx";
 import { WholeInput, shownNode } from "./tools/parts.tsx";
@@ -19,8 +20,46 @@ import { NO_AUTOFILL } from "../fields.ts";
 
 type Reply = (answer: Answer) => void;
 
-// held: the cards' answers are held now, as last drawn; holding: whether they are, looking again where the cards stand.
-const Held = createContext<{ held: boolean; holding: () => boolean }>({ held: false, holding: () => false });
+// held: the cards' answers are held now, as last drawn.
+const Held = createContext<{ held: boolean }>({ held: false });
+
+const inputs = new CardInputs();
+let sweepTimer: number | undefined;
+
+// The chat on screen says which of its requests wait; of another session the list knows whether any does.
+function waits(sessionId: string, requestId: string): boolean | undefined {
+  const { chat, sessions } = getState();
+  if (chat?.sessionId === sessionId && chat.loaded) return chat.pending.some((p) => p.id === requestId);
+  return sessions && Boolean(sessions.find((s) => s.id === sessionId)?.pendingCount);
+}
+
+function sweepInputs(): void {
+  clearTimeout(sweepTimer);
+  const next = inputs.sweep(waits, Date.now());
+  if (next !== undefined) sweepTimer = window.setTimeout(sweepInputs, next);
+}
+
+onSessions(sweepInputs);
+holdReload(() => {
+  sweepInputs();
+  return inputs.size > 0;
+});
+
+const Owner = createContext<{ sessionId?: string; requestId: string }>({ requestId: "" });
+
+// A part of a card's state that a card drawn again for the same request starts from.
+function useCardInput<T>(part: string, init: () => T): [T, (change: (now: T) => T) => void] {
+  const { sessionId, requestId } = useContext(Owner);
+  const [value, setValue] = useState<T>(() => (sessionId === undefined ? undefined : (inputs.get(sessionId, requestId, part) as T | undefined)) ?? init());
+  const now = useRef(value);
+  const update = (change: (now: T) => T) => {
+    const next = change(now.current);
+    now.current = next;
+    if (sessionId !== undefined) inputs.set(sessionId, requestId, part, JSON.stringify(next) === JSON.stringify(init()) ? undefined : next);
+    setValue(() => next);
+  };
+  return [value, update];
+}
 
 export interface PendingHold {
   holding: () => boolean;
@@ -222,13 +261,13 @@ function UnseenNote({ plan }: { plan?: boolean }) {
 }
 
 function DenyBox({ placeholder, label, held, onSend }: { placeholder: string; label: string; held?: boolean; onSend: (text: string) => void }) {
-  const [text, setText] = useState("");
+  const [text, setText] = useCardInput("deny", () => "");
   return (
     <div className="flex gap-2">
       <input
         {...NO_AUTOFILL}
         value={text}
-        onChange={(e) => setText(e.target.value)}
+        onChange={(e) => setText(() => e.target.value)}
         placeholder={placeholder}
         className="min-w-0 flex-1 rounded-xl border border-line bg-bg px-3 py-2.5 text-[16px] outline-none focus:border-accent"
       />
@@ -313,51 +352,59 @@ function PermissionCard({ request, reply, agent }: { request: PendingRequest; re
 function QuestionCard({ request, reply }: { request: PendingRequest; reply: Reply }) {
   const { held } = useContext(Held);
   const questions = (Array.isArray(request.input.questions) ? request.input.questions : []) as QuestionInput[];
-  const [picked, setPicked] = useState<Record<string, string[]>>({});
-  const [other, setOther] = useState<Record<string, string>>({});
-  const answerOf = (q: QuestionInput) => [...(picked[q.question] ?? []), ...(other[q.question]?.trim() ? [other[q.question].trim()] : [])].join(", ");
-  const complete = questions.every((q) => answerOf(q));
-  const toggle = (q: QuestionInput, label: string) =>
-    setPicked((p) => {
-      const cur = p[q.question] ?? [];
-      const next = q.multiSelect ? (cur.includes(label) ? cur.filter((l) => l !== label) : [...cur, label]) : [label];
-      return { ...p, [q.question]: next };
+  const [choices, setChoices] = useCardInput<Record<number, Choice>>("question", () => ({}));
+  const choiceOf = (n: number) => choices[n] ?? NO_CHOICE;
+  const change = (n: number, to: (c: Choice) => Choice) =>
+    setChoices(({ [n]: c = NO_CHOICE, ...rest }) => {
+      const next = to(c);
+      return next.picked.length || next.text ? { ...rest, [n]: next } : rest;
     });
+  const answers = questions.map((q, n) => answerOf(choiceOf(n), q.multiSelect === true));
+  const complete = answers.every(Boolean);
   return (
     <Card title={t("질문")}>
       {hasUnseen(request) && <UnseenNote />}
-      {questions.map((q) => (
-        <div key={q.question} className="space-y-1.5">
-          {q.header && <div className="inline-block rounded-md bg-surface-2 px-1.5 py-0.5 text-xs text-muted">{shownNode(q.header)}</div>}
-          <div className="text-[15px] font-medium">{shownNode(q.question)}</div>
-          {(q.options ?? []).map((o) => {
-            const on = picked[q.question]?.includes(o.label);
-            return (
-              <button
-                key={o.label}
-                onClick={() => toggle(q, o.label)}
-                className={`block w-full rounded-xl border px-3 py-2 text-left ${on ? "border-accent bg-accent-soft" : "border-line"}`}
-              >
-                <span className="block text-[15px]">{shownNode(o.label)}</span>
-                {o.description && <span className="block text-xs text-muted">{shownNode(o.description)}</span>}
-              </button>
-            );
-          })}
-          <input
-            {...NO_AUTOFILL}
-            value={other[q.question] ?? ""}
-            onChange={(e) => setOther((s) => ({ ...s, [q.question]: e.target.value }))}
-            placeholder={t("직접 입력")}
-            className="w-full rounded-xl border border-line bg-bg px-3 py-2 text-[16px] outline-none focus:border-accent"
-          />
-        </div>
-      ))}
+      {questions.map((q, n) => {
+        const multi = q.multiSelect === true;
+        const c = choiceOf(n);
+        const typed = typedCounts(c, multi);
+        return (
+          <div key={q.question} className="space-y-1.5">
+            {q.header && <div className="inline-block rounded-md bg-surface-2 px-1.5 py-0.5 text-xs text-muted">{shownNode(q.header)}</div>}
+            <div className="text-[15px] font-medium">{shownNode(q.question)}</div>
+            {(q.options ?? []).map((o) => {
+              const on = c.picked.includes(o.label);
+              return (
+                <button
+                  key={o.label}
+                  role={multi ? "checkbox" : "radio"}
+                  aria-checked={on}
+                  onClick={() => change(n, (c) => pickOption(c, o.label, multi))}
+                  className={`block w-full rounded-xl border px-3 py-2 text-left ${on ? "border-accent bg-accent-soft" : "border-line"}`}
+                >
+                  <span className="block text-[15px]">{shownNode(o.label)}</span>
+                  {o.description && <span className="block text-xs text-muted">{shownNode(o.description)}</span>}
+                </button>
+              );
+            })}
+            <input
+              {...NO_AUTOFILL}
+              value={c.text}
+              onChange={(e) => change(n, (c) => typeAnswer(c, e.target.value, multi))}
+              onClick={() => change(n, (c) => typeAnswer(c, c.text, multi))}
+              placeholder={t("직접 입력")}
+              data-typed={typed}
+              className={`w-full rounded-xl border px-3 py-2 text-[16px] outline-none focus:border-accent ${typed ? "border-accent bg-accent-soft" : `border-line bg-bg ${c.text ? "text-muted" : ""}`}`}
+            />
+          </div>
+        );
+      })}
       <Button
         kind="primary"
         disabled={!complete}
         held={held}
         className="w-full"
-        onClick={() => reply({ kind: "question", answers: Object.fromEntries(questions.map((q) => [q.question, answerOf(q)])) })}
+        onClick={() => reply({ kind: "question", answers: Object.fromEntries(questions.map((q, n) => [q.question, answers[n]])) })}
       >
         {t("답변 보내기")}
       </Button>
@@ -366,19 +413,18 @@ function QuestionCard({ request, reply }: { request: PendingRequest; reply: Repl
 }
 
 function PlanCard({ request, reply }: { request: PendingRequest; reply: Reply }) {
-  const { held, holding } = useContext(Held);
+  const { held } = useContext(Held);
   const plan = typeof request.input.plan === "string" ? request.input.plan : "";
   const lines = useMemo(() => plan.split("\n"), [plan]);
-  const [comments, setComments] = useState<PlanComment[]>(() => planComments.get(request.id) ?? []);
-  const [picked, setPicked] = useState<{ line: number; end: number }>();
-  const [draft, setDraft] = useState("");
-  useEffect(() => {
-    planComments.set(request.id, comments);
-  }, [request.id, comments]);
+  const [comments, setComments] = useCardInput<PlanComment[]>("comments", () => []);
+  const [editing, setEditing] = useCardInput<{ line: number; end: number; draft: string } | undefined>("comment", () => undefined);
+  const picked = useMemo(() => editing && { line: editing.line, end: editing.end }, [editing?.line, editing?.end]);
+  const draft = editing?.draft ?? "";
+  const tapped = useRef(false);
   const marks = useMemo(() => ({ picked: picked?.line, marked: new Set(comments.map((c) => c.line)) }), [picked, comments]);
   const open = (at: { line: number; end: number }) => {
-    setPicked(at);
-    setDraft(comments.find((c) => c.line === at.line)?.text ?? "");
+    tapped.current = true;
+    setEditing(() => ({ line: at.line, end: at.end, draft: comments.find((c) => c.line === at.line)?.text ?? "" }));
   };
   // A tap on a block of the plan comments on the lines it was drawn from; links, and text being selected, stay as they are.
   const tap = (e: React.MouseEvent) => {
@@ -394,16 +440,10 @@ function PlanCard({ request, reply }: { request: PendingRequest; reply: Reply })
     if (!picked) return;
     const text = draft.trim();
     setComments((cs) => [...cs.filter((c) => c.line !== picked.line), ...(text ? [{ ...picked, quote: planQuote(lines, picked.line, picked.end), text }] : [])].sort((a, b) => a.line - b.line));
-    setPicked(undefined);
-    setDraft("");
+    setEditing(() => undefined);
   };
   const had = picked && comments.some((c) => c.line === picked.line);
   const pickedQuote = picked && planQuote(lines, picked.line, picked.end);
-  const answer = (a: Answer) => {
-    if (holding()) return;
-    planComments.delete(request.id);
-    reply(a);
-  };
   return (
     <Card title={t("계획 승인")}>
       {hasUnseen(request) && <UnseenNote plan />}
@@ -422,15 +462,15 @@ function PlanCard({ request, reply }: { request: PendingRequest; reply: Reply })
           <textarea
             {...NO_AUTOFILL}
             value={draft}
-            onChange={(e) => setDraft(e.target.value)}
+            onChange={(e) => setEditing((at) => at && { ...at, draft: e.target.value })}
             rows={2}
-            autoFocus
+            autoFocus={tapped.current}
             onFocus={(e) => e.currentTarget.setSelectionRange(e.currentTarget.value.length, e.currentTarget.value.length)}
             placeholder={t("이 줄에 대한 코멘트")}
             className="block w-full resize-none rounded-xl border border-line bg-surface px-3 py-2 text-[16px] outline-none focus:border-accent"
           />
           <div className="grid grid-cols-2 gap-2">
-            <Button onClick={() => (setPicked(undefined), setDraft(""))}>{t("취소")}</Button>
+            <Button onClick={() => setEditing(() => undefined)}>{t("취소")}</Button>
             <Button kind="primary" disabled={!draft.trim() && !had} onClick={save}>
               {!draft.trim() && had ? t("코멘트 삭제") : had ? t("코멘트 수정") : t("코멘트 추가")}
             </Button>
@@ -462,16 +502,16 @@ function PlanCard({ request, reply }: { request: PendingRequest; reply: Reply })
       )}
       <div className="grid gap-2">
         {comments.length > 0 && <div className="px-1 text-xs text-warn">{t("승인하면 작성한 코멘트는 보내지 않습니다")}</div>}
-        <Button kind={comments.length ? undefined : "primary"} held={held} onClick={() => answer({ kind: "plan", decision: "auto" })}>
+        <Button kind={comments.length ? undefined : "primary"} held={held} onClick={() => reply({ kind: "plan", decision: "auto" })}>
           {t("예, Auto 모드로 진행")}
         </Button>
-        <Button held={held} onClick={() => answer({ kind: "plan", decision: "acceptEdits" })}>{t("예, 편집은 자동 허용")}</Button>
-        <Button held={held} onClick={() => answer({ kind: "plan", decision: "default" })}>{t("예, 편집마다 직접 승인")}</Button>
+        <Button held={held} onClick={() => reply({ kind: "plan", decision: "acceptEdits" })}>{t("예, 편집은 자동 허용")}</Button>
+        <Button held={held} onClick={() => reply({ kind: "plan", decision: "default" })}>{t("예, 편집마다 직접 승인")}</Button>
         <DenyBox
           placeholder={t("수정할 점 (선택)")}
           label={comments.length ? t("코멘트 {n}개와 계속 계획하기", { n: comments.length }) : t("아니요, 계속 계획하기")}
           held={held}
-          onSend={(feedback) => answer({ kind: "plan", decision: "keep_planning", feedback: planFeedback(feedback, comments) })}
+          onSend={(feedback) => reply({ kind: "plan", decision: "keep_planning", feedback: planFeedback(feedback, comments) })}
         />
       </div>
     </Card>
@@ -770,7 +810,7 @@ function ElicitHead({ info }: { info: ElicitInfo }) {
 function ElicitationCard({ info, reply }: { info: ElicitInfo; reply: Reply }) {
   const { held } = useContext(Held);
   const fields = info.fields ?? [];
-  const [draft, setDraft] = useState<Draft>(() => draftOf(fields));
+  const [draft, setDraft] = useCardInput<Draft>("form", () => draftOf(fields));
   const [errors, setErrors] = useState<Record<string, FieldProblem>>({});
   const answer = (action: "accept" | "decline" | "cancel", content?: Record<string, ElicitValue>) =>
     reply({ kind: "elicitation", action, ...(content ? { content } : {}) });
@@ -899,13 +939,20 @@ function RequestCard({ request, reply, agent }: { request: PendingRequest; reply
 export function PendingCard({ request, reply, agent, hold }: { request: PendingRequest; reply: Reply; agent?: string; hold?: PendingHold }) {
   const [held, setHeld] = useState(false);
   useLayoutEffect(() => hold?.listen(setHeld), [hold]);
-  const value = useMemo(() => ({ held, holding: () => hold?.holding() ?? false }), [held, hold]);
+  const value = useMemo(() => ({ held }), [held]);
+  const [owner] = useState(() => ({ sessionId: getState().chat?.sessionId, requestId: request.id }));
+  useEffect(() => sweepInputs, []);
   const answer: Reply = (a) => {
-    if (!value.holding()) reply(a);
+    // Looks again where the cards stand, as held is only as last drawn.
+    if (hold?.holding()) return;
+    if (owner.sessionId !== undefined && getState().conn === "ready") inputs.answered(owner.sessionId, owner.requestId);
+    reply(a);
   };
   return (
     <Held.Provider value={value}>
-      <RequestCard request={request} reply={answer} agent={agent} />
+      <Owner.Provider value={owner}>
+        <RequestCard request={request} reply={answer} agent={agent} />
+      </Owner.Provider>
     </Held.Provider>
   );
 }
