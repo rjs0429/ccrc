@@ -569,7 +569,9 @@ are left alone.
 `~/.config/ccrc/config.json`. Change it with `ccrc config set` or by editing the file. The file is checked when read:
 a key of the wrong type stops the broker with the key and what it takes, broken JSON is reported with its line and
 column, and unknown keys are only warned about. A running broker takes in changes at once, except `host`, `port` and
-`claudePath`, which need a restart (`systemctl --user restart ccrc.service`).
+`claudePath`, which need a restart (`systemctl --user restart ccrc.service`). After a new `port`, also run
+`ccrc setup --only serve` (with the `--https-port` you chose, if any), so that the phone's address leads to it. While
+`tailscale serve` still passes that address on to the old port, the step stops and names the command that frees it.
 
 | Key | Default | Meaning |
 |---|---|---|

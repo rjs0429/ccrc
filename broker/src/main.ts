@@ -10,6 +10,7 @@ import {
   BROKER_SESSIONS,
   CONFIG_KEYS,
   ConfigError,
+  RESTART_KEYS,
   SWITCH_KEYS,
   brokerSessionsOf,
   damagedLine,
@@ -451,6 +452,8 @@ async function config(): Promise<void> {
       }
       setConfigKey(key, value, file);
       console.log(`${key} = ${JSON.stringify(value)}`);
+      if (RESTART_KEYS.includes(key)) console.log("A running broker takes this in after a restart: systemctl --user restart ccrc.service");
+      if (key === "port") console.log("Then lead the phone's address to the new port: ccrc setup --only serve (with --https-port, if yours is not 8443)");
       if (key === "brokerSessions" && value === "apiKey" && !readApiKey()) console.log("No API key is stored yet: run ccrc config set-api-key");
       return;
     }

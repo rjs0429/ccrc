@@ -862,6 +862,19 @@ test("serve will not take an HTTPS port that passes on elsewhere", async () => {
   assert.equal(m.world.served[10443], "http://127.0.0.1:8737");
 });
 
+test("serve leaves an address that leads to ccrc's port from before, and names the command that frees it", async () => {
+  const m = machine({ ...readyWorld(), served: { 8443: "http://127.0.0.1:8737" } });
+  fs.mkdirSync(m.at.configDir, { recursive: true });
+  fs.writeFileSync(m.at.configFile, JSON.stringify({ schemaVersion: 1, port: 8740 }));
+  const ctx = ctxOf(m, { only: ["serve"] });
+  assert.deepEqual(outcomes(await runSetup([...STEPS], ctx)), { serve: "failed" });
+  assert.match(ctx.lines.join("\n"), /if that was ccrc's port before, run `tailscale serve --https=8443 off` and this step again/);
+  assert.equal(m.world.served[8443], "http://127.0.0.1:8737", "it may be another program's by now");
+  delete m.world.served[8443];
+  assert.deepEqual(outcomes(await runSetup([...STEPS], ctxOf(m, { only: ["serve"] }))), { serve: "done" });
+  assert.equal(m.world.served[8443], "http://127.0.0.1:8740");
+});
+
 test("serve warns of TCP that tailscale serve passes on to the broker, and leaves it", async () => {
   const m = machine(readyWorld());
   m.world.serveMore = {

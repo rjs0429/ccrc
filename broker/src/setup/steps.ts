@@ -570,7 +570,7 @@ const serve: Step = {
   async apply(ctx) {
     const port = brokerPort(ctx);
     const taken = (await servedPorts(ctx.run))?.find((s) => s.httpsPort === ctx.o.httpsPort && !reachesBroker(s.proxy, port));
-    if (taken) throw Error(`HTTPS port ${ctx.o.httpsPort} already passes on to ${taken.proxy}; choose another with --https-port`);
+    if (taken) throw Error(`HTTPS port ${ctx.o.httpsPort} already passes on to ${taken.proxy}; choose another with --https-port or, if that was ccrc's port before, run \`tailscale serve --https=${ctx.o.httpsPort} off\` and this step again, which keeps the phone's address`);
     await must(ctx, "tailscale", ["serve", "--bg", `--https=${ctx.o.httpsPort}`, `http://127.0.0.1:${port}`], true);
     const url = await phoneUrl(ctx);
     if (url) ctx.out(`The phone's address: ${url}`);

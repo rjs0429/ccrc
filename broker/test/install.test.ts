@@ -146,7 +146,11 @@ test("ccrc config sets keys as the broker reads them, refuses wrong types, and k
   const saved = JSON.parse(fs.readFileSync(file, "utf8"));
   assert.deepEqual(saved, { port: 8737, allowedDevices: ["phone"], brokerSessions: "subscription", schemaVersion: 1 }, "migrated first, then set");
   assert.equal(fs.readdirSync(path.join(home, "state", "backup")).length, 1);
-  assert.equal(runCcrc(env, ["config", "set", "claudePath", "/opt/claude/bin/claude"]).status, 0);
+  assert.doesNotMatch(set.stdout, /restart/, "a key the broker takes in at once");
+  const claude = runCcrc(env, ["config", "set", "claudePath", "/opt/claude/bin/claude"]);
+  assert.equal(claude.status, 0);
+  assert.match(claude.stdout, /after a restart: systemctl --user restart ccrc\.service\n$/);
+  assert.match(runCcrc(env, ["config", "set", "port", "8737"]).stdout, /systemctl --user restart ccrc\.service\n.*ccrc setup --only serve/);
   assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).claudePath, "/opt/claude/bin/claude", "a value that is not JSON is a string");
   const wrong = runCcrc(env, ["config", "set", "port", "high"]);
   assert.equal(wrong.status, 1);

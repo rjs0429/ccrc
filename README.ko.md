@@ -288,7 +288,7 @@ ccrc uninstall [--purge] [--yes] [--dry-run]
 
 ## 설정
 
-설정 파일은 `~/.config/ccrc/config.json` 이다. `ccrc config set` 으로 바꾸거나 파일을 직접 고친다. 파일은 읽을 때 검사한다. 키의 형식이 틀리면 그 키와 받는 형식을 알리고 브로커가 멈춘다. 깨진 JSON 은 줄과 열을 알린다. 모르는 키는 경고만 한다. 돌고 있는 브로커는 바뀐 것을 바로 반영한다. 단 `host`, `port`, `claudePath` 는 다시 시작해야 한다(`systemctl --user restart ccrc.service`).
+설정 파일은 `~/.config/ccrc/config.json` 이다. `ccrc config set` 으로 바꾸거나 파일을 직접 고친다. 파일은 읽을 때 검사한다. 키의 형식이 틀리면 그 키와 받는 형식을 알리고 브로커가 멈춘다. 깨진 JSON 은 줄과 열을 알린다. 모르는 키는 경고만 한다. 돌고 있는 브로커는 바뀐 것을 바로 반영한다. 단 `host`, `port`, `claudePath` 는 다시 시작해야 한다(`systemctl --user restart ccrc.service`). `port` 를 바꿨으면 휴대폰 주소가 새 포트로 이어지도록 `ccrc setup --only serve` 도 돌린다(`--https-port` 를 골랐으면 같은 값을 준다). `tailscale serve` 가 그 주소를 아직 옛 포트로 넘기고 있으면 이 단계는 멈추고, 그 연결을 푸는 명령을 알려 준다.
 
 | 키 | 기본값 | 뜻 |
 |---|---|---|
