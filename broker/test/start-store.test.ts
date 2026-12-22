@@ -45,6 +45,35 @@ test("Fast mode on and Thinking off are kept as start settings; their defaults a
   assert.deepEqual(store.get(B), { effort: "low" });
 });
 
+test("a kept permission mode, and Thinking with it, goes once a program elsewhere ran the session in another mode", async () => {
+  const at = Date.parse("2026-12-20T03:00:00Z");
+  const time = (s: number) => new Date(at + s * 1000).toISOString();
+  const prompt = (s: number, permissionMode?: string) => ({ type: "user", timestamp: time(s), ...(permissionMode ? { permissionMode } : {}), message: { role: "user", content: "go on" } });
+  const answer = (s: number, model = "claude-test-1") => ({ type: "assistant", timestamp: time(s), message: { role: "assistant", model, content: [{ type: "text", text: "ok" }] } });
+  const long = { type: "attachment", timestamp: time(20), attachment: { type: "file", text: "x".repeat(4000) } };
+  const before = [prompt(-20, "default"), answer(-10)];
+  const cases: [string, unknown[], boolean][] = [
+    ["nothing since", [], true],
+    ["a rename and an opened session, no turn", [{ type: "custom-title", customTitle: "t" }, { type: "attachment", timestamp: time(5), attachment: { type: "hook" } }, answer(6, "<synthetic>")], true],
+    ["a turn in the same mode", [prompt(5, "plan"), answer(6)], true],
+    ["a turn in another mode", [prompt(5, "acceptEdits"), answer(6)], false],
+    ["a turn in a mode the broker does not start", [prompt(5, "bypassPermissions"), answer(6)], false],
+    ["two turns, the last one in the kept mode", [prompt(5, "default"), answer(6), prompt(7, "plan"), answer(8)], true],
+    ["a turn whose mode the transcript does not tell", [prompt(5), answer(6)], false],
+    ["a subagent's rows", [{ ...prompt(5, "default"), isSidechain: true }, { ...answer(6), isSidechain: true }], true],
+    ["a long turn after the prompt", [prompt(5, "default"), ...Array.from({ length: 60 }, () => long)], false],
+  ];
+  for (const [name, rows, kept] of cases) {
+    const dir = tempDir();
+    const transcript = path.join(dir, `${A}.jsonl`);
+    fs.writeFileSync(transcript, [...before, ...rows].map((r) => JSON.stringify(r)).join("\n") + "\n");
+    const store = new StartStore(path.join(dir, "start-settings.json"), () => at);
+    store.set(A, { mode: "plan", effort: "low", thinking: false });
+    assert.deepEqual(await store.current(A, transcript), kept ? { mode: "plan", effort: "low", thinking: false } : { effort: "low" }, name);
+    assert.deepEqual(store.get(A), kept ? { mode: "plan", effort: "low", thinking: false } : { effort: "low" }, name);
+  }
+});
+
 test("saved start settings that do not validate are ignored", () => {
   const file = path.join(tempDir(), "start-settings.json");
   fs.writeFileSync(

@@ -27,6 +27,7 @@ import type {
   UsageInfo,
   EffortName,
   LiveState,
+  StartSettings,
   TempMark,
   McpAuthStart,
   McpServerInfo,
@@ -61,6 +62,7 @@ import { fileContents, type FileContents } from "./file-read.ts";
 import type { RawMessage } from "./items.ts";
 import type { TurnEnd } from "./outcome.ts";
 import { contextDetail, usageAnswer, usageCauses } from "./reports.ts";
+import { startSettingsOf } from "./start-store.ts";
 
 const CLOSE_WAIT_MS = 10_000;
 const REQUEST_MS = 15_000;
@@ -197,6 +199,10 @@ export class BrokerSession extends SessionCore {
   // The main conversation's calls of this turn whose PreToolUse hook was asked.
   private hookAsked = new Set<string>();
 
+  // What it was started with or has been set to here, and the permission mode its first turn reported, "" for none.
+  private chosen: StartSettings = {};
+  private firstMode?: string;
+
   // A temporary session's mark, as its live state shows it.
   tempMark?: () => TempMark | undefined;
 
@@ -215,7 +221,17 @@ export class BrokerSession extends SessionCore {
     return !this.child || this.child.exitCode !== null || this.child.signalCode !== null;
   }
 
+  // What it goes on with once it has ended: the permission mode it last ran in, unless that is the one Claude Code started
+  // it in unasked, with Effort, Ultracode and Thinking off as chosen here. Model and Fast mode only when no turn used them.
+  goesOnWith(): StartSettings {
+    const { model, fast, ...kept } = this.chosen;
+    const unused = this.firstMode === undefined;
+    const mode = this.chosen.mode || (!unused && this.permissionMode !== this.firstMode) ? this.permissionMode : undefined;
+    return startSettingsOf({ ...kept, ...(unused ? { model, fast } : {}), mode }) ?? {};
+  }
+
   start(opts: StartOptions): void {
+    this.chosen = startSettingsOf({ ...opts, ...opts.later }) ?? {};
     this.permissionMode = opts.mode;
     this.effort = opts.effort;
     this.claudePath = opts.claudePath;
@@ -411,7 +427,7 @@ export class BrokerSession extends SessionCore {
 
   async setModel(model: string): Promise<void> {
     await this.query().setModel(model);
-    this.model = model;
+    this.model = this.chosen.model = model;
     this.modelPicked = true;
     this.touch();
     this.refreshApplied();
@@ -419,7 +435,7 @@ export class BrokerSession extends SessionCore {
 
   async setEffort(effort: EffortName): Promise<void> {
     await this.query().applyFlagSettings(this.effortSettings(effort));
-    this.effort = effort;
+    this.effort = this.chosen.effort = effort;
     this.touch();
     this.refreshApplied();
   }
@@ -427,16 +443,19 @@ export class BrokerSession extends SessionCore {
   async setUltracode(on: boolean): Promise<void> {
     this.checkUltracode(on);
     await this.query().applyFlagSettings({ ultracode: on ? true : null });
+    this.chosen.ultracode = on;
     this.touch();
     this.refreshApplied();
   }
 
   protected async applyFast(on: boolean): Promise<void> {
     await timed(this.query().applyFlagSettings({ fastMode: on }), REQUEST_MS);
+    this.chosen.fast = on;
   }
 
   protected async applyThinking(on: boolean): Promise<void> {
     await timed(this.query().setMaxThinkingTokens(on ? THINKING_TOKENS : 0), REQUEST_MS);
+    this.chosen.thinking = on;
   }
 
   // As VS Code does: Claude Code keeps Fast mode on and tells again on every turn.
@@ -597,6 +616,7 @@ export class BrokerSession extends SessionCore {
 
   protected async applyMode(mode: PermissionModeName): Promise<void> {
     await this.query().setPermissionMode(mode);
+    this.chosen.mode = mode;
   }
 
   protected settle(requestId: string, decision: Decision): void {
@@ -639,6 +659,7 @@ export class BrokerSession extends SessionCore {
   }
 
   protected onInit(): void {
+    this.firstMode ??= this.permissionMode ?? "";
     if (this.modelsRequested || !this.q) return;
     this.modelsRequested = true;
     this.q

@@ -6,7 +6,7 @@ import type { ModelInfo, SDKSessionInfo } from "@anthropic-ai/claude-agent-sdk";
 import { readApiKey } from "../api-key.ts";
 import type { Audit } from "../audit.ts";
 import { ClaudeCli, type CliChoice } from "../claude-cli.ts";
-import { claudeSettingsFile } from "../claude-settings.ts";
+import { ClaudeSettings, claudeSettingsFile } from "../claude-settings.ts";
 import { brokerSessionsOf, paths, writeFileAtomic, type Config } from "../config.ts";
 import { fileRootPath, fileRootUnused } from "../file-roots.ts";
 import { isLang, type Lang } from "../lang.ts";
@@ -681,7 +681,7 @@ export class SessionManager extends EventEmitter {
     const context = await this.lastGauge(sessionId, cwd, () => void this.restate(sessionId).catch(() => {}));
     const file = transcriptPath(sessionId, cwd);
     const cache = file ? await lastCache(file).catch(() => undefined) : undefined;
-    const start = l ? undefined : this.starts.get(sessionId);
+    const start = l ? undefined : await this.starts.current(sessionId, file);
     const folder = await this.resumeFolder(sessionId, cwd);
     const gone = !l && (await folderState(folder)) === "missing";
     const origin = gone ? await worktreeOrigin(sessionId, folder) : undefined;
@@ -838,12 +838,12 @@ export class SessionManager extends EventEmitter {
       await usable(cwd, origin ? "ok" : at);
       const history = await loadHistory(sessionId, cwd);
       const cli = await this.claude();
+      const start = await this.starts.current(sessionId, transcriptPath(sessionId, cwd));
       const now = this.controlled(sessionId);
       if (now) return now;
       if (this.claiming.has(sessionId)) throw Error("session is opening in VS Code");
       const other = liveProcesses({ fresh: true }).find((l) => l.sessionId === sessionId);
       if (other) throw Error(`session is open in ${other.host}`);
-      const start = this.starts.get(sessionId);
       const s = new BrokerSession(sessionId, cwd, history, titleOf(info));
       const cont = goOn && this.takeTurn(sessionId);
       if (onLeft && !cont) throw Error("the turn VS Code left cannot run again");
@@ -994,9 +994,10 @@ export class SessionManager extends EventEmitter {
     const made = worktree ? await this.forkWorktree(cwd, worktree) : undefined;
     const title = forkTitle((info ? titleOf(info) : "") || source?.title || "", req.name);
     const cli = await this.claude();
+    const start = source ? undefined : await this.starts.current(sourceId, transcriptPath(sourceId, cwd));
     const s = new BrokerSession(req.id, cwd, [], title);
     this.adopt(s);
-    s.start({ fork: { from: sourceId, ...(point?.at ? { at: point.at } : {}) }, ...(worktree ? { worktree } : {}), claudePath: cli.path, env, suggestions: this.vscodeChat().promptSuggestions, ...this.forkSettings(sourceId, source) });
+    s.start({ fork: { from: sourceId, ...(point?.at ? { at: point.at } : {}) }, ...(worktree ? { worktree } : {}), claudePath: cli.path, env, suggestions: this.vscodeChat().promptSuggestions, ...this.forkSettings(source, start) });
     this.logCli(s.id, cli);
     try {
       await s.started(worktree ? this.timing.worktreeStartMs : FORK_START_MS);
@@ -1023,10 +1024,10 @@ export class SessionManager extends EventEmitter {
 
   // What a fork starts with: the original's permission mode where it can run here, its model, Effort, Ultracode and
   // Thinking as far as this broker knows them, never Fast mode, which holds for one session and costs more.
-  private forkSettings(sourceId: string, s?: SessionCore): Partial<StartOptions> {
+  private forkSettings(s?: SessionCore, kept: StartSettings = {}): Partial<StartOptions> {
     const from: StartSettings = s
       ? { model: s.model, mode: s.permissionMode as PermissionModeName, effort: s.effort as EffortName, ultracode: s.ultracode, thinking: s.thinking }
-      : (this.starts.get(sourceId) ?? {});
+      : kept;
     return {
       ...(from.mode && PERMISSION_MODES.includes(from.mode) ? { mode: from.mode } : {}),
       ...(from.model ? { model: from.model } : {}),
@@ -1721,6 +1722,7 @@ export class SessionManager extends EventEmitter {
     if (this.temps.has(sessionId)) throw Error("a stopped temporary session changes these once it goes on");
     const info = await this.info(sessionId);
     if (!info?.cwd) throw Error("unknown session");
+    await this.starts.current(sessionId, transcriptPath(sessionId, info.cwd));
     const other = liveProcesses({ fresh: true }).find((l) => l.sessionId === sessionId);
     if (other) throw Error(`session is open in ${other.host}`);
     if (this.controlled(sessionId)) throw Error("session started meanwhile");
@@ -1734,6 +1736,21 @@ export class SessionManager extends EventEmitter {
 
   startSettings(sessionId: string): StartSettings | undefined {
     return this.starts.get(sessionId);
+  }
+
+  // A session goes on in the permission mode it last ran in. One VS Code ran keeps its mode when the broker runs its turn
+  // on, or when the user's settings start in another; one it only opened goes on as before (taken).
+  private keepStart(s: SessionCore, reason: string, taken?: StartSettings): StartSettings | undefined {
+    if (this.temps.has(s.id)) return undefined;
+    if (s instanceof BrokerSession) this.starts.set(s.id, s.goesOnWith());
+    else if (s.permissionMode === undefined) {
+      if (taken) this.starts.set(s.id, taken);
+    } else {
+      const mode = PERMISSION_MODES.find((m) => m === s.permissionMode);
+      this.starts.dropMode(s.id);
+      if (mode && (reason === "vscode_left" || mode !== settingsMode())) this.starts.set(s.id, { ...this.starts.get(s.id), mode });
+    }
+    return reason === "handed_off" ? undefined : this.starts.get(s.id);
   }
 
   async release(sessionId: string): Promise<void> {
@@ -1781,7 +1798,10 @@ export class SessionManager extends EventEmitter {
       // session to.
       const ended = this.ended.get(id);
       const unsent = ended?.reason === "handed_off" ? ended.unsent : [];
-      this.adopt(s);
+      const taken = this.starts.get(id);
+      if (ended?.reason === "handed_off") this.starts.delete(id);
+      else this.starts.dropMode(id);
+      this.adopt(s, taken);
       // Whether its folder mutes it is known from here on, also for a session the broker has not listed yet.
       this.tellPush(link);
       for (const h of early) {
@@ -2063,7 +2083,8 @@ export class SessionManager extends EventEmitter {
     for (const [id, e] of this.ended) if (Date.now() - e.at > (e.reason === "crashed" ? CRASHED_KEEP_MS : ENDED_KEEP_MS)) this.ended.delete(id);
   }
 
-  private adopt(s: SessionCore): void {
+  // taken: what a session VS Code takes was to start with here (keepStart).
+  private adopt(s: SessionCore, taken?: StartSettings): void {
     if (s instanceof BrokerSession) {
       this.owned.set(s.id, s);
       s.pushNotice = (toolUseId, message) => this.claudeNotice?.(s.id, toolUseId, message);
@@ -2117,7 +2138,8 @@ export class SessionManager extends EventEmitter {
       this.ended.set(s.id, { reason, at: Date.now(), unsent });
       this.sent.add(s.id, s.builder.items);
       this.catalog = undefined;
-      this.emit("event", s.id, { t: "state", sessionId: s.id, state: s.state() });
+      const start = this.keepStart(s, reason, taken);
+      this.emit("event", s.id, { t: "state", sessionId: s.id, state: { ...s.state(), ...(start ? { start } : {}) } });
       void folderState(s.cwd).then(async (state) => {
         if (state === "missing") await this.restate(s.id).catch(() => {});
       });
@@ -2410,6 +2432,15 @@ function startOptions(start?: StartSettings): Partial<StartOptions> {
   if (!start) return {};
   const later = start.effort || start.ultracode ? { effort: start.effort, ultracode: start.ultracode } : undefined;
   return { model: start.model, mode: start.mode, ...(later ? { later } : {}), ...(start.fast ? { fast: true } : {}), ...(start.thinking === false ? { thinking: false } : {}) };
+}
+
+// The permission mode the user's settings start Claude Code in, or nothing when they cannot be read.
+function settingsMode(): unknown {
+  try {
+    return new ClaudeSettings().read().values["permissions.defaultMode"] ?? "default";
+  } catch {
+    return undefined;
+  }
 }
 
 // The model the user's settings start Claude Code with.

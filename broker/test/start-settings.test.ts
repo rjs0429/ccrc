@@ -168,6 +168,86 @@ test("choices for a stopped session survive a broker restart and are used by the
   assert.equal(new SessionManager(config).startSettings(W), undefined, "used settings are gone from the state folder too");
 });
 
+test("a session keeps the permission mode it last ran in and what was chosen for it here, however its process ends", async (t) => {
+  type Session = Awaited<ReturnType<InstanceType<typeof SessionManager>["create"]>>;
+  type Start = NonNullable<Parameters<InstanceType<typeof SessionManager>["create"]>[1]>;
+  // As Claude Code reports a mode it changed to itself.
+  const report = (s: Session, permissionMode: string) => (s as unknown as { onMessage(m: unknown): void }).onMessage({ type: "system", subtype: "status", permissionMode });
+  const cases: [string, Start, ((s: Session) => unknown) | undefined, string, unknown][] = [
+    ["nothing chosen: the settings say how it starts", {}, undefined, "idle", undefined],
+    ["started in a mode", { mode: "plan" }, undefined, "idle", { mode: "plan" }],
+    ["a mode chosen since", {}, (s) => s.setMode("plan"), "released", { mode: "plan" }],
+    ["back to the settings' mode by choice", { mode: "acceptEdits" }, (s) => s.setMode("default"), "shutdown", { mode: "default" }],
+    ["a mode Claude Code went into", {}, (s) => report(s, "plan"), "idle", { mode: "plan" }],
+    ["a mode it left again", {}, (s) => (report(s, "plan"), report(s, "default")), "idle", undefined],
+    ["a mode the broker does not start in", { mode: "plan" }, (s) => report(s, "bypassPermissions"), "idle", undefined],
+    ["the same, chosen first here", {}, async (s) => (await s.setMode("plan"), await sleep(200), report(s, "dontAsk")), "idle", undefined],
+    ["Effort, Ultracode and Thinking, not the model or Fast mode", { model: "sonnet", effort: "high", ultracode: true, fast: true, thinking: false }, undefined, "idle", { effort: "high", ultracode: true, thinking: false }],
+    ["the same changed since", { effort: "high", ultracode: true, thinking: false }, async (s) => (await s.setEffort("low"), await s.setUltracode(false), await s.setThinking(true), await s.setFast(true)), "idle", { effort: "low" }],
+    ["a crash in the middle of a turn", { mode: "acceptEdits" }, (s) => s.send("CRASH"), "crashed", { mode: "acceptEdits" }],
+  ];
+  const manager = new SessionManager(config);
+  manager.windowProbe = async () => undefined;
+  t.after(() => manager.closeAll());
+  for (const [name, start, act, reason, want] of cases) {
+    const s = await manager.create(cwd, start);
+    const states: { state: string; start?: unknown }[] = [];
+    const listen = (id: string, m: ServerMsg) => id === s.id && m.t === "state" && states.push(m.state);
+    manager.on("event", listen);
+    for (let i = 0; i < 250 && s.state().permissionMode !== (start.mode ?? "default"); i++) await sleep(20);
+    await s.started(5000);
+    await act?.(s);
+    if (reason === "crashed") for (let i = 0; i < 250 && !s.closed; i++) await sleep(20);
+    else await s.close(reason);
+    assert.equal(s.closedReason, reason, name);
+    assert.deepEqual(manager.startSettings(s.id), want, name);
+    assert.deepEqual([states.at(-1)?.state, states.at(-1)?.start], ["inactive", want], `${name}: the phone is told`);
+    manager.off("event", listen);
+  }
+});
+
+test("a stopped session that a program elsewhere ran since shows and starts without the mode kept here", async (t) => {
+  const Y = "9c5d6e76-0b1c-42d3-8e4f-5a6b7c8d9e0f";
+  writeTranscript(Y, "claude-test-1");
+  const manager = new SessionManager(config);
+  manager.windowProbe = async () => undefined;
+  t.after(() => manager.closeAll());
+  await manager.setMode(Y, "acceptEdits");
+  await manager.setEffort(Y, "low");
+  assert.deepEqual((await manager.snapshot(Y)).state.start, { mode: "acceptEdits", effort: "low" });
+  const file = path.join(home, ".claude", "projects", projectDirName(cwd), `${Y}.jsonl`);
+  const row = { sessionId: Y, cwd, type: "user", uuid: "9c5d6e76-0000-4000-8000-000000000003", parentUuid: "9c5d6e76-0000-4000-8000-000000000002" };
+  fs.appendFileSync(file, JSON.stringify({ ...row, timestamp: new Date(Date.now() + 1000).toISOString(), permissionMode: "plan", message: { role: "user", content: "from the terminal" } }) + "\n");
+  assert.deepEqual((await manager.snapshot(Y)).state.start, { effort: "low" });
+  await manager.setEffort(Y, "high");
+  assert.deepEqual(manager.startSettings(Y), { effort: "high" });
+  fs.rmSync(requests, { force: true });
+  await manager.call(Y, "resume", {});
+  for (let i = 0; i < 150 && !recorded().some((r) => r.args); i++) await sleep(20);
+  const args = recorded().find((r) => r.args)?.args as string[];
+  assert.ok(!args.some((a) => a.startsWith("--permission-mode")), JSON.stringify(args));
+});
+
+test("choices for a stopped session outlive a start that dies before its first turn", async (t) => {
+  const Z = "0d6e7f87-1c2d-43e4-9f50-6b7c8d9e0f1a";
+  writeTranscript(Z, "claude-test-1");
+  const dead = path.join(home, "dead.mjs");
+  fs.writeFileSync(dead, "process.exit(1);\n");
+  const chosen = { model: "sonnet", mode: "plan", effort: "low", fast: true, thinking: false };
+  const manager = new SessionManager({ ...config, claudePath: dead });
+  manager.windowProbe = async () => undefined;
+  t.after(() => manager.closeAll());
+  await manager.setMode(Z, "plan");
+  await manager.setEffort(Z, "low");
+  await manager.setFast(Z, true);
+  await manager.setThinking(Z, false);
+  (manager as unknown as { starts: { set(id: string, start: unknown): void } }).starts.set(Z, chosen);
+  await manager.call(Z, "resume", {}).catch(() => {});
+  for (let i = 0; i < 250 && manager.isControlled(Z); i++) await sleep(20);
+  assert.equal(manager.isControlled(Z), false);
+  assert.deepEqual(manager.startSettings(Z), chosen);
+});
+
 test("Fast mode and Thinking chosen for a stopped session are kept, audited, given to Claude Code at the start, then changed in place", async (t) => {
   const X = "8b4c5d65-9a0b-41c2-8d3e-4f5a6b7c8d9e";
   writeTranscript(X, "claude-test-1");

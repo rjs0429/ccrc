@@ -288,10 +288,10 @@ function transcript(id: string): void {
 }
 
 // A session VS Code runs, whose transcript lets the broker resume it, and the wrapper's note that its turn was cut.
-async function vscodeTurn(t: Awaited<ReturnType<typeof setup>>, id: string, running = true) {
+async function vscodeTurn(t: Awaited<ReturnType<typeof setup>>, id: string, running = true, permissionMode?: string) {
   transcript(id);
   const w = await t.connect({ sessionId: id });
-  w.send({ t: "out", m: { type: "system", subtype: "init", session_id: id } });
+  w.send({ t: "out", m: { type: "system", subtype: "init", session_id: id, permissionMode } });
   await until(() => t.m.isControlled(id), "VS Code's session is attached");
   if (running) t.m.turns.cut(id, 1);
   return {
@@ -318,6 +318,78 @@ test("a turn VS Code left goes on in the broker once no VS Code opens the sessio
   await until(() => t.m.isControlled(id), "the broker runs it");
   assert.ok((await t.m.snapshot(id)).items.some((i) => i.kind === "note" && i.code === "continued"));
   assert.ok(t.logged.some((l) => l.event === "continue" && l.sessionId === id));
+});
+
+const modeOf = (r?: Msg) => (r?.args as string[] | undefined)?.map((a, i, all) => (a === "--permission-mode" ? all[i + 1] : a.startsWith("--permission-mode=") ? a.slice(18) : undefined)).find(Boolean);
+
+test("a session VS Code ran keeps its permission mode when the broker runs its turn on, or when the settings start in another", async (c) => {
+  const settings = path.join(home, ".claude", "settings.json");
+  c.after(() => fs.rmSync(settings, { force: true }));
+  const t = await setup();
+  const cases: [boolean, string, string | undefined, string | undefined][] = [
+    [true, "plan", undefined, "plan"],
+    [true, "default", undefined, "default"],
+    [true, "default", "acceptEdits", "default"],
+    [true, "bypassPermissions", undefined, undefined],
+    [true, "dontAsk", "plan", undefined],
+    [false, "plan", undefined, "plan"],
+    [false, "plan", "plan", undefined],
+    [false, "default", undefined, undefined],
+    [false, "default", "acceptEdits", "default"],
+    [false, "acceptEdits", "plan", "acceptEdits"],
+    [false, "auto", "bypassPermissions", "auto"],
+    [false, "bypassPermissions", undefined, undefined],
+    [false, "dontAsk", "plan", undefined],
+  ];
+  for (const [i, [left, mode, usual, want]] of cases.entries()) {
+    const name = `${left ? "left" : "closed"} in ${mode}, settings ${usual ?? "without one"}`;
+    fs.writeFileSync(settings, JSON.stringify(usual ? { permissions: { defaultMode: usual } } : {}));
+    const id = `2b3c4d5e-0000-4000-8000-0000000000${(16 + i).toString(16)}`;
+    transcript(id);
+    await t.m.setMode(id, "acceptEdits");
+    await t.m.setThinking(id, false);
+    const v = await vscodeTurn(t, id, left, mode);
+    assert.equal(t.m.startSettings(id), undefined, `${name}: the phone's go once VS Code has the session`);
+    for (let n = 0; n < 100 && (await t.m.snapshot(id)).state.permissionMode !== mode; n++) await later(20);
+    v.leave();
+    await until(() => !t.m.isControlled(id), "VS Code's session ends");
+    assert.deepEqual(t.m.startSettings(id), want && { mode: want }, name);
+  }
+  const first = "2b3c4d5e-0000-4000-8000-000000000010";
+  await until(() => startsOf(first).length === 1, "the broker resumes the first", 3000);
+  assert.equal(modeOf(startsOf(first)[0]), "plan");
+});
+
+test("a session VS Code opened without running it goes on as it did on the phone", async () => {
+  const t = await setup();
+  const id = "2b3c4d5e-0000-4000-8000-000000000020";
+  transcript(id);
+  await t.m.setMode(id, "plan");
+  await t.m.setThinking(id, false);
+  await t.m.setEffort(id, "low");
+  const w = await t.connect({ sessionId: id });
+  await until(() => t.m.isControlled(id), "VS Code's session is attached");
+  assert.deepEqual(t.m.startSettings(id), { effort: "low" });
+  w.send({ t: "exit", code: 0, signal: null, hostLeft: true, running: false });
+  w.sock.end();
+  await until(() => !t.m.isControlled(id), "VS Code's session ends");
+  assert.deepEqual(t.m.startSettings(id), { mode: "plan", effort: "low", thinking: false });
+});
+
+test("a phone turn handed to a VS Code that leaves before it has the session goes on here in its permission mode", async () => {
+  const t = await setup();
+  const s = await phoneTurn(t.m, "HOLD");
+  transcript(s.id);
+  await s.setMode("plan");
+  const end = s.close.bind(s);
+  s.close = async (...a) => {
+    w.sock.destroy();
+    await later(100);
+    await end(...a);
+  };
+  const w = await t.connect({ sessionId: s.id, claim: s.id });
+  await until(() => startsOf(s.id).length === 2, "the broker runs the turn on");
+  assert.equal(modeOf(startsOf(s.id)[1]), "plan");
 });
 
 test("VS Code opening the session within the wait runs the turn on itself, and the broker does not", async () => {

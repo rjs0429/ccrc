@@ -4,6 +4,8 @@ import { PERMISSION_MODES, type EffortName, type StartSettings } from "../protoc
 
 const KEEP_MS = 3 * 24 * 60 * 60 * 1000;
 const KEEP_SESSIONS = 200;
+const FIRST_TAIL = 64 * 1024;
+const READ_MAX = 16 * 1024 * 1024;
 const EFFORTS: EffortName[] = ["low", "medium", "high", "xhigh", "max"];
 export const MODEL_NAME = /^[A-Za-z0-9][\w.:[\]\/@-]{0,99}$/;
 const SESSION_ID = /^[0-9a-f-]{36}$/;
@@ -25,7 +27,42 @@ export function startSettingsOf(v: unknown): StartSettings | undefined {
   return Object.keys(out).length ? out : undefined;
 }
 
-// Start settings chosen for sessions without a process, kept across broker restarts for a few days.
+type Row = { type?: unknown; timestamp?: unknown; permissionMode?: unknown; isSidechain?: unknown; message?: { model?: unknown } };
+
+function rowOf(line: string): Row | undefined {
+  try {
+    const v = JSON.parse(line) as unknown;
+    return v && typeof v === "object" ? (v as Row) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+// The permission mode of the transcript's last prompt after `at`: undefined when no turn ran since, "" when one ran whose
+// mode the transcript does not tell. Read from the end in growing pieces.
+export async function modeSince(file: string, at: number): Promise<string | undefined> {
+  const fh = await fs.promises.open(file, "r");
+  try {
+    const { size } = await fh.stat();
+    for (let want = FIRST_TAIL; ; want *= 8) {
+      const start = Math.max(0, size - Math.min(want, READ_MAX));
+      const buf = Buffer.alloc(size - start);
+      await fh.read(buf, 0, buf.length, start);
+      const rows = buf.toString("utf8").split("\n").slice(start > 0 ? 1 : 0).map(rowOf);
+      const dated = rows.filter((r): r is Row => typeof r?.timestamp === "string" && r.isSidechain !== true);
+      const since = dated.filter((r) => Date.parse(r.timestamp as string) > at);
+      const mode = since.findLast((r) => typeof r.permissionMode === "string")?.permissionMode as string | undefined;
+      if (mode) return mode;
+      if (start === 0 || since.length < dated.length) return since.some((r) => r.type === "assistant" && r.message?.model !== "<synthetic>") ? "" : undefined;
+      if (want >= READ_MAX) return "";
+    }
+  } finally {
+    await fh.close();
+  }
+}
+
+// What sessions without a process start with, chosen for them or kept from their last run, across broker restarts for a
+// few days.
 export class StartStore {
   private file: string;
   private now: () => number;
@@ -53,6 +90,26 @@ export class StartStore {
 
   delete(sessionId: string): void {
     if (this.load().delete(sessionId)) this.save();
+  }
+
+  // The permission mode and Thinking kept for the session no longer hold.
+  dropMode(sessionId: string): void {
+    const e = this.load().get(sessionId);
+    if (!e || (e.start.mode === undefined && e.start.thinking === undefined)) return;
+    const { mode: _mode, thinking: _thinking, ...start } = e.start;
+    if (Object.keys(start).length) this.load().set(sessionId, { at: e.at, start });
+    else this.load().delete(sessionId);
+    this.save();
+  }
+
+  // What the session starts with now: a mode kept before a program the broker does not drive ran it in another is dropped.
+  async current(sessionId: string, transcript: string | undefined): Promise<StartSettings | undefined> {
+    const e = this.load().get(sessionId);
+    if (e?.start.mode && transcript) {
+      const ran = await modeSince(transcript, e.at).catch(() => undefined);
+      if (ran !== undefined && ran !== e.start.mode && this.load().get(sessionId) === e) this.dropMode(sessionId);
+    }
+    return this.get(sessionId);
   }
 
   private save(): void {
