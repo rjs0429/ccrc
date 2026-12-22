@@ -241,6 +241,47 @@ test("a replayed message replaces the local copy with the same id", () => {
   assert.equal(b.items[0].ts, "2026-10-13T00:00:01Z");
 });
 
+test("the echo of a prompt made of several messages leaves the last one as it was sent, when the others hold the rest", () => {
+  const png = { type: "image", source: { type: "base64", media_type: "image/png", data: "AAAA" } };
+  const sent = (...messages: [id: string, text: string, files?: number][]) => {
+    const b = new ItemBuilder(cwd);
+    b.add({ type: "assistant", uuid: "a1", message: { content: [{ type: "text", text: "earlier" }] } });
+    for (const [id, text, files = 0] of messages) b.userText(id, text, "2026-10-13T00:00:00Z", Array.from({ length: files }, () => ({ kind: "image" as const, mediaType: "image/png", size: 3 })));
+    return b;
+  };
+  const echo = (id: string, ...content: (string | object)[]): RawMessage => ({
+    type: "user",
+    uuid: id,
+    timestamp: "2026-10-13T00:00:09Z",
+    message: { content: content.map((c) => (typeof c === "string" ? { type: "text", text: c } : (c as { type: string }))) },
+  });
+  const users = (b: ItemBuilder) => b.items.filter((i) => i.kind === "user").map((i) => [i.id, i.text, i.attachments?.length ?? 0]);
+
+  const three = sent(["u1", "one"], ["u2", "two\n\nmore"], ["u3", "three"]);
+  three.add(echo("u3", "one\n", "two\n\nmore\n", "three"));
+  assert.deepEqual(users(three), [["u1", "one", 0], ["u2", "two\n\nmore", 0], ["u3", "three", 0]]);
+  assert.equal(three.items.at(-1)!.ts, "2026-10-13T00:00:09Z");
+
+  const same = sent(["u1", "again"], ["u2", "again"]);
+  same.add(echo("u2", "again\n", "again"));
+  assert.deepEqual(users(same), [["u1", "again", 0], ["u2", "again", 0]]);
+
+  const files = sent(["u1", "", 2], ["u2", "look", 1]);
+  files.add(echo("u2", png, png, png, "look"));
+  assert.deepEqual(users(files), [["u1", "", 2], ["u2", "look", 1]]);
+
+  // Text or files that no other message shows are never left out.
+  const unseen = sent(["u2", "two"]);
+  unseen.add(echo("u2", "one\n", "two"));
+  assert.deepEqual(users(unseen), [["u2", "one\n\ntwo", 0]]);
+  const more = sent(["u1", "one"], ["u2", "two"]);
+  more.add(echo("u2", "zero\n", "one\n", "two"));
+  assert.deepEqual(users(more).at(-1), ["u2", "zero\n\none\n\ntwo", 0]);
+  const image = sent(["u1", "one"], ["u2", "two"]);
+  image.add(echo("u2", png, "one\n", "two"));
+  assert.deepEqual(users(image).at(-1), ["u2", "one\n\ntwo", 1]);
+});
+
 test("tool summaries name the target", () => {
   assert.equal(summarizeTool("Edit", { file_path: "/work/project/src/a.ts" }, cwd), "src/a.ts");
   assert.equal(summarizeTool("Grep", { pattern: "TODO", path: "/work/project/src" }, cwd), "TODO · src");

@@ -1403,6 +1403,36 @@ test("a message that starts a turn shows when Claude Code starts it and its echo
   );
 });
 
+test("messages that waited and go in as one prompt each show once", async () => {
+  const { s, wrapper } = await session();
+  wrapper.out({ type: "system", subtype: "init", session_id: SID });
+  wrapper.out({ type: "assistant", uuid: "a1", session_id: SID, message: { content: [{ type: "text", text: "busy" }] } });
+  wrapper.send({ m: { type: "user", uuid: "vs-1", message: { role: "user", content: [{ type: "text", text: "from VS Code" }] } }, t: "in" });
+  await until(() => s.state().queued?.length === 1, "the VS Code message is queued");
+  s.send("from the phone");
+  const phone = s.state().queued![1].id;
+  wrapper.out(lifecycle("vs-1", "queued"));
+  wrapper.out(lifecycle(phone, "queued"));
+  wrapper.out({ type: "result", subtype: "success", session_id: SID });
+  // Claude Code echoes the earlier one alone, starts both, and echoes the prompt under the last one's id.
+  wrapper.out({ ...replay("vs-1", "from VS Code", ""), timestamp: undefined });
+  wrapper.out(lifecycle("vs-1", "started"));
+  wrapper.out(lifecycle(phone, "started"));
+  wrapper.out({ ...replay(phone, "", "2026-10-14T12:00:05.000Z"), message: { role: "user", content: [{ type: "text", text: "from VS Code\n" }, { type: "text", text: "from the phone" }] } });
+  wrapper.out({ type: "assistant", uuid: "a2", session_id: SID, message: { content: [{ type: "text", text: "both done" }] } });
+  await until(() => s.builder.has("a2:0"), "the answer to both");
+  assert.deepEqual(
+    s.builder.items.map((i) => [i.id, "text" in i && i.text]),
+    [
+      ["a1:0", "busy"],
+      ["vs-1", "from VS Code"],
+      [phone, "from the phone"],
+      ["a2:0", "both done"],
+    ],
+  );
+  assert.equal(s.state().queued, undefined);
+});
+
 test("messages from VS Code show as queued at once, in Claude Code's order with the phone's", async () => {
   const { s, wrapper } = await session();
   s.send("from the phone");

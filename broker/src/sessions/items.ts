@@ -34,6 +34,7 @@ const ENDED = new Map<string, NonNullable<SubagentActivity["ended"]>["status"]>(
 ]);
 
 type Block = { type: string; [key: string]: unknown };
+type UserItem = Extract<DisplayItem, { kind: "user" }>;
 type ToolItem = Extract<DisplayItem, { kind: "tool" }>;
 type CommandItem = Extract<DisplayItem, { kind: "command" }>;
 
@@ -638,9 +639,28 @@ export class ItemBuilder {
       return out;
     }
     const special = commandNote(text);
-    const item = special ? this.note(special.code, special.text, ts, id) : this.userText(id, text, ts, attachments);
+    const own = this.lastOfPrompt(id, text, attachments.length);
+    const item = special ? this.note(special.code, special.text, ts, id) : this.userText(id, own?.text ?? text, ts, own ? own.attachments : attachments);
     if (item) out.push(item);
     return out;
+  }
+
+  // Claude Code takes messages that waited together in as one prompt and echoes it under the last one's id with the text
+  // and files of all. The last one keeps its own when the others stand right before it and hold all the rest.
+  private lastOfPrompt(id: string, text: string, files: number): UserItem | undefined {
+    const at = this.pos.get(id) ?? -1;
+    const own = this.items[at];
+    if (own?.kind !== "user") return undefined;
+    let joined = own.text;
+    let count = own.attachments?.length ?? 0;
+    for (let i = at - 1; i >= 0 && joined.length <= text.length && count <= files; i--) {
+      const before = this.items[i];
+      if (before.kind !== "user") return undefined;
+      joined = [before.text, joined].filter(Boolean).join("\n\n");
+      count += before.attachments?.length ?? 0;
+      if (joined === text && count === files) return own;
+    }
+    return undefined;
   }
 
   // The items that show a text block Claude Code wrote on someone else's behalf, none for a notice that tells
