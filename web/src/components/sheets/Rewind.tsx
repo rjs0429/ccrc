@@ -168,7 +168,7 @@ export function RewindSheet({ sessionId, initial, onClose }: SheetProps & { init
   };
 
   // The composer that gets the message back holds its text and, uploaded again, its images and documents in place of what
-  // it had; what could not be attached is told with the outcome.
+  // it had, a new session's beside what is there; what could not be attached is told with the outcome.
   const done = (r: RewindConversationResult, message?: UserMessage) => {
     const filesFailed = r.files && !r.files.canRewind ? filesError(r.files) : undefined;
     onClose();
@@ -198,8 +198,8 @@ export function RewindSheet({ sessionId, initial, onClose }: SheetProps & { init
     if (!message || (!list.length && !r.prefill)) return toast(said, later);
     const draft = r.mode === "draft";
     const attach = () =>
-      reattachMessage(draft ? NEW_SESSION_SCOPE : r.mode === "in_place" ? sessionId : r.sessionId, sessionId, message.id, list, true).then(reattachNote);
-    // The new-session screen gets the files only once it is opened.
+      reattachMessage(draft ? NEW_SESSION_SCOPE : r.mode === "in_place" ? sessionId : r.sessionId, sessionId, message.id, list, !draft).then(reattachNote);
+    // The new-session screen gets the files only once it is opened, beside those it has.
     if (draft && later) {
       const run = () => {
         later.run();

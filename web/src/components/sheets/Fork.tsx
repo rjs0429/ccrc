@@ -156,7 +156,6 @@ export function ForkSheet({
         const here = inChat(sessionId);
         if ("draft" in r) {
           const openDraft = () => {
-            clearAttachments(NEW_SESSION_SCOPE);
             moveAttachments(scope, NEW_SESSION_SCOPE);
             openNewSession(r.draft.cwd, text, startOf(st), choice ? { on: true, base: "head", name: choice.name } : undefined);
           };

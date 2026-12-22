@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { commandName } from "../../../broker/src/dialog-commands.ts";
 import type { EffortName, ModelOption, StartSettings } from "../../../broker/src/protocol.ts";
-import { Composer, saveDraft } from "../components/Composer.tsx";
+import { Composer, loadDraft, saveDraft } from "../components/Composer.tsx";
 import { commandSheet } from "../components/commandSheets.ts";
 import { NEW_SESSION_SCOPE, takeAttachments } from "../components/composer/attachments.ts";
 import { ScrollArea } from "../components/ScrollArea.tsx";
@@ -114,11 +114,13 @@ onDraftStarted((sessionId, text) => {
 });
 
 // Opens the new-session screen on a folder with a message to start with, as a fork from a conversation's first message
-// stands in for a copy that would hold nothing.
+// stands in for a copy that would hold nothing. What was being written there stays under the message.
 export function openNewSession(cwd: string, text: string, start: StartSettings = {}, worktree?: WorktreeDraft): void {
   kept = { cwd, start, ...(worktree ? { worktree } : {}) };
   saveKept(kept);
-  saveDraft(NEW_SESSION_SCOPE, text);
+  const had = loadDraft(NEW_SESSION_SCOPE);
+  const has = !text || had === text || had.startsWith(`${text}\n\n`);
+  saveDraft(NEW_SESSION_SCOPE, !had.trim() ? text : has ? had : `${text}\n\n${had}`);
   showAgain?.();
   nav.open({ name: "new" });
 }
