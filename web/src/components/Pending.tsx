@@ -5,13 +5,14 @@ import { k, t, tc } from "../i18n/index.ts";
 import { allowAlwaysLabel, creditsText, dialogLabel, modelLabel, outsideWaitText, peerHoldText, refusalText } from "../labels.ts";
 import { useApp } from "../state.ts";
 import { innerHost, shownName } from "../temp.ts";
+import { hasUnseen, shownText } from "../unseen.ts";
 import { Switch } from "../screens/settings/common.tsx";
 import { openTool, useToolTabs } from "./frame/toolTabs.ts";
 import { LineMarks, Markdown } from "./Markdown.tsx";
 import { lineSpan, planComments, planFeedback, planQuote, type PlanComment } from "./planComments.ts";
 import { pickTerminal } from "./terminal/pick.ts";
 import { ToolInput } from "./ToolInput.tsx";
-import { WholeInput } from "./tools/parts.tsx";
+import { WholeInput, shownNode } from "./tools/parts.tsx";
 import { Button, Icon } from "./ui.tsx";
 import { AnswerHold, type Edges } from "./answerHold.ts";
 import { NO_AUTOFILL } from "../fields.ts";
@@ -184,9 +185,20 @@ function Card({ title, sub, children, ...rest }: { title: string; sub?: string; 
   return (
     <div className="rounded-2xl border border-accent/40 bg-surface p-3.5 shadow-sm" {...rest}>
       <div className="text-xs font-semibold tracking-wide text-accent">{title}</div>
-      {sub && <div className="mt-0.5 text-[15px] font-medium">{sub}</div>}
+      {sub && <div className="mt-0.5 text-[15px] font-medium">{shownText(sub)}</div>}
       <div className="mt-2.5 space-y-3">{children}</div>
     </div>
+  );
+}
+
+// Warns that a request holds characters shownText names; a plan is drawn as Markdown, which does not name them.
+function UnseenNote({ plan }: { plan?: boolean }) {
+  return (
+    <p className="rounded-xl bg-surface-2 px-3 py-2.5 text-sm font-medium text-warn" data-unseen>
+      {plan
+        ? t("계획에 보이지 않거나 글 순서를 변경하는 문자가 있습니다. 표시된 내용이 실제와 다를 수 있습니다.")
+        : t("보이지 않거나 글 순서를 변경하는 문자가 있습니다. ⟨U+202E⟩ 같은 표시를 확인하세요.")}
+    </p>
   );
 }
 
@@ -209,14 +221,16 @@ function DenyBox({ placeholder, label, held, onSend }: { placeholder: string; la
 }
 
 // A request that must not be approved by a stray tap puts deny first and offers allow without emphasis. A sandboxed
-// command asking for a host on the user's own network, or one given by number, is such a request.
+// command asking for a host on the user's own network, or one given by number, is such a request, and so is any with
+// characters that reorder or hide text.
 function PermissionCard({ request, reply, agent }: { request: PendingRequest; reply: Reply; agent?: string }) {
   const { held } = useContext(Held);
   const attached = useApp((s) => s.chat?.state?.state === "attached");
   const deny = <DenyBox placeholder={t("Claude에게 대신 할 일 (선택)")} label={t("거부")} held={held} onSend={(message) => reply({ kind: "permission", decision: "deny", message })} />;
   const host = request.toolName === "SandboxNetworkAccess" && typeof request.input.host === "string" ? request.input.host : undefined;
   const inner = host !== undefined && innerHost(host);
-  const cautious = request.defaultToNo || inner;
+  const unseen = hasUnseen(request) || hasUnseen(agent);
+  const cautious = request.defaultToNo || inner || unseen;
   const what = host !== undefined ? t("인터넷 접속") : `${request.toolName}${request.description ? ` · ${request.description}` : ""}`;
   const flag = request.input.dangerouslyDisableSandbox;
   const unsandboxed = COMMAND_TOOLS.has(request.toolName) && (flag === true || flag === "true");
@@ -224,13 +238,14 @@ function PermissionCard({ request, reply, agent }: { request: PendingRequest; re
   const reason = unsandboxed && request.decisionReason === "dangerouslyDisableSandbox" ? undefined : request.decisionReason;
   return (
     <Card title={t("권한 요청")} sub={`${agent ? `${agent} · ` : ""}${what}`}>
-      {request.title && <div className="text-sm">{request.title}</div>}
-      {reason && <div className="text-xs text-muted">{reason}</div>}
+      {request.title && <div className="text-sm">{shownText(request.title)}</div>}
+      {reason && <div className="text-xs text-muted">{shownText(reason)}</div>}
       {unsandboxed && (
         <p className="rounded-xl bg-surface-2 px-3 py-2.5 text-sm font-medium text-warn" data-unsandboxed>
           {t("이 명령은 샌드박스 밖에서 실행됩니다.")}
         </p>
       )}
+      {unseen && <UnseenNote />}
       {host !== undefined ? (
         <div className="space-y-2" data-net-host={host}>
           <div className="selectable rounded-xl bg-surface-2 px-3 py-2.5 font-mono text-[13px] break-all">{shownName(host)}</div>
@@ -267,7 +282,7 @@ function PermissionCard({ request, reply, agent }: { request: PendingRequest; re
             {t("허용")}
           </Button>
           {request.allowAlways && (
-            <Button held={held} onClick={() => reply({ kind: "permission", decision: "allow_always" })}>{allowAlwaysLabel(request.suggestions)}</Button>
+            <Button held={held} onClick={() => reply({ kind: "permission", decision: "allow_always" })}>{shownText(allowAlwaysLabel(request.suggestions))}</Button>
           )}
           {!cautious && deny}
         </div>
@@ -291,10 +306,11 @@ function QuestionCard({ request, reply }: { request: PendingRequest; reply: Repl
     });
   return (
     <Card title={t("질문")}>
+      {hasUnseen(request) && <UnseenNote />}
       {questions.map((q) => (
         <div key={q.question} className="space-y-1.5">
-          {q.header && <div className="inline-block rounded-md bg-surface-2 px-1.5 py-0.5 text-xs text-muted">{q.header}</div>}
-          <div className="text-[15px] font-medium">{q.question}</div>
+          {q.header && <div className="inline-block rounded-md bg-surface-2 px-1.5 py-0.5 text-xs text-muted">{shownNode(q.header)}</div>}
+          <div className="text-[15px] font-medium">{shownNode(q.question)}</div>
           {(q.options ?? []).map((o) => {
             const on = picked[q.question]?.includes(o.label);
             return (
@@ -303,8 +319,8 @@ function QuestionCard({ request, reply }: { request: PendingRequest; reply: Repl
                 onClick={() => toggle(q, o.label)}
                 className={`block w-full rounded-xl border px-3 py-2 text-left ${on ? "border-accent bg-accent-soft" : "border-line"}`}
               >
-                <span className="block text-[15px]">{o.label}</span>
-                {o.description && <span className="block text-xs text-muted">{o.description}</span>}
+                <span className="block text-[15px]">{shownNode(o.label)}</span>
+                {o.description && <span className="block text-xs text-muted">{shownNode(o.description)}</span>}
               </button>
             );
           })}
@@ -371,6 +387,7 @@ function PlanCard({ request, reply }: { request: PendingRequest; reply: Reply })
   };
   return (
     <Card title={t("계획 승인")}>
+      {hasUnseen(request) && <UnseenNote plan />}
       <div className="max-h-[45dvh] overflow-y-auto rounded-xl border border-line bg-bg p-3" onClick={tap} data-plan>
         <LineMarks.Provider value={marks}>
           <Markdown text={plan} className="text-[14px]" lines />
@@ -524,10 +541,11 @@ function PeerHoldCard({ info, reply }: { info: Dialog<"peer_message_hold">; repl
   const choose = (choice: string) => reply({ kind: "dialog", choice });
   return (
     <Card title={t("확인 요청")} sub={t("다른 세션에서 온 메시지")} data-dialog={info.kind}>
-      <div className="text-[15px]">{peerHoldText(info)}</div>
+      <div className="text-[15px]">{shownText(peerHoldText(info))}</div>
+      {hasUnseen(info) && <UnseenNote />}
       {info.preview && (
         <div className="space-y-1 rounded-xl bg-surface-2 px-3 py-2.5" data-dialog-text>
-          <div className="selectable max-h-60 overflow-y-auto whitespace-pre-wrap break-words text-sm">{info.preview.text}</div>
+          <div className="selectable max-h-60 overflow-y-auto whitespace-pre-wrap break-words text-sm">{shownText(info.preview.text)}</div>
           {!info.preview.whole && <div className="text-xs text-muted">{t("일부만 표시됩니다. 전달하면 Claude는 전체를 받습니다.")}</div>}
         </div>
       )}
@@ -676,7 +694,7 @@ function FieldInput({ field: f, value, onChange }: { field: ElicitField; value: 
               onClick={() => pick(o.value)}
               className={`flex w-full items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left text-[15px] ${on ? "border-accent bg-accent-soft" : "border-line"}`}
             >
-              <span className="min-w-0">{o.title}</span>
+              <span className="min-w-0">{shownText(o.title)}</span>
               {on && <Icon.check className="size-4 shrink-0 text-accent" />}
             </button>
           );
@@ -722,9 +740,10 @@ function FieldInput({ field: f, value, onChange }: { field: ElicitField; value: 
 function ElicitHead({ info }: { info: ElicitInfo }) {
   return (
     <>
-      {info.title && <div className="text-sm font-medium">{info.title}</div>}
-      {info.description && <div className="text-xs text-muted">{info.description}</div>}
-      {info.message && <div className="selectable text-[15px] whitespace-pre-wrap">{info.message}</div>}
+      {hasUnseen(info) && <UnseenNote />}
+      {info.title && <div className="text-sm font-medium">{shownText(info.title)}</div>}
+      {info.description && <div className="text-xs text-muted">{shownText(info.description)}</div>}
+      {info.message && <div className="selectable text-[15px] whitespace-pre-wrap">{shownText(info.message)}</div>}
     </>
   );
 }
@@ -760,7 +779,7 @@ function ElicitationCard({ info, reply }: { info: ElicitInfo; reply: Reply }) {
       <ElicitHead info={info} />
       {info.mode === "url" ? (
         <>
-          {info.url && <div className="selectable rounded-xl bg-surface-2 px-3 py-2 font-mono text-xs break-all">{info.url}</div>}
+          {info.url && <div className="selectable rounded-xl bg-surface-2 px-3 py-2 font-mono text-xs break-all">{shownText(info.url)}</div>}
           {web ? (
             <a href={web} target="_blank" rel="noopener noreferrer" className="block rounded-xl bg-accent px-3.5 py-2.5 text-center text-[15px] font-medium text-white">
               {t("열기")}
@@ -789,10 +808,10 @@ function ElicitationCard({ info, reply }: { info: ElicitInfo; reply: Reply }) {
                   <div className={f.type === "boolean" ? "flex items-center justify-between gap-3" : "space-y-1.5"}>
                     <div className="min-w-0">
                       <div className="text-[15px] font-medium">
-                        {f.title ?? f.key}
+                        {shownText(f.title ?? f.key)}
                         {f.required && <span className="ml-1 text-xs font-normal text-danger">{t("필수")}</span>}
                       </div>
-                      {f.description && <div className="text-xs text-muted">{f.description}</div>}
+                      {f.description && <div className="text-xs text-muted">{shownText(f.description)}</div>}
                       {hint && <div className="text-xs text-muted">{hint}</div>}
                     </div>
                     <FieldInput

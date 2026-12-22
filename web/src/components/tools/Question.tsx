@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { ToolReply } from "../../../../broker/src/protocol.ts";
 import { t } from "../../i18n/index.ts";
+import { shownText } from "../../unseen.ts";
 import { Icon } from "../ui.tsx";
 import { Chip, Code, Folded, record, str, type Input } from "./parts.tsx";
 
@@ -74,8 +75,8 @@ function OptionRow({ q, option, on, dimmed }: { q: Question; option: Option; on:
     >
       <div className="flex items-start gap-2">
         <span className="min-w-0 flex-1">
-          <span className="block text-[15px]">{option.label}</span>
-          {option.description && <span className="block text-xs text-muted">{option.description}</span>}
+          <span className="block text-[15px]">{shownText(option.label)}</span>
+          {option.description && <span className="block text-xs text-muted">{shownText(option.description)}</span>}
         </span>
         {on && <Icon.check className="mt-0.5 size-4 shrink-0 text-accent" />}
       </div>
@@ -96,7 +97,7 @@ function QuestionBlock({ q, answer, note, preview, answered }: { q: Question; an
           {q.multiSelect && <span className="text-xs text-muted">{t("여러 개 선택")}</span>}
         </div>
       )}
-      <div className="text-[15px] font-medium">{q.question}</div>
+      <div className="text-[15px] font-medium">{shownText(q.question)}</div>
       {q.options.map((o) => (
         <OptionRow key={o.label} q={q} option={o} on={picked.includes(o.label)} dimmed={chosen && !picked.includes(o.label)} />
       ))}

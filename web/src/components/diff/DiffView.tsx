@@ -1,6 +1,7 @@
 import { useMemo, useState, type ReactNode } from "react";
 import type { Hunk } from "../../../../broker/src/protocol.ts";
 import { t } from "../../i18n/index.ts";
+import { shownText } from "../../unseen.ts";
 import { Icon } from "../ui.tsx";
 import { numbered, patchStats, type DiffLine } from "./hunks.ts";
 
@@ -49,7 +50,7 @@ function Row({ line, width, picked, onPick }: RowProps) {
   const className = `flex min-w-full text-left ${TONE[line.kind]} ${picked ? "ring-1 ring-accent ring-inset" : ""}`;
   const body =
     line.kind === "note" ? (
-      <span className="px-2 font-sans text-[11px] text-muted italic">{line.text === NO_NEWLINE ? t("파일 끝에 줄바꿈 없음") : line.text}</span>
+      <span className="px-2 font-sans text-[11px] text-muted italic">{line.text === NO_NEWLINE ? t("파일 끝에 줄바꿈 없음") : shownText(line.text)}</span>
     ) : (
       <>
         {width && (
@@ -63,7 +64,7 @@ function Row({ line, width, picked, onPick }: RowProps) {
           </>
         )}
         <span className={`w-4 shrink-0 text-center whitespace-pre select-none ${SIGN_TONE[line.kind]}`}>{SIGN[line.kind]}</span>
-        <span className="pr-3 whitespace-pre">{line.text || " "}</span>
+        <span className="pr-3 whitespace-pre">{shownText(line.text) || " "}</span>
       </>
     );
   if (!onPick || line.kind === "note") return <div className={className}>{body}</div>;

@@ -10,7 +10,7 @@ test("a shell's output reads as a terminal leaves it", () => {
   assert.equal(cleanOutput("art of a line\nline 2\nline 3", true), "line 2\nline 3", "the end of a longer output drops the line it starts inside");
   assert.equal(cleanOutput("��one long line", true), "one long line", "a cut inside a character leaves no stray marks");
   assert.equal(cleanOutput("only\n", true), "only\n");
-  assert.equal(cleanOutput("a‮b\tc\u0007d\u001b", false), "a\\u202Eb\tcd", "reordering marks show by their code and other controls go");
+  assert.equal(cleanOutput("a\u202eb\tc\u0007d\u001b\u200b", false), "a⟨U+202E⟩b\tcd⟨U+200B⟩", "characters that reorder or hide text show by their code and other controls go");
   assert.equal(cleanOutput("", false), "");
 });
 

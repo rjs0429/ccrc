@@ -4,6 +4,8 @@ export const g4: Record<string, string> = {
   "자동 모드가 차단한 동작입니다. 직접 정하세요.": "Auto mode blocked this action. It's up to you.",
   "이 요청은 VS Code에서만 응답할 수 있습니다.": "This request can only be answered in VS Code.",
   "이 명령은 샌드박스 밖에서 실행됩니다.": "This command runs outside the sandbox.",
+  "보이지 않거나 글 순서를 변경하는 문자가 있습니다. ⟨U+202E⟩ 같은 표시를 확인하세요.": "This has characters that hide or reorder text. Check the marks like ⟨U+202E⟩.",
+  "계획에 보이지 않거나 글 순서를 변경하는 문자가 있습니다. 표시된 내용이 실제와 다를 수 있습니다.": "The plan has characters that hide or reorder text. What shows here may differ from what it says.",
   "내용이 너무 길어 휴대폰에서 전체를 표시할 수 없습니다. 허용하려면 VS Code에서 답하세요.": "This request is too long to show in full on the phone. To allow it, answer in VS Code.",
   "내용이 너무 길어 휴대폰에서 전체를 표시할 수 없습니다. 거부만 할 수 있습니다.": "This request is too long to show in full on the phone. You can only deny it.",
   질문: "Question",

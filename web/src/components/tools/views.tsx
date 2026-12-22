@@ -2,17 +2,18 @@ import type { ReactNode } from "react";
 import type { ToolReply } from "../../../../broker/src/protocol.ts";
 import { workflowMeta } from "../../../../broker/src/tools.ts";
 import { k, kc, t, type Placed } from "../../i18n/index.ts";
+import { shownText } from "../../unseen.ts";
 import { Icon } from "../ui.tsx";
-import { Chip, Code, CommandSize, Field, FileCard, FileLink, Fields, Folded, PathValue, Pre, Rest, record, str, Value, type Input } from "./parts.tsx";
+import { Chip, Code, CommandSize, Field, FileCard, FileLink, Fields, Folded, PathValue, Pre, Rest, record, shownNode, str, Value, type Input } from "./parts.tsx";
 
 function Mono({ children }: { children: string }) {
-  return <span className="font-mono text-[13px] break-all">{children}</span>;
+  return <span className="font-mono text-[13px] break-all">{shownText(children)}</span>;
 }
 
 function WebLink({ url }: { url: string }) {
   return /^https?:\/\//i.test(url) ? (
     <a href={url} target="_blank" rel="noreferrer noopener" className="font-mono text-[12.5px] break-all text-accent">
-      {url}
+      {shownText(url)}
     </a>
   ) : (
     <Mono>{url}</Mono>
@@ -20,7 +21,7 @@ function WebLink({ url }: { url: string }) {
 }
 
 function Title({ children }: { children: ReactNode }) {
-  return <div className="text-[15px] font-medium">{children}</div>;
+  return <div className="text-[15px] font-medium">{shownNode(children)}</div>;
 }
 
 function Chips({ items }: { items: (string | false | undefined)[] }) {
@@ -50,7 +51,7 @@ const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : u
 function Plain({ label, text }: { label: string; text: string }) {
   return text ? (
     <Field label={label}>
-      <Folded text={text} plain />
+      <Folded text={shownText(text)} plain />
     </Field>
   ) : null;
 }
@@ -183,7 +184,7 @@ export function SpecificView({ name, i }: { name: string; i: Input }): ReactNode
       return (
         <Fields>
           {title && <Title>{title}</Title>}
-          {description && <div className="text-sm text-muted">{description}</div>}
+          {description && <div className="text-sm text-muted">{shownText(description)}</div>}
           {str(i.scriptPath) && (
             <Field label={t("스크립트 파일")}>
               <FileLink path={str(i.scriptPath)} />
@@ -206,7 +207,7 @@ export function SpecificView({ name, i }: { name: string; i: Input }): ReactNode
     case "PushNotification":
       return (
         <Fields>
-          <div className="text-[14px] whitespace-pre-wrap">{str(i.message)}</div>
+          <div className="text-[14px] whitespace-pre-wrap">{shownText(str(i.message))}</div>
           <Rest input={i} skip={["message", "status"]} />
         </Fields>
       );
@@ -217,7 +218,7 @@ export function SpecificView({ name, i }: { name: string; i: Input }): ReactNode
           {files.map((f, n) => (
             <FileCard key={n} path={f} />
           ))}
-          {str(i.caption) && <div className="text-[14px] whitespace-pre-wrap">{str(i.caption)}</div>}
+          {str(i.caption) && <div className="text-[14px] whitespace-pre-wrap">{shownText(str(i.caption))}</div>}
           <Rest input={i} skip={["files", "file_path", "path", "caption", "status"]} />
         </Fields>
       );
@@ -227,7 +228,7 @@ export function SpecificView({ name, i }: { name: string; i: Input }): ReactNode
       return (
         <Fields>
           <Title>{i.stop === true ? t("반복 중지") : delay !== undefined ? t("{time} 후 다시 실행", { time: duration(delay * 1000) }) : t("다시 실행")}</Title>
-          {str(i.reason) && <div className="text-sm text-muted">{str(i.reason)}</div>}
+          {str(i.reason) && <div className="text-sm text-muted">{shownText(str(i.reason))}</div>}
           {str(i.prompt) && (
             <Field label={t("실행할 입력")}>
               <Code text={str(i.prompt)} />
@@ -332,7 +333,7 @@ export function PlanView({ i, reply }: { i: Input; reply?: ToolReply }) {
           <ul className="space-y-0.5">
             {prompts.map((p, n) => (
               <li key={n} className="font-mono text-[12.5px]">
-                {p}
+                {shownText(p)}
               </li>
             ))}
           </ul>

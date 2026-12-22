@@ -1,6 +1,7 @@
 import { createContext, useContext, useState, type ReactNode } from "react";
 import { num } from "../../i18n/format.ts";
 import { t } from "../../i18n/index.ts";
+import { shownText } from "../../unseen.ts";
 import { FileLinks, FileRoots } from "../fileLinks.ts";
 import { looksLikeFile } from "../filePaths.ts";
 import { Markdown } from "../Markdown.tsx";
@@ -12,8 +13,11 @@ export const str = (v: unknown) => (typeof v === "string" ? v : "");
 
 export const record = (v: unknown): Input | undefined => (v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Input) : undefined);
 
+// Every text of a call's input is drawn through shownText; this one also takes what may not be text, left as it is.
+export const shownNode = (c: ReactNode) => (typeof c === "string" ? shownText(c) : c);
+
 export function Pre({ children }: { children: string }) {
-  return <pre className="max-h-72 overflow-auto rounded-lg bg-code p-2.5 font-mono text-[12.5px] leading-relaxed whitespace-pre-wrap break-all">{children}</pre>;
+  return <pre className="max-h-72 overflow-auto rounded-lg bg-code p-2.5 font-mono text-[12.5px] leading-relaxed whitespace-pre-wrap break-all">{shownText(children)}</pre>;
 }
 
 const FOLD_CHARS = 600;
@@ -61,7 +65,7 @@ export function Folded({ text, mono, plain }: { text: string; mono?: boolean; pl
 export function Code({ text }: { text: string }) {
   return (
     <div className="rounded-lg bg-code p-2.5">
-      <Folded text={text} mono />
+      <Folded text={shownText(text)} mono />
     </div>
   );
 }
@@ -74,7 +78,7 @@ export function fileHref(path: string, line?: number): string {
 export function FileLink({ path, line }: { path: string; line?: number }) {
   const open = useContext(FileLinks);
   const cls = "font-mono text-[12.5px] break-all";
-  if (!open || !path) return <div className={`${cls} text-muted`}>{path}</div>;
+  if (!open || !path) return <div className={`${cls} text-muted`}>{shownText(path)}</div>;
   const href = fileHref(path, line);
   // iOS's link menu opens a link without its click, so a link the app opens itself offers none.
   return (
@@ -86,14 +90,14 @@ export function FileLink({ path, line }: { path: string; line?: number }) {
       }}
       className={`block ${cls} text-accent [-webkit-touch-callout:none]`}
     >
-      {path}
+      {shownText(path)}
     </a>
   );
 }
 
 // A search location, usually a folder: a link only when its name says it is a file.
 export function PathValue({ path }: { path: string }) {
-  return looksLikeFile(path, [], true) ? <FileLink path={path} /> : <div className="font-mono text-[12.5px] break-all">{path}</div>;
+  return looksLikeFile(path, [], true) ? <FileLink path={path} /> : <div className="font-mono text-[12.5px] break-all">{shownText(path)}</div>;
 }
 
 export function FileCard({ path, note }: { path: string; note?: string }) {
@@ -104,8 +108,8 @@ export function FileCard({ path, note }: { path: string; note?: string }) {
     <>
       <Icon.file className="size-5 shrink-0 text-muted" />
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-[14px] font-medium">{name}</span>
-        {(dir || note) && <span className="block truncate font-mono text-[11.5px] text-muted">{note ?? dir}</span>}
+        <span className="block truncate text-[14px] font-medium">{shownText(name)}</span>
+        {(dir || note) && <span className="block truncate font-mono text-[11.5px] text-muted">{shownText(note ?? dir)}</span>}
       </span>
       {open && <Icon.chevronRight className="size-4 shrink-0 text-muted" />}
     </>
@@ -120,14 +124,14 @@ export function FileCard({ path, note }: { path: string; note?: string }) {
 }
 
 export function Chip({ children }: { children: ReactNode }) {
-  return <span className="inline-block rounded-md bg-surface-2 px-1.5 py-0.5 text-xs text-muted">{children}</span>;
+  return <span className="inline-block rounded-md bg-surface-2 px-1.5 py-0.5 text-xs text-muted">{shownNode(children)}</span>;
 }
 
 export function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="min-w-0" data-key={label}>
-      <div className="text-xs text-muted">{label}</div>
-      <div className="mt-0.5 min-w-0 text-[14px]">{children}</div>
+      <div className="text-xs text-muted">{shownText(label)}</div>
+      <div className="mt-0.5 min-w-0 text-[14px]">{shownNode(children)}</div>
     </div>
   );
 }
@@ -146,8 +150,8 @@ export function Value({ name, value }: { name: string; value: unknown }) {
   if (typeof value === "string") {
     if (!value) return <span className="text-muted">{t("(비어 있음)")}</span>;
     if (isFile(value)) return <FileLink path={value} />;
-    if (value.length > LONG_TEXT || value.includes("\n")) return <Folded text={value} plain />;
-    return <span className="whitespace-pre-wrap">{value}</span>;
+    if (value.length > LONG_TEXT || value.includes("\n")) return <Folded text={shownText(value)} plain />;
+    return <span className="whitespace-pre-wrap">{shownText(value)}</span>;
   }
   if (typeof value === "boolean") return <span>{value ? t("예") : t("아니요")}</span>;
   if (typeof value === "number") return <span className="font-mono text-[13px]">{value}</span>;
@@ -162,7 +166,7 @@ export function Value({ name, value }: { name: string; value: unknown }) {
     );
   }
   if (Array.isArray(value) && value.length && value.every((v) => typeof v === "string" && v && !v.includes("\n") && v.length <= LONG_TEXT)) {
-    return <span>{value.join(", ")}</span>;
+    return <span>{shownText(value.join(", "))}</span>;
   }
   return <Code text={JSON.stringify(value)} />;
 }

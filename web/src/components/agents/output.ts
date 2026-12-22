@@ -1,8 +1,8 @@
+import { shownText } from "../../unseen.ts";
+
 // Terminal escape sequences: CSI (colours, cursor moves), OSC (titles, links), character set picks and the other
 // two-character escapes.
 const ESCAPES = /(?:\x1b\[|\x9b)[0-9:;<=>?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[()*+][0-~]|\x1b[@-Z\\^_0-9=>c]/g;
-// Characters that reorder the text around them are shown by their code instead.
-const BIDI = /[؜‎‏‪-‮⁦-⁩]/g;
 const CONTROLS = /[\x00-\x08\x0b-\x1f\x7f]/g;
 
 export const SHELL_KINDS = new Set(["local_bash", "monitor_mcp", "monitor_ws"]);
@@ -15,11 +15,10 @@ export function cleanOutput(text: string, truncated: boolean): string {
   const start = truncated && rest === text ? rest.replace(/^�+/, "") : rest;
   return start
     .replace(ESCAPES, "")
-    .replace(BIDI, (c) => `\\u${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}`)
     .split("\n")
     .map((line) => {
       const l = line.endsWith("\r") ? line.slice(0, -1) : line;
-      return l.slice(l.lastIndexOf("\r") + 1).replace(CONTROLS, "");
+      return shownText(l.slice(l.lastIndexOf("\r") + 1).replace(CONTROLS, ""));
     })
     .join("\n");
 }

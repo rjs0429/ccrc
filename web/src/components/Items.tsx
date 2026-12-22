@@ -6,6 +6,7 @@ import { clock, noteText } from "../labels.ts";
 import { usePrefs } from "../prefs.ts";
 import { useApp } from "../state.ts";
 import { TempRulesLink, blockedBy, blockedText } from "../temp.ts";
+import { shownText } from "../unseen.ts";
 import { DiffView, PatchStats } from "./diff/DiffView.tsx";
 import { Markdown, StreamMarkdown } from "./Markdown.tsx";
 import { NoticeLine } from "./NoticeLine.tsx";
@@ -242,7 +243,7 @@ function SubActivity({ sub, running }: { sub: SubagentActivity; running: boolean
       <div ref={head} className="text-xs text-muted">{t("도구 {n}회", { n: sub.tools })}</div>
       {sub.recent.map((r, n) => (
         <div key={n} className="truncate font-mono text-[12px] text-muted">
-          <span className="text-fg">{r.name}</span> {r.summary}
+          <span className="text-fg">{r.name}</span> {shownText(r.summary)}
         </div>
       ))}
       {sub.text && <div className="line-clamp-3 text-[13px] whitespace-pre-wrap text-muted">{sub.text}</div>}
@@ -313,7 +314,7 @@ function ToolItem({ item, running }: { item: Extract<DisplayItem, { kind: "tool"
       <button onClick={() => setOpen(!open)} className="flex w-full items-center gap-2 px-3 py-2 text-left">
         {status}
         <span className="shrink-0 text-sm font-medium">{item.name || t("도구")}</span>
-        <span className="min-w-0 flex-1 truncate font-mono text-[12.5px] text-muted">{item.summary}</span>
+        <span className="min-w-0 flex-1 truncate font-mono text-[12.5px] text-muted">{shownText(item.summary)}</span>
         {item.patch && <PatchStats hunks={item.patch} />}
         {sub && !active && !open && <span className="shrink-0 text-xs text-muted">{t("도구 {n}회", { n: sub.tools })}</span>}
         <Icon.chevronDown className={`size-4 shrink-0 text-muted transition-transform ${open ? "" : "-rotate-90"}`} />

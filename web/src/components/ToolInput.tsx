@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import type { ToolReply } from "../../../broker/src/protocol.ts";
 import { mcpName } from "../../../broker/src/tools.ts";
 import { t } from "../i18n/index.ts";
+import { shownText } from "../unseen.ts";
 import { DiffView } from "./diff/DiffView.tsx";
 import { snippetHunk } from "./diff/hunks.ts";
 import { Chip, CommandSize, FileLink, Pre, Rest, str, type Input } from "./tools/parts.tsx";
@@ -21,7 +22,7 @@ function BasicView({ name, i }: { name: string; i: Input }) {
     case "Bash":
       return (
         <div className="space-y-1.5">
-          {str(i.description) && <div className="text-sm text-muted">{str(i.description)}</div>}
+          {str(i.description) && <div className="text-sm text-muted">{shownText(str(i.description))}</div>}
           <Pre>{`$ ${str(i.command)}`}</Pre>
           <CommandSize text={str(i.command)} />
         </div>
@@ -58,7 +59,7 @@ function BasicView({ name, i }: { name: string; i: Input }) {
           {(Array.isArray(i.todos) ? (i.todos as Input[]) : []).map((t, n) => (
             <li key={n} className={t.status === "completed" ? "text-muted line-through" : ""}>
               <span className="mr-1.5 inline-block w-3 text-center">{TODO_MARK[str(t.status)] ?? "○"}</span>
-              {str(t.content)}
+              {shownText(str(t.content))}
             </li>
           ))}
         </ul>
