@@ -275,6 +275,7 @@ function separated(table: string, by: string): string[][] {
     while (i < table.length && table[i] !== by && table[i] !== "\n") i++;
     lines.at(-1)!.push((value + table.slice(from, i)).trim());
     if (table[i] === "\n") lines.push([]);
+    else if (i === table.length - 1) lines.at(-1)!.push("");
     i++;
   }
   return lines;

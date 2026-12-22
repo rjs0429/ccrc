@@ -295,6 +295,15 @@ test("rows are read from what a command prints, with other lines and tables arou
     assert.deepEqual(timed({ x: "time", y: ["v"], data }, EIGHT).series[0].values, VALUES, what);
 });
 
+test("the last row keeps the empty cell it ends with", () => {
+  for (const by of [",", "\t", ";"]) {
+    const data = `time${by}v${by}note\n${each((i) => [hour(i), VALUES[i], i === 7 ? "" : "ok"].join(by))}`;
+    assert.deepEqual(timed({ x: "time", y: ["v"], data }, EIGHT).series[0].values, VALUES, JSON.stringify(by));
+  }
+  const text = `line chart · v · Dec 1 2026 00:00 → 07:00 · from CSV\n- v: max 12 at 03:00 · last 2 · min 2 · mean 6.6 · 7 points\n${MISSING}`;
+  assert.equal(timed({ x: "time", y: ["v"], data: `time,v\n${each((i) => `${hour(i)},${i === 7 ? "" : VALUES[i]}`)}` }, text).to, clock("2026-12-01T07:00"));
+});
+
 test("rows without a header are read by their columns' places", () => {
   const counted = each((i) => `${String(VALUES[i]).padStart(7)} 2026-12-0${i + 1}`);
   const text = "line chart · column 1 · Dec 1 2026 → Dec 8 · from aligned columns with no header\n- column 1: max 12 at Dec 4 · last 11 · min 2 · mean 7.1 · 8 points";
