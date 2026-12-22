@@ -203,8 +203,10 @@ export class WrappedSession extends SessionCore {
 
   // Claude Code crashed when it ended on its own during a turn, other than cleanly; VS Code closing it, or a wrapper too
   // old to say either, ends the session as closed in VS Code, and as left mid-turn when the broker runs the turn on (goOn).
+  // Lines that wait for the conversation to be read come first, as they may start the turn that crashed.
   exited(code: unknown, signal: unknown, hostLeft?: unknown, running?: unknown, goOn = false): void {
     const crashed = hostLeft === false && running === true && (code !== 0 || (signal !== null && signal !== undefined));
+    if (this.backlog) this.seed([]);
     if (crashed && !this.closed) this.crashed();
     this.end(crashed ? "crashed" : goOn && hostLeft === true && running === true ? "vscode_left" : "vscode_closed");
   }

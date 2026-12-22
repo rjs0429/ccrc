@@ -806,6 +806,19 @@ test("Claude Code ending on its own during a turn is a crash; VS Code closing it
   }
 });
 
+test("a crash before the conversation was read is told after the start of the turn it ended", async () => {
+  const { s, wrapper, link } = await session({ seed: false });
+  const seen: unknown[] = [];
+  s.on("state", () => seen.push(s.busy));
+  s.on("turn_end", (e: TurnEnd) => seen.push(e.outcome));
+  const arrived = new Promise((r) => link.once("out", r));
+  wrapper.out({ type: "system", subtype: "init", session_id: SID });
+  await arrived;
+  assert.deepEqual(seen, []);
+  s.exited(1, null, false, true);
+  assert.deepEqual([seen[0], seen.at(-1), s.closedReason], [true, "crashed", "crashed"]);
+});
+
 test("a call the auto-mode classifier handed to a person is answered here by allow or deny; other asks VS Code must answer stay there", async () => {
   const { s, wrapper } = await session();
   const added: PendingRequest[] = [];
