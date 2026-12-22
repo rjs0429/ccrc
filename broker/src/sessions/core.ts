@@ -173,13 +173,18 @@ export function rewindResult(r: unknown): RewindResult {
   const o = isObj(r) ? r : {};
   const error = clipped(o.error);
   const files = Array.isArray(o.filesChanged) ? o.filesChanged.filter((f): f is string => typeof f === "string") : undefined;
+  const count = (v: unknown) => (typeof v === "number" && v > 0 ? v : 0);
+  const skippedBackup = count(o.skippedForFailedBackup);
+  // Claude Code counts the files whose backup failed among the links too.
+  const skippedLinks = count(o.skippedLinks) - skippedBackup;
   return {
     canRewind: o.canRewind === true,
     ...(error ? { error } : {}),
     ...(files ? { filesChanged: files.slice(0, FILES_MAX) } : {}),
     ...(typeof o.insertions === "number" ? { insertions: o.insertions } : {}),
     ...(typeof o.deletions === "number" ? { deletions: o.deletions } : {}),
-    ...(typeof o.skippedLinks === "number" && o.skippedLinks > 0 ? { skippedLinks: o.skippedLinks } : {}),
+    ...(skippedLinks > 0 ? { skippedLinks } : {}),
+    ...(skippedBackup ? { skippedBackup } : {}),
   };
 }
 

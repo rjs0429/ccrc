@@ -47,7 +47,7 @@ test("why a rewind or a fork did not happen reads in Korean", () => {
   assert.equal(errorText("fork failed: Claude Code did not run /rename"), "갈래를 만들지 못했습니다: 갈래에 이름을 붙이지 못했습니다");
 });
 
-test("what a rewind did to the files reads once, with the files it left as links", () => {
+test("what a rewind did to the files reads once, with the files it left and why", () => {
   assert.equal(filesError({ canRewind: false, error: "Failed to rewind: EACCES: permission denied, open 'src/a.txt'" }), "EACCES: permission denied, open 'src/a.txt'");
   assert.equal(filesError({ canRewind: false, error: "No file checkpoint found for this message." }), "이 메시지 시점의 파일 기록이 없습니다");
   assert.equal(filesError({ canRewind: false, error: "request not allowed" }), errorText("request not allowed"));
@@ -55,4 +55,8 @@ test("what a rewind did to the files reads once, with the files it left as links
   assert.equal(filesDone({ canRewind: true, skippedLinks: 1 }, 2), " · 링크라서 건너뛴 파일 1개");
   assert.equal(filesBack({ canRewind: true }, 2), "파일 2개를 되돌렸습니다");
   assert.equal(filesBack({ canRewind: true, skippedLinks: 1 }, 2), "파일을 되돌렸습니다 · 링크라서 건너뛴 파일 1개");
+  assert.equal(filesDone({ canRewind: true, skippedBackup: 3 }, 2), " · 파일 2개 · 백업에 실패해 건너뛴 파일 3개");
+  assert.equal(filesBack({ canRewind: true, skippedBackup: 3 }, 2), "파일 2개를 되돌렸습니다 · 백업에 실패해 건너뛴 파일 3개");
+  assert.equal(filesDone({ canRewind: true, skippedLinks: 1, skippedBackup: 3 }, 2), " · 링크라서 건너뛴 파일 1개 · 백업에 실패해 건너뛴 파일 3개");
+  assert.equal(filesBack({ canRewind: true, skippedLinks: 1, skippedBackup: 3 }, 2), "파일을 되돌렸습니다 · 링크라서 건너뛴 파일 1개 · 백업에 실패해 건너뛴 파일 3개");
 });

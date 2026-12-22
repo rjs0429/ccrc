@@ -35,7 +35,12 @@ function relative(file: string, cwd?: string): string {
 const folderOf = (file: string) => file.slice(0, file.lastIndexOf("/")) || "/";
 
 const samePreview = (a: RewindResult | undefined, b: RewindResult): boolean =>
-  !!a && a.canRewind === b.canRewind && a.insertions === b.insertions && a.deletions === b.deletions && JSON.stringify(a.filesChanged ?? []) === JSON.stringify(b.filesChanged ?? []);
+  !!a &&
+  a.canRewind === b.canRewind &&
+  a.insertions === b.insertions &&
+  a.deletions === b.deletions &&
+  a.skippedBackup === b.skippedBackup &&
+  JSON.stringify(a.filesChanged ?? []) === JSON.stringify(b.filesChanged ?? []);
 
 // A failure in a panel of choices, told apart from them.
 function Trouble({ text }: { text: string }) {
@@ -51,7 +56,12 @@ function Preview({ outcome, cwd, outside }: { outcome: Outcome; cwd?: string; ou
   if (outcome.error) return <Trouble text={outcome.error} />;
   if (!r) return null;
   if (!r.canRewind) return <div className="px-1 text-sm text-muted">{errorText(r.error ?? t("이 시점으로는 코드를 되돌릴 수 없습니다"))}</div>;
-  if (!r.filesChanged?.length) return <div className="px-1 text-sm text-muted">{t("이 시점 이후 변경된 파일이 없습니다")}</div>;
+  const noBackup = r.skippedBackup ? (
+    <p className="mt-1.5 px-1 text-xs text-warn" data-rewind-backup>
+      {t("백업에 실패한 파일 {n}개는 되돌리지 않습니다", { n: r.skippedBackup })}
+    </p>
+  ) : undefined;
+  if (!r.filesChanged?.length) return noBackup ?? <div className="px-1 text-sm text-muted">{t("이 시점 이후 변경된 파일이 없습니다")}</div>;
   return (
     <div>
       <div className="px-1 text-sm">
@@ -67,6 +77,7 @@ function Preview({ outcome, cwd, outside }: { outcome: Outcome; cwd?: string; ou
           {t("다른 폴더의 파일도 되돌립니다: {folders}", { folders: [...new Set(outside.map(folderOf))].map(shortPath).join(", ") })}
         </p>
       )}
+      {noBackup}
       <p className="mt-1.5 px-1 text-xs text-muted">{t(FILES_NOTE)}</p>
     </div>
   );

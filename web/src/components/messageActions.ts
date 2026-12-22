@@ -27,14 +27,19 @@ export function excerpt(m: UserMessage, max = 80): string {
 // Why a rewind left the files as they were, without the words a sentence about it already says.
 export const filesError = (r: RewindResult): string => errorText((r.error ?? "").replace(/^Failed to rewind: /, ""));
 
+const filesLeft = (r: RewindResult): string[] => [
+  ...(r.skippedLinks ? [t("링크라서 건너뛴 파일 {n}개", { n: r.skippedLinks })] : []),
+  ...(r.skippedBackup ? [t("백업에 실패해 건너뛴 파일 {n}개", { n: r.skippedBackup })] : []),
+];
+
 // What a rewind did to the files, for the end of a sentence or as one. Claude Code counts every tracked file it left as a
 // link, changed or not, so with links left the preview's count is not told.
 export function filesDone(r: RewindResult, previewed: number): string {
-  return ` · ${r.skippedLinks ? t("링크라서 건너뛴 파일 {n}개", { n: r.skippedLinks }) : t("파일 {n}개", { n: previewed })}`;
+  return ["", ...(r.skippedLinks ? [] : [t("파일 {n}개", { n: previewed })]), ...filesLeft(r)].join(" · ");
 }
 
 export function filesBack(r: RewindResult, previewed: number): string {
-  return r.skippedLinks ? t("파일을 되돌렸습니다 · 링크라서 건너뛴 파일 {n}개", { n: r.skippedLinks }) : t("파일 {n}개를 되돌렸습니다", { n: previewed });
+  return [r.skippedLinks ? t("파일을 되돌렸습니다") : t("파일 {n}개를 되돌렸습니다", { n: previewed }), ...filesLeft(r)].join(" · ");
 }
 
 // Why one of a message's files was not attached again: the broker's reasons, "too_many" and "over_total" past the count

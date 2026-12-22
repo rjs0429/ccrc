@@ -928,6 +928,18 @@ test("a dry run Claude Code cannot apply comes back with its reason", async () =
   assert.deepEqual(await s.rewind(MSG, true), { canRewind: false, error: "No file checkpoint found for this message." });
 });
 
+test("files a rewind leaves because their backup failed are told from links, in the dry run already", async () => {
+  const { s, wrapper } = await session({ seed: false });
+  s.seed([{ kind: "user", id: MSG, text: "edit the file" }]);
+  let links = 3;
+  const filesChanged = ["/tmp/project/a.txt"];
+  wrapper.autoReply((r) => ({ canRewind: true, filesChanged, skippedForFailedBackup: 2, ...(r.dry_run ? {} : { skippedLinks: links }) }));
+  assert.deepEqual(await s.rewind(MSG, true), { canRewind: true, filesChanged, skippedBackup: 2 });
+  assert.deepEqual(await s.rewind(MSG, false), { canRewind: true, filesChanged, skippedLinks: 1, skippedBackup: 2 });
+  links = 2;
+  assert.deepEqual(await s.rewind(MSG, false), { canRewind: true, filesChanged, skippedBackup: 2 });
+});
+
 test("tasks follow Claude Code's task messages and leave the list a while after they end", async () => {
   const { s, wrapper, events, next } = await session();
   s.tasks.keepMs = 150;

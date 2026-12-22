@@ -519,8 +519,9 @@ export interface RewindResult {
   filesChanged?: string[];
   insertions?: number;
   deletions?: number;
-  // Files left as they are because they are links.
+  // Files left as they are because they are links, and because a backup of them failed. A dry run knows only the latter.
   skippedLinks?: number;
+  skippedBackup?: number;
 }
 
 // id: the new session's id, chosen by the phone. before: the message the copy leaves out with all after it.

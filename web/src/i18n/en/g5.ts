@@ -82,6 +82,7 @@ export const g5: Record<string, string> = {
   "그동안 되돌릴 파일이 변경되었습니다. 확인하고 다시 선택하세요.": "The files to rewind changed in the meantime. Check them and choose again.",
   "이 시점 이후 변경된 파일이 없습니다": "No files changed after this point",
   "다른 폴더의 파일도 되돌립니다: {folders}": "Also rewinds files in other folders: {folders}",
+  "백업에 실패한 파일 {n}개는 되돌리지 않습니다": "{n|# file|# files} won't be restored or deleted, because a backup failed",
   "되돌리는 중…": "Rewinding…",
   "대화는 되돌렸지만 파일은 되돌리지 못했습니다: {error}": "Rewound the conversation but couldn't rewind the files: {error}",
   되돌렸습니다: "Rewound",
