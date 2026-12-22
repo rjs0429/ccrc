@@ -210,6 +210,8 @@ class Term {
   exit?: TermExit;
   att?: Attachment;
   activeAt = Date.now();
+  // The same moment on a clock that stands still while the machine sleeps: idleHours counts on it.
+  activeTick = performance.now();
   startedAt = Date.now();
   // Characters written to the headless terminal and not yet taken in by it.
   headPending = 0;
@@ -242,6 +244,11 @@ class Term {
       }
       return true;
     });
+  }
+
+  active(): void {
+    this.activeAt = Date.now();
+    this.activeTick = performance.now();
   }
 }
 
@@ -416,7 +423,7 @@ export class TermHost {
         if (term?.pty && typeof m.data === "string" && m.data.length <= TERM_INPUT_MAX) {
           term.pty.write(m.data);
           term.bytesIn += Buffer.byteLength(m.data);
-          term.activeAt = Date.now();
+          term.active();
         }
         return;
       case "resize":
@@ -510,7 +517,8 @@ export class TermHost {
       console.error(stamped(`term-host: cannot start ${this.shell.file}: ${e instanceof Error ? e.message : String(e)}`));
       return false;
     }
-    Object.assign(term, { pty: p, exit: undefined, paused: false, bytesIn: 0, bytesOut: 0, startedAt: Date.now(), activeAt: Date.now(), cwd, oscCwd: undefined });
+    Object.assign(term, { pty: p, exit: undefined, paused: false, bytesIn: 0, bytesOut: 0, startedAt: Date.now(), cwd, oscCwd: undefined });
+    term.active();
     p.onData((d) => this.output(term, p, d));
     p.onExit(({ exitCode, signal }) => this.ended(term, p, exitCode, signal));
     return true;
@@ -521,7 +529,7 @@ export class TermHost {
   private output(term: Term, p: IPty, d: string): void {
     if (term.pty !== p) return;
     term.bytesOut += Buffer.byteLength(d);
-    term.activeAt = Date.now();
+    term.active();
     term.look ??= setTimeout(() => {
       term.look = undefined;
       if (term.pty && term.listed !== this.listedAs(this.where(term))) this.listChanged();
@@ -571,7 +579,7 @@ export class TermHost {
     if (before && (before.conn !== conn || before.client !== client)) before.conn.send({ t: "detached", id: term.id, client: before.client });
     const a: Attachment = { conn, client, unacked: 0, queue: [] };
     term.att = a;
-    term.activeAt = Date.now();
+    term.active();
     this.resize(term, size);
     term.head.write("", () => {
       if (term.att !== a) return;
@@ -586,7 +594,7 @@ export class TermHost {
 
   private detach(term: Term): void {
     term.att = undefined;
-    term.activeAt = Date.now();
+    term.active();
     this.flow(term);
     this.listChanged();
   }
@@ -710,11 +718,11 @@ export class TermHost {
   }
 
   private sweep(): void {
-    const now = Date.now();
+    const tick = performance.now();
     for (const t of [...this.terms.values()]) {
       if (t.att || t.ending) continue;
-      if (t.pty && now - t.activeAt >= this.idleMs) this.kill(t, "idle");
-      else if (!t.pty && t.exit && now - t.exit.at >= this.o.endedKeepMs) this.remove(t);
+      if (t.pty && tick - t.activeTick >= this.idleMs) this.kill(t, "idle");
+      else if (!t.pty && t.exit && Date.now() - t.exit.at >= this.o.endedKeepMs) this.remove(t);
     }
   }
 

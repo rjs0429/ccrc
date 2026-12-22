@@ -542,6 +542,26 @@ test("a terminal no window shows ends after idleHours without input or output, a
   t.c.close();
 });
 
+test("the time a machine sleeps does not count toward idleHours: the clock jumps on, the host's own ticks do not", async (tt) => {
+  const t = await startHost({ idleHours: 1, sweepMs: 50 });
+  const term = await open(t.c);
+  const w = attach(t.c, term.id, "w1");
+  await until(() => w.text.includes("$ "), "the prompt");
+  t.c.send({ t: "detach", id: term.id, client: "w1" });
+  await sleep(200);
+  const now = Date.now;
+  tt.mock.method(Date, "now", () => now() + 5 * 3600_000);
+  await sleep(300);
+  assert.deepEqual(t.audits().filter((a) => a.event === "terminal_close"), []);
+  const listed = (await t.c.request({ t: "list" })).terminals!;
+  assert.deepEqual(listed.map((x) => [x.id, x.attached, x.exit]), [[term.id, false, undefined]]);
+  assert.ok(now() - listed[0]!.activeAt < 60_000);
+  const tick = performance.now.bind(performance);
+  tt.mock.method(performance, "now", () => tick() + 3600_000);
+  await until(() => t.audits().some((a) => a.event === "terminal_close"), "the idle close", 5000);
+  await t.stop();
+});
+
 test("a terminal's shell is the user's login shell, without ccrc's, Claude Code's, Anthropic's or VS Code's variables", async () => {
   const p = place();
   fs.writeFileSync(path.join(p.home, ".bash_profile"), "PS1='$ '\n");

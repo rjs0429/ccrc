@@ -594,7 +594,7 @@ column, and unknown keys are only warned about. A running broker takes in change
 | `stepUpMinutes` | `15` | A remote device adds a `fileRoots` folder or a folder to Claude Code's `additionalDirectories`, opens a terminal, starts its shell again, connects to the terminals or opens the whole home folder in the file explorer only within this many minutes of confirming its login with a passkey; past that it confirms again first. The machine itself is never asked |
 | `terminal` | `false` | Windows may open terminals on this machine (see [Terminals](#terminals)), and the file viewer and explorer of a device that may use them open the whole home folder (see "Files" in [Security model](#security-model)). Set on the machine only: no phone API changes it. Turning it off hangs up every terminal |
 | `terminalDevices` | (unset) | The devices of `allowedDevices` that may use terminals; unset, all of them. This machine always may |
-| `terminalIdleHours` | `24` | A terminal no window shows ends after this many hours without input or output |
+| `terminalIdleHours` | `24` | A terminal no window shows ends after this many hours without input or output. Time the machine sleeps is not counted |
 
 Other settings (notifications, Enter to send, Thinking shown expanded, the app's language, the phone's copy of
 conversations and how many it keeps, Claude Code's own settings) are changed in the phone's settings screen.
