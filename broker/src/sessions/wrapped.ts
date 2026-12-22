@@ -278,6 +278,7 @@ export class WrappedSession extends SessionCore {
   async interrupt(): Promise<void> {
     this.ensureOpen();
     await this.link.request({ subtype: "interrupt" });
+    this.endRetry();
   }
 
   async setModel(model: string): Promise<void> {

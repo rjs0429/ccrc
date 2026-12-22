@@ -1201,6 +1201,18 @@ export interface BrokerSessionsInfo {
   ready: boolean;
 }
 
+export const LIMIT_TYPES = ["five_hour", "seven_day", "seven_day_opus", "seven_day_sonnet", "seven_day_overage_included", "overage"] as const;
+export type LimitType = (typeof LIMIT_TYPES)[number];
+
+// An API request of the turn that failed and that Claude Code sends again by itself: which retry it is, of how many, and
+// when it goes out (ms). limit: it waits for a usage limit, which can reset later than that.
+export interface RetryInfo {
+  attempt?: number;
+  max?: number;
+  at?: number;
+  limit?: { type?: LimitType; resetsAt?: number };
+}
+
 export interface LiveState {
   sessionId: string;
   cwd: string;
@@ -1232,6 +1244,7 @@ export interface LiveState {
   queued?: QueuedMessage[];
   // Claude Code's guess at the next message, after a turn and until a message goes in.
   suggestion?: string;
+  retry?: RetryInfo;
   // Fast mode as Claude Code last reported it, with its reason when it cannot run; fastWanted: a change asked for here
   // that no report has confirmed yet; fastCredits: the usage credits ran out.
   fastMode?: "off" | "on" | "cooldown";

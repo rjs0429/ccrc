@@ -404,6 +404,7 @@ export class BrokerSession extends SessionCore {
   // An input request or a dialog belongs to the turn, so it ends with it.
   async interrupt(): Promise<void> {
     await this.query().interrupt();
+    this.endRetry();
     for (const id of [...this.elicits.keys()]) this.endElicitation(id);
     for (const id of [...this.dialogs.keys()]) this.endDialog(id);
   }

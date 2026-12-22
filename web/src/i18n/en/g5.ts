@@ -141,7 +141,6 @@ export const g5: Record<string, string> = {
   "질문을 취소했습니다.": "Question canceled.",
   "세션을 계속 실행하는 중…": "Resuming the session…",
   "연결이 끊겨 다시 연결되기를 기다리는 중…": "Disconnected. Waiting to reconnect…",
-  "API 오류로 다시 시도하는 중{tries}…": "Retrying after an API error{tries}…",
   "답을 작성하는 중…": "Writing the answer…",
   "{host}에서 열려 있어 여기서는 곁질문을 할 수 없습니다.": "It's open in {host}, so side questions can't be asked here.",
   "작업 폴더가 없어 곁질문을 할 수 없습니다.": "The working folder is missing, so side questions can't be asked.",

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { EventEmitter } from "node:events";
 import path from "node:path";
 import {
+  LIMIT_TYPES,
   PERMISSION_MODES,
   type Answer,
   type CommandInfo,
@@ -12,6 +13,7 @@ import {
   type EffortName,
   type ElicitInfo,
   type ElicitValue,
+  type LimitType,
   type LiveState,
   type McpAuthStart,
   type McpServerInfo,
@@ -21,6 +23,7 @@ import {
   type PermissionModeName,
   type PromptCache,
   type QueuedMessage,
+  type RetryInfo,
   type RewindResult,
   type SideAnswer,
   type SideTurn,
@@ -58,6 +61,10 @@ const FAST_CREDITS = "fast-mode-overage-rejected";
 // The tasks whose output Claude Code hands out: shells and monitors.
 const SHELL_TASKS = new Set<unknown>(["local_bash", "monitor_mcp", "monitor_ws"]);
 const OUTPUT_MAX = 64 * 1024;
+const LIMITS = new Set<unknown>(LIMIT_TYPES);
+const RETRIES_MAX = 10_000;
+const RETRY_WAIT_MAX_MS = 24 * 3_600_000;
+const LIMIT_RESET_MAX_MS = 60 * 24 * 3_600_000;
 
 // How long Claude Code may take to answer: counting the context by category calls the token-count API,
 // and turning on or reconnecting an MCP server waits for the server to connect.
@@ -200,6 +207,29 @@ export function sideProgress(m: Record<string, unknown>): SideProgress | undefin
   return { status: "retry", ...(attempt !== undefined ? { attempt } : {}), ...(maxRetries !== undefined ? { maxRetries } : {}), ...(retryInMs !== undefined ? { retryInMs } : {}) };
 }
 
+// An api_retry line that came at `at` (ms); a value that cannot be right is left out.
+export function retryInfo(m: Obj, at: number): RetryInfo {
+  const count = (v: unknown) => (typeof v === "number" && Number.isInteger(v) && v > 0 && v <= RETRIES_MAX ? v : undefined);
+  const attempt = count(m.attempt);
+  const max = count(m.max_retries);
+  const wait = m.retry_delay_ms;
+  const limit = isObj(m.usage_limit) ? m.usage_limit : undefined;
+  const resetsAt = typeof limit?.resets_at === "number" ? limit.resets_at * 1000 : 0;
+  return {
+    ...(attempt ? { attempt } : {}),
+    ...(max ? { max } : {}),
+    ...(typeof wait === "number" && wait >= 0 && wait <= RETRY_WAIT_MAX_MS ? { at: Math.round(at + wait) } : {}),
+    ...(limit
+      ? {
+          limit: {
+            ...(LIMITS.has(limit.rate_limit_type) ? { type: limit.rate_limit_type as LimitType } : {}),
+            ...(resetsAt > at && resetsAt <= at + LIMIT_RESET_MAX_MS ? { resetsAt } : {}),
+          },
+        }
+      : {}),
+  };
+}
+
 // Claude Code's get_task_output answer.
 export function shellOutput(r: unknown): TaskOutput {
   const o = isObj(r) ? r : {};
@@ -248,6 +278,8 @@ export abstract class SessionCore extends EventEmitter {
   private takingBack = new Set<string>();
   // Claude Code's guess at the next message, from the end of a turn until a message goes in.
   private suggestion?: string;
+  // The API request Claude Code sends again, until the API answers it or the turn ends.
+  private retry?: RetryInfo;
   // The "/" commands a phone offers: Claude Code's list without the ones it binds to its own terminal.
   commands?: CommandInfo[];
   private allCommands?: CommandInfo[];
@@ -339,6 +371,7 @@ export abstract class SessionCore extends EventEmitter {
       ...(this.tasks.size ? { tasks: this.tasks.values() } : {}),
       ...(this.queue.size ? { queued: [...this.queue.values()] } : {}),
       ...(this.suggestion && !this.busy && !this.closed ? { suggestion: this.suggestion } : {}),
+      ...(this.retry && this.busy && !this.closed ? { retry: this.retry } : {}),
       ...(this.cache.value() ? { cache: this.cache.value() } : {}),
       ...(this.commandsKey ? { commands: this.commandsKey } : {}),
     };
@@ -807,6 +840,7 @@ export abstract class SessionCore extends EventEmitter {
     if (m.type === "assistant" || m.type === "user" || m.type === "result" || m.type === "stream_event") this.lastActivity = Date.now();
     noteFact(this.facts, m);
     this.noteCache(m, Date.parse(at));
+    if ((m.type === "stream_event" || m.type === "assistant") && !m.parent_tool_use_id) this.endRetry();
     if (m.type === "stream_event") {
       if (!m.parent_tool_use_id && isObj(m.event)) this.onStream(m.event as unknown as StreamEvent);
       return;
@@ -834,6 +868,7 @@ export abstract class SessionCore extends EventEmitter {
         this.turnStartedAt = Date.now();
         this.facts = {};
         this.suggestion = undefined;
+        this.retry = undefined;
         if (typeof m.model === "string" && !this.appliedSeen) this.model = m.model;
         if (typeof m.permissionMode === "string") this.permissionMode = m.permissionMode;
         if (typeof m.effort === "string" && !this.appliedSeen) this.effort = m.effort;
@@ -846,7 +881,15 @@ export abstract class SessionCore extends EventEmitter {
         this.refreshApplied();
         return;
       }
+      if (m.subtype === "api_retry") {
+        this.endStream();
+        this.retry = retryInfo(m, Date.parse(at));
+        this.emit("state");
+        return;
+      }
       if (m.subtype === "status") {
+        // The request that compacts the conversation shows an answer only here.
+        if (m.compact_result || Number(m.compact_output_chars) > 0) this.endRetry();
         if (typeof m.permissionMode === "string" && m.permissionMode !== this.permissionMode) {
           this.permissionMode = m.permissionMode;
           this.emit("state");
@@ -883,6 +926,7 @@ export abstract class SessionCore extends EventEmitter {
     if (m.type === "assistant" && !m.parent_tool_use_id) this.endStream();
     if (m.type === "result") {
       this.busy = false;
+      this.retry = undefined;
       if (typeof m.total_cost_usd === "number") this.costUsd = m.total_cost_usd;
       this.adoptFast(m.fast_mode_state, m.fast_mode_disabled_reason);
       this.endStream();
@@ -1151,6 +1195,12 @@ export abstract class SessionCore extends EventEmitter {
       this.streamTimer = undefined;
       this.emit("stream", this.streamText, this.streamThinking);
     }, STREAM_FLUSH_MS);
+  }
+
+  protected endRetry(): void {
+    if (!this.retry) return;
+    this.retry = undefined;
+    this.emit("state");
   }
 
   protected endStream(): void {

@@ -1,7 +1,7 @@
 // Stands in for Claude Code in relay tests. Reads stream-json lines and answers in a fixed way:
 // a user message is replayed and answered; "ASK" opens a permission prompt; "CANCEL" opens one and
 // withdraws it; "ELICIT" asks for MCP input and "ELICIT_CANCEL" withdraws that shortly after; "MCP" sends VS Code an MCP request; "BIG" answers with a very long line; "HOLD" leaves
-// the turn running; "CRASH" exits with code 1 mid-turn; "FAIL" and "LIMIT" end the turn on an API error and on a usage
+// the turn running, and "RETRY" does so waiting to send a failed API request again; "CRASH" exits with code 1 mid-turn; "FAIL" and "LIMIT" end the turn on an API error and on a usage
 // limit as Claude Code reports them. Its init line reports whether it was asked to continue a cut-off turn; it comes at
 // the start, or with FAKE_INIT_AT_TURN=1 with each message that starts a turn, as Claude Code's headless mode sends it. Control
 // requests get a success response, and each control_response it receives is reported back as
@@ -357,7 +357,8 @@ function handle(m) {
       out({ type: "control_request", request_id: "hook-vs", request: { subtype: "hook_callback", callback_id: "hook_0", input: { hook_event_name: "PreToolUse", tool_name: "Edit" }, tool_use_id: "toolu_e" } });
       return;
     }
-    if (text === "HOLD") {
+    if (text === "HOLD" || text === "RETRY") {
+      if (text === "RETRY") out({ type: "system", subtype: "api_retry", attempt: 2, max_retries: 10, retry_delay_ms: 60_000, error_status: 529, error: "overloaded", session_id: sid });
       holding = true;
       return;
     }

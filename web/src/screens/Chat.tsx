@@ -14,6 +14,7 @@ import { Pull } from "../components/Pull.tsx";
 import { ArchivedBadge, CopyChoice, MuteChoice, SessionActions, renameBlocked, setArchived, setUnread } from "../components/SessionActions.tsx";
 import { TodoPanel } from "../components/TodoPanel.tsx";
 import { TitleText } from "../components/TitleText.tsx";
+import { Working } from "../components/Working.tsx";
 import { ChangesSheet } from "../components/sheets/Changes.tsx";
 import { CommandResultSheet, StoppedSheet } from "../components/sheets/Command.tsx";
 import { ContextSheet } from "../components/sheets/Context.tsx";
@@ -1850,11 +1851,7 @@ export function Chat({ sessionId }: { sessionId: string }) {
                   </Fragment>
                 ))}
                 {streaming && <LiveStream sessionId={sessionId} days={days} drawn={streamDrawn} />}
-                {busy && !streaming && !chat?.pending.length && (
-                  <div className="flex items-center gap-2 text-sm text-muted">
-                    <Spinner className="size-3.5" /> {t("작업 중…")}
-                  </div>
-                )}
+                {busy && !streaming && !chat?.pending.length && <Working retry={st?.retry} />}
                 {queued.map((q) => (
                   <QueuedItem
                     key={q.id}
