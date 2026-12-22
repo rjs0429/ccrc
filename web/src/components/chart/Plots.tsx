@@ -1,7 +1,7 @@
 import { Fragment, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import type { ChartSeries } from "../../../../broker/src/protocol.ts";
 import { t } from "../../i18n/index.ts";
-import { Key, Tip, colorOf, momentText, usePointed, type TipRow } from "./parts.tsx";
+import { Key, Tip, colorOf, coveredOf, momentText, usePointed, type TipRow } from "./parts.tsx";
 import { nameText } from "./remarks.ts";
 import { allTimes, columnPath, extent, linePath, logAxis, plotsOf, slotsOf, timeTicks, timesOf, valueAxis, valueText, type Axis, type TimeChart } from "./scale.ts";
 
@@ -114,6 +114,14 @@ function Legend({ chart, own }: { chart: TimeChart; own: number[] }) {
   );
 }
 
+interface Spot {
+  plot: number;
+  i: number;
+  top: number;
+}
+
+const spotIn = (box: HTMLElement, plot: number, i: number): Spot => ({ plot, i, top: coveredOf(box) });
+
 // Lines or columns over time, in as many plots as their sizes and units take, all over the same times.
 export function Plots({ chart }: { chart: TimeChart }) {
   const box = useRef<HTMLDivElement>(null);
@@ -132,13 +140,13 @@ export function Plots({ chart }: { chart: TimeChart }) {
   const place = (at: number) => left + (slots ? (slots.of(at) + 0.5) / moments.length : chart.to > chart.from ? (at - chart.from) / (chart.to - chart.from) : 0.5) * wide;
   const places = moments.map(place);
   const ticks = width ? timeTicks(chart, { left, right: width, place, measure: wordWidth }, slots?.times) : [];
-  const { spot, setSpot, pointing } = usePointed<{ plot: number; i: number }>((a, b) => a.i === b.i && a.plot === b.plot);
+  const { spot, setSpot, pointing } = usePointed<Spot>((a, b) => a.i === b.i && a.plot === b.plot);
   const rows = spot ? readAt(chart, whole, spot.i) : [];
-  const keys = (plot: number) => (e: KeyboardEvent) => {
+  const keys = (plot: number) => (e: KeyboardEvent<HTMLElement>) => {
     const i = spot?.i ?? (e.key === "ArrowLeft" ? moments.length : -1);
     if (e.key === "Escape") setSpot(undefined);
-    else if (e.key === "ArrowLeft") setSpot({ plot, i: Math.max(0, i - 1) });
-    else if (e.key === "ArrowRight") setSpot({ plot, i: Math.min(moments.length - 1, i + 1) });
+    else if (e.key === "ArrowLeft") setSpot(spotIn(e.currentTarget, plot, Math.max(0, i - 1)));
+    else if (e.key === "ArrowRight") setSpot(spotIn(e.currentTarget, plot, Math.min(moments.length - 1, i + 1)));
     else return;
     e.preventDefault();
   };
@@ -160,7 +168,7 @@ export function Plots({ chart }: { chart: TimeChart }) {
               onMouseDown={(e) => e.preventDefault()}
               onKeyDown={keys(plot)}
               onBlur={() => setSpot(undefined)}
-              {...pointing((e) => ({ plot, i: closest(places, e.clientX - e.currentTarget.getBoundingClientRect().left) }))}
+              {...pointing((e) => spotIn(e.currentTarget, plot, closest(places, e.clientX - e.currentTarget.getBoundingClientRect().left)))}
               data-chart-plot={plot}
             >
               {width > 0 && (
@@ -169,7 +177,9 @@ export function Plots({ chart }: { chart: TimeChart }) {
                   {last && ticks.map((tick, i) => <AxisText key={i} x={tick.x} y={TOP + p.high + 16} text={tick.text} />)}
                 </svg>
               )}
-              {spot?.plot === plot && <Tip x={places[spot.i]} width={width} title={momentText(moments[spot.i], chart)} rows={rows} line={chart.form === "line"} style={{ top: 0 }} />}
+              {spot?.plot === plot && (
+                <Tip at={places[spot.i] / width} room={[places[spot.i], width - places[spot.i]]} title={momentText(moments[spot.i], chart)} rows={rows} line={chart.form === "line"} style={{ top: spot.top }} />
+              )}
             </div>
           </div>
         );

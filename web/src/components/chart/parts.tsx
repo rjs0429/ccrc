@@ -23,27 +23,40 @@ export interface TipRow {
 }
 
 // The values at the time pointed at, on the side of it with more room.
-export function Tip({ x, width, title, rows, line, style }: { x: number; width: number; title: string; rows: TipRow[]; line?: boolean; style?: CSSProperties }) {
-  const right = x > width / 2;
+export function Tip({ at, room: [before, after], title, rows, line, style }: { at: number; room: [before: number, after: number]; title: string; rows: TipRow[]; line?: boolean; style: CSSProperties }) {
   return (
     <div
-      className="pointer-events-none absolute z-10 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-xs shadow-lg"
-      style={{ maxWidth: Math.max(x, width - x) - 10, ...(right ? { right: width - x + 10 } : { left: x + 10 }), ...style }}
+      className="pointer-events-none absolute z-10 w-max rounded-lg border border-line bg-surface px-2.5 py-1.5 text-xs shadow-lg"
+      style={{ maxWidth: Math.max(before, after) - 10, [before > after ? "right" : "left"]: `calc(${(before > after ? 1 - at : at) * 100}% + 10px)`, ...style }}
       data-chart-tip
     >
-      <div className="text-[11px] whitespace-nowrap text-muted">{title}</div>
+      <div className="text-[11px] text-muted">{title}</div>
       <div className="mt-0.5 grid grid-cols-[auto_auto_minmax(0,1fr)] items-center gap-x-1.5 gap-y-0.5">
-        {rows.map((r, i) => (
-          <Fragment key={i}>
-            {r.color ? <Key color={r.color} line={line} /> : <span />}
-            <span className="font-semibold whitespace-nowrap tabular-nums">{shownText(r.text)}</span>
-            <span className="truncate text-muted">{r.name}</span>
-          </Fragment>
-        ))}
+        {rows.map((r, i) =>
+          r.name === undefined ? (
+            <span key={i} className="col-span-3 font-semibold tabular-nums">
+              {shownText(r.text)}
+            </span>
+          ) : (
+            <Fragment key={i}>
+              {r.color ? <Key color={r.color} line={line} /> : <span />}
+              <span className="font-semibold whitespace-nowrap tabular-nums">{shownText(r.text)}</span>
+              <span className="truncate text-muted">{r.name}</span>
+            </Fragment>
+          ),
+        )}
         {!rows.length && <span className="col-span-3 whitespace-nowrap text-muted">{t("값 없음")}</span>}
       </div>
     </div>
   );
+}
+
+// How much of a box's top is out of view: past the edge of its list, or behind what stays there.
+export function coveredOf(box: HTMLElement): number {
+  const { left, top, height } = box.getBoundingClientRect();
+  let y = 0;
+  while (y < height && !box.contains(document.elementFromPoint(left + 8, top + y + 1))) y += 4;
+  return y;
 }
 
 // The spot pointed at in a chart: under a mouse, or tapped until the next tap there or a press anywhere else.

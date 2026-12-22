@@ -108,11 +108,13 @@ export function Share({ chart }: { chart: BarChart }) {
 }
 
 const SPARK = { high: 22, room: 2 };
+const TIP_HIGH = 64;
 
 interface Spot {
   row: number;
   i: number;
-  width: number;
+  room: [before: number, after: number];
+  under: boolean;
 }
 
 // A small line for each series, all on one scale and over the same times.
@@ -124,9 +126,14 @@ export function Sparks({ chart }: { chart: TimeChart }) {
   const x = (at: number) => (chart.to > chart.from ? ((at - chart.from) / (chart.to - chart.from)) * 100 : 50);
   const y = (v: number) => SPARK.room + (1 - (v - lo) / (hi - lo)) * (SPARK.high - 2 * SPARK.room);
   const base = y(Math.max(lo, Math.min(0, hi)));
-  const nearest = (row: number, clientX: number, { left, width }: DOMRect): Spot => {
+  const nearest = (row: number, clientX: number, line: HTMLElement): Spot => {
+    const { left, top, width } = line.getBoundingClientRect();
     const near = times[row].map((at) => Math.abs((x(at) / 100) * width - (clientX - left)));
-    return { row, i: near.indexOf(Math.min(...near)), width };
+    const i = near.indexOf(Math.min(...near));
+    const card = line.closest("[data-chart]")!.parentElement!;
+    const edges = card.getBoundingClientRect();
+    const point = left + (x(times[row][i]) / 100) * width;
+    return { row, i, room: [point - edges.left, edges.right - point], under: !card.contains(document.elementFromPoint(left, top - TIP_HIGH)) };
   };
   return (
     <div>
@@ -141,7 +148,7 @@ export function Sparks({ chart }: { chart: TimeChart }) {
           return (
             <Fragment key={row}>
               <span className={LABEL}>{shownText(s.name)}</span>
-              <span className="relative block" style={{ height: SPARK.high }} {...pointing((e) => nearest(row, e.clientX, e.currentTarget.getBoundingClientRect()))} data-chart-spark={row}>
+              <span className="relative block" style={{ height: SPARK.high }} {...pointing((e) => nearest(row, e.clientX, e.currentTarget))} data-chart-spark={row}>
                 <svg viewBox={`0 0 100 ${SPARK.high}`} preserveAspectRatio="none" className="absolute inset-0 size-full overflow-visible" aria-hidden>
                   <line x1={0} x2={100} y1={base} y2={base} stroke="var(--line)" vectorEffect="non-scaling-stroke" />
                   <path d={path} fill="none" stroke={colorOf(0)} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
@@ -151,11 +158,11 @@ export function Sparks({ chart }: { chart: TimeChart }) {
                 ))}
                 {here && (
                   <Tip
-                    x={(x(times[row][here.i]) / 100) * here.width}
-                    width={here.width}
+                    at={x(times[row][here.i]) / 100}
+                    room={here.room}
                     title={momentText(times[row][here.i], chart)}
                     rows={[{ text: valueText(s.values[here.i], s.unit) }]}
-                    style={{ bottom: "100%", maxWidth: "none" }}
+                    style={{ [here.under ? "top" : "bottom"]: "100%" }}
                   />
                 )}
               </span>
