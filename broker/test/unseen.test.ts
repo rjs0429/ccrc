@@ -7,6 +7,12 @@ test("a command reads in the order it runs", () => {
   assert.equal(shownText("a\u0007b\u{e0072}c"), "a⟨U+0007⟩b⟨U+E0072⟩c");
 });
 
+test("code after a comment reads as code where only the program ends the line", () => {
+  assert.equal(shownText("ok() // note\u2028run()"), "ok() // note⟨U+2028⟩run()");
+  assert.equal(shownText("ok() # note\rrun()"), "ok() # note⟨U+000D⟩run()");
+  assert.equal(shownText("one\r\ntwo\r"), "one\r\ntwo\r", "Windows line ends, and a line cut out of such a file");
+});
+
 test("exactly the characters that reorder or hide text are named", () => {
   const ranges: [number, number][] = [
     [0x00, 0x08],
@@ -19,7 +25,7 @@ test("exactly the characters that reorder or hide text are named", () => {
     [0x180e, 0x180e],
     [0x200b, 0x200b],
     [0x200e, 0x200f],
-    [0x202a, 0x202e],
+    [0x2028, 0x202e],
     [0x2060, 0x2064],
     [0x2066, 0x2069],
     [0x3164, 0x3164],
