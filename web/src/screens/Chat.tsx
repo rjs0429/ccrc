@@ -48,7 +48,7 @@ import type { FileTarget } from "../components/viewer/FileViewer.tsx";
 import { brokerSessionsBlocked, closedText, errorText, hostLabel, inboxNotes, needsAnswer, sessionTitle, shortPath } from "../labels.ts";
 import { api } from "../api.ts";
 import { layered, nameLayer, nav, renameLayer, useLayerState, useReviver } from "../nav.ts";
-import { call, composerInsert, dropParked, fieldHidden, focusDone, getState, joinParked, listMoved, loadMore, onReading, onReturned, openAt, openSettingsFrom, parkedFor, refreshChat, requestShown, send, sendMessage, toast, trimChat, useApp, type ListMoved } from "../state.ts";
+import { call, composerInsert, dropParked, fieldHidden, focusDone, getState, inChat, joinParked, listMoved, loadMore, onReading, onReturned, openAt, openSettingsFrom, parkedFor, refreshChat, requestShown, send, sendMessage, toast, trimChat, useApp, type ListMoved } from "../state.ts";
 import { withEarlier } from "../chatItems.ts";
 import { markShown, newest, type PeerSent } from "../peerSent.ts";
 import { usePrefs } from "../prefs.ts";
@@ -2061,7 +2061,7 @@ export function Chat({ sessionId }: { sessionId: string }) {
                 label={t("읽지 않음으로 표시")}
                 onClick={() => {
                   setMenu(false);
-                  void setUnread(sessionId, true).then((ok) => ok && nav.back());
+                  void setUnread(sessionId, true).then((ok) => ok && inChat(sessionId) && nav.back());
                 }}
               />
               {temp ? (

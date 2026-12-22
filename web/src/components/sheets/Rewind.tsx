@@ -4,7 +4,7 @@ import { dateTime } from "../../i18n/format.ts";
 import { k, t } from "../../i18n/index.ts";
 import { clock, errorText, hostLabel, shortPath } from "../../labels.ts";
 import { nav } from "../../nav.ts";
-import { call, toast, useApp } from "../../state.ts";
+import { call, inChat, toast, useApp } from "../../state.ts";
 import { openNewSession } from "../../screens/NewSession.tsx";
 import { giveText, loadDraft, saveDraft } from "../Composer.tsx";
 import { NEW_SESSION_SCOPE, reattachMessage, useAttachments } from "../composer/attachments.ts";
@@ -173,15 +173,18 @@ export function RewindSheet({ sessionId, initial, onClose }: SheetProps & { init
     const filesFailed = r.files && !r.files.canRewind ? filesError(r.files) : undefined;
     onClose();
     let said: string;
+    let open: (() => void) | undefined;
+    const here = inChat(sessionId);
     if (r.mode === "in_place") {
       if (r.prefill) giveText(sessionId, r.prefill, true);
       said = filesFailed ? t("대화는 되돌렸지만 파일은 되돌리지 못했습니다: {error}", { error: filesFailed }) : `${t("되돌렸습니다")}${r.files?.canRewind ? filesDone(r.files, files.length) : ""}`;
     } else {
-      if (r.mode === "draft") openNewSession(r.cwd, r.prefill, startOf(st));
+      if (r.mode === "draft") open = () => openNewSession(r.cwd, r.prefill, startOf(st));
       else {
         saveDraft(r.sessionId, r.prefill);
-        nav.replace({ name: "chat", sessionId: r.sessionId });
+        open = () => (here ? nav.replace : nav.open)({ name: "chat", sessionId: r.sessionId });
       }
+      if (here) open();
       const opened =
         r.mode === "draft"
           ? t("첫 메시지라 같은 폴더의 새 세션으로 엽니다")
@@ -191,12 +194,20 @@ export function RewindSheet({ sessionId, initial, onClose }: SheetProps & { init
       said = filesFailed ? t("{opened}. 파일은 되돌리지 못했습니다: {error}", { opened, error: filesFailed }) : r.files?.canRewind ? `${opened}. ${filesBack(r.files, files.length)}` : opened;
     }
     const list = message?.attachments ?? [];
-    if (!message || (!list.length && !r.prefill)) return toast(said);
-    const scope = r.mode === "in_place" ? sessionId : r.mode === "draft" ? NEW_SESSION_SCOPE : r.sessionId;
-    void reattachMessage(scope, sessionId, message.id, list, true).then((failed) => {
-      const note = reattachNote(failed);
-      toast(note ? `${said}. ${note}` : said);
-    });
+    const later = open && !here ? { label: t("열기"), run: open } : undefined;
+    if (!message || (!list.length && !r.prefill)) return toast(said, later);
+    const draft = r.mode === "draft";
+    const attach = () =>
+      reattachMessage(draft ? NEW_SESSION_SCOPE : r.mode === "in_place" ? sessionId : r.sessionId, sessionId, message.id, list, true).then(reattachNote);
+    // The new-session screen gets the files only once it is opened.
+    if (draft && later) {
+      const run = () => {
+        later.run();
+        void attach().then((note) => note && toast(note));
+      };
+      return toast(said, { ...later, run });
+    }
+    void attach().then((note) => toast(note ? `${said}. ${note}` : said, later));
   };
 
   // The files a rewind takes back are asked again on the last tap; when they are no longer the ones shown, the sheet
@@ -238,6 +249,7 @@ export function RewindSheet({ sessionId, initial, onClose }: SheetProps & { init
     call(sessionId, "rewind_conversation", { userMessageId: id, choice: way, ...(seen ? { lastSeen: seen } : {}), forkId }, REWIND_WAIT_MS).then(
       (r) => done(r, message),
       (e: Error) => {
+        if (!inChat(sessionId)) toast(errorText(e.message));
         setError(errorText(e.message));
         setApplying(null);
       },

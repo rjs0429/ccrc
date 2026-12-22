@@ -5,7 +5,7 @@ import { tNode } from "../../i18n/react.ts";
 import { errorText, shortPath } from "../../labels.ts";
 import { nav } from "../../nav.ts";
 import { rememberSent } from "../../sentPreviews.ts";
-import { call, toast, tooLongText, useApp } from "../../state.ts";
+import { call, inChat, toast, tooLongText, useApp } from "../../state.ts";
 import { openNewSession } from "../../screens/NewSession.tsx";
 import { saveDraft } from "../Composer.tsx";
 import { AttachmentChips } from "../composer/AttachmentChips.tsx";
@@ -19,6 +19,8 @@ import { NO_AUTOFILL } from "../../fields.ts";
 
 // Claude Code starts the copy and names it before the fork is there.
 const FORK_WAIT_MS = 100_000;
+// How long the files of a sheet that closed wait for the new session its toast offers to open.
+const OFFER_MS = 60_000;
 
 // A new session's id, which the phone chooses so that asking again gives the same fork.
 export function newId(): string {
@@ -73,8 +75,8 @@ export function ForkSheet({
   const cwd = st?.cwd ?? summary?.cwd ?? "";
   const folderMissing = kind === "inactive" && Boolean(st ? st.folderMissing : summary?.folderMissing);
   const fast = st?.fastMode === "on" || st?.fastMode === "cooldown" || st?.fastWanted === true || (kind === "inactive" && st?.start?.fast === true);
-  const scope = `fork:${sessionId}`;
   const [id] = useState(newId);
+  const scope = `fork:${id}`;
   const hints = useId();
   const [text, setText] = useState(given ?? before?.text ?? "");
   const [going, setGoing] = useState<"open" | "start" | null>(null);
@@ -92,7 +94,9 @@ export function ForkSheet({
   const worktreeHold = worktree.on && git === "loading" ? t("worktree를 사용할 수 있는지 확인하는 중입니다") : picked && "problem" in picked ? picked.problem : undefined;
   const blocked = folderMissing || uploading || Boolean(going) || Boolean(worktreeHold);
 
-  // The sheet starts from the message's files, and what it holds goes with it unless a fork takes it.
+  // The sheet starts from the message's files, and what it holds goes with it unless a fork takes it or is asked for.
+  const open = useRef(true);
+  const asking = useRef(false);
   useEffect(() => {
     let live = true;
     if (before?.attachments?.length) void reattachMessage(scope, sessionId, before.id, before.attachments, true).then((failed) => live && setUnattached(reattachNote(failed)));
@@ -100,7 +104,13 @@ export function ForkSheet({
       live = false;
     };
   }, []);
-  useEffect(() => () => clearAttachments(scope), []);
+  useEffect(() => {
+    open.current = true;
+    return () => {
+      open.current = false;
+      if (!asking.current) clearAttachments(scope);
+    };
+  }, []);
 
   useEffect(() => {
     if (folderMissing) return;
@@ -127,6 +137,7 @@ export function ForkSheet({
     if (blocked || (start && !filled)) return;
     const long = start ? tooLongText(text.trim()) : undefined;
     if (long) return setError(long);
+    asking.current = true;
     setGoing(start ? "start" : "open");
     setError(undefined);
     const message = text.trim();
@@ -142,14 +153,19 @@ export function ForkSheet({
     };
     call(sessionId, "fork", args, FORK_WAIT_MS).then(
       (r) => {
+        const here = inChat(sessionId);
         if ("draft" in r) {
-          clearAttachments(NEW_SESSION_SCOPE);
-          moveAttachments(scope, NEW_SESSION_SCOPE);
-          openNewSession(r.draft.cwd, text, startOf(st), choice ? { on: true, base: "head", name: choice.name } : undefined);
-          toast(t("첫 메시지라 같은 폴더의 새 세션으로 엽니다"));
+          const openDraft = () => {
+            clearAttachments(NEW_SESSION_SCOPE);
+            moveAttachments(scope, NEW_SESSION_SCOPE);
+            openNewSession(r.draft.cwd, text, startOf(st), choice ? { on: true, base: "head", name: choice.name } : undefined);
+          };
+          if (here) openDraft();
+          else setTimeout(() => clearAttachments(scope), OFFER_MS);
+          toast(t("첫 메시지라 같은 폴더의 새 세션으로 엽니다"), here ? undefined : { label: t("열기"), run: openDraft });
         } else if (start) {
           rememberSent(r.sessionId, message, takeAttachments(scope));
-          toast(t("갈래를 시작했습니다"), { label: t("열기"), run: () => nav.replace({ name: "chat", sessionId: r.sessionId }) });
+          toast(t("갈래를 시작했습니다"), { label: t("열기"), run: () => (inChat(sessionId) ? nav.replace : nav.open)({ name: "chat", sessionId: r.sessionId }) });
         } else {
           // A start asked for earlier in this sheet may have given the fork its first message; the text then stays sent.
           if (r.sent) rememberSent(r.sessionId, message, takeAttachments(scope));
@@ -157,11 +173,18 @@ export function ForkSheet({
             saveDraft(r.sessionId, text);
             moveAttachments(scope, r.sessionId);
           }
-          nav.replace({ name: "chat", sessionId: r.sessionId });
+          const fork = { name: "chat", sessionId: r.sessionId } as const;
+          if (here) nav.replace(fork);
+          else toast(t("새 세션으로 열었습니다"), { label: t("열기"), run: () => nav.open(fork) });
         }
         onDone();
       },
       (e: Error) => {
+        asking.current = false;
+        if (!open.current) {
+          clearAttachments(scope);
+          return toast(errorText(e.message));
+        }
         setError(errorText(e.message));
         setGoing(null);
       },

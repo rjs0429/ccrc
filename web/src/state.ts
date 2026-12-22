@@ -153,6 +153,11 @@ export function toast(text: string, action?: ToastAction): void {
   setState({ toast: { text, at: Date.now(), ...(action ? { action } : {}) } });
 }
 
+// Whether the screen is this conversation's; what comes late leaves any other screen as it is.
+export function inChat(sessionId: string): boolean {
+  return state.route.name === "chat" && state.route.sessionId === sessionId;
+}
+
 export function composerInsert(text: string, replace = false): void {
   setState({ insert: { text, at: Date.now(), ...(replace ? { replace } : {}) } });
 }

@@ -119,7 +119,22 @@ export function openNewSession(cwd: string, text: string, start: StartSettings =
   kept = { cwd, start, ...(worktree ? { worktree } : {}) };
   saveKept(kept);
   saveDraft(NEW_SESSION_SCOPE, text);
+  showAgain?.();
   nav.open({ name: "new" });
+}
+
+// Draws the screen on show anew from what is kept of it.
+let showAgain: (() => void) | undefined;
+
+export function NewSession() {
+  const [shown, setShown] = useState(0);
+  useEffect(() => {
+    showAgain = () => setShown((n) => n + 1);
+    return () => {
+      showAgain = undefined;
+    };
+  }, []);
+  return <NewSessionScreen key={shown} />;
 }
 
 function modelNamed(models: ModelOption[], name: string): ModelOption | undefined {
@@ -154,7 +169,7 @@ function FolderSearch({ query, onChange }: { query: string; onChange: (q: string
   );
 }
 
-export function NewSession() {
+function NewSessionScreen() {
   const options = useApp((s) => s.options);
   const sessions = useApp((s) => s.sessions);
   const starting = useApp((s) => Boolean(s.starting));
