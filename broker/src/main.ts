@@ -392,8 +392,12 @@ async function passkey(): Promise<void> {
 }
 
 // Ends the current remote login when `ends` says so of it; whether it did. The broker sees its lease go from the file.
+// Without a file to read, a running broker goes on with the login it knows, so this throws.
 async function endRemoteLogin(ends: (lease: StoredLease) => boolean = () => true): Promise<boolean> {
-  const store = new Store(paths.credentialsFile, false);
+  const file = paths.credentialsFile;
+  const store = new Store(file, false);
+  if (store.damaged) throw Error(`${file} cannot be read (${store.damaged.reason}), so a phone may still be logged in; run ccrc passwd, which moves the file aside, sets the login again and ends the remote one`);
+  if (!fs.existsSync(file) && fs.existsSync(linkSocketPath())) throw Error(`there is no ${file}, but the running broker may still keep a phone logged in; run ccrc passwd, which sets the login again and ends the remote one`);
   const lease = store.state.lease;
   if (!lease || !ends(lease)) return false;
   delete store.state.lease;
@@ -403,8 +407,6 @@ async function endRemoteLogin(ends: (lease: StoredLease) => boolean = () => true
 }
 
 async function logout(): Promise<void> {
-  const store = new Store(paths.credentialsFile, false);
-  if (store.damaged) throw Error(`${paths.credentialsFile} cannot be read (${store.damaged.reason}); run ccrc passwd, which moves it aside and sets the login again`);
   console.log((await endRemoteLogin()) ? "Remote login ended." : "No remote login.");
 }
 

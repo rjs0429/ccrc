@@ -12,8 +12,12 @@ const MAIN = new URL("../src/main.ts", import.meta.url).pathname;
 const ORIGIN = "https://laptop.example.ts.net";
 
 function ccrc(dir: string, ...args: string[]) {
-  const env = { ...process.env, HOME: dir, CCRC_CONFIG_DIR: path.join(dir, "config"), CCRC_STATE_DIR: path.join(dir, "state"), CCRC_DATA_DIR: path.join(dir, "data") };
-  return spawnSync(process.execPath, [MAIN, "passkey", ...args], { env, encoding: "utf8", input: "" });
+  return command(dir, "passkey", ...args);
+}
+
+function command(dir: string, ...args: string[]) {
+  const env = { ...process.env, HOME: dir, CCRC_CONFIG_DIR: path.join(dir, "config"), CCRC_STATE_DIR: path.join(dir, "state"), CCRC_DATA_DIR: path.join(dir, "data"), CCRC_LINK_SOCKET: path.join(dir, "link.sock") };
+  return spawnSync(process.execPath, [MAIN, ...args], { env, encoding: "utf8", input: "" });
 }
 
 function withPasskeys(n: number): { dir: string; keys: Passkeys } {
@@ -117,4 +121,26 @@ test("ccrc passkey reset empties a file that cannot be read", () => {
   assert.equal(reset.status, 0, reset.stderr);
   assert.match(reset.stdout, /could not be read/);
   assert.equal(ccrc(dir, "list").status, 0);
+});
+
+test("without a login file it can read, a command that ends the remote login says that a phone may still be logged in", () => {
+  for (const args of [["logout"], ["passkey", "reset", "--yes"]]) {
+    const { dir, keys } = withPasskeys(1);
+    const none = command(dir, ...args);
+    assert.deepEqual([none.status, none.stderr], [0, ""], "no broker runs that could know a login");
+
+    fs.writeFileSync(path.join(dir, "link.sock"), "");
+    const gone = command(dir, ...args);
+    assert.equal(gone.status, 1, gone.stdout);
+    assert.doesNotMatch(gone.stdout, /No remote login|Remote login ended/);
+    assert.match(gone.stderr, /there is no .*state\.json, but the running broker may still keep a phone logged in; run ccrc passwd/);
+
+    const file = path.join(dir, "config", "state.json");
+    fs.writeFileSync(file, '{"user": ');
+    const broken = command(dir, ...args);
+    assert.equal(broken.status, 1, broken.stdout);
+    assert.match(broken.stderr, /state\.json cannot be read \(not valid JSON at line 1, column 10\), so a phone may still be logged in; run ccrc passwd/);
+    assert.equal(fs.readFileSync(file, "utf8"), '{"user": ', "left as it is");
+    if (args[0] === "passkey") assert.deepEqual(keys.list(), [], "the passkeys go either way");
+  }
 });
