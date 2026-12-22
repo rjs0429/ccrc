@@ -1483,11 +1483,45 @@ test("a queued message sent from here is taken back with cancel_async_message", 
   assert.deepEqual(asked, [{ subtype: "cancel_async_message", message_uuid: id }]);
   assert.equal(s.state().queued, undefined);
   wrapper.out(lifecycle(id, "cancelled"));
-  await assert.rejects(s.unqueue(id), /no longer queued/);
+  await s.unqueue(id);
+  assert.equal(asked.length, 1, "asked again, it gives the same answer without asking Claude Code");
+  await assert.rejects(s.unqueue("never-queued"), /no longer queued/);
   s.send("this one too");
   early = s.state().queued![0].id;
   await s.unqueue(early);
   assert.equal(s.builder.items.length, 0, "nothing lands in the conversation");
+});
+
+test("a take-back asked twice while it is under way goes to Claude Code once, and one refused may be asked again", async () => {
+  const { s, wrapper } = await session();
+  const asked: Msg[] = [];
+  let cancelled = false;
+  wrapper.autoReply((r) => {
+    asked.push(r);
+    return { cancelled };
+  });
+  s.send("never mind");
+  const id = s.state().queued![0].id;
+  const refused = await Promise.allSettled([s.unqueue(id), s.unqueue(id)]);
+  assert.deepEqual([refused.map((r) => r.status), asked.length], [["rejected", "rejected"], 1]);
+  assert.equal(s.state().queued?.length, 1);
+  cancelled = true;
+  await Promise.all([s.unqueue(id), s.unqueue(id)]);
+  assert.deepEqual([asked.length, s.state().queued], [2, undefined]);
+});
+
+test("the answers of take-backs are kept for the latest ones", async () => {
+  const { s, wrapper } = await session();
+  wrapper.autoReply(() => ({ cancelled: true }));
+  const ids: string[] = [];
+  for (let i = 0; i < 101; i++) {
+    s.send(`message ${i}`);
+    ids.push(s.state().queued![0].id);
+    await s.unqueue(ids[i]);
+  }
+  await assert.rejects(s.unqueue(ids[0]), /no longer queued/);
+  await s.unqueue(ids[1]);
+  await s.unqueue(ids[100]);
 });
 
 test("Claude Code dropping a message clears it, and a message still held stays queued across a result", async () => {

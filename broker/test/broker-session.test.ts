@@ -155,6 +155,19 @@ test("a message still waiting in the broker is taken back here without asking Cl
   assert.deepEqual(asked, [{ subtype: "cancel_async_message", message_uuid: second }], "only a message Claude Code has is cancelled there");
 });
 
+test("a session that ends while a message is being taken back keeps the message as unsent", async () => {
+  const { s } = owned();
+  Object.assign((s as unknown as { q: object }).q, { request: () => new Promise(() => {}) });
+  const input = (s as unknown as { input: { messages(): AsyncGenerator<{ uuid: string }> } }).input.messages();
+  s.send("never mind");
+  const [id] = [...s.queue.keys()];
+  await input.next();
+  void s.unqueue(id).catch(() => {});
+  (s as unknown as { finish(reason: string): void }).finish("stopped");
+  const last = s.builder.items.at(-1);
+  assert.deepEqual([last?.id, last?.kind === "note" && last.code], [`unsent-${id}`, "unsent"]);
+});
+
 test("a reply from Claude Code has its own time, or the time the broker received it when it comes without one", async () => {
   const s = new BrokerSession(SID, "/tmp/project");
   const items: DisplayItem[] = [];

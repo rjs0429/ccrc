@@ -48,7 +48,7 @@ import type { FileTarget } from "../components/viewer/FileViewer.tsx";
 import { brokerSessionsBlocked, closedText, errorText, hostLabel, inboxNotes, needsAnswer, sessionTitle, shortPath } from "../labels.ts";
 import { api } from "../api.ts";
 import { layered, nameLayer, nav, renameLayer, useLayerState, useReviver } from "../nav.ts";
-import { call, composerInsert, dropParked, fieldHidden, focusDone, getState, inChat, joinParked, listMoved, loadMore, onReading, onReturned, openAt, openSettingsFrom, parkedFor, refreshChat, requestShown, send, sendMessage, toast, trimChat, useApp, type ListMoved } from "../state.ts";
+import { call, composerInsert, dropParked, fieldHidden, focusDone, getState, inChat, joinParked, listMoved, loadMore, onReading, onReturned, openAt, openSettingsFrom, parkedFor, refreshChat, requestShown, send, sendMessage, takeBack as takeBackMessage, toast, trimChat, useApp, type ListMoved } from "../state.ts";
 import { withEarlier } from "../chatItems.ts";
 import { markShown, newest, type PeerSent } from "../peerSent.ts";
 import { usePrefs } from "../prefs.ts";
@@ -1288,19 +1288,16 @@ export function Chat({ sessionId }: { sessionId: string }) {
   useEffect(() => {
     if (peerMarked !== peerSent) setPeerSent((list) => markShown(list, chat?.items ?? []));
   }, [peerMarked, peerSent, chat?.items]);
-  const [taking, setTaking] = useState<string | null>(null);
+  const taking = useApp((s) => s.takingBack);
   // A message taken back returns to the composer with its text and the photos sent from this device.
   const takeBack = (q: QueuedMessage) => {
-    if (taking) return;
-    setTaking(q.id);
-    call(sessionId, "unqueue", { messageId: q.id })
-      .then(() => {
+    takeBackMessage(sessionId, q.id)
+      ?.then(() => {
         if (q.text) giveText(sessionId, q.text);
         const lost = reattach(sessionId, q.attachments ?? [], takeSent(q.id));
         if (lost) toast(t("첨부 {n}개는 다시 선택하세요", { n: lost }));
       })
-      .catch((e: Error) => toast(errorText(e.message)))
-      .finally(() => setTaking(null));
+      .catch((e: Error) => toast(errorText(e.message)));
   };
   // Messages a broker that started anew lost from the queue come back the same way.
   useEffect(
@@ -1915,7 +1912,7 @@ export function Chat({ sessionId }: { sessionId: string }) {
                     key={q.id}
                     message={q}
                     host={host}
-                    taking={taking === q.id}
+                    taking={taking?.includes(q.id)}
                     onTakeBack={q.from === "remote" && controllable ? () => takeBack(q) : undefined}
                   />
                 ))}

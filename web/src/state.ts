@@ -79,6 +79,8 @@ export interface AppState {
   starting?: string;
   // Messages sent from here the broker has not yet said it took (sendMessage).
   sending?: Outgoing[];
+  // The queued messages being taken back (takeBack), by id.
+  takingBack?: string[];
   // The build the broker serves when it is not this page's: a reload brings it.
   newBuild?: string;
   // What the broker last told of the terminals; kept while the connection is down.
@@ -602,7 +604,7 @@ function returnQueued(sessionId: string, items: DisplayItem[], live: LiveState):
   if (live.state === "owned" || Date.now() - kept.at > SEND_KEEP_MS) return;
   const seen = new Set([...(live.queued ?? []), ...items].map((i) => i.id));
   const shown = new Set(items.map((i) => (i.kind === "user" ? i.text : undefined)));
-  const back = kept.queued.filter((q) => !seen.has(q.id) && !seen.has(`unsent-${q.id}`) && !shown.has(q.text));
+  const back = kept.queued.filter((q) => !state.takingBack?.includes(q.id) && !seen.has(q.id) && !seen.has(`unsent-${q.id}`) && !shown.has(q.text));
   if (back.length) for (const fn of returnHooks) fn(sessionId, back);
 }
 
@@ -851,6 +853,56 @@ export function onConnected(fn: () => void): () => void {
   return () => connectedHooks.delete(fn);
 }
 
+// Resolves the next time the connection to the broker is ready.
+function reconnected(): Promise<void> {
+  return new Promise((done) => {
+    const off = onConnected(() => {
+      off();
+      done();
+    });
+  });
+}
+
+// Takes back a queued message: done once it is the phone's again, undefined while it is already being taken back. An
+// answer that did not come is asked for again, on the next connection when this one is lost.
+export function takeBack(sessionId: string, messageId: string): Promise<void> | undefined {
+  if (state.takingBack?.includes(messageId)) return undefined;
+  setState((s) => ({ takingBack: [...(s.takingBack ?? []), messageId] }));
+  return askBack(sessionId, messageId).finally(() => setState((s) => ({ takingBack: s.takingBack?.filter((id) => id !== messageId) })));
+}
+
+async function askBack(sessionId: string, messageId: string): Promise<void> {
+  const chat = () => (state.chat?.sessionId === sessionId ? state.chat.state : undefined);
+  const owned = chat()?.state === "owned";
+  let again = false;
+  let waited = false;
+  for (;;) {
+    let why: string;
+    try {
+      await call(sessionId, "unqueue", { messageId });
+      return;
+    } catch (e) {
+      why = (e as Error).message;
+    }
+    // A broker that started anew forgot what became of the message, and a session it ran ended with its queue: the
+    // message is the phone's unless the conversation or the queue has it.
+    if (again && (why === "message is no longer queued" || (owned && why === "session is not running here"))) {
+      try {
+        const { items } = await call(sessionId, "history_find", { find: "users" });
+        if ([...items, ...(chat()?.queued ?? [])].some((i) => i.id === messageId)) throw Error(why);
+        return;
+      } catch (e) {
+        why = (e as Error).message;
+        if (why === "unknown session") return;
+      }
+    }
+    if (why === "not connected") await reconnected();
+    else if (why !== "no answer" || waited) throw Error(why);
+    else waited = true;
+    again = true;
+  }
+}
+
 const fileHooks = new Set<(c: FileChange) => void>();
 
 // Called when a file this window edits changed on the laptop.
@@ -985,7 +1037,7 @@ function learnBuild(build?: string): void {
 }
 
 function idle(): boolean {
-  if (state.conn !== "ready" || state.sending?.length || state.starting) return false;
+  if (state.conn !== "ready" || state.sending?.length || state.takingBack?.length || state.starting) return false;
   const el = document.activeElement;
   if (el instanceof HTMLElement && (el.isContentEditable || el.matches("textarea, select, input:not([type=checkbox]):not([type=radio])"))) return false;
   return !document.querySelector('[role="dialog"]') && ![...reloadHolds].some((fn) => fn());

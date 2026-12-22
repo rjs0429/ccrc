@@ -280,7 +280,8 @@ export abstract class SessionCore extends EventEmitter {
   // Messages Claude Code holds until it takes them in, and the ones it has said it holds.
   readonly queue = new Map<string, QueuedMessage>();
   private held = new Set<string>();
-  private takingBack = new Set<string>();
+  // The messages taken back from here, or being so: the answer each got is given again when it is asked again.
+  private takingBack = new Map<string, Promise<void>>();
   // Claude Code's guess at the next message, from the end of a turn until a message goes in.
   private suggestion?: string;
   // The API request Claude Code sends again, until the API answers it or the turn ends.
@@ -611,17 +612,20 @@ export abstract class SessionCore extends EventEmitter {
   // Takes back a message sent from here while Claude Code still holds it.
   async unqueue(messageId: string): Promise<void> {
     this.ensureOpen();
+    const asked = this.takingBack.get(messageId);
+    if (asked) return asked;
     const q = this.queue.get(messageId);
     if (!q) throw Error("message is no longer queued");
     if (q.from !== "remote") throw Error("only a message sent from here can be taken back");
-    this.takingBack.add(messageId);
-    try {
-      if (!(await this.cancelQueued(messageId))) throw Error("message is no longer queued");
-    } finally {
-      this.takingBack.delete(messageId);
-    }
-    this.dequeue(messageId);
-    this.touch();
+    const taking = this.cancelQueued(messageId).then((taken) => {
+      if (!taken) throw Error("message is no longer queued");
+      this.dequeue(messageId);
+      this.touch();
+      if (this.takingBack.size > QUEUE_MAX) this.takingBack.delete([...this.takingBack.keys()].find((id) => !this.queue.has(id))!);
+    });
+    this.takingBack.set(messageId, taking);
+    taking.catch(() => this.takingBack.delete(messageId));
+    return taking;
   }
 
   protected cancelQueued(_messageId: string): Promise<boolean> {
@@ -810,6 +814,7 @@ export abstract class SessionCore extends EventEmitter {
 
   protected finish(reason: string): void {
     if (this.ended) return;
+    this.takingBack.clear();
     for (const id of [...this.queue.keys()]) this.unsent(id);
     this.ended = true;
     this.closed = true;
