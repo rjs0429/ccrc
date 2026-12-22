@@ -12,6 +12,7 @@ import { Markdown, StreamMarkdown } from "./Markdown.tsx";
 import { NoticeLine } from "./NoticeLine.tsx";
 import { ContextView } from "./sheets/Context.tsx";
 import { UsageView } from "./sheets/Usage.tsx";
+import { Boundary } from "./Boundary.tsx";
 import { ToolInput, ToolOutput } from "./ToolInput.tsx";
 import { UserAttachments } from "./UserAttachments.tsx";
 import { OLD_WRAPPER_NOTE, movedOut, useMovable, useMove } from "./agents/background.ts";
@@ -328,7 +329,18 @@ function ToolItem({ item, running }: { item: Extract<DisplayItem, { kind: "tool"
         </button>
       )}
       {item.result?.images && <ToolImages call={item.id} images={item.result.images} />}
-      {item.chart && <Chart chart={item.chart} />}
+      {item.chart && (
+        <Boundary
+          fallback={() => (
+            <div className="selectable space-y-1.5 px-3 pb-3" data-chart-failed>
+              <p className="text-xs text-muted">{t("차트를 그리지 못했습니다")}</p>
+              {!open && item.result && <ToolOutput text={item.result.text} isError={false} />}
+            </div>
+          )}
+        >
+          <Chart chart={item.chart} />
+        </Boundary>
+      )}
       {sub && (active || open) && <SubActivity sub={sub} running={active} />}
       {open && (
         <div className="selectable space-y-2 border-t border-line px-3 py-2.5">

@@ -247,6 +247,7 @@ export const g4: Record<string, string> = {
   "파일을 보냈습니다": "Sent a file",
   "나머지 {n}개는 여기 표시되지 않습니다": "{n|# more isn't|# more aren't} shown here",
   차트: "Chart",
+  "차트를 그리지 못했습니다": "Couldn't show this chart",
   최대: "Max",
   마지막: "Last",
   최소: "Min",
