@@ -1,5 +1,5 @@
 import { Fragment, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import type { ChartSeries } from "../../../../broker/src/protocol.ts";
+import type { ChartSeries, ChartUnit } from "../../../../broker/src/protocol.ts";
 import { t } from "../../i18n/index.ts";
 import { Key, Name, Tip, colorOf, coveredOf, momentText, usePointed, type TipRow } from "./parts.tsx";
 import { nameText } from "./remarks.ts";
@@ -97,9 +97,9 @@ function Figures({ chart, n, at, start }: { chart: TimeChart; n: number; at: num
 function Legend({ chart, own, start }: { chart: TimeChart; own: number[]; start: string }) {
   const series: [number, ChartSeries][] = own.map((n) => [n, chart.series[n]]);
   const totals = series.every(([, s]) => s.total);
-  const figure = "text-right whitespace-nowrap tabular-nums";
+  const figure = "text-right wrap-normal tabular-nums";
   return (
-    <div className={`grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 gap-y-0.5 ${FIGURES}`}>
+    <div className={`grid grid-cols-[minmax(30%,1fr)_minmax(min-content,auto)_minmax(min-content,auto)] items-center gap-x-3 gap-y-0.5 ${FIGURES}`}>
       <span className="col-start-2 text-right text-[11px] text-muted">{totals ? t("합계") : t("최대")}</span>
       <span className="text-right text-[11px] text-muted">{t("마지막")}</span>
       {series.map(([n, s]) => (
@@ -200,6 +200,8 @@ function AxisText({ x, y, text, end }: { x: number; y: number; text: string; end
   );
 }
 
+const told = (v: number, unit: ChartUnit) => ({ text: valueText(v, unit), bare: unit.sign && unit.kind === "number" ? valueText(v, { kind: "number" }) : undefined });
+
 // What each series says at a moment. Where only some of a series' points are here, the closest of them stands in.
 function readAt(chart: TimeChart, { values, moments, times }: Whole, i: number, start: string): TipRow[] {
   const read = chart.series.flatMap((s, n) => {
@@ -207,8 +209,8 @@ function readAt(chart: TimeChart, { values, moments, times }: Whole, i: number, 
     const value = values[n].get(i) ?? near;
     return value === undefined ? [] : [{ s, n, value }];
   });
-  const rows: TipRow[] = read.map(({ s, n, value }) => ({ text: valueText(value, s.unit), ...(chart.series.length > 1 ? { name: nameText(s.name, s.rest, start), color: colorOf(n, s.rest) } : {}) }));
-  if (chart.peak && read.length > 1) rows.push({ text: valueText(read.reduce((sum, r) => sum + r.value, 0), chart.series[0].unit), name: t("합계") });
+  const rows: TipRow[] = read.map(({ s, n, value }) => ({ ...told(value, s.unit), ...(chart.series.length > 1 ? { name: nameText(s.name, s.rest, start), color: colorOf(n, s.rest) } : {}) }));
+  if (chart.peak && read.length > 1) rows.push({ ...told(read.reduce((sum, r) => sum + r.value, 0), chart.series[0].unit), name: t("합계") });
   return rows;
 }
 

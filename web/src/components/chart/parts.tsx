@@ -30,16 +30,23 @@ export const momentText = (at: number, { from, to, grain }: TimeChart): string =
 
 export interface TipRow {
   text: string;
+  // The value without the unit named after it.
+  bare?: string;
   name?: string;
   color?: string;
 }
 
-// The values at the time pointed at, on the side of it with more room.
+const DIGIT = 7;
+const NAME_ROOM = 90;
+
+// The values at the time pointed at, on the side of it with more room. Where that is little, the names go before the unit.
 export function Tip({ at, room: [before, after], title, rows, line, style }: { at: number; room: [before: number, after: number]; title: string; rows: TipRow[]; line?: boolean; style: CSSProperties }) {
+  const widest = Math.max(before, after) - 10;
+  const tight = rows.some((r) => r.name !== undefined && r.text.length * DIGIT + NAME_ROOM > widest);
   return (
     <div
       className="pointer-events-none absolute z-10 w-max rounded-lg border border-line bg-surface px-2.5 py-1.5 text-xs shadow-lg"
-      style={{ maxWidth: Math.max(before, after) - 10, [before > after ? "right" : "left"]: `calc(${(before > after ? 1 - at : at) * 100}% + 10px)`, ...style }}
+      style={{ maxWidth: widest, [before > after ? "right" : "left"]: `calc(${(before > after ? 1 - at : at) * 100}% + 10px)`, ...style }}
       data-chart-tip
     >
       <div className="text-[11px] text-muted">{title}</div>
@@ -52,7 +59,7 @@ export function Tip({ at, room: [before, after], title, rows, line, style }: { a
           ) : (
             <Fragment key={i}>
               {r.color ? <Key color={r.color} line={line} /> : <span />}
-              <span className="font-semibold whitespace-nowrap tabular-nums">{shownText(r.text)}</span>
+              <span className="font-semibold whitespace-nowrap tabular-nums">{(tight && r.bare) || shownText(r.text)}</span>
               <span className="truncate text-muted">{r.name}</span>
             </Fragment>
           ),
