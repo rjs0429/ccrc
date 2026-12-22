@@ -8,6 +8,79 @@ your version and the new one, and the lines under "Breaking" separately.
 
 ## [Unreleased]
 
+### Changed
+
+- Two English labels: the activity log's "3 git-ignored files and folders deleted" on a removed worktree (was "3 files
+  and folders git ignores deleted"), and "Replaces every match" on an edit (was "Every match changes").
+
+### Fixed
+
+- While Claude Code waited to send a failed API request again, or for a usage limit to reset, the phone showed only
+  "Working…". The conversation now says why it waits and when it goes on: the seconds left and which try it is, or the
+  limit and when it resets.
+- On an iPhone, a conversation opened from its notification as the app came back could stop well above its newest
+  messages. It now goes to its bottom at once.
+- On an iPhone, when the keyboard went down and came up again (back from another app, or a tap on the message box after
+  a screenshot), a conversation at its bottom could jump up by about the keyboard's height and stop following new
+  messages. It now goes back to its bottom at once.
+- When messages queued while Claude worked went in as one prompt, the last of them showed the text and files of all, so
+  the earlier ones showed twice. Each now shows once, as it was sent.
+- Rewinding files did not say how many stay as they are because Claude Code had failed to back them up, and counted them
+  as links afterwards. The rewind sheet now warns before, and counts them on their own after (with Claude Code 2.1.353
+  or later, which tells their number).
+- When the broker restarted while a message of photos alone was waiting in the queue, giving the photos back also added
+  an empty line to the draft and moved the focus to the message box. Only the photos come back now.
+- Listing, comparing, applying or making a patch of a temporary session's changes stopped the whole broker while the
+  folder they belong to lay on a network mount that did not answer. The phone is now told that the folder is not
+  responding, and the broker goes on.
+- Applying, copying or making a patch of more than 500 files of a temporary session at once failed as an invalid
+  request. The phone now sends them 500 at a time.
+- Removing a worktree could lose a change without asking: where git's config sets `core.trustctime=false` or
+  `core.checkStat=minimal`, a file edited to the same size with its time set back did not count as changed. It now
+  counts whatever the config says.
+- Removing a worktree that had a changed file also deleted, without a word, commits and edits that only the submodules
+  checked out in it held. A worktree whose submodules were checked out is no longer removed from the phone, as git does
+  not remove one without `--force`; the phone says why and how to remove it on the computer.
+- A device taken off `allowedDevices` with the app open got a login form with a broken icon, which answered a login with
+  "HTTP 403". It now reads that this device cannot connect, and gets the login form back by itself once it is allowed
+  again.
+- A request refused for the page's address or its device showed the codes `unknown_host` and `not_allowed`. It now reads
+  in the app's language.
+- A page left open while ccrc was updated could fail on a value of the new version it has no text for: a file's history
+  took the whole files screen down when one of its versions was kept for a reason the page did not know. Such a value is
+  now left out.
+- With an empty or unreadable `.ccrc-allowed-signers` in the install, `ccrc update` refused a release only after
+  fetching it, in words that blamed the release's signature. It now stops before fetching, as it does without the file,
+  says what is wrong with it, and gives the command that brings it back. Running `install.sh` again, as it advised, does
+  not.
+- `ccrc setup` wrote a `PATH` folder with a line break in its name into the service unit as it was, which broke the
+  unit's `PATH` line, and systemd ignored it. Folders with control characters in their names are now left out, and setup
+  names the `PATH` entries it leaves out, relative ones included. A unit already in place is not rewritten.
+- On a computer, resizing a request card's text field by its corner held the buttons of every request card for 0.7
+  seconds.
+
+### Security
+
+- A permission request could read as another command than the one it runs. The phone's cards drew some characters as
+  they are: ones that change the order text shows in (such as `U+202E`), ones that do not show (a zero-width space, tag
+  characters, a joiner between plain letters), and ones that end a line for a program but not on the screen (`U+2028`, a
+  lone carriage return). Request and tool cards now write each as `⟨U+202E⟩`, and a permission request that has one says
+  so and puts Deny first. Only what the screen shows changed: the command runs, and an answer goes back, as Claude Code
+  asked it. A plan, drawn as Markdown, only says that it has such characters.
+- The phone's 0.7-second hold on request cards took every move in a frame of your own scroll for that scroll, so a card
+  that grew or was pushed in the same frame was not held. Now only a shift of every card alike passes as your scroll.
+- A MultiEdit request now marks each of its edits that changes every match in the file, as an Edit request does.
+- `ccrc passwd`, `ccrc logout`, `ccrc passkey reset` and `ccrc passkey remove` could say that the remote login had ended
+  while it went on: a save of the running broker that fell around the command's put back the login, and for `ccrc
+  passwd` the old password too. They now watch for half a second that the file keeps the change, and make it again when
+  it does not. When it never holds, they stop with an error that says what to do.
+- A login with the old password whose check was still under way when the password was changed could go through after the
+  change. It is now refused.
+- `ccrc setup` and the status screen did not warn of TCP that `tailscale serve` passes on to the broker by the other
+  names hosts files give loopback (`ip6-localhost`, `ip6-loopback`, `localhost4`, `localhost6`). They now do.
+- Dependencies with known vulnerabilities are updated. ccrc's own use reached one of them: a logged-in device could grow
+  the broker's memory with WebSocket pings (`ws`).
+
 ## [0.11.8] - 2026-12-21
 
 ### Fixed
