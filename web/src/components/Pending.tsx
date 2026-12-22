@@ -13,7 +13,8 @@ import { CardInputs, NO_CHOICE, answerOf, pickOption, typeAnswer, typedCounts, t
 import { lineSpan, planFeedback, planQuote, type PlanComment } from "./planComments.ts";
 import { pickTerminal } from "./terminal/pick.ts";
 import { ToolInput } from "./ToolInput.tsx";
-import { WholeInput, shownNode } from "./tools/parts.tsx";
+import { Chip, WholeInput, shownNode, str } from "./tools/parts.tsx";
+import { Preview } from "./tools/Question.tsx";
 import { Button, Icon } from "./ui.tsx";
 import { AnswerHold, type Edges } from "./answerHold.ts";
 import { NO_AUTOFILL } from "../fields.ts";
@@ -236,7 +237,7 @@ interface QuestionInput {
   question: string;
   header?: string;
   multiSelect?: boolean;
-  options?: { label: string; description?: string }[];
+  options?: { label: string; description?: string; preview?: unknown }[];
 }
 
 function Card({ title, sub, children, ...rest }: { title: string; sub?: string; children: React.ReactNode; "data-elicitation"?: string; "data-dialog"?: string; "data-outside-wait"?: string }) {
@@ -370,21 +371,32 @@ function QuestionCard({ request, reply }: { request: PendingRequest; reply: Repl
         const typed = typedCounts(c, multi);
         return (
           <div key={q.question} className="space-y-1.5">
-            {q.header && <div className="inline-block rounded-md bg-surface-2 px-1.5 py-0.5 text-xs text-muted">{shownNode(q.header)}</div>}
+            {(q.header || multi) && (
+              <div className="flex items-center gap-2">
+                {q.header && <Chip>{q.header}</Chip>}
+                {multi && <span className="text-xs text-muted">{t("여러 개 선택")}</span>}
+              </div>
+            )}
             <div className="text-[15px] font-medium">{shownNode(q.question)}</div>
             {(q.options ?? []).map((o) => {
               const on = c.picked.includes(o.label);
               return (
-                <button
-                  key={o.label}
-                  role={multi ? "checkbox" : "radio"}
-                  aria-checked={on}
-                  onClick={() => change(n, (c) => pickOption(c, o.label, multi))}
-                  className={`block w-full rounded-xl border px-3 py-2 text-left ${on ? "border-accent bg-accent-soft" : "border-line"}`}
-                >
-                  <span className="block text-[15px]">{shownNode(o.label)}</span>
-                  {o.description && <span className="block text-xs text-muted">{shownNode(o.description)}</span>}
-                </button>
+                <div key={o.label}>
+                  <button
+                    role={multi ? "checkbox" : "radio"}
+                    aria-checked={on}
+                    onClick={() => change(n, (c) => pickOption(c, o.label, multi))}
+                    className={`block w-full rounded-xl border px-3 py-2 text-left ${on ? "border-accent bg-accent-soft" : "border-line"}`}
+                  >
+                    <span className="block text-[15px]">{shownNode(o.label)}</span>
+                    {o.description && <span className="block text-xs text-muted">{shownNode(o.description)}</span>}
+                  </button>
+                  {str(o.preview) && (
+                    <div className="px-3 pb-1.5">
+                      <Preview text={str(o.preview)} />
+                    </div>
+                  )}
+                </div>
               );
             })}
             <input

@@ -49,7 +49,7 @@ function picks(q: Question, answer: string): { picked: string[]; other?: string 
   return { picked, other: rest };
 }
 
-function Preview({ text, open: initial = false }: { text: string; open?: boolean }) {
+export function Preview({ text, open: initial = false }: { text: string; open?: boolean }) {
   const [open, setOpen] = useState(initial);
   return (
     <div className="mt-1.5">
