@@ -125,6 +125,7 @@ function figure(written: string): Figure | undefined {
   if (!Object.hasOwn(scales, suffix)) return undefined;
   const scale = scales[suffix] * 10 ** Number(power);
   const value = Number(whole.replaceAll(",", "") + fraction) * scale;
+  if (!Number.isFinite(value)) return undefined;
   return { value: before || inside ? -value : value, slack: 0.501 * 10 ** -Math.max(0, fraction.length - 1) * scale, unit };
 }
 
@@ -134,7 +135,7 @@ function unitOf(figures: Figure[]): ChartUnit | undefined {
   return units.every((u) => u.kind === units[0].kind && u.sign === units[0].sign) ? (units[0] ?? { kind: "number" }) : undefined;
 }
 
-const agrees = (value: number, f: Figure): boolean => Math.abs(value - f.value) <= f.slack + Math.abs(value) * 1e-9;
+const agrees = (value: number, f: Figure): boolean => Number.isFinite(value) && Math.abs(value - f.value) <= f.slack + Math.abs(value) * 1e-9;
 
 // A cell's number, and what its own unit multiplies it by when it has one ("1.2 GB", "5 min", "1.5k").
 interface Cell {
@@ -497,7 +498,9 @@ function timed(told: Told, input: Row, rows: Row[], r: Reading, clock: Clock): T
     for (const name of own) if (!names.includes(name)) for (const [ms, list] of cells.get(name)!) add("", ms, list);
   }
   const combine = COMBINE[str(input.combine)] as Combine | undefined;
-  const drawn = lines.map((l, n) => pointsOf(l, units[n], cells.get(names[n] ?? "") ?? new Map(), combine, told.log));
+  const known = names.flatMap((name) => cells.get(name!) ?? []);
+  if (known.length < lines.length) return undefined;
+  const drawn = lines.map((l, n) => pointsOf(l, units[n], known[n], combine, told.log));
   if (!drawn.every((p) => p !== undefined)) return undefined;
   // Columns stand on zero.
   if (told.form === "columns" && drawn.some((p) => p.some(([, v]) => v < 0))) return undefined;
@@ -511,7 +514,7 @@ function timed(told: Told, input: Row, rows: Row[], r: Reading, clock: Clock): T
     const points = drawn[n];
     const kept = sample(points.map((p) => p[1]), form === "columns" ? Infinity : most);
     const when = kept.map((i) => points[i][0]);
-    const open = missing ? openings([...cells.get(names[n]!)!.keys()].sort((a, b) => a - b), points) : [];
+    const open = missing ? openings([...known[n].keys()].sort((a, b) => a - b), points) : [];
     const breaks = kept.flatMap((i, k) => (k && open.some((o) => o > kept[k - 1] && o <= i) ? [k] : []));
     const repeats = before === String(when);
     before = String(when);

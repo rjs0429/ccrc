@@ -207,6 +207,14 @@ test("a chart whose text its rows do not bear out is not made", () => {
   assert.equal(chartOf({ ...LATENCY, data: undefined }, LATENCY_TEXT), undefined, "no rows at all");
 });
 
+test("a chart has no series under another's name, nor a number that is not finite", () => {
+  const unnamed = `line chart · w · ${EIGHT.split(" · ")[2]} · from CSV\n${EIGHT.split("\n")[1].replace("- v:", "- w:")}`;
+  assert.equal(chartOf({ x: "time", y: [], data: `time,\n${each((i) => `${hour(i)},${VALUES[i]}`)}` }, unnamed.replace("· w ·", "·  ·")), undefined);
+  assert.equal(chartOf({}, "bar chart · n · from CSV\n- a: 1e999\n- b: 5"), undefined);
+  const past = "line chart · n · Dec 1 2026 → Dec 2 · from CSV\n- n: max 9 at Dec 1 · last 5 · min 5 · mean 7 · 2 points";
+  assert.equal(chartOf({ x: "d", y: ["n"], data: "d,n\n2026-12-01,1e999\n2026-12-02,5" }, past), undefined);
+});
+
 test("a call without data is drawn from an earlier result that agrees, or from the one it names", () => {
   const { data, ...input } = LATENCY;
   const asked: unknown[] = [];
