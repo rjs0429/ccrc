@@ -1751,13 +1751,11 @@ export class SessionManager extends EventEmitter {
   }
 
   // A session goes on in the permission mode it last ran in. One VS Code ran keeps its mode when the broker runs its turn
-  // on, or when the user's settings start in another; one it only opened goes on as before (taken).
-  private keepStart(s: SessionCore, reason: string, ran: boolean, taken?: StartSettings): StartSettings | undefined {
+  // on, or when the user's settings start in another; one it only opened goes on as it did before.
+  private keepStart(s: SessionCore, reason: string, ran: boolean): StartSettings | undefined {
     if (this.temps.has(s.id)) return undefined;
     if (s instanceof BrokerSession) this.starts.set(s.id, s.goesOnWith());
-    else if (!ran || s.permissionMode === undefined) {
-      if (taken) this.starts.set(s.id, taken);
-    } else {
+    else if (ran) {
       const mode = PERMISSION_MODES.find((m) => m === s.permissionMode);
       this.starts.dropMode(s.id);
       if (mode && (reason === "vscode_left" || mode !== settingsMode())) this.starts.set(s.id, { ...this.starts.get(s.id), mode });
@@ -1810,10 +1808,7 @@ export class SessionManager extends EventEmitter {
       // session to.
       const ended = this.ended.get(id);
       const unsent = ended?.reason === "handed_off" ? ended.unsent : [];
-      const taken = this.starts.get(id);
-      if (ended?.reason === "handed_off") this.starts.delete(id);
-      else this.starts.dropMode(id);
-      this.adopt(s, taken);
+      this.adopt(s, ended?.reason === "handed_off");
       // Whether its folder mutes it is known from here on, also for a session the broker has not listed yet.
       this.tellPush(link);
       for (const h of early) {
@@ -2095,8 +2090,8 @@ export class SessionManager extends EventEmitter {
     for (const [id, e] of this.ended) if (Date.now() - e.at > (e.reason === "crashed" ? CRASHED_KEEP_MS : ENDED_KEEP_MS)) this.ended.delete(id);
   }
 
-  // taken: what a session VS Code takes was to start with here (keepStart).
-  private adopt(s: SessionCore, taken?: StartSettings): void {
+  // handedOff: VS Code takes the session from a process here, and with its first turn all that was kept of that one goes.
+  private adopt(s: SessionCore, handedOff = false): void {
     if (s instanceof BrokerSession) {
       this.owned.set(s.id, s);
       s.pushNotice = (toolUseId, message) => this.claudeNotice?.(s.id, toolUseId, message);
@@ -2117,7 +2112,11 @@ export class SessionManager extends EventEmitter {
     });
     let ran = false;
     s.on("state", () => {
-      ran ||= s.busy;
+      if (s.busy && !ran) {
+        ran = true;
+        if (handedOff) this.starts.delete(s.id);
+        else if (!(s instanceof BrokerSession)) this.starts.dropMode(s.id);
+      }
       send({ t: "state", sessionId: s.id, state: s.state() });
     });
     // A temporary session's window is learned for its model only, never under its id.
@@ -2154,7 +2153,7 @@ export class SessionManager extends EventEmitter {
       this.ended.set(s.id, { reason, at: Date.now(), unsent });
       this.sent.add(s.id, s.builder.items);
       this.catalog = undefined;
-      const start = this.keepStart(s, reason, ran || reason === "vscode_left", taken);
+      const start = this.keepStart(s, reason, ran || reason === "vscode_left");
       this.emit("event", s.id, { t: "state", sessionId: s.id, state: { ...s.state(), ...(start ? { start } : {}) } });
       void folderState(s.cwd).then(async (state) => {
         if (state === "missing") await this.restate(s.id).catch(() => {});
