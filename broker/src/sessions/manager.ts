@@ -293,7 +293,7 @@ export class SessionManager extends EventEmitter {
   private timing: ManagerTiming;
   private accountUsage?: { at: number; value: Promise<UsageInfo> };
   private accountCauses?: { at: number; value: Promise<UsageCauses> };
-  // What sessions without a process start with when the broker next starts them.
+  // What sessions start with when the broker next starts them.
   private starts = new StartStore(path.join(paths.stateDir, "start-settings.json"));
   private windows = new ContextWindows(path.join(paths.stateDir, "context-windows.json"));
   private ultracodeModels = new UltracodeModels(path.join(paths.stateDir, "ultracode-models.json"));
@@ -856,7 +856,6 @@ export class SessionManager extends EventEmitter {
       }
       s.start({ resume: true, claudePath: cli.path, env: cont ? { ...env, ...CONTINUE_ENV } : env, suggestions: this.vscodeChat().promptSuggestions, ...startOptions(start) });
       this.logCli(s.id, cli);
-      this.starts.delete(sessionId);
       if (start) this.audit?.log("start_settings", { sessionId, ...start });
       this.seedGauge(s);
       this.seedCache(s);
@@ -1768,6 +1767,12 @@ export class SessionManager extends EventEmitter {
     return reason === "handed_off" ? undefined : this.starts.get(s.id);
   }
 
+  // A broker that is killed closes no session, so what a running one goes on with is kept as it changes.
+  private keepRunning(s: BrokerSession): void {
+    const start = s.goesOnWith();
+    if (!s.tempMark && !s.closed && JSON.stringify(start) !== JSON.stringify(this.starts.get(s.id) ?? {})) this.starts.set(s.id, start);
+  }
+
   async release(sessionId: string): Promise<void> {
     if (this.wrapped.has(sessionId)) throw Error("session runs in VS Code");
     await this.owned.get(sessionId)?.close("released");
@@ -2122,6 +2127,7 @@ export class SessionManager extends EventEmitter {
         if (handedOff) this.starts.delete(s.id);
         else if (!(s instanceof BrokerSession)) this.starts.dropMode(s.id);
       }
+      if (s instanceof BrokerSession) this.keepRunning(s);
       send({ t: "state", sessionId: s.id, state: s.state() });
     });
     // A temporary session's window is learned for its model only, never under its id.

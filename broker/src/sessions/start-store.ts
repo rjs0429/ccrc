@@ -63,8 +63,8 @@ export async function modeSince(file: string, at: number): Promise<string | unde
   }
 }
 
-// What sessions without a process start with, chosen for them or kept from their last run, across broker restarts for a
-// few days.
+// What sessions start with when the broker next starts them, chosen for them or kept from their run, across broker
+// restarts for a few days.
 export class StartStore {
   private file: string;
   private now: () => number;

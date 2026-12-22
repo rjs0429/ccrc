@@ -78,7 +78,7 @@ const recorded = (): Record<string, unknown>[] =>
         .map((l) => JSON.parse(l) as Record<string, unknown>)
     : [];
 
-test("choices for a stopped session are kept, shown, audited, applied when the broker starts it and then dropped", async (t) => {
+test("choices for a stopped session are kept, shown, audited and applied when the broker starts it", async (t) => {
   const logged: [string, Record<string, unknown>][] = [];
   const audit = { log: (event: string, detail: Record<string, unknown>) => logged.push([event, detail]) } as unknown as Audit;
   const manager = new SessionManager(config, audit);
@@ -134,7 +134,7 @@ test("choices for a stopped session are kept, shown, audited, applied when the b
     .map((r) => r.request as { subtype?: string; settings?: unknown } | undefined)
     .filter((r) => r?.subtype === "apply_flag_settings");
   assert.deepEqual(flags.map((r) => r!.settings), [{ effortLevel: "high", ultracode: true }]);
-  assert.equal(manager.startSettings(S), undefined, "used once, then dropped");
+  assert.deepEqual([manager.startSettings(S)?.model, manager.startSettings(S)?.mode], [undefined, "plan"], "what it runs with stays, the model to its transcript");
   assert.deepEqual(logged.find(([e]) => e === "start_settings")?.[1], { sessionId: S, model: "sonnet", mode: "plan", effort: "high", ultracode: true });
   const snap = await manager.snapshot(S);
   assert.equal(snap.state.state, "owned");
@@ -164,8 +164,11 @@ test("choices for a stopped session survive a broker restart and are used by the
   for (let i = 0; i < 150 && !recorded().some((r) => (r.request as { subtype?: string })?.subtype === "apply_flag_settings"); i++) await sleep(20);
   const args = recorded().find((r) => r.args)?.args as string[];
   assert.ok(args.includes("--permission-mode=acceptEdits") || args[args.indexOf("--permission-mode") + 1] === "acceptEdits");
-  assert.equal(next.startSettings(W), undefined);
-  assert.equal(new SessionManager(config).startSettings(W), undefined, "used settings are gone from the state folder too");
+  await next.setMode(W, "plan");
+  await sleep(50);
+  const killed = new SessionManager(config);
+  t.after(() => killed.closeAll());
+  assert.deepEqual(killed.startSettings(W), { mode: "plan", effort: "low" }, "a broker that was killed closed nothing");
 });
 
 test("a session keeps the permission mode it last ran in and what was chosen for it here, however its process ends", async (t) => {
@@ -312,7 +315,7 @@ test("Fast mode and Thinking chosen for a stopped session are kept, audited, giv
   const settings = args[args.indexOf("--settings") + 1] ?? args.find((a) => a.startsWith("--settings="))?.slice(11);
   assert.deepEqual(JSON.parse(settings.trim().startsWith("{") ? settings : fs.readFileSync(settings, "utf8")), { fastMode: true });
   assert.ok(args.includes("--thinking=disabled"), JSON.stringify(args));
-  assert.equal(manager.startSettings(X), undefined);
+  assert.equal(manager.startSettings(X)?.thinking, false);
   assert.deepEqual(logged.find(([e]) => e === "start_settings")?.[1], { sessionId: X, fast: true, thinking: false });
   say({ t: "set_fast", sessionId: X, on: false });
   say({ t: "set_thinking", sessionId: X, on: true });
