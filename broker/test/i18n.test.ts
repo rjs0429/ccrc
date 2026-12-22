@@ -204,5 +204,7 @@ test("a count of one reads singular in English", () => {
   english(() => {
     assert.equal(t("최근 {n}개 · 백업 {m}개", { n: 1, m: 1 }), "1 recent · 1 backup");
     assert.equal(t("최근 {n}개 · 백업 {m}개", { n: 3, m: 2 }), "3 recent · 2 backups");
+    assert.equal(t("git이 무시하는 파일·폴더 {n}개 삭제", { n: 1 }), "1 git-ignored file or folder deleted");
+    assert.equal(t("git이 무시하는 파일·폴더 {n}개 삭제", { n: 3 }), "3 git-ignored files and folders deleted");
   });
 });

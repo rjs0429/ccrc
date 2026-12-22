@@ -283,7 +283,7 @@ export const g4: Record<string, string> = {
   "길어서 {n}줄은 생략했습니다": "Long diff: {n|# line|# lines} left out",
   "명령 {lines}줄 · {chars}자": "Command: {lines|# line|# lines} · {chars|# character|# characters}",
   "입력 없음": "No input",
-  "일치하는 곳 모두 변경": "Every match changes",
+  "일치하는 곳 모두 변경": "Replaces every match",
   "줄 {start}–{end}": "Lines {start}–{end}",
   "줄 {line}": "Line {line}",
   "계획에 작성한 코멘트:": "Comments on the plan:",
