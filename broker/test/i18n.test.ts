@@ -43,6 +43,14 @@ test("the screens read Korean until English is chosen; a sentence without Englis
   assert.equal(t("로그아웃"), "로그아웃");
 });
 
+test("a value a table has no sentence for reads as nothing", () => {
+  const table: Record<string, string> = { save: "저장하기 전" };
+  assert.equal(t(table.save), "저장하기 전");
+  assert.equal(t(table.later), "");
+  assert.equal(t(table.later, { n: 1 }), "");
+  english(() => assert.equal(t(table.later), ""));
+});
+
 test("a place with its own English for a sentence reads that one, and Korean stays the sentence", () => {
   assert.equal(tc("undo", "되돌리기"), "되돌리기");
   assert.equal(t(kc("undo", "되돌리기")), "되돌리기");

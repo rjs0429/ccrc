@@ -81,7 +81,9 @@ export function fill(text: string, vars?: Vars): string {
   });
 }
 
+// An empty text for a value a table of sentences lacks, such as one a broker newer than the open page sends.
 export function t(ko: string | Placed, vars?: Vars): string {
+  if (ko === undefined) return "";
   return typeof ko === "string" ? fill(translate(ko), vars) : tc(ko.place, ko.ko, vars);
 }
 

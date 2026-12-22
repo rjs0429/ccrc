@@ -165,7 +165,7 @@ export function VersionsSheet({ api, path, name, onRestored, onClose }: { api: s
             {list && (
               <div className="space-y-2">
                 {list.head && row(HEAD, t("커밋한 판(HEAD)"), [sizeText(list.head.size), linesText(list.head.lines)].join(" · "), list.head.size)}
-                {list.versions.map((v) => row(v.id, shortDateTime(new Date(v.at)), [t(WHY[v.why]), sizeText(v.size), linesText(v.lines)].join(" · "), v.size))}
+                {list.versions.map((v) => row(v.id, shortDateTime(new Date(v.at)), [t(WHY[v.why]), sizeText(v.size), linesText(v.lines)].filter(Boolean).join(" · "), v.size))}
               </div>
             )}
             {list && !list.versions.length && !list.head && <EmptyState icon={<Icon.history className="size-7" />} title={t("기록이 없습니다")} />}
