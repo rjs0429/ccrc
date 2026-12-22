@@ -15,6 +15,7 @@ process.env.CCRC_CONFIG_DIR = path.join(home, "config");
 process.env.CLAUDE_CODE_OAUTH_TOKEN = "oauth-from-the-service";
 fs.mkdirSync(path.join(home, ".claude", "sessions"), { recursive: true });
 
+const { BrokerSession } = await import("../src/sessions/broker-session.ts");
 const { SessionManager } = await import("../src/sessions/manager.ts");
 const { LinkServer } = await import("../src/link/server.ts");
 const { askWorking, workingLines } = await import("../src/link/working.ts");
@@ -75,6 +76,89 @@ test("a command on this machine learns which broker sessions are at work: answer
   assert.equal(byId.get(asking.id)?.requests, 1);
   assert.equal(byId.get(background.id)?.tasks, 1);
   assert.equal(working.length, 3);
+});
+
+test("a session with a job scheduled in it is at work and is not closed as idle until the job no longer counts", async (t) => {
+  const { m, socket } = await broker();
+  const s = await m.create(cwd, {});
+  s.send("CRON");
+  await until(() => s.builder.items.some((i) => i.kind === "assistant"), "the turn that schedules ends");
+  await until(() => !s.busy, "it rests");
+  assert.deepEqual(await askWorking(socket), [{ id: s.id, ...(s.title ? { title: s.title } : {}), cwd, busy: false, requests: 0, tasks: 0 }]);
+  const sweep = async () => {
+    s.lastActivity = Date.now() - 3600_000;
+    await (m as unknown as { sweep(): Promise<void> }).sweep();
+  };
+  await sweep();
+  assert.equal(s.closed, false);
+  t.mock.timers.enable({ apis: ["Date"], now: s.scheduledUntil });
+  assert.deepEqual(m.working(), []);
+  await sweep();
+  t.mock.timers.reset();
+  assert.equal(s.closedReason, "idle");
+});
+
+test("scheduled jobs count from their result on, until they ran, were deleted or run out", (t) => {
+  const start = Date.parse("2026-12-20T03:00:00Z");
+  t.mock.timers.enable({ apis: ["Date"], now: start });
+  const WEEK = 7 * 24 * 3600;
+  const session = () => {
+    const s = new BrokerSession("6a7b8c9d-0e1f-4a2b-8c3d-4e5f6a7b8c9d", cwd);
+    const on = (m: object) => (s as unknown as { onMessage(m: object): void }).onMessage(m);
+    let n = 0;
+    return {
+      until: () => (s.scheduledUntil ? (s.scheduledUntil - start) / 1000 : 0),
+      call: (name: string, input: object, content: string, more: object = {}, error = false, parent_tool_use_id: string | null = null) => {
+        const id = `toolu_${++n}`;
+        on({ type: "assistant", parent_tool_use_id, message: { content: [{ type: "tool_use", id, name, input }] } });
+        on({ type: "user", parent_tool_use_id, message: { content: [{ type: "tool_result", tool_use_id: id, content, ...(error ? { is_error: true } : {}) }] }, ...more });
+      },
+      ran: (wakeup_source: string) => on({ type: "command_lifecycle", state: "started", command_uuid: "c1", wakeup_source }),
+    };
+  };
+  const at = (s: number) => start + s * 1000;
+
+  const wake = session();
+  wake.call("ScheduleWakeup", { delaySeconds: 900, prompt: "/loop" }, "Next wakeup scheduled", { tool_use_result: { scheduledFor: at(960) } });
+  assert.equal(wake.until(), 1020, "a minute past the time Claude Code tells");
+  t.mock.timers.setTime(at(960));
+  wake.ran("loop_wakeup");
+  assert.equal(wake.until(), 0, "it ran");
+  t.mock.timers.setTime(start);
+  wake.call("ScheduleWakeup", { delaySeconds: 1200 }, "Next wakeup scheduled");
+  assert.equal(wake.until(), 1260, "without a time told, the delay asked for");
+  wake.call("ScheduleWakeup", { delaySeconds: 90_000 }, "Next wakeup scheduled");
+  assert.equal(wake.until(), 3660, "which Claude Code keeps within an hour");
+  wake.call("ScheduleWakeup", { stop: true }, "Loop stopped", { tool_use_result: { scheduledFor: 0, stopped: true } });
+  assert.equal(wake.until(), 0);
+  wake.call("ScheduleWakeup", { delaySeconds: 600 }, "The loop has run its longest", { tool_use_result: { scheduledFor: 0 } });
+  assert.equal(wake.until(), 0, "nothing was scheduled");
+
+  const cron = session();
+  cron.call("CronCreate", { cron: "*/5 * * * *", prompt: "check" }, "Invalid cron", {}, true);
+  assert.equal(cron.until(), 0, "a call that failed");
+  cron.call("CronCreate", { cron: "*/5 * * * *", prompt: "check" }, "Scheduled recurring job a1b2c3d4 (Every 5 minutes).", {}, false, "toolu_agent");
+  assert.equal(cron.until(), WEEK, "one a subagent made");
+  cron.ran("schedule_wakeup");
+  assert.equal(cron.until(), WEEK, "a repeating job goes on");
+  cron.call("CronDelete", { id: "ffffffff" }, "No such job", {}, true);
+  assert.equal(cron.until(), WEEK);
+  cron.call("CronDelete", { id: "a1b2c3d4" }, "Cancelled job a1b2c3d4.");
+  assert.equal(cron.until(), 0);
+
+  const once = session();
+  once.call("CronCreate", { cron: "30 3 20 12 *", prompt: "check", recurring: false }, "Scheduled one-shot task 0a0b0c0d", { tool_use_result: { id: "0a0b0c0d", recurring: false, nextFireAt: at(1800) } });
+  once.call("CronCreate", { cron: "0 9 20 12 *", prompt: "check", recurring: false }, "Scheduled one-shot task 1a1b1c1d", { tool_use_result: { id: "1a1b1c1d", recurring: false, nextFireAt: at(21_600) } });
+  t.mock.timers.setTime(at(1800));
+  once.ran("schedule_wakeup");
+  assert.equal(once.until(), WEEK, "the later one still waits");
+  t.mock.timers.setTime(at(21_600));
+  once.ran("schedule_wakeup");
+  assert.equal(once.until(), 0);
+  t.mock.timers.setTime(start);
+  once.call("CronCreate", { cron: "30 3 20 12 *", prompt: "check", recurring: false }, "Scheduled one-shot task 2a2b2c2d");
+  once.ran("schedule_wakeup");
+  assert.equal(once.until(), 0, "one whose time was never told");
 });
 
 test("a broker that does not know the question, or a socket nobody listens on, gives no answer", async () => {

@@ -1883,7 +1883,7 @@ export class SessionManager extends EventEmitter {
   // The sessions this broker runs that are at work: a restart of the broker stops them.
   working(): WorkingSession[] {
     return [...this.owned.values()]
-      .filter((s) => !s.closed && (s.busy || s.pending.size > 0 || s.tasks.running()))
+      .filter((s) => !s.closed && (s.busy || s.pending.size > 0 || s.tasks.running() || s.scheduledUntil > Date.now()))
       .map((s) => ({
         id: s.id,
         ...(s.title ? { title: s.title } : {}),
@@ -2077,7 +2077,7 @@ export class SessionManager extends EventEmitter {
   private async sweep(): Promise<void> {
     const limit = this.cfg.sessionIdleMinutes * 60_000;
     for (const s of this.owned.values()) {
-      if (s.id === this.viewed || s.busy || s.pending.size || s.tasks.running()) continue;
+      if (s.id === this.viewed || s.busy || s.pending.size || s.tasks.running() || s.scheduledUntil > Date.now()) continue;
       if (Date.now() - s.lastActivity > limit) await s.close("idle");
     }
     for (const [id, e] of this.ended) if (Date.now() - e.at > (e.reason === "crashed" ? CRASHED_KEEP_MS : ENDED_KEEP_MS)) this.ended.delete(id);

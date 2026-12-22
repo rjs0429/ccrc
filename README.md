@@ -580,7 +580,7 @@ column, and unknown keys are only warned about. A running broker takes in change
 | `roots` | `[]` | Folders (and below) where new sessions may start, besides folders that already have sessions |
 | `claudePath` | `"vscode"` | Claude Code CLI for broker sessions: a path, or `"vscode"` for the one bundled in the newest VS Code extension, picked again at each session start; without one, `~/.local/bin/claude`, else the CLI that comes with the Agent SDK |
 | `leaseIdleMinutes` | `720` | The remote login ends after this long without activity |
-| `sessionIdleMinutes` | `15` | Broker session processes nobody is viewing, with no work or open prompt, close after this long |
+| `sessionIdleMinutes` | `15` | Broker session processes nobody is viewing, with no work, open prompt or job scheduled in them (CronCreate, ScheduleWakeup), close after this long |
 | `host` | `"127.0.0.1"` | Address the broker listens on (keep it on loopback; the phone reaches it through `tailscale serve`) |
 | `port` | `8737` | Port the broker listens on |
 | `updateCheck` | `true` | Look for new releases a minute after start and daily |

@@ -69,6 +69,12 @@ const REQUEST_MS = 15_000;
 const LATER_WAIT_MS = 20_000;
 // A process started for one question still has to start up and sign in.
 const PROBE_MS = 45_000;
+const SCHEDULERS = new Set<unknown>(["CronCreate", "CronDelete", "ScheduleWakeup"]);
+// Claude Code drops a repeating job after this long. It keeps a wakeup's delay within these bounds, rounded up to the minute.
+const CRON_MS = 7 * 24 * 60 * 60_000;
+const WAKEUP_MIN_S = 60;
+const WAKEUP_MAX_S = 3600;
+const WAKEUP_SLACK_MS = 60_000;
 const STDERR_LINES = 20;
 const ANSI = /\x1b\[[0-9;?]*[ -/]*[@-~]/g;
 
@@ -202,6 +208,11 @@ export class BrokerSession extends SessionCore {
   // What it was started with or has been set to here, and the permission mode its first turn reported, "" for none.
   private chosen: StartSettings = {};
   private firstMode?: string;
+
+  // The calls that schedule under way, by tool use id, and the jobs they made, by the id Claude Code deletes one by:
+  // until when each counts and, for one that runs once, when it is due.
+  private scheduling = new Map<string, { name: string; input: Record<string, unknown> }>();
+  private jobs = new Map<string, { until: number; due?: number; wakeup?: boolean }>();
 
   // A temporary session's mark, as its live state shows it.
   tempMark?: () => TempMark | undefined;
@@ -810,6 +821,59 @@ export class BrokerSession extends SessionCore {
       opts.signal.addEventListener("abort", () => this.endDialog(id), { once: true });
       this.ask({ requestId: id, kind: "dialog", toolName: request.dialogKind, input: {}, dialog });
     });
+
+  // Until when jobs Claude scheduled (CronCreate, ScheduleWakeup) keep the process, which holds them and ends with them.
+  get scheduledUntil(): number {
+    return Math.max(0, ...[...this.jobs.values()].map((j) => j.until));
+  }
+
+  // Jobs a subagent schedules run in the same process and count alike.
+  private noteScheduling(m: RawMessage & Record<string, unknown>): void {
+    if (m.type === "command_lifecycle") {
+      if (m.state === "started" && (m.wakeup_source === "loop_wakeup" || m.wakeup_source === "schedule_wakeup")) this.jobRan();
+      return;
+    }
+    const content = m.message?.content;
+    if ((m.type !== "assistant" && m.type !== "user") || !Array.isArray(content)) return;
+    for (const b of content as Record<string, unknown>[]) {
+      if (b?.type === "tool_use" && SCHEDULERS.has(b.name)) this.scheduling.set(String(b.id), { name: String(b.name), input: isObject(b.input) ? b.input : {} });
+      else if (b?.type === "tool_result") {
+        const call = this.scheduling.get(String(b.tool_use_id));
+        if (call && this.scheduling.delete(String(b.tool_use_id)) && b.is_error !== true) this.scheduled(String(b.tool_use_id), call.name, call.input, m.tool_use_result, JSON.stringify(b.content ?? ""));
+      }
+    }
+  }
+
+  private scheduled(callId: string, name: string, input: Record<string, unknown>, result: unknown, text: string): void {
+    const r = isObject(result) ? result : {};
+    const now = Date.now();
+    if (name === "CronDelete") this.jobs.delete(String(input.id));
+    else if (name === "CronCreate") {
+      const id = typeof r.id === "string" ? r.id : (/\b(?:job|task) ([\w-]+)/.exec(text)?.[1] ?? callId);
+      const once = input.recurring === false ? { due: typeof r.nextFireAt === "number" ? r.nextFireAt : Infinity } : {};
+      this.jobs.set(id, { until: now + CRON_MS, ...once });
+    } else if (input.stop === true) {
+      for (const [id, j] of this.jobs) if (j.wakeup) this.jobs.delete(id);
+    } else if (r.scheduledFor !== 0) {
+      const delay = Math.min(Math.max(Number(input.delaySeconds) || WAKEUP_MAX_S, WAKEUP_MIN_S), WAKEUP_MAX_S);
+      const due = typeof r.scheduledFor === "number" ? r.scheduledFor : now + delay * 1000;
+      this.jobs.set(callId, { until: due + WAKEUP_SLACK_MS, due, wakeup: true });
+    }
+  }
+
+  // Claude Code does not say which job started: those due by now, or else one whose time it never told while no other
+  // job repeats.
+  private jobRan(): void {
+    const once = [...this.jobs].filter(([, j]) => j.due !== undefined);
+    const due = once.filter(([, j]) => j.due! <= Date.now() + WAKEUP_SLACK_MS);
+    const ran = due.length ? due : once.length === this.jobs.size ? once.filter(([, j]) => j.due === Infinity).slice(0, 1) : [];
+    for (const [id] of ran) this.jobs.delete(id);
+  }
+
+  protected onMessage(m: RawMessage & Record<string, unknown>, at?: string): void {
+    this.noteScheduling(m);
+    super.onMessage(m, at);
+  }
 
   // Claude Code ending on its own during a turn is a crash; one ccrc closes is not.
   private async consume(q: Query): Promise<void> {

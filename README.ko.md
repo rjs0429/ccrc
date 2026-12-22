@@ -299,7 +299,7 @@ ccrc uninstall [--purge] [--yes] [--dry-run]
 | `roots` | `[]` | 이미 세션이 있는 폴더 말고도 새 세션을 시작할 수 있는 폴더(하위 폴더 포함) |
 | `claudePath` | `"vscode"` | 브로커 세션에 쓸 Claude Code CLI. 경로, 또는 `"vscode"`(가장 새 VS Code 확장에 든 CLI. 세션을 시작할 때마다 다시 고른다). 그것이 없으면 `~/.local/bin/claude`, 그것도 없으면 Agent SDK 에 딸린 CLI |
 | `leaseIdleMinutes` | `720` | 이만큼 활동이 없으면 원격 로그인이 끝난다 |
-| `sessionIdleMinutes` | `15` | 아무도 보지 않고, 할 일도 열린 요청도 없는 브로커 세션 프로세스는 이만큼 지나면 닫는다 |
+| `sessionIdleMinutes` | `15` | 아무도 보지 않고, 할 일도 열린 요청도 예약된 작업(CronCreate, ScheduleWakeup)도 없는 브로커 세션 프로세스는 이만큼 지나면 닫는다 |
 | `host` | `"127.0.0.1"` | 브로커가 듣는 주소(루프백으로 둔다. 휴대폰은 `tailscale serve` 를 거쳐 들어온다) |
 | `port` | `8737` | 브로커가 듣는 포트 |
 | `updateCheck` | `true` | 시작하고 1분 뒤, 그 뒤로 하루 한 번 새 릴리스를 찾는다 |
