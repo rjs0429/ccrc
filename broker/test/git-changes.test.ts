@@ -42,6 +42,23 @@ test("outside a repository there is nothing; mid-merge the changes wait", async 
   assert.equal(g.root, dir);
 });
 
+test("a stopped rebase is under way; one ended by skipping its last commit is not", async () => {
+  const dir = repo();
+  sh(dir, "checkout", "-q", "-b", "topic");
+  write(`${dir}/big.txt`, "topic\n");
+  sh(dir, "commit", "-q", "-am", "topic");
+  sh(dir, "checkout", "-q", "main");
+  write(`${dir}/big.txt`, "main\n");
+  sh(dir, "commit", "-q", "-am", "main");
+  sh(dir, "checkout", "-q", "topic");
+  assert.throws(() => sh(dir, "rebase", "-q", "main"));
+  assert.equal((await brokerChanges(dir, [dir])).state, "busy");
+  sh(dir, "rebase", "--skip");
+  write(`${dir}/a.txt`, lines(31, "a"));
+  const g = await brokerChanges(dir, [dir]);
+  assert.deepEqual([g.state, g.files.map((f) => f.path)], ["ok", ["a.txt"]]);
+});
+
 test("ccrc lists every kind of uncommitted change and shows the lines only of files it may show", async () => {
   const dir = repo();
   write(`${dir}/old-untracked.txt`, "made before the session\n");

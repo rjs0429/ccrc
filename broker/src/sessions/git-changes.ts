@@ -20,7 +20,7 @@ const NAME_MAX = 4096;
 // A file with more changed lines than this is not diffed at all.
 export const DIFF_LINES_MAX = 20_000;
 const PARALLEL = 4;
-const BUSY = ["MERGE_HEAD", "REBASE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply"];
+const BUSY = ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply"];
 const STATUS: Record<string, GitFileChange["status"]> = { A: "added", D: "removed", R: "renamed", C: "copied" };
 const STATUSES = new Set<unknown>(["added", "modified", "removed", "renamed", "copied"]);
 // Paths go to git as they are: a name with glob characters names that file alone. A submodule counts and shows by its
