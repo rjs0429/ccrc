@@ -154,6 +154,47 @@ test("a series takes its points from the rows, on the clock its head names", () 
   });
 });
 
+const VALUES = [5, 9, 3, 12, 7, 8, 2, 11];
+const hour = (i: number) => `2026-12-01T0${i}:00`;
+const each = (of: (i: number) => string) => VALUES.map((_, i) => of(i)).join("\n");
+const EIGHT = "line chart · v · Dec 1 2026 00:00 → 07:00 · from CSV\n- v: max 12 at 03:00 · last 11 · min 2 · mean 7.1 · 8 points";
+const MISSING = "note: 1 missing sample, left blank where the gap is wide enough to see";
+
+test("a line is open only where its own series leaves a sample out", () => {
+  const at = (minute: number, second: string) => `2026-12-22T10:${String(minute).padStart(2, "0")}:${second}Z`;
+  const a = [10, 17, 11, 18, 12, 19, 13, 20, 14, 21, 15, 22];
+  const b = [30, 35, 40, 34, 39, undefined, 33, 38, 32, 37, 31, 36];
+  const text = [
+    "line chart · v · Dec 22 2026 10:00:00 → 10:11:02 UTC · from CSV",
+    "- b: max 40 at 10:02:02 · last 36 · min 30 · mean 35 · 11 points",
+    "- a: max 22 at 10:11:00 · last 22 · min 10 · mean 16 · 12 points",
+    MISSING,
+  ].join("\n");
+  const breaks = (blank: boolean) => {
+    const rows = a.flatMap((v, i) => [[at(i, "00"), "a", v], ...(b[i] !== undefined || blank ? [[at(i, "02"), "b", b[i] ?? ""]] : [])]);
+    return timed({ x: "t", y: ["v"], by: ["k"], data: csv("t,k,v", rows) }, text).series.map((s) => s.breaks);
+  };
+  assert.deepEqual(breaks(false), [[5], undefined], "a row that is not there");
+  assert.deepEqual(breaks(true), [[5], undefined], "an empty cell");
+});
+
+test("a series of working days is not open at its weekends, nor one of months at the longer ones", () => {
+  const breaks = (dates: string[], range: string) => {
+    const values = dates.map((_, i) => i + 1);
+    const text = `line chart · a · ${range} · from CSV\n- a: max ${dates.length} at ${range.split(" → ")[1]} · last ${dates.length} · min 1 · mean ${(dates.length + 1) / 2} · ${dates.length} points\n${MISSING}`;
+    return timed({ x: "d", y: ["a"], data: csv("d,a", dates.map((d, i) => [d, values[i]])) }, text).series[0].breaks;
+  };
+  const december = [1, 2, 3, 4, 7, 8, 9, 11, 14, 15, 16, 17, 18, 21].map((d) => `2026-12-${String(d).padStart(2, "0")}`);
+  assert.deepEqual(breaks(december, "Dec 1 2026 → Dec 21"), [7]);
+  assert.deepEqual(breaks(["01", "02", "03", "05", "06", "07", "08"].map((m) => `2026-${m}`), "Jan 2026 → Aug 2026"), [3]);
+});
+
+test("a series without a value is left out with its times", () => {
+  const data = `time,k,v\n${each((i) => `${hour(i)},${i % 2 ? "b" : "a"},${VALUES[i]}`)}\n2026-12-01T09:00,c,`;
+  const text = "line chart · v · Dec 1 2026 00:00 → 07:00 · from CSV\n- b: max 12 at 03:00 · last 11 · min 8 · mean 10.0 · 4 points\n- a: max 7 at 04:00 · last 2 · min 2 · mean 4.3 · 4 points\nnote: 1 with no value, not drawn: c";
+  assert.equal(timed({ x: "time", y: ["v"], by: ["k"], data: `${data}\n` }, text).to, clock("2026-12-01T07:00"));
+});
+
 test("a chart whose text its rows do not bear out is not made", () => {
   for (const [from, to] of [
     ["max 520ms", "max 530ms"],
@@ -215,12 +256,6 @@ test("rows are read from records, tables and columns set apart by spaces", () =>
     assert.deepEqual([chart.series[0].values, chart.series[0].at, chart.grain], [[120, 135, 98], rows.map(([day]) => clock(`${day}T00:00`)), "day"], what);
   }
 });
-
-const VALUES = [5, 9, 3, 12, 7, 8, 2, 11];
-const hour = (i: number) => `2026-12-01T0${i}:00`;
-const each = (of: (i: number) => string) => VALUES.map((_, i) => of(i)).join("\n");
-const EIGHT = "line chart · v · Dec 1 2026 00:00 → 07:00 · from CSV\n- v: max 12 at 03:00 · last 11 · min 2 · mean 7.1 · 8 points";
-const MISSING = "note: 1 missing sample, left blank where the gap is wide enough to see";
 
 test("rows are read from what a command prints, with other lines and tables around them", () => {
   const list = VALUES.map((v, i) => ({ time: hour(i), v }));

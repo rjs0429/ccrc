@@ -383,6 +383,7 @@ function pointsOf(line: Record<string, string | undefined>, unit: ChartUnit, cel
   const sorted = [...cells].sort((a, b) => a[0] - b[0]);
   for (const scale of scales) {
     const points = sorted
+      .filter(([, list]) => list.length)
       .map(([t, list]): Points[number] => {
         const values = list.map((c) => c.n * (c.scale ?? scale));
         return [t, values.length === 1 ? values[0] : combine ? combine(values) : NaN];
@@ -415,11 +416,36 @@ function sample(values: number[], max: number): number[] {
   return [...kept.add(values.length - 1)];
 }
 
-// The interval most of the times keep.
-function step(times: number[]): number {
-  const seen = new Map<number, number>();
-  for (let i = 1; i < times.length; i++) seen.set(times[i] - times[i - 1], (seen.get(times[i] - times[i - 1]) ?? 0) + 1);
-  return [...seen].reduce((a, b) => (b[1] > a[1] ? b : a), [Infinity, 0])[0];
+// Which of a steady series' times come after ones it leaves out. In a steady series most intervals are one length and the
+// others whole ones of it, by the clock or by the calendar's months; one of working days leaves no weekend out.
+function skips(times: number[]): boolean[] {
+  const days = times.map((t) => new Date(t));
+  const monthly = days.every((d) => d.getUTCDate() === days[0].getUTCDate() && d.getTime() % DAY === times[0] % DAY);
+  for (const scale of monthly ? [times, days.map((d) => d.getUTCFullYear() * 12 + d.getUTCMonth())] : [times]) {
+    const steps = scale.slice(1).map((t, i) => t - scale[i]);
+    const one = [...steps].sort((a, b) => a - b)[steps.length >> 1];
+    if (steps.filter((s) => s === one).length * 2 <= steps.length || steps.some((s) => s % one !== 0)) continue;
+    const weekends = steps.map((s, i) => (scale === times && one === DAY && days[i + 1].getUTCDay() < days[i].getUTCDay() ? Math.ceil(s / (7 * DAY)) : 0));
+    const working = days.every((d) => d.getUTCDay() % 6 !== 0) && weekends.filter((n) => n > 0).length > 1;
+    return [false, ...steps.map((s, i) => s / one - (working ? 2 * weekends[i] : 0) > 1)];
+  }
+  return times.map(() => false);
+}
+
+// The points a series' line does not run to: those after a time that has no value or is left out.
+function openings(times: number[], points: Points): number[] {
+  const after = skips(times);
+  const places = new Map(points.map(([t], n) => [t, n]));
+  const found: number[] = [];
+  let open = false;
+  times.forEach((t, i) => {
+    const n = places.get(t);
+    open ||= after[i] || n === undefined;
+    if (n === undefined) return;
+    if (open && n > 0) found.push(n);
+    open = false;
+  });
+  return found;
 }
 
 function timed(told: Told, input: Row, rows: Row[], r: Reading, clock: Clock): Timed | undefined {
@@ -435,16 +461,16 @@ function timed(told: Told, input: Row, rows: Row[], r: Reading, clock: Clock): T
     const own = cells.get(name) ?? new Map<number, Cell[]>();
     cells.set(name, own.set(ms, [...(own.get(ms) ?? []), ...list]));
   };
-  const times = new Set<number>();
   for (const row of rows) {
     const ms = clock(at(row, r.x));
     if (ms === undefined) continue;
-    times.add(ms);
     for (const y of r.ys) {
       const c = cell(at(row, y));
-      if (c) add(seriesIn(row, y, r), ms, [c]);
+      add(seriesIn(row, y, r), ms, c ? [c] : []);
     }
   }
+  // A series without a value is not drawn, and its times are not the chart's.
+  for (const [name, own] of cells) if (![...own.values()].some((list) => list.length)) cells.delete(name);
   const own = [...cells.keys()];
   const names = lines.map((l) => meant(l.name, own));
   const rest = names.findIndex((name, n) => name === undefined && REST.test(lines[n].name));
@@ -457,8 +483,8 @@ function timed(told: Told, input: Row, rows: Row[], r: Reading, clock: Clock): T
   if (!drawn.every((p) => p !== undefined)) return undefined;
   // Columns stand on zero.
   if (told.form === "columns" && drawn.some((p) => p.some(([, v]) => v < 0))) return undefined;
-  const order = [...times].sort((a, b) => a - b);
-  const gap = told.notes.some((n) => /^[\d,]+ missing samples?\b/.test(n)) ? step(order) * 1.5 : Infinity;
+  const order = [...cells.values()].flatMap((own) => [...own.keys()]).sort((a, b) => a - b);
+  const missing = told.notes.some((n) => /^[\d,]+ missing samples?\b/.test(n));
   const most = Math.min(SERIES_POINTS.most, Math.max(SERIES_POINTS.least, Math.floor(POINTS_MAX / lines.length)));
   // Columns are all there or, past what any screen has room for, lines.
   const form = told.form === "columns" && drawn.some((p) => p.length > SERIES_POINTS.most) ? "line" : (told.form as Timed["form"]);
@@ -467,7 +493,7 @@ function timed(told: Told, input: Row, rows: Row[], r: Reading, clock: Clock): T
     const points = drawn[n];
     const kept = sample(points.map((p) => p[1]), form === "columns" ? Infinity : most);
     const when = kept.map((i) => points[i][0]);
-    const open = points.flatMap((p, i) => (i && p[0] - points[i - 1][0] > gap ? [i] : []));
+    const open = missing ? openings([...cells.get(names[n]!)!.keys()].sort((a, b) => a - b), points) : [];
     const breaks = kept.flatMap((i, k) => (k && open.some((o) => o > kept[k - 1] && o <= i) ? [k] : []));
     const repeats = before === String(when);
     before = String(when);
