@@ -5,7 +5,7 @@ import { Choice, Sheet } from "../ui.tsx";
 
 export type Reply = Extract<DisplayItem, { kind: "assistant" }>;
 
-// What a reply of Claude's offers: its Markdown as Claude wrote it, to copy whole or to select part of, and the whole
+// What a reply of Claude's offers: its Markdown as Claude wrote it, to copy whole or to select part of, and the
 // conversation as a file where the broker can make one.
 export function ReplySheet({ reply, onExport, onClose }: { reply: Reply; onExport?: () => void; onClose: () => void }) {
   return (
@@ -20,7 +20,7 @@ export function ReplySheet({ reply, onExport, onClose }: { reply: Reply; onExpor
           copyText(reply.text, t("답을 복사했습니다"));
         }}
       />
-      {onExport && <Choice label={t("대화 내보내기")} hint={t("대화 전체를 Markdown 파일로 받습니다")} onClick={onExport} />}
+      {onExport && <Choice label={t("대화 내보내기")} hint={t("대화를 Markdown 파일로 받습니다")} onClick={onExport} />}
     </Sheet>
   );
 }

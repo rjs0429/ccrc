@@ -251,7 +251,7 @@ export const g3: Record<string, string> = {
 
   "Claude 답": "Claude's response",
   "Markdown 원문 복사": "Copy as Markdown",
-  "대화 전체를 Markdown 파일로 받습니다": "Download the whole conversation as a Markdown file",
+  "대화를 Markdown 파일로 받습니다": "Download the conversation as a Markdown file",
 
   이미지: "Image",
   "파일이 너무 큽니다 ({name}, 최대 {limit})": "File too large ({name}, {limit} max)",

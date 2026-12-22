@@ -148,7 +148,7 @@ function commandRow(e: FileRow): Row["command"] {
   return { subtype: e.subtype, content: e.content, local_command_run: e.commandRun, usage_report: e.usageReport, context_usage: e.contextUsage };
 }
 
-const NOTICE_ROWS = new Set<unknown>(["model_refusal_fallback", "model_refusal_no_fallback", "informational"]);
+const NOTICE_ROWS = new Set<unknown>(["model_refusal_fallback", "model_refusal_no_fallback", "informational", "compact_boundary"]);
 const NOTICE_KEYS = ["level", "scope", "originalModel", "fallbackModel", "apiRefusalCategory", "apiRefusalExplanation", "toolUseID"] as const;
 
 // A notice row the conversation shows, which the SDK's reader also returns bare.

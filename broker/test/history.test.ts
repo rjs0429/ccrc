@@ -351,7 +351,7 @@ test("messages Claude Code passed on load as the live view showed them, never as
   assert.deepEqual(loaded[6], { kind: "task", id: "p9", ts: "2026-10-14T14:00:00.000Z", status: "completed", summary: 'Background command "npm test" completed (exit code 0)' });
 });
 
-test("a compacted conversation's summary is not shown as the user's message", async () => {
+test("a compacted conversation starts with the mark of it, its summary not shown as the user's message", async () => {
   const sid = "9c3b7e15-2a4d-4e88-b1f0-5d6a8c2e7f19";
   const base = { isSidechain: false, userType: "external", cwd, sessionId: sid, version: "2.1.296", gitBranch: "HEAD" };
   const rows = [
@@ -379,6 +379,7 @@ test("a compacted conversation's summary is not shown as the user's message", as
   assert.deepEqual(
     items.map((i) => [i.kind, i.id]),
     [
+      ["note", "k1"],
       ["user", "k3"],
       ["assistant", "k4:0"],
     ],
@@ -586,6 +587,7 @@ test("a long transcript compacted before is read from its last boundary on, line
   assert.deepEqual(
     items.map((i) => [i.kind, i.id, i.ts]),
     [
+      ["note", "b0", "2026-10-18T02:00:00.000Z"],
       ["user", "b2", "2026-10-18T02:01:00.000Z"],
       ["tool", "toolu_big", "2026-10-18T02:01:01.000Z"],
       ["tool", "toolu_fix", "2026-10-18T02:01:03.000Z"],
@@ -593,12 +595,12 @@ test("a long transcript compacted before is read from its last boundary on, line
       ["command", "b8", "2026-10-18T02:02:00.000Z"],
     ],
   );
-  const read = items[1];
+  const read = items[2];
   assert.ok(read.kind === "tool" && read.result?.text.startsWith("가나다라마바사가나다") && read.result.truncated);
-  const fix = items[2];
+  const fix = items[3];
   assert.ok(fix.kind === "tool");
   assert.equal(fix.file, `${cwd}/big.txt`);
   assert.deepEqual(fix.patch?.[0].lines, ["-첫 줄", "+고친 첫 줄"]);
-  const command = items[4];
+  const command = items[5];
   assert.ok(command.kind === "command" && command.name === "version");
 });

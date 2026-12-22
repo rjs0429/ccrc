@@ -34,7 +34,7 @@ test("a conversation becomes Markdown: turns under headings with their local tim
   assert.ok(!t.includes("secret thoughts"), "thinking is left out");
   assert.ok(t.includes("- 질문: 테스트도 고칠까요? → 답: 네"));
   assert.ok(t.includes("**계획**\n\n> 1. 파서\n> 2. 테스트\n\n*계속 계획하기: 줄 2: 빼 주세요*"));
-  assert.ok(t.includes("\n*이전 대화를 요약했습니다*\n"));
+  assert.ok(t.includes("\n*압축하기 전 대화는 이 파일에 없습니다*\n"));
   assert.ok(t.includes("### 사용자 · 00:05\n\n`/compact keep tests`"), "the same day's later headings name the time only");
   assert.ok(t.includes("### 명령 출력 · /usage · 00:05\n\n````text\nCurrent session: 3%\n``` fence inside\n````"), "a fence longer than any run of backticks inside");
   assert.ok(t.includes("### 에이전트 보고 · @Explore · 00:06\n\n> report"));
@@ -62,7 +62,7 @@ test("in English the broker's own words are English; what Claude and the user wr
   assert.ok(t.includes("- Tool `Read` · src/parse.ts\n- Tool `Bash` · npm test (error)"));
   assert.ok(t.includes("- Question: 테스트도 고칠까요? → Answer: 네"));
   assert.ok(t.includes("**Plan**\n\n> 1. 파서\n> 2. 테스트\n\n*Kept planning: 줄 2: 빼 주세요*"));
-  assert.ok(t.includes("\n*Conversation compacted*\n"));
+  assert.ok(t.includes("\n*The conversation before it was compacted is not in this file*\n"));
   assert.ok(t.includes("### Command output · /usage · 00:05"));
   assert.ok(t.includes("### Agent report · @Explore · 00:06"));
   assert.ok(t.includes("### Message from another session · @other · 00:06"));
