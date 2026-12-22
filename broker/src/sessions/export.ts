@@ -1,5 +1,6 @@
 import type { Lang } from "../lang.ts";
 import type { DisplayItem, ExportInfo, NoteCode } from "../protocol.ts";
+import { CHART_TOOL } from "../tools.ts";
 
 // The most characters a file holds; the items after it are left out and counted.
 export const EXPORT_MAX = 10_000_000;
@@ -44,6 +45,7 @@ interface ExportText {
   subagent: string;
   toolCalls: (n: number) => string;
   sentFile: string;
+  chart: string;
   notification: string;
   todos: string;
   todoItems: (n: string) => string;
@@ -81,6 +83,7 @@ const TEXT: Record<Lang, ExportText> = {
     subagent: "서브에이전트",
     toolCalls: (n) => `도구 ${n}회`,
     sentFile: "보낸 파일",
+    chart: "차트",
     notification: "알림",
     todos: "할 일 목록",
     todoItems: (n) => `${n}개`,
@@ -116,6 +119,7 @@ const TEXT: Record<Lang, ExportText> = {
     subagent: "Subagent",
     toolCalls: (n) => `${n} tool ${n === 1 ? "call" : "calls"}`,
     sentFile: "Sent file",
+    chart: "Chart",
     notification: "Notification",
     todos: "To-do list",
     todoItems: (n) => `· ${n} ${n === "1" ? "item" : "items"}`,
@@ -206,6 +210,7 @@ function toolLine(item: Tool, w: ExportText): string | undefined {
   const failed = item.result?.isError ? ` (${w.failed})` : "";
   if (item.name === "Agent" || item.name === "Task") return `- ${w.subagent}${s}${item.sub?.tools ? ` (${w.toolCalls(item.sub.tools)})` : ""}${failed}`;
   if (item.name === "SendUserFile") return `- ${w.sentFile}${s}${failed}`;
+  if (item.name === CHART_TOOL) return `- ${w.chart}${s}${failed}`;
   if (item.name === "PushNotification") return `- ${w.notification}${s}`;
   if (item.name === "TodoWrite") return `- ${w.todos}${item.summary ? ` ${w.todoItems(item.summary)}` : ""}`;
   return `- ${w.tool} ${code(item.name || w.tool)}${s}${failed}`;

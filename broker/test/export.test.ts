@@ -86,11 +86,12 @@ test("in English the broker's own words are English; what Claude and the user wr
       { kind: "user", id: "u1", text: "hi" },
       { kind: "tool", id: "t1", name: "TodoWrite", summary: "1", input: {} },
       { kind: "tool", id: "t2", name: "Agent", summary: "look", input: {}, sub: { tools: 1 } } as DisplayItem,
+      { kind: "tool", id: "t3", name: "mcp__easel__chart", summary: "Runs per day", input: {} },
       { kind: "note", id: "n1", code: "fast", text: "credits" },
     ],
     { ...base, lang: "en" },
   ).text;
-  assert.ok(short.includes("- To-do list · 1 item\n- Subagent · look (1 tool call)"), short);
+  assert.ok(short.includes("- To-do list · 1 item\n- Subagent · look (1 tool call)\n- Chart · Runs per day"), short);
   assert.ok(short.includes("*Fast mode: usage credits ran out*"));
 });
 

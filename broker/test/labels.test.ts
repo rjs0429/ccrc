@@ -1,11 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ModelOption } from "../src/protocol.ts";
-import { effortLevels, errorText, fastReasonText, findModel, hostLabel, inboxNotes, loggedOutText, modelLabel, modelOffers, noteText } from "../../web/src/labels.ts";
+import { effortLevels, errorText, fastReasonText, findModel, hostLabel, inboxNotes, loggedOutText, modelLabel, modelOffers, noteText, toolLabel } from "../../web/src/labels.ts";
 
 test("the errors a stopped session's chips can meet read in Korean", () => {
   for (const message of ["session is starting", "session started meanwhile", "unknown model"]) assert.match(errorText(message), /[가-힣]/, message);
   assert.equal(errorText("something new"), "something new");
+});
+
+test("a tool goes by its own name, except the chart tool", () => {
+  assert.deepEqual(["Bash", "mcp__easel__chart", "mcp__other__chart", ""].map(toolLabel), ["Bash", "차트", "mcp__other__chart", "도구"]);
 });
 
 test("Fast mode's notes and reasons read in Korean; a broker session's opt-in is no reason", () => {

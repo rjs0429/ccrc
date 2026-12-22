@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ModelOption, TaskInfo, WorkflowAgent, WorkflowAgentState, WorkflowInfo } from "../../../../broker/src/protocol.ts";
 import { k, t } from "../../i18n/index.ts";
-import { duration, errorText, modelLabel, taskKindLabel } from "../../labels.ts";
+import { duration, errorText, modelLabel, taskKindLabel, toolLabel } from "../../labels.ts";
 import { call, useApp } from "../../state.ts";
 import { withEarlier } from "../../chatItems.ts";
 import { OLD_WRAPPER_NOTE, useMovable, useMove } from "../agents/background.ts";
@@ -466,7 +466,7 @@ function AgentDetail({ sessionId, node, gone, parent, clock, canStop, stopping, 
         <Field label={t("최근 도구")}>
           {node.recent.map((r, n) => (
             <div key={n} className="truncate font-mono text-[12px] text-muted">
-              <span className="text-fg">{r.name}</span> {r.summary}
+              <span className="text-fg">{toolLabel(r.name)}</span> {r.summary}
             </div>
           ))}
         </Field>

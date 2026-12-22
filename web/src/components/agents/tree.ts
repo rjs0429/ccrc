@@ -1,6 +1,7 @@
 import type { DisplayItem, PendingRequest, SubagentActivity, TaskInfo, WorkflowInfo } from "../../../../broker/src/protocol.ts";
 import { workflowMeta } from "../../../../broker/src/tools.ts";
 import { t } from "../../i18n/index.ts";
+import { toolLabel } from "../../labels.ts";
 
 export type NodeStatus = "waiting" | "running" | "completed" | "failed" | "stopped" | "unknown";
 export type ChipDot = "waiting" | "running" | "failed" | "done" | "idle";
@@ -118,7 +119,7 @@ function clean<T extends object>(o: T): T {
 // which also counts the calls of subagents it started.
 function activityOf(recent: SubagentActivity["recent"] | undefined, task: TaskInfo): string | undefined {
   const last = recent?.at(-1);
-  return task.activity ?? (last ? `${last.name} ${last.summary}`.trim() : undefined);
+  return task.activity ?? (last ? `${toolLabel(last.name)} ${last.summary}`.trim() : undefined);
 }
 
 // The map of a session's agents, from the broker's task list, the conversation and the open requests.

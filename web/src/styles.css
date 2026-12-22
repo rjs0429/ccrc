@@ -32,6 +32,16 @@
   /* Inline code: a tint of the text colour, so the chip shows on the page, cards and bubbles alike. */
   --code-chip: rgb(31 30 28 / 0.08);
   --code-chip-line: rgb(31 30 28 / 0.12);
+  /* A chart's series, in this order: each one stays apart from the next for colour-blind readers too. */
+  --chart-1: #257de0;
+  --chart-2: #f47230;
+  --chart-3: #00b894;
+  --chart-4: #f2a600;
+  --chart-5: #ee7fac;
+  --chart-6: #008a17;
+  --chart-7: #6a4ce2;
+  --chart-8: #ec4647;
+  --chart-rest: #a9a79f;
   --shine: rgb(255 255 255 / 0.6);
   --sat: env(safe-area-inset-top, 0px);
   --sar: env(safe-area-inset-right, 0px);
@@ -57,6 +67,15 @@
     --code-bg: #24231f;
     --code-chip: rgb(236 235 230 / 0.11);
     --code-chip-line: rgb(236 235 230 / 0.14);
+    --chart-1: #338ced;
+    --chart-2: #e76624;
+    --chart-3: #00a888;
+    --chart-4: #d28e05;
+    --chart-5: #e24d8b;
+    --chart-6: #0aac23;
+    --chart-7: #9887ef;
+    --chart-8: #eb6263;
+    --chart-rest: #75736c;
     --shine: rgb(255 255 255 / 0.07);
     color-scheme: dark;
   }

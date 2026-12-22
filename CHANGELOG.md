@@ -8,6 +8,14 @@ your version and the new one, and the lines under "Breaking" separately.
 
 ## [Unreleased]
 
+### Added
+
+- A chart Claude draws with Claude Code's chart tool (Easel) now shows as a picture in the conversation, past
+  conversations included: lines, columns, bars, a share bar or small lines, in light and dark. Tap a chart over time to
+  read its values at that time, or open the card for the call and its result; before, the phone showed only those, under
+  the name `mcp__easel__chart`. The tool is now called Chart, in the agents' activity and exported conversations too. A
+  chart that cannot be told for certain from the call and its result still shows as text.
+
 ## [0.11.9] - 2026-12-22
 
 ### Changed

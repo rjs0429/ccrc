@@ -2,7 +2,7 @@ import { memo, useContext, useEffect, useLayoutEffect, useRef, useState } from "
 import { hideDialogCommands } from "../../../broker/src/dialog-commands.ts";
 import type { DisplayItem, QueuedMessage, SubagentActivity, TaskInfo } from "../../../broker/src/protocol.ts";
 import { k, t, tc } from "../i18n/index.ts";
-import { clock, noteText } from "../labels.ts";
+import { clock, noteText, toolLabel } from "../labels.ts";
 import { usePrefs } from "../prefs.ts";
 import { useApp } from "../state.ts";
 import { TempRulesLink, blockedBy, blockedText } from "../temp.ts";
@@ -16,6 +16,7 @@ import { ToolInput, ToolOutput } from "./ToolInput.tsx";
 import { UserAttachments } from "./UserAttachments.tsx";
 import { OLD_WRAPPER_NOTE, movedOut, useMovable, useMove } from "./agents/background.ts";
 import { AgentLinks } from "./agents/links.ts";
+import { Chart } from "./chart/Chart.tsx";
 import { actionable, type UserMessage } from "./messageActions.ts";
 import { NOT_KEPT, OfflineView } from "./offlineView.ts";
 import { Folded } from "./tools/parts.tsx";
@@ -243,7 +244,7 @@ function SubActivity({ sub, running }: { sub: SubagentActivity; running: boolean
       <div ref={head} className="text-xs text-muted">{t("도구 {n}회", { n: sub.tools })}</div>
       {sub.recent.map((r, n) => (
         <div key={n} className="truncate font-mono text-[12px] text-muted">
-          <span className="text-fg">{r.name}</span> {shownText(r.summary)}
+          <span className="text-fg">{toolLabel(r.name)}</span> {shownText(r.summary)}
         </div>
       ))}
       {sub.text && <div className="line-clamp-3 text-[13px] whitespace-pre-wrap text-muted">{sub.text}</div>}
@@ -313,8 +314,8 @@ function ToolItem({ item, running }: { item: Extract<DisplayItem, { kind: "tool"
     <div className="rounded-xl border border-line bg-surface">
       <button onClick={() => setOpen(!open)} className="flex w-full items-center gap-2 px-3 py-2 text-left">
         {status}
-        <span className="shrink-0 text-sm font-medium">{item.name || t("도구")}</span>
-        <span className="min-w-0 flex-1 truncate font-mono text-[12.5px] text-muted">{shownText(item.summary)}</span>
+        <span className="shrink-0 text-sm font-medium">{toolLabel(item.name)}</span>
+        <span className="min-w-0 flex-1 truncate font-mono text-[12.5px] text-muted">{!item.chart && shownText(item.summary)}</span>
         {item.patch && <PatchStats hunks={item.patch} />}
         {sub && !active && !open && <span className="shrink-0 text-xs text-muted">{t("도구 {n}회", { n: sub.tools })}</span>}
         <Icon.chevronDown className={`size-4 shrink-0 text-muted transition-transform ${open ? "" : "-rotate-90"}`} />
@@ -327,6 +328,7 @@ function ToolItem({ item, running }: { item: Extract<DisplayItem, { kind: "tool"
         </button>
       )}
       {item.result?.images && <ToolImages call={item.id} images={item.result.images} />}
+      {item.chart && <Chart chart={item.chart} />}
       {sub && (active || open) && <SubActivity sub={sub} running={active} />}
       {open && (
         <div className="selectable space-y-2 border-t border-line px-3 py-2.5">

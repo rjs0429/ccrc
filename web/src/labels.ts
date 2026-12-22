@@ -1,4 +1,5 @@
 import type { BrokerSessionsInfo, EffortName, InboxInfo, ModelOption, NoteCode, OutsideWait, SessionSummary } from "../../broker/src/protocol.ts";
+import { CHART_TOOL } from "../../broker/src/tools.ts";
 import { clock, dateTime, monthDay } from "./i18n/format.ts";
 import { k, locale, t, tc } from "./i18n/index.ts";
 
@@ -596,6 +597,11 @@ const TASK_KIND_LABEL: Record<string, string> = {
 export function taskKindLabel(kind?: string): string {
   if (!kind) return "";
   return Object.hasOwn(TASK_KIND_LABEL, kind) ? t(TASK_KIND_LABEL[kind]) : kind;
+}
+
+// A tool's name where the screen tells what ran. A permission card shows the name itself.
+export function toolLabel(name: string): string {
+  return name === CHART_TOOL ? t("차트") : name || t("도구");
 }
 
 // What the model offers: Fast mode, turning Thinking off (unknown when absent), and whether Claude Code holds its Effort at
