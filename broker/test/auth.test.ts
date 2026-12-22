@@ -149,6 +149,21 @@ test("a change from the phone whose login `ccrc passwd` ended meanwhile is not s
   assert.deepEqual(await onDisk("a third horse battery"), [undefined, true], "both hashed at once, whichever saved first");
 });
 
+test("a login whose password was changed while it was checked is refused", async () => {
+  const file = path.join(tempDir(), "state.json");
+  const broker = new Store(file);
+  await setCredentials(broker, "owner", "correct horse battery");
+  const passwordHash = await hashPassword("owners new password");
+  const login = checkCredentials(broker, "owner", "correct horse battery");
+  // The check is under way, and its end waits for the event loop.
+  for (let i = 0; i < 3; i++) await null;
+  const cli = new Store(file);
+  cli.state = { user: { id: "owner", passwordHash, changedAt: new Date().toISOString() }, lockout: { failures: 0, lockedUntil: 0 } };
+  cli.save();
+  assert.deepEqual(await login, { ok: false, reason: "invalid" });
+  assert.deepEqual(await checkCredentials(broker, "owner", "owners new password"), { ok: true });
+});
+
 test("the broker's watch of the credentials file sees a password set elsewhere once, even after another reload", async () => {
   const file = path.join(tempDir(), "state.json");
   const broker = new Store(file);

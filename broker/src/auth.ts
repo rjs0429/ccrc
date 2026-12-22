@@ -61,7 +61,8 @@ export async function checkCredentials(store: Store, id: string, password: strin
     dummyHash ??= hashPassword("ccrc-dummy-password");
     const passwordMatches = await verify(idMatches ? known.passwordHash : await dummyHash, password);
     store.reload();
-    if (idMatches && passwordMatches) {
+    // The password may have been changed during the check.
+    if (idMatches && passwordMatches && store.state.user?.passwordHash === known.passwordHash) {
       store.state.lockout = { failures: held.size - 1, lockedUntil: 0 };
       store.save();
       return { ok: true };
