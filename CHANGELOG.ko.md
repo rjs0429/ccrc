@@ -6,6 +6,8 @@ ccrc 의 주요 변경을 여기에 적는다. 형식은 [Keep a Changelog](http
 
 ## [Unreleased]
 
+## [0.11.9] - 2026-12-22
+
 ### 변경
 
 - 영어 화면 글 두 개를 다듬었다. 활동 기록의 worktree 삭제 줄은 "3 git-ignored files and folders deleted"(전에는 "3 files and folders git ignores deleted"), 수정 카드는 "Replaces every match"(전에는 "Every match changes")다.
@@ -792,7 +794,8 @@ ccrc 의 주요 변경을 여기에 적는다. 형식은 [Keep a Changelog](http
 - 쉬는 브로커 세션 프로세스는 15분 뒤 닫는다. 메시지 내용 없는 감사 로그. 라이트·다크 테마.
 - `ccrc serve | passwd | status | logout` 과 `deploy/install-service.sh`.
 
-[Unreleased]: https://github.com/rjs0429/ccrc/compare/v0.11.8...HEAD
+[Unreleased]: https://github.com/rjs0429/ccrc/compare/v0.11.9...HEAD
+[0.11.9]: https://github.com/rjs0429/ccrc/compare/v0.11.8...v0.11.9
 [0.11.8]: https://github.com/rjs0429/ccrc/compare/v0.11.7...v0.11.8
 [0.11.7]: https://github.com/rjs0429/ccrc/compare/v0.11.6...v0.11.7
 [0.11.6]: https://github.com/rjs0429/ccrc/compare/v0.11.5...v0.11.6
