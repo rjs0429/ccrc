@@ -876,6 +876,15 @@ test("a chart's call has what it drew once its result tells it; a running or ref
   assert.equal(toolItem(b, "b1").chart, undefined, "another tool's text");
 });
 
+test("a chart that cannot be read leaves its text, and the conversation goes on", () => {
+  const b = new ItemBuilder(cwd);
+  const data = [5, 9, 3].map((v, i) => ({ time: `2026-12-01T0${i}:00`, k: { toString: 1 }, v }));
+  b.add(called("c1", CHART, { x: "time", y: ["v"], by: ["k"], data }));
+  b.add(answered("c1", 'line chart · v · Dec 1 2026 00:00 → 02:00 · from JSON\n- v {"toString":1}: max 9 at 01:00 · last 3 · min 3 · mean 5.67 · 3 points'));
+  assert.match(toolItem(b, "c1").result?.text ?? "", /^line chart/);
+  assert.equal(toolItem(b, "c1").chart, undefined);
+});
+
 test("a chart that names no data is drawn from the results before it, also from one its item cuts short", () => {
   const b = new ItemBuilder(cwd);
   const rows = Array.from({ length: 600 }, (_, i) => `2026-12-22T${String(Math.floor(i / 60)).padStart(2, "0")}:${String(i % 60).padStart(2, "0")},${i % 50}`);

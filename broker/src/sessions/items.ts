@@ -1,4 +1,4 @@
-import type { DisplayItem, Hunk, NoteCode, NoticeInfo, SubagentActivity, ToolImage, ToolResult, UserAttachment } from "../protocol.ts";
+import type { ChartInfo, DisplayItem, Hunk, NoteCode, NoticeInfo, SubagentActivity, ToolImage, ToolResult, UserAttachment } from "../protocol.ts";
 import { CHART_TOOL, workflowMeta } from "../tools.ts";
 import { attachmentsOf, toolImageBlocks, toolImages } from "./attachments.ts";
 import { CHART_DATA_MAX, chartOf } from "./chart.ts";
@@ -738,7 +738,7 @@ export class ItemBuilder {
     this.charts.delete(id);
     if (result.isError) return this.put(known);
     if (result.truncated && full.length < CHART_DATA_MAX) this.keepLong(id, full);
-    const chart = prev.name === CHART_TOOL ? chartOf(asked, full, (call) => this.wholeResults(call)) : undefined;
+    const chart = prev.name === CHART_TOOL ? this.chartIn(asked, full) : undefined;
     // A plan's call may come without the plan, which Claude Code then gives only in its permission request and result.
     const plan = prev.name === "ExitPlanMode" && typeof record(prev.input)?.plan !== "string" ? approvedPlan(full, output) : undefined;
     const sub = counted(known.sub, record(output)?.totalToolUseCount);
@@ -753,6 +753,15 @@ export class ItemBuilder {
       ...(cut ? { sentCut: cut } : {}),
       ...(chart ? { chart } : {}),
     });
+  }
+
+  // A chart that cannot be read leaves its text; whatever a call holds, its conversation opens.
+  private chartIn(input: unknown, result: string): ChartInfo | undefined {
+    try {
+      return chartOf(input, result, (call) => this.wholeResults(call));
+    } catch {
+      return undefined;
+    }
   }
 
   private keepLong(id: string, text: string): void {
