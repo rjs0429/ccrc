@@ -9,6 +9,8 @@ export interface PushText {
   dialogs: Record<string, string>;
   localOnly: string;
   ended: Record<Exclude<TurnOutcome, "interrupted" | "local">, string>;
+  // A finished turn whose agents or workflow still run.
+  replied: string;
   reason: Record<Exclude<ErrorReason, "api">, string>;
   // When a usage limit resets, in the broker's time zone, with the date when it is not today.
   resets: (at: number, now: number) => string;
@@ -39,6 +41,7 @@ const KO: PushText = {
   },
   localOnly: "VS Code에서 답변",
   ended: { done: "작업을 완료했습니다", error: "오류로 종료되었습니다", limit: "사용 한도에 도달했습니다", crashed: "Claude Code가 비정상 종료되었습니다" },
+  replied: "답변했습니다 · 백그라운드 작업 진행 중",
   reason: { context: "Context 한도", login: "로그인 필요", model: "모델 없음", unchecked: "Auto 모드가 확인하지 못한 작업" },
   resets: (at, now) => {
     const d = new Date(at);
@@ -73,6 +76,7 @@ const EN: PushText = {
   },
   localOnly: "Answer in VS Code",
   ended: { done: "Finished", error: "Stopped with an error", limit: "Usage limit reached", crashed: "Claude Code exited unexpectedly" },
+  replied: "Replied · still working in the background",
   reason: { context: "context limit", login: "login needed", model: "model unavailable", unchecked: "actions auto mode couldn't check" },
   resets: (at, now) => {
     const sameDay = new Date(at).toDateString() === new Date(now).toDateString();

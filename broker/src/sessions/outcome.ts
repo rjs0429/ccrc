@@ -17,6 +17,8 @@ export interface TurnEnd {
   hostInputAt?: number;
   // Messages that waited start the next turn right away.
   queued?: boolean;
+  // Agents or a workflow it started go on in the background; Claude takes the next turn itself as each ends.
+  background?: boolean;
   reason?: ErrorReason;
   // The API's answer status.
   status?: number;

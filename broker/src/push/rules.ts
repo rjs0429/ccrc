@@ -54,6 +54,7 @@ export function endText(end: TurnEnd, now = Date.now(), lang: Lang = "ko"): stri
     const why = end.reason === "api" ? `API ${end.status}` : end.reason ? words.reason[end.reason] : "";
     return why ? `${text} · ${why}` : text;
   }
+  if (end.outcome === "done" && end.background) return words.replied;
   return end.outcome === "limit" && end.resetsAt ? `${text} · ${words.resets(end.resetsAt, now)}` : text;
 }
 
@@ -98,6 +99,8 @@ export class Notifier {
   // current turn, until the session is opened.
   private claudeCalls = new Map<string, ClaudeNotice>();
   private told = new Map<string, Set<string>>();
+  // Broker-run sessions where work the remote user sent goes on in the background after its turn.
+  private goingOn = new Set<string>();
   // The last notification each device got, by endpoint, with the request it was about if it was one.
   private last = new Map<string, { sessionId: string; requestId?: string; at: number }>();
   private listener = (sessionId: string, msg: ServerMsg) => {
@@ -111,7 +114,7 @@ export class Notifier {
     const told = this.told.get(sessionId);
     this.told.delete(sessionId);
     this.noteEnd(sessionId, end);
-    void this.onEnd(sessionId, end, told).catch((e) => this.fail(e));
+    void this.onEnd(sessionId, end, this.endsWork(sessionId, end), told).catch((e) => this.fail(e));
   };
   private seen = (sessionId: string) => {
     this.told.delete(sessionId);
@@ -348,6 +351,7 @@ export class Notifier {
   private onState(sessionId: string, state: LiveState): void {
     if (state.state === "inactive") {
       this.states.delete(sessionId);
+      this.goingOn.delete(sessionId);
       return this.cancel(`${sessionId} end`);
     }
     this.states.set(sessionId, state);
@@ -360,6 +364,16 @@ export class Notifier {
   private remoteTurn(sessionId: string, end: TurnEnd): boolean {
     const at = this.hub.remoteActivity(sessionId);
     return at !== undefined && at >= end.startedAt - REMOTE_WINDOW_MS;
+  }
+
+  // Whether the turn ends the work a turn of the remote user left in the background (goingOn), or stops short on the way.
+  // The work has ended once no turn follows such an end at once, as Claude takes one for each agent that finished (onEnd).
+  private endsWork(sessionId: string, end: TurnEnd): boolean {
+    if (end.attached || end.outcome === "local") return false;
+    const goesOn = this.goingOn.has(sessionId);
+    if (end.background && this.remoteTurn(sessionId, end)) this.goingOn.add(sessionId);
+    if (end.outcome === "interrupted" && !end.background) this.goingOn.delete(sessionId);
+    return goesOn && !(end.background && end.outcome === "done");
   }
 
   // The remote user did so after VS Code's last message to the session.
@@ -376,10 +390,11 @@ export class Notifier {
   }
 
   // "remote" devices hear of a turn the remote user sent, started or answered in since REMOTE_WINDOW_MS before it
-  // started; "all" devices of every turn. A VS Code turn waits the device's delay unless the remote user gave the last
-  // word, and no notice goes once a new turn starts or the user looks at the session. told: devices Claude's own
-  // notification reached in the turn, which hear of it finishing only with files sent or when it stopped short.
-  private async onEnd(sessionId: string, end: TurnEnd, told?: Set<string>): Promise<void> {
+  // started, and however late of one that ends their work (endsWork); "all" devices of every turn. A VS Code turn waits the
+  // device's delay unless the remote user gave the last word, and no notice goes once a new turn starts or the user looks at
+  // the session. told: devices Claude's own notification reached in the turn, which hear of it finishing only with files
+  // sent or when it stopped short.
+  private async onEnd(sessionId: string, end: TurnEnd, endsWork: boolean, told?: Set<string>): Promise<void> {
     const files = end.queued ? 0 : (this.sentFiles.get(sessionId) ?? 0);
     if (!end.queued) this.sentFiles.delete(sessionId);
     if (end.outcome === "interrupted" || end.outcome === "local" || end.queued || !this.d.subscriptions().length) return;
@@ -389,7 +404,7 @@ export class Notifier {
     this.timers.set(key, timers);
     const { title } = await this.describe(sessionId, this.states.get(sessionId));
     if (this.timers.get(key) !== timers) return;
-    const recent = this.remoteTurn(sessionId, end);
+    const recent = endsWork || this.remoteTurn(sessionId, end);
     const remoteLast = this.remoteLast(sessionId, end);
     const wants = (s: Subscription) => !this.manager.isMuted(sessionId) && (s.prefs.turnEnd === "all" || (s.prefs.turnEnd === "remote" && recent));
     for (const sub of this.d.subscriptions()) {
@@ -405,6 +420,7 @@ export class Notifier {
         this.deliver(now, sessionId, this.endPayload(sessionId, end, title, now.prefs.lang, files), end.outcome === "done" ? "normal" : "high");
       });
     }
+    if (endsWork && !end.background) this.arm(key, this.d.timing.doneMs, () => this.goingOn.delete(sessionId));
   }
 
   // The session's title, or its folder's name, and whether it runs in VS Code. The live state is read once

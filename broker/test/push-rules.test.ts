@@ -388,6 +388,55 @@ test("an error or a limit is told with high urgency and the kind of stop", async
   assert.equal(endText(end({ outcome: "done" }), now), "작업을 완료했습니다");
 });
 
+test("a finished turn that left agents or a workflow running is told as an answer, not as finished work", async () => {
+  const { manager, hub, notifier, sent } = setup();
+  hub.activity = Date.now();
+  manager.end({ background: true });
+  await sleep(30);
+  assert.deepEqual(
+    sent.map((s) => [s.payload.body, s.payload.tag, s.urgency]),
+    [["답변했습니다 · 백그라운드 작업 진행 중", `${A}:end`, "normal"]],
+  );
+  notifier.close();
+  const end = (e: Partial<TurnEnd>): TurnEnd => ({ outcome: "done", startedAt: NOW, attached: false, background: true, ...e });
+  assert.equal(endText(end({}), NOW, "en"), "Replied · still working in the background");
+  assert.equal(endText(end({ outcome: "limit" }), NOW), "사용 한도에 도달했습니다");
+  assert.equal(endText(end({ outcome: "error", reason: "login" }), NOW), "오류로 종료되었습니다 · 로그인 필요");
+});
+
+test("the end of work the remote user's turn left in the background is told once, however late", async () => {
+  // soon: another turn follows at once.
+  const run = async (ends: ((Partial<TurnEnd> & { soon?: true }) | "gone")[], state: LiveState["state"] = "owned") => {
+    const { manager, hub, notifier, bodies } = setup({ vscodeDelaySec: 0 });
+    hub.activity = Date.now() - 5 * HOUR;
+    const told: number[] = [];
+    for (const e of ends) {
+      const before = bodies().length;
+      if (e === "gone") manager.state({ state: "inactive" });
+      else {
+        manager.state({ state, busy: true });
+        manager.state({ state, busy: false });
+        manager.end({ attached: state === "attached", ...e });
+      }
+      await sleep(e !== "gone" && e.soon ? 5 : 40);
+      told.push(bodies().length - before);
+    }
+    notifier.close();
+    return told;
+  };
+  const sent = { startedAt: Date.now() - 5 * HOUR, background: true };
+  assert.deepEqual(await run([sent, { background: true }, { background: true }, {}, {}]), [1, 0, 0, 1, 0], "the ends in between and a turn after it are not");
+  assert.deepEqual(await run([sent, { soon: true }, {}, {}]), [1, 0, 1, 0], "agents that finished together, a turn each");
+  assert.deepEqual(await run([sent, { queued: true }, {}, {}]), [1, 0, 1, 0]);
+  assert.deepEqual(await run([sent, { outcome: "error", background: true }, {}]), [1, 1, 1], "a stop on the way is");
+  assert.deepEqual(await run([sent, { outcome: "local" }, {}]), [1, 0, 1], "a local command ends nothing");
+  assert.deepEqual(await run([{ ...sent, outcome: "interrupted" }, {}]), [0, 1], "agents a stopped turn left go on");
+  assert.deepEqual(await run([sent, { outcome: "interrupted" }, {}]), [1, 0, 0], "stopped with nothing left running");
+  assert.deepEqual(await run([{ background: true }, {}]), [0, 0], "work nobody here sent");
+  assert.deepEqual(await run([sent, "gone", {}]), [1, 0, 0], "a process that ended took it along");
+  assert.deepEqual(await run([sent, {}], "attached"), [1, 0], "a VS Code session keeps to the window");
+});
+
 test("each device is written to in its own language", async () => {
   const korean: Subscription = { endpoint: OTHER, keys: { p256dh: "", auth: "" }, device: "tablet", createdAt: 0, prefs: { ...DEFAULT_PREFS, vscodeDelaySec: 0, turnEnd: "all" } };
   const { manager, hub, sent, notifier } = setup({ lang: "en", vscodeDelaySec: 0, turnEnd: "all", details: true }, [korean]);

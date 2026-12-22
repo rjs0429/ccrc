@@ -835,7 +835,7 @@ export abstract class SessionCore extends EventEmitter {
     this.emit("turn_end", this.turnEnd({ outcome: "crashed" }));
   }
 
-  private turnEnd(how: Pick<TurnEnd, "outcome" | "reason" | "status" | "resetsAt">, startedAt = this.turnStartedAt ?? Date.now(), queued = false): TurnEnd {
+  private turnEnd(how: Pick<TurnEnd, "outcome" | "reason" | "status" | "resetsAt" | "background">, startedAt = this.turnStartedAt ?? Date.now(), queued = false): TurnEnd {
     return {
       ...how,
       startedAt,
@@ -944,7 +944,9 @@ export abstract class SessionCore extends EventEmitter {
       this.refreshApplied();
       this.emit("state");
       const queued = typeof m.queued_turn_count === "number" && m.queued_turn_count > 0;
-      this.emit("turn_end", this.turnEnd(classify(m, this.facts), typeof m.duration_ms === "number" ? Date.now() - m.duration_ms : undefined, queued));
+      // A command left running, as a development server, may never end.
+      const background = this.tasks.values().some((t) => t.status === "running" && t.background !== false && (t.kind === "local_agent" || t.kind === "local_workflow"));
+      this.emit("turn_end", this.turnEnd({ ...classify(m, this.facts), ...(background ? { background } : {}) }, typeof m.duration_ms === "number" ? Date.now() - m.duration_ms : undefined, queued));
     }
     this.noteCalls(m);
     const facts = m.type === "assistant" || m.type === "system" ? JSON.stringify(this.modelFacts()) : undefined;

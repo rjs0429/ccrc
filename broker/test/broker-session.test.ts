@@ -230,6 +230,32 @@ test("Claude Code ending on its own during a turn is a crash, told as the turn's
   assert.equal(s.closedReason, "released");
 });
 
+test("a turn's end tells of agents and workflows it left running in the background, not of commands", () => {
+  const s = new BrokerSession(SID, "/tmp/project");
+  const ends: TurnEnd[] = [];
+  s.on("turn_end", (e: TurnEnd) => ends.push(e));
+  const on = (m: object) => (s as unknown as { onMessage(m: object): void }).onMessage(m);
+  const started = (task_id: string, task_type: string, is_backgrounded = true) => on({ type: "system", subtype: "task_started", task_id, task_type, description: task_id, is_backgrounded });
+  const finished = (task_id: string) => on({ type: "system", subtype: "task_notification", task_id, status: "completed", summary: "done" });
+  const end = () => {
+    on({ type: "result", subtype: "success", is_error: false });
+    return ends.at(-1)?.background;
+  };
+  assert.equal(end(), undefined);
+  started("server", "local_bash");
+  assert.equal(end(), undefined, "a command may run on for good");
+  started("call", "local_agent", false);
+  assert.equal(end(), undefined, "an agent the turn waited for");
+  started("agent", "local_agent");
+  started("workflow", "local_workflow");
+  assert.equal(end(), true);
+  finished("agent");
+  assert.equal(end(), true);
+  finished("workflow");
+  assert.equal(end(), undefined);
+  s.tasks.clear();
+});
+
 test("an ask that must not be approved by a stray tap reaches the phone with deny first, and never as a lasting rule", async () => {
   const s = new BrokerSession(SID, "/tmp/project");
   const added: PendingRequest[] = [];
