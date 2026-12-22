@@ -4,11 +4,12 @@ import fs from "node:fs";
 import path from "node:path";
 import { afterEach, test } from "node:test";
 import { SerializeAddon } from "@xterm/addon-serialize";
+import { Unicode11Addon } from "@xterm/addon-unicode11";
 import xterm from "@xterm/headless";
 import { Audit } from "../src/audit.ts";
 import { TermClient } from "../src/term/client.ts";
 import { shellEnv } from "../src/term/env.ts";
-import { HostRunning, TermHost, type TermHostOptions } from "../src/term/host.ts";
+import { HostRunning, leftOut, TermHost, type TermHostOptions } from "../src/term/host.ts";
 import { TERM_HIGH_CHARS, TERM_MAX, type HostEvent, type TermInfo } from "../src/term/protocol.ts";
 import { liveTermHost, readTermHostState } from "../src/term/state.ts";
 import { tempDir } from "./helpers.ts";
@@ -147,6 +148,96 @@ test("a window that attaches again gets the screen as it was: the alternate scre
   assert.deepEqual(after, before);
   assert.ok(after.normal.includes("NORMAL-5") && after.normal.includes("row-1"));
   t.c.send({ t: "input", id: term.id, data: "\x03" });
+  await t.stop();
+});
+
+// The screen a window's text leads to, with the web app's character widths.
+async function screenOf(text: string, cols = 80, rows = 24) {
+  const s = new xterm.Terminal({ cols, rows, scrollback: 5000, allowProposedApi: true });
+  s.loadAddon(new Unicode11Addon());
+  s.unicode.activeVersion = "11";
+  await new Promise<void>((resolve) => s.write(text, resolve));
+  const b = s.buffer.active;
+  const core = (s as unknown as { _core: { buffer: { scrollTop: number; scrollBottom: number }; coreMouseService: { activeEncoding: string }; coreService: { isCursorHidden: boolean } } })._core;
+  return {
+    screen: b.type,
+    cursor: [b.cursorX, b.cursorY],
+    hidden: core.coreService.isCursorHidden,
+    region: [core.buffer.scrollTop, core.buffer.scrollBottom],
+    mouse: [s.modes.mouseTrackingMode, core.coreMouseService.activeEncoding],
+    paste: s.modes.bracketedPasteMode,
+    arrows: s.modes.applicationCursorKeysMode,
+    origin: s.modes.originMode,
+    rows: Array.from({ length: rows }, (_, y) => b.getLine(b.baseY + y)?.translateToString(true) ?? ""),
+  };
+}
+
+test("a window that attaches again gets the screen's state too: the cursor's place and look, the mouse form, the scroll region", async () => {
+  const t = await startHost();
+  const bar = "\\e[24;1H\\e[42m" + "=".repeat(80) + "\\e[m";
+  const programs: [string, string, Partial<Awaited<ReturnType<typeof screenOf>>>][] = [
+    ["a bottom row as wide as the screen", `\\e[?1049h\\e[H\\e[2J${bar}\\e[1;1Hgit stat`, { cursor: [8, 0] }],
+    ["a hidden cursor and SGR mouse reports", "\\e[?1049h\\e[2J\\e[?25l\\e[?1002h\\e[?1006hbusy", { hidden: true, mouse: ["drag", "SGR"] }],
+    ["a row kept below a scroll region", "\\e[2J\\e[24;1Hprogress\\e[2;23r\\e[5;3H", { region: [1, 22], cursor: [2, 4] }],
+    ["a place counted from the scroll region", "\\e[?1049h\\e[2J\\e[3;20r\\e[?6h\\e[4;5H", { origin: true, region: [2, 19], cursor: [4, 5] }],
+    ["a row just filled", `\\e[2J\\e[7;1H${"x".repeat(80)}`, { cursor: [80, 6] }],
+    ["emoji before a tab", "\\e[2J\\e[H✅.txt\\tb\\r\\n🚀🚀🚀🚀\\tc", { cursor: [17, 1] }],
+  ];
+  for (const [name, out, state] of programs) {
+    const term = await open(t.c);
+    const w1 = attach(t.c, term.id, "w1");
+    await until(() => w1.text.includes("$ "), "the prompt");
+    type(t.c, term.id, `clear; printf '${out}\\e]2;%s\\a' drawn; sleep 30`);
+    await until(() => w1.text.includes("]2;drawn"), name);
+    const live = await screenOf(w1.text);
+    assert.deepEqual({ ...live, ...state }, live, name);
+    const w2 = attach(t.c, term.id, "w2");
+    await until(() => w2.replay !== undefined, "the second window's replay");
+    assert.deepEqual(await screenOf(w2.replay!), live, name);
+    // The web app's xterm keeps a cursor hidden before the replay hidden.
+    assert.equal((await screenOf(`\x1b[?25l${w2.replay}`)).hidden, live.hidden, name);
+    await t.c.request({ t: "kill", id: term.id, device: "local" });
+  }
+  await t.stop();
+});
+
+test("a replay goes without the screen's state when xterm's inside is not as known", async () => {
+  const s = new xterm.Terminal({ cols: 80, rows: 24, allowProposedApi: true });
+  assert.equal(leftOut(s), "\x1b[1;1H\x1b[?25h");
+  const known = { buffer: { scrollTop: 0, scrollBottom: 23 }, coreMouseService: { activeEncoding: "DEFAULT" }, coreService: { isCursorHidden: false } };
+  const outside = { cols: 80, rows: 24, modes: s.modes, buffer: s.buffer };
+  assert.equal(leftOut({ ...outside, _core: known } as never), "\x1b[1;1H\x1b[?25h");
+  for (const _core of [undefined, null, {}, { ...known, buffer: undefined }, { ...known, buffer: { scrollTop: 0 } }, { ...known, buffer: { scrollTop: 5, scrollBottom: 2 } }, { ...known, buffer: { scrollTop: 0, scrollBottom: 24 } }, { ...known, coreMouseService: {} }, { ...known, coreService: undefined }])
+    assert.equal(leftOut({ ...outside, _core } as never), "", JSON.stringify(_core));
+});
+
+test("a restart starts the new shell on a plain screen below the rows of the one before, for the window shown too", async () => {
+  const t = await startHost();
+  for (const [name, last] of [
+    ["a plain exit", "exit"],
+    ["a program on the alternate screen", "printf '\\e[?1049h\\e[2J\\e[?25l\\e[?1h\\e[?1002h\\e[?1006h\\e[?2004h\\e[2;9r\\e[9;9H'; exit"],
+    ["a sequence left open", "printf '\\e]2;title'; exit"],
+  ]) {
+    const term = await open(t.c);
+    const w1 = attach(t.c, term.id, "w1");
+    await until(() => w1.text.includes("$ "), "the prompt");
+    type(t.c, term.id, "echo KEPT-$((3*3))");
+    await until(() => w1.text.includes("KEPT-9"), "a row");
+    type(t.c, term.id, last!);
+    await until(() => w1.exit !== undefined, "the end");
+    assert.equal((await t.c.request({ t: "restart", id: term.id, cols: 80, rows: 24, device: "local" })).error, undefined);
+    type(t.c, term.id, "echo AGAIN-$((4*4))");
+    await until(() => w1.text.includes("AGAIN-16"), "the new shell");
+    await sleep(200);
+    const w2 = attach(t.c, term.id, "w2");
+    await until(() => w2.replay !== undefined, "the replay");
+    const live = await screenOf(w1.text);
+    assert.deepEqual(await screenOf(w2.replay!), live, name);
+    assert.deepEqual([live.screen, live.hidden, live.region, live.mouse, live.arrows, live.origin], ["normal", false, [0, 23], ["none", "DEFAULT"], false, false], name);
+    const at = (what: string) => live.rows.findIndex((r) => r.startsWith(what));
+    assert.ok(at("KEPT-9") >= 0 && at("KEPT-9") < at("AGAIN-16"), `${name}: ${JSON.stringify(live.rows.filter(Boolean))}`);
+    await t.c.request({ t: "kill", id: term.id, device: "local" });
+  }
   await t.stop();
 });
 

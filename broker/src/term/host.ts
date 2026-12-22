@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawn as spawnPty, type IPty } from "@lydell/node-pty";
 import { SerializeAddon } from "@xterm/addon-serialize";
+import { Unicode11Addon } from "@xterm/addon-unicode11";
 import xterm, { type Terminal } from "@xterm/headless";
 import { Audit } from "../audit.ts";
 import { writeFileAtomic } from "../config.ts";
@@ -43,6 +44,10 @@ const LIST_DELAY_MS = 50;
 const LOOK_MS = 300;
 const CLIENT = /^[A-Za-z0-9_-]{1,64}$/;
 const OSC_PATH_MAX = 4096;
+// The state a new shell starts in, below the rows of the one before: the normal screen at its cursor, no mouse reports
+// and, by a soft reset, every other mode off. CAN ends a sequence left open.
+const FRESH = "\x18\x1b7\x1b[?1049l\x1b[?1000l\x1b[?1006l\x1b[!p";
+const MOUSE_REPORTS: Record<string, string> = { SGR: "\x1b[?1006h", SGR_PIXELS: "\x1b[?1016h" };
 
 interface Size {
   cols: number;
@@ -152,6 +157,29 @@ class Conn {
   }
 }
 
+interface Inside {
+  buffer?: { scrollTop?: unknown; scrollBottom?: unknown };
+  coreMouseService?: { activeEncoding?: unknown };
+  coreService?: { isCursorHidden?: unknown };
+}
+
+// What the serialize addon leaves out of a screen, to go after its text: the scroll region, the cursor's exact place,
+// the form of mouse reports and whether the cursor shows. They are read from xterm's inside: "" when it is not as known.
+export function leftOut(t: Terminal): string {
+  const inside = (t as unknown as { _core?: Inside })._core;
+  const { scrollTop: top, scrollBottom: bottom } = inside?.buffer ?? {};
+  const form = inside?.coreMouseService?.activeEncoding;
+  const hidden = inside?.coreService?.isCursorHidden;
+  if (!whole(top, 0, t.rows - 1) || !whole(bottom, top, t.rows - 1) || typeof form !== "string" || typeof hidden !== "boolean") return "";
+  const { cursorX, cursorY } = t.buffer.active;
+  const origin = t.modes.originMode;
+  const region = top > 0 || bottom < t.rows - 1 ? `\x1b[${top + 1};${bottom + 1}r` : "";
+  // A row just filled leaves the cursor past the last column, where only the serializer's text puts it. Setting the
+  // region or the origin mode moves it to the top.
+  const place = cursorX < t.cols || region || origin ? `\x1b[${cursorY - (origin ? top : 0) + 1};${Math.min(cursorX, t.cols - 1) + 1}H` : "";
+  return region + place + (MOUSE_REPORTS[form] ?? "") + (hidden ? "\x1b[?25l" : "\x1b[?25h");
+}
+
 // The window a terminal shows in. unacked: characters sent and not acknowledged yet; queue: output held while the
 // screen is serialized for the window, undefined once it is sent.
 interface Attachment {
@@ -197,6 +225,9 @@ class Term {
     this.shell = shell;
     this.head = new xterm.Terminal({ cols: size.cols, rows: size.rows, scrollback: TERM_SCROLLBACK, allowProposedApi: true });
     this.head.loadAddon(this.ser);
+    // The width of each character as the web app's xterm counts it.
+    this.head.loadAddon(new Unicode11Addon());
+    this.head.unicode.activeVersion = "11";
     this.head.onTitleChange((title) => {
       const next = title.slice(0, 256) || undefined;
       if (next === this.title) return;
@@ -417,6 +448,7 @@ export class TermHost {
         const cwd = isFolder(listed) ? listed : os.homedir();
         term.head.resize(size.cols, size.rows);
         if (!this.start(term, size, cwd)) return reply({ error: "spawn_failed" });
+        this.show(term, FRESH);
         this.o.audit.log("terminal_open", { device, id: term.id, cwd, shell: term.shell, restart: true });
         this.listChanged();
         return reply({ terminal: this.info(term) });
@@ -494,6 +526,10 @@ export class TermHost {
       term.look = undefined;
       if (term.pty && term.listed !== this.listedAs(this.where(term))) this.listChanged();
     }, LOOK_MS);
+    this.show(term, d);
+  }
+
+  private show(term: Term, d: string): void {
     const out = term.counts.pass(d, term.head.rows, term.head.cols);
     if (!out) return;
     term.headPending += out.length;
@@ -539,7 +575,7 @@ export class TermHost {
     this.resize(term, size);
     term.head.write("", () => {
       if (term.att !== a) return;
-      conn.send({ t: "replay", id: term.id, client, data: term.ser.serialize({ scrollback: TERM_REPLAY_LINES }), cols: term.head.cols, rows: term.head.rows });
+      conn.send({ t: "replay", id: term.id, client, data: term.ser.serialize({ scrollback: TERM_REPLAY_LINES }) + leftOut(term.head), cols: term.head.cols, rows: term.head.rows });
       const held = a.queue ?? [];
       a.queue = undefined;
       for (const d of held) this.send(term, a, d);
