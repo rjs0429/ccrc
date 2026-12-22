@@ -68,9 +68,9 @@ export function rankCommands(commands: CommandInfo[], query: string): CommandInf
 }
 
 function containsInOrder(path: string, query: string): boolean {
-  const p = path.toLowerCase();
+  const p = path.normalize("NFC").toLowerCase();
   let i = 0;
-  for (const c of query.toLowerCase()) {
+  for (const c of query.normalize("NFC").toLowerCase()) {
     i = p.indexOf(c, i) + 1;
     if (!i) return false;
   }

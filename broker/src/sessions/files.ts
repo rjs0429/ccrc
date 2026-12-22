@@ -198,11 +198,12 @@ function fileScore(file: string, q: string): number | undefined {
   return best - (file.length - base) * 0.3 - file.length * 0.05;
 }
 
+// Names are compared in one Unicode form and returned as they are on disk.
 export function rankFiles(files: string[], query: string): string[] {
-  const q = query.toLowerCase();
+  const q = query.normalize("NFC").toLowerCase();
   const scored: { file: string; score: number }[] = [];
   for (const file of files) {
-    const score = fileScore(file, q);
+    const score = fileScore(file.normalize("NFC"), q);
     if (score !== undefined) scored.push({ file, score });
   }
   return scored.sort((a, b) => b.score - a.score || a.file.localeCompare(b.file)).map((s) => s.file);

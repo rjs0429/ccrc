@@ -85,6 +85,14 @@ test("ranking favours file name hits, runs of characters and short paths", () =>
   assert.deepEqual(rankFiles(files, "zzz"), []);
 });
 
+test("a name kept decomposed is found by a composed query, and one kept composed by a decomposed query, each given as it is on disk", async () => {
+  const report = "자료/회의 보고서.md".normalize("NFD");
+  const plan = "계획서.md".normalize("NFC");
+  const dir = tree([report, plan]);
+  assert.deepEqual(await searchFiles(dir, "보고서".normalize("NFC")), [report]);
+  assert.deepEqual(await searchFiles(dir, "계획".normalize("NFD")), [plan]);
+});
+
 test("an empty query lists the most recently changed files", async () => {
   const dir = tree(["old.txt", "mid/b.txt", "new.md"]);
   const at = (f: string, minutesAgo: number) => {
