@@ -277,6 +277,38 @@ test("phone messages Claude Code had not taken in stay in the conversation VS Co
   const notes = async () => (await m.snapshot(s.id)).items.filter((i) => i.kind === "note" && i.code === "unsent");
   for (let i = 0; i < 100 && !(await notes()).length; i++) await new Promise((r) => setTimeout(r, 20));
   assert.equal((await notes()).length, 1);
+  await m.send(s.id, "and then this");
+  assert.equal((await notes()).length, 0, "sent again, it is no longer one");
+});
+
+test("phone messages Claude Code had not taken in stay when the session starts again, and each one sent again takes its own away", async () => {
+  const { m } = await setup();
+  const s = await phoneTurn(m, "HOLD");
+  transcript(s.id);
+  const photo = [{ type: "image", source: { type: "base64", media_type: "image/png", data: "iVBORw0KGgo=" } }];
+  for (const text of ["one", "two", "two"]) await m.send(s.id, text);
+  await m.send(s.id, "", photo);
+  await until(() => s.queue.size === 4, "the messages are held");
+  const readAnew: string[] = [];
+  m.on("attached", (id: string) => readAnew.push(id));
+  const notes = async () => (await m.snapshot(s.id)).items.flatMap((i) => (i.kind === "note" && i.code === "unsent" ? [i.text ?? `${i.attachments} attached`] : []));
+  await s.close("crashed");
+  assert.deepEqual(await notes(), ["one", "two", "two", "1 attached"]);
+
+  await m.send(s.id, " two\n");
+  assert.deepEqual(await notes(), ["one", "two", "1 attached"], "one of two alike goes with the message that starts the session");
+  assert.deepEqual(readAnew, []);
+  await m.send(s.id, "another");
+  await m.send(s.id, "", [...photo, ...photo]);
+  assert.deepEqual([await notes(), readAnew], [["one", "two", "1 attached"], []], "other messages leave them");
+  await m.send(s.id, "", photo);
+  await m.send(s.id, "one");
+  assert.deepEqual([await notes(), readAnew], [["two"], [s.id, s.id]], "the phone reads the conversation of a running session again");
+
+  const again = (m as unknown as { owned: Map<string, typeof s> }).owned.get(s.id)!;
+  await until(() => !again.busy && again.queue.size === 0, "the messages are taken in");
+  await again.close("idle");
+  assert.deepEqual(await notes(), ["two"], "and the rest is there once it ended");
 });
 
 // The transcript the broker needs to resume the session.

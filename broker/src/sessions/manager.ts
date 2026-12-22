@@ -263,7 +263,8 @@ const probeDir = (cwd: string): string => (!remoteMount(cwd) && isFolder(cwd) ? 
 // Owns the broker's Claude Code processes, tracks the VS Code ones reached through wrappers, and
 // answers questions about every session on the machine.
 // Emits "event" (sessionId, ServerMsg) for one session, "changed" when the session list changed, and
-// "attached" / "detached" (sessionId) when a session gains or loses a process the broker can drive;
+// "attached" / "detached" (sessionId) when a session gains or loses a process the broker can drive, the former also when
+// the conversation of one that runs loses an item;
 // "turn_end" (sessionId, TurnEnd) when a turn of one ends, and "seen" (sessionId) when the remote user opens one;
 // "copy_started" (sessionId, holder) when a copy VS Code opened while another process held the session takes its first
 // message; "outside_wait" (sessionId, OutsideWaitInfo or nothing) once watchOutside() runs, when a session open in
@@ -844,7 +845,7 @@ export class SessionManager extends EventEmitter {
       if (this.claiming.has(sessionId)) throw Error("session is opening in VS Code");
       const other = liveProcesses({ fresh: true }).find((l) => l.sessionId === sessionId);
       if (other) throw Error(`session is open in ${other.host}`);
-      const s = new BrokerSession(sessionId, cwd, history, titleOf(info));
+      const s = new BrokerSession(sessionId, cwd, [...history, ...(this.ended.get(sessionId)?.unsent ?? [])], titleOf(info));
       const cont = goOn && this.takeTurn(sessionId);
       if (onLeft && !cont) throw Error("the turn VS Code left cannot run again");
       this.adopt(s);
@@ -1123,9 +1124,20 @@ export class SessionManager extends EventEmitter {
   // A message from here brings an archived session back to the list.
   async send(sessionId: string, text: string, blocks?: ContentBlock[]): Promise<void> {
     if (this.claiming.has(sessionId)) throw Error("session is opening in VS Code");
-    const s = this.controlled(sessionId) ?? (await this.activate(sessionId));
+    const running = this.controlled(sessionId);
+    const s = running ?? (await this.activate(sessionId));
     s.send(text, blocks);
+    if (this.sentAgain(s, text.trim(), blocks?.length ?? 0) && running) this.emit("attached", sessionId);
     await this.broughtBack(sessionId);
+  }
+
+  // A message sent again takes one note that it was not received with it; true when the conversation held one.
+  private sentAgain(s: SessionCore, text: string, attachments: number): boolean {
+    const items = s.builder.items;
+    const at = items.findIndex((i) => i.kind === "note" && i.code === "unsent" && (i.text ?? "") === text && (text !== "" || (i.attachments ?? 0) === attachments));
+    if (at < 0) return false;
+    s.builder.seed(items.filter((_, n) => n !== at));
+    return true;
   }
 
   private async broughtBack(sessionId: string): Promise<void> {
@@ -2277,7 +2289,7 @@ export class SessionManager extends EventEmitter {
     const cli = await this.claude();
     const now = this.controlled(e.id);
     if (now) return now;
-    const s = this.startTemp(e, { resume: true, ...e.start, mode: e.start?.mode ?? TEMP_MODE, claudePath: cli.path, env }, history);
+    const s = this.startTemp(e, { resume: true, ...e.start, mode: e.start?.mode ?? TEMP_MODE, claudePath: cli.path, env }, [...history, ...(this.ended.get(e.id)?.unsent ?? [])]);
     this.logCli(s.id, cli);
     return s;
   }
