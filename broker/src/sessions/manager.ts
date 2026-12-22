@@ -1690,7 +1690,12 @@ export class SessionManager extends EventEmitter {
   // resumed; a session without a process keeps them for when the broker next starts it.
   async setMode(sessionId: string, mode: PermissionModeName): Promise<void> {
     const s = this.controlled(sessionId);
-    if (s) return s.setMode(mode);
+    if (s) {
+      await s.setMode(mode);
+      // Kept here too, as VS Code may close the session before a turn runs in it.
+      if (this.wrapped.get(sessionId) === s) this.starts.set(sessionId, { ...this.starts.get(sessionId), mode });
+      return;
+    }
     if (!PERMISSION_MODES.includes(mode)) throw Error(`mode ${mode} is not available remotely`);
     return this.setStart(sessionId, { mode });
   }

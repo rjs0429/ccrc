@@ -411,6 +411,22 @@ test("a session VS Code opened without running it goes on as it did on the phone
   assert.deepEqual(t.m.startSettings(id), { mode: "plan", effort: "low", thinking: false });
 });
 
+test("a permission mode chosen on the phone for a session resting in VS Code holds when VS Code closes without a turn", async () => {
+  const t = await setup();
+  const id = "2b3c4d5e-0000-4000-8000-000000000021";
+  transcript(id);
+  const w = await t.connect({ sessionId: id });
+  await until(() => t.m.isControlled(id), "VS Code's session is attached");
+  const set = t.m.setMode(id, "plan");
+  const asked = await w.wait((f) => f.t === "to_cli" && ((f.m as Msg).request as Msg | undefined)?.subtype === "set_permission_mode", "the request");
+  w.send({ t: "reply", m: { type: "control_response", response: { subtype: "success", request_id: (asked.m as Msg).request_id, response: { mode: "plan" } } } });
+  await set;
+  w.send({ t: "exit", code: 0, signal: null, hostLeft: false, running: false });
+  w.sock.end();
+  await until(() => !t.m.isControlled(id), "VS Code's session ends");
+  assert.deepEqual(t.m.startSettings(id), { mode: "plan" });
+});
+
 test("a phone turn handed to a VS Code that leaves before it has the session goes on here in its permission mode", async () => {
   const t = await setup();
   const s = await phoneTurn(t.m, "HOLD");
