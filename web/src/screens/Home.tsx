@@ -620,10 +620,10 @@ export function Home() {
                 </button>
               )}
             </div>
-            {filter === "unread" && shown.length > 0 && (
+            {filter === "unread" && temps.length + shown.length > 0 && (
               <div className="-mt-2 flex justify-end px-2">
                 <button
-                  onClick={() => void markAllRead(shown.map((s) => s.id))}
+                  onClick={() => void markAllRead([...temps, ...shown].map((s) => s.id))}
                   disabled={conn !== "ready"}
                   data-read-all
                   className="min-h-11 px-2 text-[13px] font-medium text-accent disabled:opacity-40"
