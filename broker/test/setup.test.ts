@@ -1139,7 +1139,11 @@ test("TCP that tailscale serve passes on to the broker is found in its own confi
   const counted = (targets: string[]) => tcpForwards({ TCP: Object.fromEntries(targets.map((t, i) => [String(9000 + i), { TCPForward: t }])) }, 8737).map((f) => targets[f.port - 9000]);
   const reach = ["0.0.0.0:8737", "LOCALHOST:8737", "Localhost:8737", "[::ffff:127.0.0.1]:8737", "[::ffff:7f00:1]:8737", "localhost.:8737", "[::]:8737", ":8737", "app.localhost:8737", "localhost.localdomain:8737"];
   assert.deepEqual(counted(reach), reach);
+  // The loopback names in the hosts file of Debian and of Fedora.
+  const hosts = ["ip6-localhost:8737", "IP6-Loopback:8737", "localhost4:8737", "localhost4.localdomain4:8737", "localhost6.:8737", "localhost6.localdomain6:8737"];
+  assert.deepEqual(counted(hosts), hosts);
   assert.deepEqual(counted(["100.64.0.1:8737", "[::ffff:100.64.0.1]:8737", "0.0.0.0:3000", "localhost:87370", "notlocalhost:8737", "localhost.example.com:8737"]), []);
+  assert.deepEqual(counted(["ip6-localhost:3000", "ip6-localnet:8737", "ip6-localhost.example.com:8737", "localhost5:8737"]), []);
 });
 
 test("setup flags", () => {

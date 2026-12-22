@@ -142,15 +142,15 @@ LOOPBACK_OR_ANY.addAddress("::1", "ipv6");
 LOOPBACK_OR_ANY.addAddress("::", "ipv6");
 
 // Whether a TCP forward's host:port is the broker's port on this machine. The unspecified address and no host connect
-// to loopback too, an IPv4 address may come in IPv6 form (::ffff:127.0.0.1), and systemd-resolved answers
-// *.localhost and localhost.localdomain with loopback.
+// to loopback too, an IPv4 address may come in IPv6 form (::ffff:127.0.0.1), and systemd-resolved and hosts files call
+// loopback *.localhost, localhost.localdomain, ip6-localhost, ip6-loopback, localhost4 and localhost6 as well.
 function forwardsToBroker(target: string, brokerPort: number): boolean {
   const m = /^(.*):(\d+)$/.exec(target.trim());
   if (!m || Number(m[2]) !== brokerPort) return false;
   const host = m[1].replace(/^\[(.*)\]$/, "$1").replace(/\.$/, "").toLowerCase();
   const kind = net.isIP(host);
   if (kind) return LOOPBACK_OR_ANY.check(host, kind === 4 ? "ipv4" : "ipv6");
-  return host === "" || /^(?:.+\.)?localhost(?:\.localdomain)?$/.test(host);
+  return host === "" || /^(?:(?:.+\.)?localhost(?:\.localdomain)?|localhost([46])(?:\.localdomain\1)?|ip6-(?:localhost|loopback))$/.test(host);
 }
 
 // The ports `tailscale serve` passes TCP on from to the broker as it is, without the X-Forwarded-For its HTTPS proxy
