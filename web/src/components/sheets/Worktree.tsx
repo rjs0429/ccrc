@@ -10,8 +10,9 @@ import { Failed, Waiting } from "./parts.tsx";
 const STATUS_WAIT_MS = 60_000;
 const REMOVE_WAIT_MS = 120_000;
 
-// Why the worktree cannot be removed now, if it cannot.
+// Why the worktree cannot be removed now, if it cannot; first what does not pass by itself.
 function removeBlocked(st: WorktreeStatus): string | undefined {
+  if (st.submodules) return t("서브모듈을 내려받은 worktree라 삭제하지 않습니다. 서브모듈에만 있는 커밋과 변경 사항을 노트북에서 확인한 후 git worktree remove --force로 삭제하세요.");
   if (st.running) return t("{host}에서 실행 중입니다. 실행을 종료한 후 삭제할 수 있습니다.", { host: hostLabel(st.running) });
   if (st.lock && !st.lock.claude) {
     return st.lock.reason
@@ -26,7 +27,7 @@ function removeBlocked(st: WorktreeStatus): string | undefined {
 }
 
 // Whether the cleanup in the session menu can remove it once what blocks it now is over.
-const removableLater = (st: WorktreeStatus) => Boolean(st.running || st.lock || st.stranded);
+const removableLater = (st: WorktreeStatus) => !st.submodules && Boolean(st.running || st.lock || st.stranded);
 
 // What a second confirmation has to say: changed files and what git ignores that go, and commits whose branch stays.
 function atStake(st: WorktreeStatus): string[] {

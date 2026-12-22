@@ -280,20 +280,26 @@ interface Marked {
 // file's own name, so a link in the folders on its way decides where the call goes.
 const laneOf = (file: Buffer) => path.dirname(file.toString());
 
-// The file of an ls-files -v -s record ("<tag> <mode> <object> <stage>\t<path>") when the worktree holds something at
-// its path; one gone, or a submodule, loses nothing. One on a remote mount that does not answer cannot be looked at.
-async function marked(dir: string, rec: Buffer): Promise<Marked | undefined> {
-  const tab = rec.indexOf(9);
-  if (tab < 0) return undefined;
-  const [, mode = "", oid = ""] = rec.subarray(0, tab).toString("latin1").split(" ");
-  if (mode === "160000") return undefined;
-  const file = Buffer.concat([Buffer.from(`${dir}/`), rec.subarray(tab + 1)]);
+// What lstat says of a file: null when nothing is there, undefined when it cannot be looked at, as on a remote mount
+// that does not answer.
+async function look(file: Buffer): Promise<fs.Stats | null | undefined> {
   try {
-    return { mode, oid, file, st: await onPath(laneOf(file), () => fs.promises.lstat(file)) };
+    return await onPath(laneOf(file), () => fs.promises.lstat(file));
   } catch (e) {
     const code = (e as NodeJS.ErrnoException).code;
-    return code === "ENOENT" || code === "ENOTDIR" ? undefined : { mode, oid, file };
+    return code === "ENOENT" || code === "ENOTDIR" ? null : undefined;
   }
+}
+
+// The path of an ls-files -v -s record ("<tag> <mode> <object> <stage>\t<path>") in the worktree.
+const fileOf = (dir: string, rec: Buffer) => Buffer.concat([Buffer.from(`${dir}/`), rec.subarray(rec.indexOf(9) + 1)]);
+
+// The file of such a record when the worktree holds something at its path; one gone loses nothing.
+async function marked(dir: string, rec: Buffer): Promise<Marked | undefined> {
+  const [, mode = "", oid = ""] = rec.subarray(0, rec.indexOf(9)).toString("latin1").split(" ");
+  const file = fileOf(dir, rec);
+  const st = await look(file);
+  return st === null ? undefined : { mode, oid, file, st };
 }
 
 // Whether a marked file holds other bytes than its object, hashed as git hashes a blob, with no filter run. One that
@@ -333,9 +339,13 @@ async function readSized(fh: fs.promises.FileHandle, size: number): Promise<Buff
   }
 }
 
-// How many tracked files marked skip-worktree or assume-unchanged (tag "S" or a lower-case one of ls-files -v), which
-// git status passes over, the worktree holds otherwise than the index: a removal loses them too.
-async function markedChanges(dir: string): Promise<number> {
+// What git status passes over and a removal loses too. changed: tracked files marked skip-worktree or assume-unchanged
+// (tag "S" or a lower-case one of ls-files -v) that the worktree holds otherwise than the index; submodules: whether one
+// was checked out in it, by the two signs git worktree remove goes by.
+async function passedOver(dir: string): Promise<{ changed: number; submodules: boolean }> {
+  const modules = await git(dir, ["rev-parse", "--path-format=absolute", "--git-path", "modules"]);
+  if (modules.code !== 0) throw gitError(modules, "git rev-parse failed");
+  let submodules = (await look(Buffer.from(modules.out.trim()))) !== null;
   const child = spawn("git", [...SAFE, "-C", dir, "ls-files", "-v", "-s", "-z"], { stdio: ["ignore", "pipe", "ignore"], env: gitEnv(), timeout: MARKED_MS });
   const ended = new Promise<number | null>((resolve) => {
     child.on("error", () => resolve(-1));
@@ -347,17 +357,21 @@ async function markedChanges(dir: string): Promise<number> {
   for await (const chunk of child.stdout) {
     const buf = Buffer.concat([rest, chunk as Buffer]);
     const recs: Buffer[] = [];
+    const gitlinks: Buffer[] = [];
     let start = 0;
     for (let end = buf.indexOf(0); end >= 0; end = buf.indexOf(0, start)) {
       const tag = buf[start]!;
-      if (tag === 0x53 || (tag >= 0x61 && tag <= 0x7a)) recs.push(buf.subarray(start, end));
+      const rec = buf.subarray(start, end);
+      if (rec.toString("latin1", 2, 8) === "160000") gitlinks.push(rec);
+      else if (tag === 0x53 || (tag >= 0x61 && tag <= 0x7a)) recs.push(rec);
       start = end + 1;
     }
     rest = buf.subarray(start);
     for (const m of await Promise.all(recs.map((r) => marked(dir, r)))) if (m && (await differs(m, left))) n++;
+    for (const l of gitlinks) submodules ||= (await look(Buffer.concat([fileOf(dir, l), Buffer.from("/.git")]))) !== null;
   }
   if ((await ended) !== 0) throw Error("git ls-files failed");
-  return n;
+  return { changed: n, submodules };
 }
 
 // The status, and the detached HEAD the worktree's own branch is set to before removal so that commits no branch has
@@ -369,6 +383,7 @@ async function inspect(t: WorktreeTarget): Promise<{ st: WorktreeStatus; keep?: 
   const reg = await registered(t);
   const own = await branchExists(t.root, t.branch);
   let changed = 0;
+  let submodules = false;
   let ignoredPaths: string[] = [];
   if (exists && reg) {
     const off = await ownFilters(t.path);
@@ -387,7 +402,9 @@ async function inspect(t: WorktreeTarget): Promise<{ st: WorktreeStatus; keep?: 
       }
     }
     ignoredPaths = await notLinks(t.path, listed);
-    changed += await markedChanges(t.path);
+    const over = await passedOver(t.path);
+    changed += over.changed;
+    submodules = over.submodules;
   }
   const detached = reg?.head && !reg.branch ? reg.head : undefined;
   const loose = detached ? await count(t.root, [detached, "--not", "--branches", "--remotes"]) : 0;
@@ -407,6 +424,7 @@ async function inspect(t: WorktreeTarget): Promise<{ st: WorktreeStatus; keep?: 
     commits,
     ...(ignoredPaths.length ? { ignoredFiles: ignoredPaths.length, ignoredSample: ignoredPaths.slice(0, IGNORED_SAMPLE) } : {}),
     ...(loose && !keep ? { stranded: loose } : {}),
+    ...(submodules ? { submodules } : {}),
     ...(reg?.locked !== undefined ? { lock: lockOf(reg.locked) } : {}),
     ignored,
   };
@@ -427,6 +445,7 @@ export async function removeWorktree(t: WorktreeTarget, discard: boolean, seen?:
   if (st.lock && !st.lock.claude) throw Error(st.lock.reason ? `worktree is locked: ${st.lock.reason}` : "worktree is locked");
   if (st.lock?.alive) throw Error("worktree is in use");
   if (st.stranded) throw Error("worktree has commits on no branch");
+  if (st.submodules) throw Error("worktree has submodules checked out");
   if (seen !== undefined && (seen?.changed !== st.changed || seen.commits !== st.commits || (seen.ignoredFiles === 0 && st.ignoredFiles))) {
     throw Error("worktree changed since it was shown");
   }

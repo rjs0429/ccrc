@@ -108,6 +108,7 @@ export const g1: Record<string, string> = {
   "변경된 파일이나 커밋이 생겼습니다. 다시 확인한 후 삭제하세요": "It has changed files or new commits. Check again before removing it",
   "그동안 worktree가 변경되었습니다. 다시 확인한 후 삭제하세요": "The worktree changed meanwhile. Check again before removing it",
   "분리된 HEAD에만 있는 커밋이 있어 삭제하지 않았습니다. 브랜치를 만든 후 다시 시도하세요": "Not removed: it has commits only on a detached HEAD. Make a branch and try again",
+  "서브모듈을 내려받은 worktree라 삭제하지 않았습니다": "Not removed: submodules were checked out in it",
   "git에 등록된 worktree가 아니라 삭제하지 않았습니다": "Not removed: git doesn't list it as a worktree",
   "git 명령이 실패했습니다: {error}": "A git command failed: {error}",
   "작업 폴더가 없어 세션을 시작할 수 없습니다: {folder}": "The working folder is missing, so the session can't start: {folder}",

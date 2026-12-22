@@ -251,6 +251,8 @@ export const g2: Record<string, string> = {
   "worktree는 이미 없습니다.": "The worktree is already gone.",
   "분리된 HEAD에만 있는 커밋 {n}개가 있어 삭제하지 않습니다. 브랜치를 만든 후 다시 시도하세요.":
     "It has {n|# commit|# commits} only on a detached HEAD, so it won't be removed. Make a branch and try again.",
+  "서브모듈을 내려받은 worktree라 삭제하지 않습니다. 서브모듈에만 있는 커밋과 변경 사항을 노트북에서 확인한 후 git worktree remove --force로 삭제하세요.":
+    "Submodules were checked out in it, so it won't be removed. On the laptop, check for commits and changes only they hold, then remove it with git worktree remove --force.",
   "변경된 파일 {n}개를 폐기합니다. 되돌릴 수 없습니다.": "Discards {n|# changed file|# changed files}. This can't be undone.",
   "git이 무시하는 파일·폴더 {n}개도 함께 삭제됩니다 ({names}). 되돌릴 수 없습니다.":
     "Also deletes {n|# file or folder|# files and folders} git ignores ({names}). This can't be undone.",

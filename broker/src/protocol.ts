@@ -413,6 +413,8 @@ export interface WorktreeStatus {
   ignoredSample?: string[];
   // Commits only a detached HEAD holds that the own branch cannot take; removal waits until a branch holds them.
   stranded?: number;
+  // Submodules were checked out in it: removal refuses, as the counts leave out the commits and files only they hold.
+  submodules?: boolean;
   lock?: { claude: boolean; alive: boolean; reason?: string };
   running?: string;
   ignored: boolean;

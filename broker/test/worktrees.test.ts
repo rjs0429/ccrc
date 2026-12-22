@@ -341,6 +341,43 @@ test("what git ignores counts a folder once and a link not at all, and goes only
   assert.equal(fs.existsSync(made), false, "and takes what git ignores");
 });
 
+test("a worktree submodules were checked out in stays, as what only they hold does not count", async () => {
+  const file = ["-c", "protocol.file.allow=always"];
+  const lib = repo();
+  const root = repo();
+  git(root, ...file, "submodule", "--quiet", "add", lib, "lib");
+  git(root, "commit", "-qm", "lib");
+  const wt = worktree(root, "sub");
+  const sub = path.join(wt, "lib");
+  const at = target(root, "sub");
+  const stays = async (why: string) => {
+    assert.equal((await worktreeStatus(at)).submodules, true, why);
+    await assert.rejects(removeWorktree(at, true), /worktree has submodules checked out/, why);
+    assert.ok(fs.existsSync(wt), why);
+  };
+  assert.equal((await worktreeStatus(at)).submodules, undefined, "not checked out");
+
+  git(wt, ...file, "submodule", "--quiet", "update", "--init");
+  fs.writeFileSync(path.join(sub, "new.txt"), "new\n");
+  git(sub, "add", ".");
+  git(sub, "commit", "-qm", "work");
+  git(wt, "commit", "-qam", "record it");
+  fs.writeFileSync(path.join(wt, "a.txt"), "edited\n");
+  await stays("a commit in the submodule, recorded in the worktree's");
+  git(wt, "submodule", "--quiet", "deinit", "-f", "lib");
+  await stays("the folder emptied, the submodule's commits still in the worktree's git directory");
+
+  const hand = worktree(root, "hand");
+  git(hand, "clone", "-q", lib, "own");
+  git(hand, "add", "own");
+  git(hand, "commit", "-qm", "own");
+  assert.equal((await worktreeStatus(target(root, "hand"))).submodules, true, "a repository added by hand");
+
+  worktree(root, "bare");
+  await removeWorktree(target(root, "bare"), true);
+  assert.equal(fs.existsSync(names.worktreePath(root, "bare")), false, "one never checked out keeps nothing");
+});
+
 test("each new file counts, also those in a new folder git lists as one", async () => {
   const root = repo();
   const wt = worktree(root, "newdir");

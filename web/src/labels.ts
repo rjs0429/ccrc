@@ -299,6 +299,7 @@ const ERRORS: [RegExp, string | ((m: RegExpMatchArray) => string)][] = [
   [/^worktree has work to keep$/, k("변경된 파일이나 커밋이 생겼습니다. 다시 확인한 후 삭제하세요")],
   [/^worktree changed since it was shown$/, k("그동안 worktree가 변경되었습니다. 다시 확인한 후 삭제하세요")],
   [/^worktree has commits on no branch$/, k("분리된 HEAD에만 있는 커밋이 있어 삭제하지 않았습니다. 브랜치를 만든 후 다시 시도하세요")],
+  [/^worktree has submodules checked out$/, k("서브모듈을 내려받은 worktree라 삭제하지 않았습니다")],
   [/^not a registered worktree: /, k("git에 등록된 worktree가 아니라 삭제하지 않았습니다")],
   [/^git [\w ]+ failed: ([\s\S]+)$/, (m) => t("git 명령이 실패했습니다: {error}", { error: m[1] })],
   [/^working folder is missing: (.+)$/, (m) => t("작업 폴더가 없어 세션을 시작할 수 없습니다: {folder}", { folder: shortPath(m[1]) })],
