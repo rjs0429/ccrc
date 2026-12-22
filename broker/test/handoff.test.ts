@@ -444,6 +444,31 @@ test("a permission mode VS Code changes to after one chosen on the phone holds, 
   assert.deepEqual(t.m.startSettings(id), { mode: "plan" });
 });
 
+test("a mode chosen on the phone stays chosen where it is the settings' own, and leaves Thinking off as it was chosen", async () => {
+  const id = "2b3c4d5e-0000-4000-8000-000000000025";
+  transcript(id);
+  const before = await setup();
+  await before.m.setThinking(id, false);
+  const first = await before.connect({ sessionId: id, wpid: 41 });
+  await until(() => before.m.isControlled(id), "VS Code's session is attached");
+  const set = before.m.setMode(id, "default");
+  const asked = await first.wait((f) => f.t === "to_cli" && ((f.m as Msg).request as Msg | undefined)?.subtype === "set_permission_mode", "the request");
+  first.send({ t: "reply", m: { type: "control_response", response: { subtype: "success", request_id: (asked.m as Msg).request_id, response: { mode: "default" } } } });
+  await set;
+  fs.writeFileSync(path.join(home, ".claude", "settings.json"), JSON.stringify({ permissions: { defaultMode: "default" } }));
+  first.sock.destroy();
+  await until(() => !before.m.isControlled(id), "the link is lost");
+  const t = await setup();
+  const w = await t.connect({ sessionId: id, wpid: 41 });
+  await until(() => t.m.isControlled(id), "VS Code's session is attached");
+  w.send({ t: "in", m: { type: "control_request", request_id: "h1", request: { subtype: "set_permission_mode", mode: "plan" } } });
+  w.send({ t: "exit", code: 0, signal: null, hostLeft: false, running: false });
+  w.sock.end();
+  await until(() => !t.m.isControlled(id), "VS Code's session ends");
+  fs.rmSync(path.join(home, ".claude", "settings.json"));
+  assert.deepEqual(t.m.startSettings(id), { thinking: false, mode: "plan" });
+});
+
 test("so it does over a lost link and a new broker, and another VS Code tab that only opens the session changes nothing", async () => {
   const id = "2b3c4d5e-0000-4000-8000-000000000023";
   transcript(id);

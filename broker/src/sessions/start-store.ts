@@ -100,11 +100,12 @@ export class StartStore {
     if (this.load().delete(sessionId)) this.save();
   }
 
-  // The permission mode and Thinking kept for the session no longer hold.
-  dropMode(sessionId: string): void {
+  // The permission mode kept for the session no longer holds, nor does Thinking once a turn ran elsewhere.
+  dropMode(sessionId: string, ran = true): void {
     const e = this.load().get(sessionId);
     if (!e || (e.start.mode === undefined && e.start.thinking === undefined)) return;
-    const { mode: _mode, thinking: _thinking, ...start } = e.start;
+    const { mode: _mode, ...start } = e.start;
+    if (ran) delete start.thinking;
     if (Object.keys(start).length) this.load().set(sessionId, { at: e.at, start });
     else this.load().delete(sessionId);
     this.save();

@@ -1759,11 +1759,12 @@ export class SessionManager extends EventEmitter {
   // in last once one was chosen for it here.
   private keepStart(s: SessionCore, reason: string, ran: boolean): StartSettings | undefined {
     if (this.temps.has(s.id)) return undefined;
+    const chosen = this.starts.chosenIn(s.id, tabOf(s));
     if (s instanceof BrokerSession) this.starts.set(s.id, s.goesOnWith());
-    else if (ran) {
+    else if (ran || chosen) {
       const mode = PERMISSION_MODES.find((m) => m === s.permissionMode);
-      this.starts.dropMode(s.id);
-      if (mode && (reason === "vscode_left" || mode !== settingsMode())) this.starts.set(s.id, { ...this.starts.get(s.id), mode }, tabOf(s));
+      this.starts.dropMode(s.id, ran);
+      if (mode && (reason === "vscode_left" || chosen || mode !== settingsMode())) this.starts.set(s.id, { ...this.starts.get(s.id), mode }, tabOf(s));
     }
     return reason === "handed_off" ? undefined : this.starts.get(s.id);
   }
@@ -2168,7 +2169,7 @@ export class SessionManager extends EventEmitter {
       this.ended.set(s.id, { reason, at: Date.now(), unsent });
       this.sent.add(s.id, s.builder.items);
       this.catalog = undefined;
-      const start = this.keepStart(s, reason, ran || reason === "vscode_left" || this.starts.chosenIn(s.id, tabOf(s)));
+      const start = this.keepStart(s, reason, ran || reason === "vscode_left");
       this.emit("event", s.id, { t: "state", sessionId: s.id, state: { ...s.state(), ...(start ? { start } : {}) } });
       void folderState(s.cwd).then(async (state) => {
         if (state === "missing") await this.restate(s.id).catch(() => {});
