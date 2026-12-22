@@ -121,6 +121,11 @@ export function draftFolders(d: TempDraft): { path: string; tryout: boolean }[] 
 
 export const draftErase = (d: TempDraft): TempMark["erase"] => (d.chip === "custom" ? d.erase : chipRules(d).erase);
 
+// As many files as the broker takes in one request that applies, copies or makes a patch of them (its TEMP_COPY_MAX).
+const PART_MAX = 500;
+
+export const inParts = <T>(list: T[]): T[][] => Array.from({ length: Math.ceil(list.length / PART_MAX) }, (_, i) => list.slice(i * PART_MAX, (i + 1) * PART_MAX));
+
 // Why the start waits for more, or undefined when the draft can go.
 export function draftProblem(d: TempDraft, av: TempAvailability | undefined): string | undefined {
   if (!d.on) return undefined;

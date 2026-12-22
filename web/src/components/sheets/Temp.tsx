@@ -4,7 +4,7 @@ import { k, t } from "../../i18n/index.ts";
 import { baseName, errorText, shortPath, sizeText } from "../../labels.ts";
 import { ListEmpty } from "../../screens/settings/common.tsx";
 import { call, refreshSessions, useApp } from "../../state.ts";
-import { CHIP_LINE, chipName, eraseName, shownName } from "../../temp.ts";
+import { CHIP_LINE, chipName, eraseName, inParts, shownName } from "../../temp.ts";
 import { tempGone } from "../../tempGone.ts";
 import { copyText } from "../clipboard.ts";
 import { DiffView } from "../diff/DiffView.tsx";
@@ -247,6 +247,9 @@ function ChangeDiff({ sessionId, change }: { sessionId: string; change: TempChan
   );
 }
 
+// Changes in the parts a request takes, each of one tried-out folder.
+const byFolder = (list: TempChange[]): TempChange[][] => [...new Set(list.map((c) => c.layer))].flatMap((layer) => inParts(list.filter((c) => c.layer === layer)));
+
 type Dest = { folder: string } | null;
 
 // Files out of a stopped temporary session: the changed files of its tried-out folders, each with its diff, to apply
@@ -318,8 +321,9 @@ export function TempTakeOutSheet({ sessionId, onClose, onFile, onEnd }: { sessio
   // Each tried-out folder takes its own files; one changed in the original meanwhile is applied over it only when asked.
   const apply = async (list: TempChange[], force = false) => {
     setBusy(true);
-    for (const layer of new Set(list.map((c) => c.layer))) {
-      const paths = list.filter((c) => c.layer === layer).map((c) => c.path);
+    for (const part of byFolder(list)) {
+      const { layer } = part[0];
+      const paths = part.map((c) => c.path);
       for (const p of paths) setLine(`c:${layer}:${p}`, { state: "busy", what: t("적용하는 중") });
       try {
         const done: TempDone = await call(sessionId, "temp_apply", { layer, paths, force }, applyMs(paths.length));
@@ -353,8 +357,8 @@ export function TempTakeOutSheet({ sessionId, onClose, onFile, onEnd }: { sessio
     try {
       const parts: string[] = [];
       let skipped = 0;
-      for (const layer of new Set(pickedChanges.map((c) => c.layer))) {
-        const r = await call(sessionId, "temp_patch", { layer, paths: pickedChanges.filter((c) => c.layer === layer).map((c) => c.path) });
+      for (const part of byFolder(pickedChanges)) {
+        const r = await call(sessionId, "temp_patch", { layer: part[0].layer, paths: part.map((c) => c.path) });
         parts.push(r.patch);
         skipped += r.skipped.length;
       }
@@ -370,19 +374,21 @@ export function TempTakeOutSheet({ sessionId, onClose, onFile, onEnd }: { sessio
   const copy = async (to: string, list: TempFile[], overwrite = false) => {
     setChoosing(false);
     setBusy(true);
-    for (const f of list) setLine(`f:${f.path}`, { state: "busy", what: t("복사하는 중") });
-    try {
-      const done = await call(sessionId, "temp_copy", { paths: list.map((f) => f.path), to, ...(overwrite ? { overwrite: true } : {}) });
-      for (const p of done.done) setLine(`f:${p}`, { state: "done", what: t("{folder}에 복사됨", { folder: baseName(to) }) });
-      for (const r of done.refused) {
-        const f = list.find((x) => x.path === r.path);
-        setLine(
-          `f:${r.path}`,
-          r.why === "exists" && f ? { state: "conflict", error: t("{folder}에 같은 이름이 있습니다", { folder: baseName(to) }), force: () => void copy(to, [f], true) } : { state: "failed", error: refusedText(r.why) },
-        );
+    for (const part of inParts(list)) {
+      for (const f of part) setLine(`f:${f.path}`, { state: "busy", what: t("복사하는 중") });
+      try {
+        const done = await call(sessionId, "temp_copy", { paths: part.map((f) => f.path), to, ...(overwrite ? { overwrite: true } : {}) });
+        for (const p of done.done) setLine(`f:${p}`, { state: "done", what: t("{folder}에 복사됨", { folder: baseName(to) }) });
+        for (const r of done.refused) {
+          const f = part.find((x) => x.path === r.path);
+          setLine(
+            `f:${r.path}`,
+            r.why === "exists" && f ? { state: "conflict", error: t("{folder}에 같은 이름이 있습니다", { folder: baseName(to) }), force: () => void copy(to, [f], true) } : { state: "failed", error: refusedText(r.why) },
+          );
+        }
+      } catch (e) {
+        for (const f of part) setLine(`f:${f.path}`, { state: "failed", error: errorText((e as Error).message) });
       }
-    } catch (e) {
-      for (const f of list) setLine(`f:${f.path}`, { state: "failed", error: errorText((e as Error).message) });
     }
     setBusy(false);
   };

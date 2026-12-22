@@ -989,6 +989,31 @@ test("a temporary session starts in its own folder by its rules, is listed with 
   assert.ok(!(await manager.list()).some((s) => s.id === id));
 });
 
+test("more files than one request takes are applied, copied and made a patch of in the phone's parts", async (t) => {
+  const { inParts } = await import("../../web/src/temp.ts");
+  const manager = new SessionManager({ host: "127.0.0.1", port: 0, allowedDevices: [], allowLocal: true, claudePath: fakeCli, roots: [work], leaseIdleMinutes: 1, sessionIdleMinutes: 1 });
+  manager.windowProbe = async () => undefined;
+  t.after(() => manager.closeAll());
+  const [folder, to] = ["in-parts", "in-parts-out"].map((n) => path.join(work, n)) as [string, string];
+  for (const d of [folder, to]) fs.mkdirSync(d);
+  const id = "7e7e7e7e-0000-4000-8000-000000000050";
+  const temps = (manager as unknown as { temps: InstanceType<typeof TempSessions> }).temps;
+  const e = temps.make(id, tempRules({ chip: "tryout", folders: [{ path: folder, mode: "tryout" }] }, asIs));
+  const names = Array.from({ length: 501 }, (_, i) => `f${i}.txt`);
+  for (const n of names) for (const d of [e.layers[0]!.upper, e.work]) fs.writeFileSync(path.join(d, n), "tried\n");
+
+  await assert.rejects(manager.call(id, "temp_apply", { layer: 0, paths: names }), /invalid request/);
+  const parts = inParts(names);
+  assert.deepEqual([parts.map((p) => p.length), parts.flat(), inParts([])], [[500, 1], names, []]);
+  let patch = "";
+  for (const paths of parts) {
+    patch += ((await manager.call(id, "temp_patch", { layer: 0, paths })) as { patch: string }).patch;
+    assert.deepEqual(await manager.call(id, "temp_apply", { layer: 0, paths }), { done: paths, refused: [] });
+    assert.deepEqual(await manager.call(id, "temp_copy", { paths, to }), { done: paths, refused: [] });
+  }
+  assert.equal(patch.match(/^\+\+\+ b\/f\d+\.txt$/gm)?.length, names.length);
+});
+
 test("a stopped temporary session goes on with the settings it started with or was last given, also after the broker starts again, and only its folder keeps them", async (t) => {
   const requests = process.env.FAKE_REQUESTS!;
   fs.writeFileSync(requests, "");
