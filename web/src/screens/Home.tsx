@@ -446,9 +446,11 @@ export function Home() {
   const folders = useMemo(() => groupFolders(regular.filter((s) => !hiddenOf(s) || folderLines.has(groupFolder(s.cwd)))), [regular, folderLines]);
   const hiddenFolders = useMemo(() => groupFolders(regular.filter((s) => s.folderHidden || folderLines.has(groupFolder(s.cwd)))), [regular, folderLines]);
 
-  const waiting = (sessions ?? []).filter(needsAnswer).length;
-  const unread = (sessions ?? []).filter((s) => s.unread && !hiddenOf(s)).length;
-  const archived = (sessions ?? []).filter((s) => s.archived && !hiddenOf(s)).length;
+  // A chip counts the rows its view lists here.
+  const here = folder ? regular.filter((s) => groupFolder(s.cwd) === folder) : (sessions ?? []);
+  const waiting = here.filter(needsAnswer).length;
+  const unread = here.filter((s) => s.unread && !hiddenOf(s)).length;
+  const archived = here.filter((s) => s.archived && !hiddenOf(s)).length;
   const hiddenAll = (sessions ?? []).filter(hiddenOf);
   const hiddenHere = folder ? hiddenAll.filter((s) => groupFolder(s.cwd) === folder) : hiddenAll;
   const target = actions ? sessions?.find((s) => s.id === actions) : undefined;
