@@ -210,8 +210,9 @@ export class WrappedSession extends SessionCore {
   }
 
   // Input requests taken but not answered go back to VS Code while Claude Code still runs. A session whose tab handed it
-  // over ends as moved, however its wrapper goes.
+  // over ends as moved, however its wrapper goes. What arrived before its conversation was read still counts.
   end(reason: string): void {
+    if (this.backlog) this.seed([]);
     for (const [id, timer] of this.elicitTimers) {
       clearTimeout(timer);
       this.link.send({ t: "pass", id });
@@ -448,6 +449,8 @@ export class WrappedSession extends SessionCore {
   protected async applyMode(mode: PermissionModeName): Promise<void> {
     this.ensureOpen();
     await this.link.request({ subtype: "set_permission_mode", mode });
+    // In its place among the lines that wait for the conversation to be read.
+    this.hold("in", { type: "control_request", request: { subtype: "set_permission_mode", mode } });
   }
 
   protected settle(requestId: string, decision: Decision): void {

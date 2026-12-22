@@ -470,6 +470,38 @@ test("so it does over a lost link and a new broker, and another VS Code tab that
   assert.deepEqual(await visit(42, "acceptEdits"), { mode: "plan" });
 });
 
+test("a VS Code tab that ran here and closes before a new broker has read its conversation goes on in the permission mode it tells", async () => {
+  const id = "2b3c4d5e-0000-4000-8000-000000000024";
+  const init = (permissionMode: string) => ({ t: "out", m: { type: "system", subtype: "init", session_id: id, permissionMode } });
+  const gone = (m: InstanceType<typeof SessionManager>) => until(() => !m.isControlled(id), "VS Code's session ends");
+  transcript(id);
+  const before = await setup();
+  const first = await before.connect({ sessionId: id, wpid: 41 });
+  first.send(init("plan"));
+  for (let i = 0; i < 250 && !(await before.m.snapshot(id)).state.busy; i++) await later(20);
+  first.sock.destroy();
+  await gone(before.m);
+  const t = await setup();
+  const reads = (t.m as unknown as { attachReads: { run: (key: string, job: () => Promise<unknown>) => Promise<unknown> } }).attachReads;
+  let read = () => {};
+  const held = new Promise<void>((r) => (read = r));
+  let done: Promise<unknown> = Promise.resolve();
+  const run = reads.run.bind(reads);
+  reads.run = (key, job) => (done = held.then(() => run(key, job)));
+  const again = await t.connect({ sessionId: id, wpid: 41 });
+  await until(() => t.m.isControlled(id), "VS Code's session is attached");
+  again.send(init("plan"));
+  again.send({ t: "in", m: { type: "control_request", request_id: "h1", request: { subtype: "set_permission_mode", mode: "acceptEdits" } } });
+  again.send({ t: "exit", code: 0, signal: null, hostLeft: false, running: false });
+  again.sock.end();
+  await gone(t.m);
+  assert.deepEqual(t.m.startSettings(id), { mode: "acceptEdits" });
+  read();
+  await done;
+  await later(20);
+  assert.deepEqual(t.m.startSettings(id), { mode: "acceptEdits" });
+});
+
 test("a phone turn handed to a VS Code that leaves before it has the session goes on here in its permission mode", async () => {
   const t = await setup();
   const s = await phoneTurn(t.m, "HOLD");
