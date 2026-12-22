@@ -1614,7 +1614,9 @@ export function Chat({ sessionId }: { sessionId: string }) {
       if (!scrolling.current && !glide.current && !pinned.current) keepMark();
       takeAnchor();
     }, TURN_MS);
-    catchUp();
+    // A list that got shorter brings a view near its end to the new end, which is no scroll of the user's.
+    if (!pinned.current && el.scrollTop < lastTop.current && gapBelow(el) < PIN_PX) lastTop.current = el.scrollTop;
+    else catchUp();
     if (scrolling.current) owed.current.hold = true;
     else if (glide.current || (pinned.current && nearEnd() && !reading.current)) toBottom("turn");
     else if (!keepMark()) keepAnchor(true);
