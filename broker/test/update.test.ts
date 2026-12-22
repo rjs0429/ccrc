@@ -904,43 +904,62 @@ test("a tag signed with a key the signers file does not list is refused with tha
   assert.equal(current(w), path.join("versions", "v0.7.0"));
 });
 
-test("a signers file ssh-keygen cannot read refuses a tag even of the release key, in ssh-keygen's words", async (t) => {
+test("a signers file whose line for the key has expired refuses a tag even of the release key, in ssh-keygen's words", async (t) => {
   if (spawnSync("ssh-keygen", ["-?"]).error) return t.skip("no ssh-keygen");
   const w = installed(makeRepo());
-  fs.rmSync(path.join(w.root, ".ccrc-allowed-signers"));
-  fs.mkdirSync(path.join(w.root, ".ccrc-allowed-signers"));
+  fs.writeFileSync(path.join(w.root, ".ccrc-allowed-signers"), testKey().signers.replace('namespaces="git"', 'namespaces="git",valid-before="20200101"'));
   assert.equal(await update({ yes: true }, w.deps), 1, output(w));
-  assert.match(output(w), /^ccrc update: the signature of v0\.7\.1 does not check out against \S+\/\.ccrc-allowed-signers: .*Unable to read allowed keys file/m);
+  assert.match(output(w), /^ccrc update: the signature of v0\.7\.1 does not check out against \S+\/\.ccrc-allowed-signers: .*\/\.ccrc-allowed-signers:1: .*expired/m);
   assert.doesNotMatch(output(w), /which is not in that file/);
   assert.equal(current(w), path.join("versions", "v0.7.0"));
 });
 
-test("an install without its signers file stops before fetching; with current's folder gone, the running version's file is used", async () => {
-  const w = installed(makeRepo());
+test("an update stops before fetching without a signers file it can use, and the command it gives brings the file back", async (t) => {
+  if (spawnSync("ssh-keygen", ["-?"]).error) return t.skip("no ssh-keygen");
+  const repo = makeRepo();
+  const states: [string, (file: string) => void][] = [
+    ["there is no \\.ccrc-allowed-signers in \\S+/versions/v0\\.7\\.0", () => {}],
+    ["\\S+/v0\\.7\\.0/\\.ccrc-allowed-signers is empty", (file) => fs.writeFileSync(file, "\n")],
+    ["\\S+/v0\\.7\\.0/\\.ccrc-allowed-signers is not a file", (file) => fs.mkdirSync(file)],
+  ];
+  if (process.getuid?.() !== 0) states.push(["\\S+/v0\\.7\\.0/\\.ccrc-allowed-signers cannot be read \\(EACCES\\)", (file) => fs.writeFileSync(file, testKey().signers, { mode: 0 })]);
+  for (const [why, spoil] of states) {
+    const w = installed(repo);
+    const file = path.join(w.root, ".ccrc-allowed-signers");
+    git(w.root, "add", "-f", file);
+    git(w.root, "commit", "-q", "-m", "Signers");
+    fs.rmSync(file);
+    spoil(file);
+    assert.equal(await update({ yes: true }, w.deps), 1, output(w));
+    const said = new RegExp(
+      `^ccrc update: cannot check the signature of v0\\.7\\.1: ${why}\\. Get it back from the installed release, then run ccrc update again: (git -C \\S+ checkout HEAD -- \\.ccrc-allowed-signers)$`,
+      "m",
+    ).exec(output(w));
+    assert.ok(said, `${why}\n${output(w)}`);
+    assert.ok(!w.calls.some((c) => c.includes(" clone ") || c.startsWith("npm")), w.calls.join("\n"));
+    assert.equal(current(w), path.join("versions", "v0.7.0"));
+    assert.deepEqual(versions(w), ["v0.7.0"]);
+    assert.equal(fs.existsSync(path.join(w.dataDir, "update.lock")), false);
+
+    execFileSync("sh", ["-c", said[1]], { env: GIT_ENV });
+    assert.equal(await update({ yes: true }, w.deps), 0, output(w));
+    assert.equal(current(w), path.join("versions", "v0.7.1"));
+  }
+});
+
+test("with current's folder gone, the running version's signers file is used", async () => {
+  const w = installed(makeRepo({ key: signingKey().key }));
+  fs.rmSync(path.join(w.dataDir, "current"));
+  fs.symlinkSync(path.join("versions", "v0.6.9"), path.join(w.dataDir, "current"));
+  assert.equal(await update({ yes: true }, w.deps), 1, output(w));
+  assert.match(output(w), /ccrc update: the signature of v0\.7\.1 does not check out against \S+\/versions\/v0\.7\.0\/\.ccrc-allowed-signers: /);
+  assert.equal(current(w), path.join("versions", "v0.6.9"));
+  assert.ok(!w.calls.some((c) => c.startsWith("npm")), w.calls.join("\n"));
+
+  w.lines.length = 0;
   fs.rmSync(path.join(w.root, ".ccrc-allowed-signers"));
   assert.equal(await update({ yes: true }, w.deps), 1, output(w));
-  assert.match(
-    output(w),
-    /^ccrc update: cannot check the signature of v0\.7\.1: there is no \.ccrc-allowed-signers in \S+\/versions\/v0\.7\.0\. Reinstall ccrc with install\.sh to get it back, then run ccrc update again$/m,
-  );
-  assert.ok(!w.calls.some((c) => c.includes(" clone ") || c.startsWith("npm")), w.calls.join("\n"));
-  assert.equal(current(w), path.join("versions", "v0.7.0"));
-  assert.deepEqual(versions(w), ["v0.7.0"]);
-  assert.equal(fs.existsSync(path.join(w.dataDir, "update.lock")), false);
-
-  // current points at a version folder that is gone; the ccrc run is an install that holds the file.
-  const other = installed(makeRepo({ key: signingKey().key }));
-  fs.rmSync(path.join(other.dataDir, "current"));
-  fs.symlinkSync(path.join("versions", "v0.6.9"), path.join(other.dataDir, "current"));
-  assert.equal(await update({ yes: true }, other.deps), 1, output(other));
-  assert.match(output(other), /ccrc update: the signature of v0\.7\.1 does not check out against \S+\/versions\/v0\.7\.0\/\.ccrc-allowed-signers: /);
-  assert.equal(current(other), path.join("versions", "v0.6.9"));
-  assert.ok(!other.calls.some((c) => c.startsWith("npm")), other.calls.join("\n"));
-
-  other.lines.length = 0;
-  fs.rmSync(path.join(other.root, ".ccrc-allowed-signers"));
-  assert.equal(await update({ yes: true }, other.deps), 1, output(other));
-  assert.match(output(other), /cannot check the signature of v0\.7\.1: there is no \.ccrc-allowed-signers in \S+\/versions\/v0\.6\.9 or \S+\/versions\/v0\.7\.0\./);
+  assert.match(output(w), /cannot check the signature of v0\.7\.1: there is no \.ccrc-allowed-signers in \S+\/versions\/v0\.6\.9 or \S+\/versions\/v0\.7\.0\. .*: git -C \S+\/versions\/v0\.7\.0 checkout /);
 });
 
 test("update --from installs local work without a signers file or a signed tag", async () => {

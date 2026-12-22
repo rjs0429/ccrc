@@ -721,6 +721,15 @@ function tagName(text: string): string {
   return /^\d/.test(text) ? `v${text}` : text;
 }
 
+function signersFlaw(file: string): string | undefined {
+  try {
+    if (!fs.statSync(file).isFile()) return `${file} is not a file`;
+    return fs.readFileSync(file, "utf8").trim() ? undefined : `${file} is empty`;
+  } catch (e) {
+    return `${file} cannot be read (${(e as NodeJS.ErrnoException).code})`;
+  }
+}
+
 function showChangelog(log: (line: string) => void, dir: string, from: string | undefined, to: string): void {
   let text: string;
   try {
@@ -847,9 +856,11 @@ export async function update(o: UpdateOptions, deps: Partial<UpdateDeps> = {}): 
       // The signers file of the version current points at, else of the one running; an install without it cannot check.
       const homes = [...new Set([current?.dir ?? d.codeRoot, d.codeRoot])];
       const signers = homes.map((home) => path.join(home, SIGNERS_FILE)).find((file) => fs.existsSync(file));
-      if (!signers) {
+      const flaw = signers ? signersFlaw(signers) : `there is no ${SIGNERS_FILE} in ${homes.join(" or ")}`;
+      if (!signers || flaw) {
+        const home = signers ? path.dirname(signers) : d.codeRoot;
         throw new UpdateError(
-          `cannot check the signature of ${target}: there is no ${SIGNERS_FILE} in ${homes.join(" or ")}. Reinstall ccrc with install.sh to get it back, then run ccrc update again`,
+          `cannot check the signature of ${target}: ${flaw}. Get it back from the installed release, then run ccrc update again: git -C ${home} checkout HEAD -- ${SIGNERS_FILE}`,
         );
       }
       // A copy of that tag left by install.sh or an earlier update is used when it passes the check a download gets, and

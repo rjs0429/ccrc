@@ -466,8 +466,8 @@ ccrc rollback              # back to the version before the last update
 1. Finds the newest release tag (release candidates only with `--channel rc` or `updateChannel: "rc"`).
 2. Fetches it into `versions/<version>`, shows its CHANGELOG section (breaking changes separately), and asks.
    From 0.7.2 an install holds `.ccrc-allowed-signers`, and the tag's SSH signature must check out against it
-   (`git verify-tag`) before the tag's files are checked out; an install that has lost the file stops before
-   fetching. See [Verifying a release](#verifying-a-release). A copy already in `versions/<version>` (left by
+   (`git verify-tag`) before the tag's files are checked out; an install whose file is gone, empty or unreadable stops
+   before fetching. See [Verifying a release](#verifying-a-release). A copy already in `versions/<version>` (left by
    `install.sh` or an earlier update) is used only when it passes the same check, and fetched again otherwise.
 3. Builds it beside the running version (`npm ci`, `npm run build`); the service keeps running meanwhile.
 4. Asks the running broker, on the wrappers' socket, which of its sessions are at work (a turn under way, a request
@@ -1103,8 +1103,8 @@ also marks the tag Verified. If your git config sets `gpg.ssh.program` to a prog
 `ccrc update` does this by itself from 0.7.2: an install of 0.7.2 or newer holds `.ccrc-allowed-signers`, and
 `ccrc update` fetches the tag without its files and checks it against the install's own copy of the file before
 checking the files out and building them, and stops when it does not pass. That copy is the one in the version
-`current` points at, else in the version running; when neither has it (it was removed, say), `ccrc update` stops
-instead of updating unchecked, and reinstalling with `install.sh` brings it back. The signature must check out, the
+`current` points at, else in the version running; when neither has it, or it is empty or cannot be read, `ccrc update`
+stops instead of updating unchecked, and gives the command that brings the file back. The signature must check out, the
 tag must have been signed under the name it was fetched as (a signed older release offered under a newer name does not
 pass), and the copy must be at the commit the tag names. A copy of that version already in `versions/` gets the same
 check before it is used, and the tag is fetched again when the copy does not pass. git checks with the `ssh-keygen` on
