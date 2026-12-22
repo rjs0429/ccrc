@@ -122,8 +122,8 @@ interface World {
 
 // An install of `version` from the repository, as install.sh leaves it, with a running service and a signers file that
 // lists the test release key.
-function installed(repo: Repo, version = "v0.7.0"): World {
-  const dataDir = tempDir("ccrc-update-data-");
+function installed(repo: Repo, version = "v0.7.0", data = "ccrc-update-data-"): World {
+  const dataDir = tempDir(data);
   const configDir = tempDir("ccrc-update-config-");
   const stateDir = tempDir("ccrc-update-state-");
   const root = path.join(dataDir, "versions", version);
@@ -918,13 +918,13 @@ test("an update stops before fetching without a signers file it can use, and the
   if (spawnSync("ssh-keygen", ["-?"]).error) return t.skip("no ssh-keygen");
   const repo = makeRepo();
   const states: [string, (file: string) => void][] = [
-    ["there is no \\.ccrc-allowed-signers in \\S+/versions/v0\\.7\\.0", () => {}],
-    ["\\S+/v0\\.7\\.0/\\.ccrc-allowed-signers is empty", (file) => fs.writeFileSync(file, "\n")],
-    ["\\S+/v0\\.7\\.0/\\.ccrc-allowed-signers is not a file", (file) => fs.mkdirSync(file)],
+    ["there is no \\.ccrc-allowed-signers in /.+/versions/v0\\.7\\.0", () => {}],
+    ["/.+/v0\\.7\\.0/\\.ccrc-allowed-signers is empty", (file) => fs.writeFileSync(file, "\n")],
+    ["/.+/v0\\.7\\.0/\\.ccrc-allowed-signers is not a file", (file) => fs.mkdirSync(file)],
   ];
-  if (process.getuid?.() !== 0) states.push(["\\S+/v0\\.7\\.0/\\.ccrc-allowed-signers cannot be read \\(EACCES\\)", (file) => fs.writeFileSync(file, testKey().signers, { mode: 0 })]);
+  if (process.getuid?.() !== 0) states.push(["/.+/v0\\.7\\.0/\\.ccrc-allowed-signers cannot be read \\(EACCES\\)", (file) => fs.writeFileSync(file, testKey().signers, { mode: 0 })]);
   for (const [why, spoil] of states) {
-    const w = installed(repo);
+    const w = installed(repo, "v0.7.0", "ccrc user's data-");
     const file = path.join(w.root, ".ccrc-allowed-signers");
     git(w.root, "add", "-f", file);
     git(w.root, "commit", "-q", "-m", "Signers");
@@ -932,7 +932,7 @@ test("an update stops before fetching without a signers file it can use, and the
     spoil(file);
     assert.equal(await update({ yes: true }, w.deps), 1, output(w));
     const said = new RegExp(
-      `^ccrc update: cannot check the signature of v0\\.7\\.1: ${why}\\. Get it back from the installed release, then run ccrc update again: (git -C \\S+ checkout HEAD -- \\.ccrc-allowed-signers)$`,
+      `^ccrc update: cannot check the signature of v0\\.7\\.1: ${why}\\. Get it back from the installed release \\(if git cannot, install ccrc again with install\\.sh\\), then run ccrc update again: (git -C '.+' checkout HEAD -- \\.ccrc-allowed-signers)$`,
       "m",
     ).exec(output(w));
     assert.ok(said, `${why}\n${output(w)}`);
@@ -959,7 +959,7 @@ test("with current's folder gone, the running version's signers file is used", a
   w.lines.length = 0;
   fs.rmSync(path.join(w.root, ".ccrc-allowed-signers"));
   assert.equal(await update({ yes: true }, w.deps), 1, output(w));
-  assert.match(output(w), /cannot check the signature of v0\.7\.1: there is no \.ccrc-allowed-signers in \S+\/versions\/v0\.6\.9 or \S+\/versions\/v0\.7\.0\. .*: git -C \S+\/versions\/v0\.7\.0 checkout /);
+  assert.match(output(w), /cannot check the signature of v0\.7\.1: there is no \.ccrc-allowed-signers in \S+\/versions\/v0\.6\.9 or \S+\/versions\/v0\.7\.0\. .*: git -C '\S+\/versions\/v0\.7\.0' checkout /);
 });
 
 test("update --from installs local work without a signers file or a signed tag", async () => {

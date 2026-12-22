@@ -858,9 +858,9 @@ export async function update(o: UpdateOptions, deps: Partial<UpdateDeps> = {}): 
       const signers = homes.map((home) => path.join(home, SIGNERS_FILE)).find((file) => fs.existsSync(file));
       const flaw = signers ? signersFlaw(signers) : `there is no ${SIGNERS_FILE} in ${homes.join(" or ")}`;
       if (!signers || flaw) {
-        const home = signers ? path.dirname(signers) : d.codeRoot;
+        const home = `'${(signers ? path.dirname(signers) : d.codeRoot).replaceAll("'", "'\\''")}'`;
         throw new UpdateError(
-          `cannot check the signature of ${target}: ${flaw}. Get it back from the installed release, then run ccrc update again: git -C ${home} checkout HEAD -- ${SIGNERS_FILE}`,
+          `cannot check the signature of ${target}: ${flaw}. Get it back from the installed release (if git cannot, install ccrc again with install.sh), then run ccrc update again: git -C ${home} checkout HEAD -- ${SIGNERS_FILE}`,
         );
       }
       // A copy of that tag left by install.sh or an earlier update is used when it passes the check a download gets, and
