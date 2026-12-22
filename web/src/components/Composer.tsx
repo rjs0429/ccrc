@@ -511,16 +511,19 @@ export function Composer({
     ref.current?.focus();
   };
 
-  const put = (given: string, replace: boolean) => {
+  // late: given back by an answer, which leaves the keyboard to another field being written in.
+  const put = (given: string, replace: boolean, late = false) => {
     const next = (was: string) => (replace ? given : joined(was, given));
     saveDraft(scope, next(loadDraft(scope)));
-    edit(next, next(text).length);
+    const field = document.activeElement;
+    if (late && field !== ref.current && field?.matches("input, textarea, [contenteditable=true]")) setText(next);
+    else edit(next, next(text).length);
   };
   const putNow = useRef(put);
   putNow.current = put;
   useLayoutEffect(() => {
     if (!scope) return;
-    const give = (given: string, replace: boolean) => putNow.current(given, replace);
+    const give = (given: string, replace: boolean) => putNow.current(given, replace, true);
     onScreen.set(scope, give);
     return () => {
       if (onScreen.get(scope) === give) onScreen.delete(scope);

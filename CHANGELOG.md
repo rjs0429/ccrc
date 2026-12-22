@@ -37,7 +37,7 @@ your version and the new one, and the lines under "Breaking" separately.
 - With several messages Claude Code did not receive, sending one of them again took the others out of the conversation.
 - Text that came back late, from a message taken back with "Don't send" or from a rewind, went into the message box of
   whichever conversation was open by then, and a rewind replaced what was written there. It now goes to its own
-  conversation.
+  conversation, and no longer takes the keyboard from another field you are typing in.
 - A queued message taken back was lost when the connection dropped before the answer. The phone now asks again once it
   is connected.
 - An approval, a refusal or an answer tapped on a connection that had already died was lost without a word. It is now
