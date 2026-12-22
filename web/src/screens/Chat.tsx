@@ -391,6 +391,9 @@ export function Chat({ sessionId }: { sessionId: string }) {
   // The list's height and the visible area's (0 without the keyboard) as last looked at, and what the keyboard takes of
   // the list's.
   const room = useRef({ list: 0, visible: 0, taken: 0 });
+  // Whether the user had the list above its bottom as the keyboard went down. The room that gave back may show its
+  // bottom since, which is not where they left it.
+  const raised = useRef(false);
 
   const movedFor = (why: string) => {
     movedBy.current = { why, at: performance.now() };
@@ -596,6 +599,7 @@ export function Chat({ sessionId }: { sessionId: string }) {
     const list = listRef.current?.clientHeight ?? 0;
     const visible = keyboardUp() ? (window.visualViewport?.height ?? 0) : 0;
     const taken = !visible ? 0 : visible === was.visible ? was.taken : was.taken + was.list - list;
+    if (was.visible && !visible) raised.current = !pinned.current && !scrolling.current;
     room.current = { list, visible, taken };
     return taken;
   };
@@ -607,7 +611,7 @@ export function Chat({ sessionId }: { sessionId: string }) {
     const el = listRef.current;
     const p = place.current;
     const at = performance.now();
-    if (!el || !pinned.current || !keyboardUp() || sinceKeyboardChange() > UNDO_KEYBOARD_MS || at - touched.current <= TOUCH_MS) return false;
+    if (!el || !pinned.current || raised.current || !keyboardUp() || sinceKeyboardChange() > UNDO_KEYBOARD_MS || at - touched.current <= TOUCH_MS) return false;
     if (turning.current || rising.current || glide.current || fingers.current || scrolling.current || reading.current) return false;
     const taken = keyboardTakes();
     const from = el.scrollTop;
@@ -798,6 +802,8 @@ export function Chat({ sessionId }: { sessionId: string }) {
   const toBottom = (why: string) => {
     const el = listRef.current;
     if (!el) return;
+    // A snapshot that brings nothing new leaves the list where the user had it.
+    if (why !== "hold" && (why !== "snapshot" || gapBelow(el) > 0.5)) raised.current = false;
     if (glide.current) return glideDown();
     const from = el.scrollTop;
     if (gapBelow(el) > 0.5) {
@@ -1062,6 +1068,8 @@ export function Chat({ sessionId }: { sessionId: string }) {
   const seen = () => {
     const el = listRef.current;
     if (!el || turned()) return;
+    // Looked at before the room the keyboard gave back counts as the list's bottom.
+    if (!keyboardUp()) keyboardTakes();
     const gap = gapBelow(el);
     const up = el.scrollTop < lastTop.current - 0.5;
     const now = performance.now();
@@ -1149,6 +1157,7 @@ export function Chat({ sessionId }: { sessionId: string }) {
 
   const startScroll = (touch = false) => {
     dropPlace();
+    raised.current = false;
     if (!scrolling.current) {
       scrolled.current = false;
       paused.current = pinned.current;
