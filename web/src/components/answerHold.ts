@@ -12,12 +12,13 @@ export class AnswerHold {
   private until = 0;
   private edges: Edges = new Map();
 
-  // Notes where the cards stand now; own: the user's scroll moved them; editing: the card the user is changing, whose
-  // bottom may move with what they typed or opened while its top stands. A card moves once an edge is MOVE_PX from
-  // where it was last counted, so a slow drift adds up. Returns whether that starts or extends a hold.
+  // Notes where the cards stand now; own: the user's scroll moved them, all by one shift; editing: the card the user is
+  // changing, whose bottom may move with what they typed or opened while its top stands. Any other move counts once an
+  // edge is MOVE_PX from where it was last counted, so a slow drift adds up. Returns whether a hold starts or extends.
   see(edges: Edges, now: number, own = false, editing?: string): boolean {
     const was = this.edges;
     let changed = edges.size !== was.size;
+    let shift: number | undefined;
     const next = new Map<string, readonly [number, number]>();
     for (const [id, at] of edges) {
       const before = was.get(id);
@@ -26,10 +27,12 @@ export class AnswerHold {
         next.set(id, at);
         continue;
       }
-      const moved = at.some((x, i) => Math.abs(x - before[i]) >= MOVE_PX);
-      const edited = id === editing && Math.abs(at[0] - before[0]) < MOVE_PX;
-      if (moved && !own && !edited) changed = true;
-      next.set(id, own ? at : edited ? [before[0], at[1]] : moved ? at : before);
+      const by = (shift ??= own ? at[0] - before[0] : 0);
+      const from = [before[0] + by, before[1] + by] as const;
+      const [top, bottom] = at.map((x, i) => Math.abs(x - from[i]) >= MOVE_PX);
+      const edited = id === editing && !top;
+      if ((top || bottom) && !edited) changed = true;
+      next.set(id, edited ? [from[0], at[1]] : top || bottom ? at : from);
     }
     this.edges = next;
     if (changed) this.until = now + HOLD_MS;

@@ -91,6 +91,27 @@ test("the user's own scroll leaves the cards where it took them, and a drift cou
   assert.equal(h.see(at(["q1", 302]), 6000), false, "counts from where the user's scroll left it");
 });
 
+test("the user's own scroll passes over only a shift of every card alike", () => {
+  const h = new AnswerHold();
+  h.see(at(["q1", 100], ["q2", 320]), 0);
+  assert.equal(h.see(at(["q1", 60], ["q2", 280]), 2000, true), false, "both up by the scroll");
+  assert.equal(h.see(at(["q1", 20, 270], ["q2", 290]), 4000, true), true, "q1 grew as the list scrolled, and pushed q2 down");
+  assert.equal(h.see(at(["q1", 20, 270], ["q2", 330]), 6000, true), true, "q2 moved alone");
+  assert.equal(h.see(at(["q1", 0, 250], ["q2", 330]), 8000, true), true, "q2 stood still as the list scrolled");
+  assert.equal(h.see(at(["q1", -40, 210], ["q2", 290.6]), 10_000, true), false, "less than a pixel off the shift");
+  assert.equal(h.see(at(["q1", -60, 190], ["q2", 271.2]), 11_000, true), true, "off it by a pixel in two scrolls");
+  assert.equal(h.see(at(["q1", -40, 210]), 12_000, true), true, "q2 went");
+  assert.equal(h.see(at(["q1", -80, 230]), 14_000, true), true, "the only card grew as the list scrolled");
+});
+
+test("as the list scrolls under an edit, only the edited card may change its bottom", () => {
+  const h = new AnswerHold();
+  h.see(at(["q1", 100], ["q2", 320], ["q3", 540]), 0);
+  assert.equal(h.see(at(["q1", 60], ["q2", 280], ["q3", 500, 720]), 2000, true, "q3"), false, "q3 grew by the edit");
+  assert.equal(h.see(at(["q1", 20], ["q2", 240, 460], ["q3", 480, 700]), 4000, true, "q2"), true, "q2 grew by the edit and pushed q3 down");
+  assert.equal(h.see(at(["q1", 0], ["q2", 240, 460], ["q3", 460, 680]), 6000, true, "q2"), true, "the edited card is off the shift");
+});
+
 test("the card the user edits may change its bottom with no hold while its top stands; any other move still holds", () => {
   const h = new AnswerHold();
   h.see(at(["q1", 300, 600], ["q2", 700, 900]), 0);
