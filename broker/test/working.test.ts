@@ -161,6 +161,24 @@ test("scheduled jobs count from their result on, until they ran, were deleted or
   assert.equal(once.until(), 0, "one whose time was never told");
 });
 
+test("the jobs Claude Code lists as a turn ends count, and only those", async () => {
+  const { m } = await broker();
+  const s = await m.create(cwd, {});
+  let turns = 0;
+  const jobs = async (...crons: object[]) => {
+    s.send(`JOBS ${JSON.stringify(crons)}`);
+    turns++;
+    await until(() => s.builder.items.filter((i) => i.kind === "assistant").length === turns && !s.busy, "the turn ends");
+    return s.scheduledUntil;
+  };
+  const now = Date.now();
+  const DAY = 24 * 3600_000;
+  assert.ok((await jobs({ id: "a1b2c3d4", recurring: true, next_fire_at: now + 3600_000 })) >= now + 7 * DAY, "one a resumed session took up");
+  assert.equal(await jobs({ id: "a1b2c3d4", recurring: true, next_fire_at: now + 20 * DAY }), now + 20 * DAY + 60_000, "until it is next due");
+  assert.equal(await jobs({ id: "0a0b0c0d", recurring: false, loop: true, next_fire_at: now + 900_000 }), now + 960_000, "a wakeup");
+  assert.equal(await jobs(), 0);
+});
+
 test("a broker that does not know the question, or a socket nobody listens on, gives no answer", async () => {
   const silent = new LinkServer(path.join(tempDir("ccrc-link-"), "link.sock"));
   servers.push(silent);

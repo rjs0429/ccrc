@@ -27,7 +27,7 @@
 // --settings {"ultracode":true} asks for. get_task_output answers with a coloured line naming the task.
 // "FGBASH" starts a Bash call (toolu_fg) that runs in the foreground until background_tasks names it, which moves it to the
 // background as Claude Code does. "BGIDLE" ends its turn with a background task still running; "CRON" ends one that
-// scheduled a job with CronCreate.
+// scheduled a job with CronCreate. "JOBS <json>" ends its turn with those jobs listed to the Stop hooks.
 // side_question sends a control_request_progress line and answers with the question and the size of its history; "SLOW"
 // waits until a control_cancel_request for it. get_workspace_diff answers with one changed file.
 // "DIALOG <kind>" asks the host to draw a dialog of that kind (request_user_dialog, dialog-1, dialog-2, ...) with a payload
@@ -393,6 +393,13 @@ function handle(m) {
       }
       out({ type: "assistant", session_id: sid, uuid: randomUUID(), message: { content: [{ type: "text", text: `echo: ${text}` }] } });
       out({ type: "result", subtype: "success", session_id: sid, is_error: false, total_cost_usd: 0.001 });
+      return;
+    }
+    if (text.startsWith("JOBS ")) {
+      void hookCall("Stop", { session_crons: JSON.parse(text.slice(5)) }).then(() => {
+        out({ type: "assistant", session_id: sid, uuid: randomUUID(), message: { content: [{ type: "text", text: "echo: JOBS" }] } });
+        out({ type: "result", subtype: "success", session_id: sid, is_error: false, total_cost_usd: 0.001 });
+      });
       return;
     }
     if (text === "BGTASKS") {

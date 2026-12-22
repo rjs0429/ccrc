@@ -70,7 +70,8 @@ const LATER_WAIT_MS = 20_000;
 // A process started for one question still has to start up and sign in.
 const PROBE_MS = 45_000;
 const SCHEDULERS = new Set<unknown>(["CronCreate", "CronDelete", "ScheduleWakeup"]);
-// Claude Code drops a repeating job after this long. It keeps a wakeup's delay within these bounds, rounded up to the minute.
+// How long a job counts from the last word of it. Claude Code keeps a wakeup's delay within these bounds, rounded up to the
+// minute.
 const CRON_MS = 7 * 24 * 60 * 60_000;
 const WAKEUP_MIN_S = 60;
 const WAKEUP_MAX_S = 3600;
@@ -293,7 +294,7 @@ export class BrokerSession extends SessionCore {
         onElicitation: this.onElicitation,
         onUserDialog: this.onUserDialog,
         supportedDialogKinds: BROKER_DIALOGS,
-        hooks: { PreToolUse: [{ hooks: [this.parkHook] }], PostToolUse: [{ matcher: "PushNotification", hooks: [this.pushHook] }] },
+        hooks: { PreToolUse: [{ hooks: [this.parkHook] }], PostToolUse: [{ matcher: "PushNotification", hooks: [this.pushHook] }], Stop: [{ hooks: [this.jobsHook] }] },
         spawnClaudeCodeProcess: (o) => {
           const run = own?.wrap ? own.wrap(o.command, o.args) : { command: o.command, args: o.args };
           const child = spawn(run.command, run.args, { cwd: own?.wrap ? "/" : o.cwd, env: o.env, signal: o.signal, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
@@ -787,6 +788,18 @@ export class BrokerSession extends SessionCore {
     this.hookAsked.add(id);
     if (!this.parking) return {};
     await new Promise<void>((resolve) => this.holds.set(id, resolve));
+    return {};
+  };
+
+  // As a turn ends, Claude Code lists the jobs that will wake the session, with those a resumed one took up again.
+  private jobsHook: HookCallback = async (input) => {
+    const { session_crons } = input as { session_crons?: { id: string; recurring: boolean; loop?: boolean; next_fire_at?: number }[] };
+    if (!session_crons) return {};
+    this.jobs.clear();
+    for (const { id, recurring, loop, next_fire_at: at } of session_crons) {
+      const until = Math.max(Date.now() + (loop ? 0 : CRON_MS), (at ?? 0) + WAKEUP_SLACK_MS);
+      this.jobs.set(id, { until, ...(recurring ? {} : { due: at ?? Infinity }), ...(loop ? { wakeup: true } : {}) });
+    }
     return {};
   };
 
