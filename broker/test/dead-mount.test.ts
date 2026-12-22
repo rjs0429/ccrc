@@ -15,6 +15,8 @@ const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "ccrc-dead-")
 process.env.HOME = home;
 process.env.CLAUDE_CONFIG_DIR = path.join(home, ".claude");
 process.env.CCRC_STATE_DIR = path.join(home, "state");
+process.env.CCRC_TEMP_DIR = path.join(home, "run", "temp");
+fs.mkdirSync(path.join(home, "run"), { mode: 0o700 });
 const requests = path.join(home, "requests.jsonl");
 process.env.FAKE_REQUESTS = requests;
 fs.mkdirSync(path.join(home, ".claude", "sessions"), { recursive: true });
@@ -376,6 +378,28 @@ test("file roots on a remote mount are judged by their real folder at each reque
   assert.deepEqual(await within(newRootCheck(path.join(live, "to-claude-2"))), { refused: "claude" });
   assert.deepEqual(await within(newRootCheck(path.join(live, "files"))), { path: path.join(live, "files") });
   assert.ok(Date.now() - t < 3000, `the requests took ${Date.now() - t} ms`);
+  assert.equal(held.length, was, `no synchronous call reached a mount: ${held.slice(was).join(", ")}`);
+  await manager.closeAll();
+});
+
+test("a tried-out folder's changes are not listed, compared, applied or made a patch while a mount they lie on does not answer", async () => {
+  const { tempRules } = await import("../src/sessions/temp-session.ts");
+  const manager = new SessionManager(config);
+  manager.windowProbe = async () => undefined;
+  const temps = (manager as unknown as { temps: import("../src/sessions/temp-session.ts").TempSessions }).temps;
+  const TRIED = "a3b4c5d6-e7f8-4041-9526-91a2b3c4d5e6";
+  const liveFiles = path.join(live, "files");
+  const { layers } = temps.make(TRIED, tempRules({ chip: "custom", folders: [deadProj, box, liveFiles].map((p) => ({ path: p, mode: "tryout" })) }, (p) => p));
+  for (const l of layers) fs.writeFileSync(path.join(l.upper, "tried.txt"), "tried\n");
+  const ask = (op: "temp_changes" | "temp_diff" | "temp_apply" | "temp_patch", layer: number, rel = "tried.txt") => within(manager.call(TRIED, op, { layer, path: rel, paths: [rel] }));
+  const slow = { message: "folder is not responding" };
+  const was = held.length;
+  for (const op of ["temp_changes", "temp_diff", "temp_apply", "temp_patch"] as const) await assert.rejects(ask(op, 0), slow, op);
+  assert.deepEqual(await ask("temp_apply", 2), { done: ["tried.txt"], refused: [] }, "a folder on a mount that answers takes them");
+  assert.deepEqual(await ask("temp_apply", 1), { done: ["tried.txt"], refused: [] }, "nothing was changed under the mount in the folder");
+  fs.mkdirSync(path.join(layers[1]!.upper, "mnt"));
+  fs.writeFileSync(path.join(layers[1]!.upper, "mnt", "x.txt"), "tried\n");
+  for (const op of ["temp_changes", "temp_diff", "temp_apply", "temp_patch"] as const) await assert.rejects(ask(op, 1, "mnt/x.txt"), slow, op);
   assert.equal(held.length, was, `no synchronous call reached a mount: ${held.slice(was).join(", ")}`);
   await manager.closeAll();
 });

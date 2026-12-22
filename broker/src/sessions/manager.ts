@@ -63,7 +63,7 @@ import { writeTitle } from "./custom-title.ts";
 import { exportMarkdown, timeZone } from "./export.ts";
 import { additionalDirectoriesOf } from "./file-read.ts";
 import { searchFiles } from "./files.ts";
-import { folderReal, folderState, knownFolder, remoteMount, type FolderState } from "./folder-state.ts";
+import { folderReal, folderState, knownFolder, remoteMount, remoteUnder, type FolderState } from "./folder-state.ts";
 import { brokerChanges, claudeChanges } from "./git-changes.ts";
 import { repoDir } from "./git-repos.ts";
 import { forkPoint, lastCwd, loadHistory, projectDirName, transcriptPath, transcriptTitle, turnPoint } from "./history.ts";
@@ -2326,9 +2326,13 @@ export class SessionManager extends EventEmitter {
     return { erased: erase };
   }
 
-  private tempLayer(e: TempEntry, n: unknown): Layer {
+  // The layer asked for. What reads or writes its folder does so with synchronous calls, so the folder has to answer
+  // first, and so has a remote mount inside it that the session changed something under.
+  private async tempLayer(e: TempEntry, n: unknown): Promise<Layer> {
     const l = typeof n === "number" ? e.layers[n] : undefined;
     if (!l) throw Error("invalid request");
+    const inside = remoteUnder(l.folder).filter((at) => fs.existsSync(path.join(l.upper, path.relative(l.folder, at))));
+    if ((await Promise.all([l.folder, ...inside].map((p) => folderState(p)))).includes("slow")) throw Error("folder is not responding");
     return l;
   }
 
@@ -2358,22 +2362,23 @@ export class SessionManager extends EventEmitter {
         return copyOut(e.work, named(args.paths), this.tempFolder(args.to, await this.knownFolders(), await tempChecks([args.to])), args.overwrite === true);
       }
       case "temp_changes": {
-        const all = await Promise.all(e.layers.map((l) => layerChanges(l, this.temps.since(e, l.n))));
+        const layers = await Promise.all(e.layers.map((l) => this.tempLayer(e, l.n)));
+        const all = await Promise.all(layers.map((l) => layerChanges(l, this.temps.since(e, l.n))));
         return { changes: all.flatMap((c) => c.changes), ...(all.some((c) => c.truncated) ? { truncated: true } : {}) };
       }
       case "temp_diff": {
         const rel = safeRelative(args.path);
         if (!rel) throw Error("invalid request");
-        const l = this.tempLayer(e, args.layer);
+        const l = await this.tempLayer(e, args.layer);
         return layerDiff(l, rel, this.temps.since(e, l.n));
       }
       case "temp_apply": {
         if (args.force !== undefined && typeof args.force !== "boolean") throw Error("invalid request");
-        const l = this.tempLayer(e, args.layer);
+        const l = await this.tempLayer(e, args.layer);
         return applyLayer(l, named(args.paths), this.temps.since(e, l.n), args.force === true, (rel, at) => this.temps.applied(e, l.n, rel, at));
       }
       case "temp_patch":
-        return layerPatch(this.tempLayer(e, args.layer), named(args.paths));
+        return layerPatch(await this.tempLayer(e, args.layer), named(args.paths));
       default:
         throw Error("unknown request");
     }
