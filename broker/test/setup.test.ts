@@ -544,19 +544,39 @@ test("the unit file quotes what systemd would split, and a change of PATH alone 
   assert.equal(unitMatches(undefined, spec), false);
 });
 
-test("the service gets the absolute folders of setup's PATH only, or a default when none are left", () => {
+test("the service gets the absolute folders of setup's PATH only, none with a control character, or a default when none are left", () => {
   const saved = process.env.PATH;
+  const from = (text: string) => {
+    process.env.PATH = text;
+    const { path: kept, pathLeftOut } = where();
+    return { kept, pathLeftOut };
+  };
   try {
-    process.env.PATH = ":/usr/local/bin:.:node_modules/.bin::bin:~/.local/bin:/usr/bin:";
-    assert.equal(where().path, "/usr/local/bin:/usr/bin");
-    process.env.PATH = ".:bin:";
-    assert.equal(where().path, "/usr/local/bin:/usr/bin:/bin");
+    assert.deepEqual(from(":/usr/local/bin:.:node_modules/.bin::bin:~/.local/bin:/usr/bin:"), { kept: "/usr/local/bin:/usr/bin", pathLeftOut: ["", ".", "node_modules/.bin", "bin", "~/.local/bin"] });
+    assert.deepEqual(from("/usr/bin:/opt/a\nExecStartPre=b\n:/opt/c\r:/opt/d\te:/opt/my apps:/bin"), {
+      kept: "/usr/bin:/opt/my apps:/bin",
+      pathLeftOut: ["/opt/a\nExecStartPre=b\n", "/opt/c\r", "/opt/d\te"],
+    });
+    assert.deepEqual(from(".:bin"), { kept: "/usr/local/bin:/usr/bin:/bin", pathLeftOut: [".", "bin"] });
     delete process.env.PATH;
     assert.equal(where().path, "/usr/local/bin:/usr/bin:/bin");
+    assert.deepEqual(where().pathLeftOut, []);
   } finally {
     if (saved === undefined) delete process.env.PATH;
     else process.env.PATH = saved;
   }
+});
+
+test("the service step names the PATH entries the service does not get", async () => {
+  const lines = async (pathLeftOut: string[]) => {
+    const m = machine(readyWorld());
+    m.at = { ...m.at, pathLeftOut };
+    const ctx = ctxOf(m, { only: ["service"], dryRun: true });
+    await runSetup([...STEPS], ctx);
+    return ctx.lines.join("\n");
+  };
+  assert.match(await lines([".", "", "/opt/a\nb"]), /^ {2}- leave "\.", "", "\/opt\/a\\nb" out of the service's PATH: only absolute folders without control characters go in$/m);
+  assert.doesNotMatch(await lines([]), /out of the service's PATH/);
 });
 
 test("a running service whose unit leaves OOMPolicy at the default gets a drop-in once, from its own broker", async () => {

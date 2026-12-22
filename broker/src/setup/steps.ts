@@ -491,6 +491,7 @@ const service: Step = {
   },
   plan: (ctx) => [
     `write ${unitFile(ctx.at.xdgConfigHome)}: ExecStart=${ctx.at.ccrc} serve, CCRC_NODE=${ctx.at.node}, Restart=on-failure, OOMPolicy=continue; Environment lines of a unit already there that setup does not set are kept`,
+    ...(ctx.at.pathLeftOut?.length ? [`leave ${ctx.at.pathLeftOut.map((dir) => JSON.stringify(dir)).join(", ")} out of the service's PATH: only absolute folders without control characters go in`] : []),
     `systemctl --user daemon-reload, enable ${SERVICE}, and (re)start it`,
     `when linger is off, ask whether to turn it on (loginctl enable-linger ${ctx.at.user}) so the broker runs while you are logged out; --yes leaves it off`,
     `check http://127.0.0.1:${brokerPort(ctx)}/api/ping`,

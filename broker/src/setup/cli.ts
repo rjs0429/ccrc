@@ -58,6 +58,8 @@ const KEPT_ENV = ["CCRC_CONFIG_DIR", "CCRC_STATE_DIR", "CCRC_DATA_DIR", "CLAUDE_
 export function where(): Where {
   const installed = isInstalled();
   const bin = installed ? path.join(paths.dataDir, "current", "bin") : path.join(paths.codeRoot, "bin");
+  const dirs = process.env.PATH?.split(path.delimiter) ?? [];
+  const goesIn = (dir: string) => path.isAbsolute(dir) && !/[\x00-\x1f\x7f]/.test(dir);
   return {
     home: paths.home,
     user: os.userInfo().username,
@@ -78,7 +80,8 @@ export function where(): Where {
     platform: `${process.platform}-${process.arch}`,
     distro: distro(),
     node: serviceNode(paths.dataDir),
-    path: process.env.PATH?.split(path.delimiter).filter((dir) => path.isAbsolute(dir)).join(path.delimiter) || "/usr/local/bin:/usr/bin:/bin",
+    path: dirs.filter(goesIn).join(path.delimiter) || "/usr/local/bin:/usr/bin:/bin",
+    pathLeftOut: [...new Set(dirs.filter((dir) => !goesIn(dir)))],
     keepEnv: Object.fromEntries(KEPT_ENV.flatMap((k) => (process.env[k] ? [[k, process.env[k]!]] : []))),
     version: brokerVersion(),
     tempDirs: [tempPaths.memory, tempPaths.disk],
