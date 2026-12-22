@@ -40,7 +40,10 @@ function BasicView({ name, i }: { name: string; i: Input }) {
         <div className="space-y-1.5">
           <FileLink path={str(i.file_path)} />
           {(Array.isArray(i.edits) ? (i.edits as Input[]) : []).map((e, n) => (
-            <EditDiff key={n} before={str(e.old_string)} after={str(e.new_string)} />
+            <div key={n} className="space-y-1.5">
+              {(e.replace_all === true || e.replace_all === "true") && <Chip>{t("일치하는 곳 모두 변경")}</Chip>}
+              <EditDiff before={str(e.old_string)} after={str(e.new_string)} />
+            </div>
           ))}
         </div>
       );
