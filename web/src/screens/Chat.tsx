@@ -1297,7 +1297,8 @@ export function Chat({ sessionId }: { sessionId: string }) {
     () =>
       onReturned((id, queued) => {
         if (id !== sessionId) return;
-        composerInsert(queued.map((q) => q.text).filter(Boolean).join("\n\n"));
+        const text = queued.map((q) => q.text).filter(Boolean).join("\n\n");
+        if (text) composerInsert(text);
         const lost = queued.reduce((n, q) => n + reattach(sessionId, q.attachments ?? [], takeSent(q.id)), 0);
         toast(lost ? t("Claude Code가 받지 못한 메시지를 입력창에 다시 추가했습니다. 첨부 {n}개는 다시 선택하세요", { n: lost }) : t("Claude Code가 받지 못한 메시지를 입력창에 다시 추가했습니다"));
       }),
