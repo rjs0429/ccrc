@@ -143,6 +143,7 @@ export const g1: Record<string, string> = {
   "이 세션에서 찾을 수 없는 메시지입니다": "This message isn't in this session",
   "Claude가 작업 중입니다. 작업이 완료된 후 다시 시도하세요": "Claude is working. Try again when it's done",
   "중지하지 못했습니다. 이미 종료되었을 수 있습니다.": "Couldn't stop it. It may have finished already.",
+  "중지 요청이 전달되지 않았을 수 있습니다. 계속 실행 중이면 다시 중지하세요": "The stop may not have gone through. If Claude is still working, stop it again",
   "목록에 있는 셸·모니터 작업만 출력을 볼 수 있습니다": "Only listed shell and monitor tasks have output to show",
   "기록이 너무 커서(64MB 초과) 열 수 없습니다": "The transcript is too large to open (over 64MB)",
   "여기서 보낸 메시지만 되돌릴 수 있습니다": "Only messages sent from here can be taken back",

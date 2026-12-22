@@ -48,7 +48,7 @@ import type { FileTarget } from "../components/viewer/FileViewer.tsx";
 import { brokerSessionsBlocked, closedText, errorText, hostLabel, inboxNotes, needsAnswer, sessionTitle, shortPath } from "../labels.ts";
 import { api } from "../api.ts";
 import { layered, nameLayer, nav, renameLayer, useLayerState, useReviver } from "../nav.ts";
-import { call, composerInsert, dropParked, fieldHidden, focusDone, getState, inChat, joinParked, listMoved, loadMore, onReading, onReturned, openAt, openSettingsFrom, parkedFor, refreshChat, requestShown, send, sendMessage, takeBack as takeBackMessage, toast, trimChat, useApp, type ListMoved } from "../state.ts";
+import { call, composerInsert, dropParked, fieldHidden, focusDone, getState, inChat, joinParked, listMoved, loadMore, onReading, onReturned, openAt, openSettingsFrom, parkedFor, refreshChat, requestShown, send, sendMessage, sendSure, takeBack as takeBackMessage, toast, trimChat, useApp, type ListMoved } from "../state.ts";
 import { withEarlier } from "../chatItems.ts";
 import { markShown, newest, type PeerSent } from "../peerSent.ts";
 import { usePrefs } from "../prefs.ts";
@@ -1312,7 +1312,9 @@ export function Chat({ sessionId }: { sessionId: string }) {
     [sessionId],
   );
 
-  const stop = () => send({ t: "interrupt", sessionId });
+  const stop = () => {
+    if (!sendSure({ t: "interrupt", sessionId })) toast("not connected");
+  };
 
   const sendPeer = (text: string) => {
     if (conn !== "ready") return false;
@@ -1924,7 +1926,7 @@ export function Chat({ sessionId }: { sessionId: string }) {
                       agent={askingAgent(p.agentId)}
                       hold={pendingHold}
                       reply={(answer) => {
-                        if (!send({ t: "answer", sessionId, requestId: p.id, answer })) return toast(t("연결되어 있지 않습니다. 다시 연결된 후 답하세요"));
+                        if (!sendSure({ t: "answer", sessionId, requestId: p.id, answer })) return toast(t("연결되어 있지 않습니다. 다시 연결된 후 답하세요"));
                         // Editing the refused message starts from it, as VS Code puts it back in its input.
                         if (answer.kind === "dialog" && answer.choice === "edit_prompt") {
                           const last = chat?.items.findLast((i) => i.kind === "user");

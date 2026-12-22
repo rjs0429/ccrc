@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, mock, test } from "node:test";
-import { type ClientMsg, type LiveState, type ServerMsg } from "../src/protocol.ts";
+import { MAX_WS_BYTES, type ClientMsg, type LiveState, type PendingRequest, type ServerMsg } from "../src/protocol.ts";
 
 // The page's connection to the broker, with a socket whose other end is the test.
 const A = "11111111-1111-4111-8111-111111111111";
@@ -40,9 +40,12 @@ Object.assign(globalThis, {
 interface Page {
   loadMe(): Promise<void>;
   loggedOut(reason: string): void;
-  getState(): { takingBack?: string[] };
+  reconnect(): void;
+  getState(): { toast?: { text: string }; takingBack?: string[] };
+  toast(text: string): void;
   inChat(sessionId: string): boolean;
   takeBack(sessionId: string, messageId: string): Promise<void> | undefined;
+  sendSure(msg: Extract<ClientMsg, { t: "answer" | "interrupt" }>): boolean;
 }
 const page = (await import(new URL("../../web/src/state.ts", import.meta.url).href)) as Page;
 
@@ -54,7 +57,8 @@ const say = async (msg: ServerMsg) => {
   await flush();
 };
 const live = (over: Partial<LiveState> = {}) => ({ sessionId: A, state: "owned", busy: true, ...over }) as LiveState;
-const snapshot = (over: { state?: LiveState } = {}) =>
+const asks = (id: string) => ({ id, kind: "permission", toolName: "Bash" }) as PendingRequest;
+const snapshot = (over: { sessionId?: string; pending?: PendingRequest[]; state?: LiveState } = {}) =>
   say({ t: "snapshot", sessionId: A, pending: [], state: live(), items: [], hasMore: false, ...over } as ServerMsg);
 const ready = () => say({ t: "ready", caps: ["sent"] } as unknown as ServerMsg);
 const drop = async (code = 1006) => {
@@ -70,6 +74,8 @@ const again = async (code?: number) => {
 const sent = <T extends ClientMsg["t"]>(t: T) => Socket.last.got.filter((m): m is Extract<ClientMsg, { t: T }> => m.t === t);
 const called = (op: string) => sent("call").filter((m) => m.op === op);
 const answer = async (op: string, r: { ok: true; data?: unknown } | { ok: false; error: string }) => say({ t: "call_result", id: called(op).at(-1)!.id, ...r } as ServerMsg);
+const allow = (requestId: string, decision: "allow" | "deny" = "allow") => page.sendSure({ t: "answer", sessionId: A, requestId, answer: { kind: "permission", decision } });
+const told = () => page.getState().toast?.text;
 const outcome = (p: Promise<void> | undefined) => {
   const o: { is: string } = { is: "waiting" };
   p!.then(
@@ -83,6 +89,7 @@ beforeEach(async () => {
   await page.loadMe();
   await ready();
   await snapshot();
+  page.toast("");
 });
 afterEach(() => page.loggedOut("test"));
 
@@ -141,6 +148,70 @@ test("a refusal heard at once is the answer, and one that does not come is asked
   mock.timers.tick(30_000);
   await flush();
   assert.equal(late.is, "no answer");
+});
+
+test("an answer the connection lost goes again to its own request while it waits, the last one given", async () => {
+  allow("r1");
+  allow("r1", "deny");
+  allow("r2");
+  await again();
+  assert.equal(sent("answer").length, 0, "nothing goes before the session is seen");
+  await snapshot({ sessionId: B, pending: [asks("r1")] });
+  assert.equal(sent("answer").length, 0, "another session's request is not answered");
+  await snapshot({ pending: [asks("r1"), asks("r3")] });
+  assert.deepEqual(
+    sent("answer").map((m) => [m.sessionId, m.requestId, m.answer]),
+    [[A, "r1", { kind: "permission", decision: "deny" }]],
+  );
+  await say({ t: "pong" });
+  await say({ t: "pong" });
+  await again();
+  await snapshot({ pending: [asks("r1")] });
+  assert.equal(sent("answer").length, 0, "one the broker heard does not go again");
+  assert.equal(told(), "");
+});
+
+test("a pong to an earlier ping does not count as the broker hearing an answer", async () => {
+  page.reconnect();
+  allow("r1");
+  await say({ t: "pong" });
+  await again();
+  await snapshot({ pending: [asks("r1")] });
+  assert.equal(sent("answer").length, 1);
+});
+
+test("an answer older than a minute, too large, or from before a logout does not go again", async () => {
+  allow("r1");
+  await drop();
+  mock.timers.tick(60_000);
+  await ready();
+  await snapshot({ pending: [asks("r1")] });
+  assert.equal(sent("answer").length, 0);
+  page.sendSure({ t: "answer", sessionId: A, requestId: "r2", answer: { kind: "permission", decision: "deny", message: "x".repeat(MAX_WS_BYTES) } });
+  allow("r3");
+  await again(1009);
+  await snapshot({ pending: [asks("r2"), asks("r3")] });
+  assert.deepEqual(sent("answer").map((m) => m.requestId), ["r3"]);
+  allow("r4");
+  page.loggedOut("test");
+  await page.loadMe();
+  await ready();
+  await snapshot({ pending: [asks("r4")] });
+  assert.equal(sent("answer").length, 0);
+});
+
+test("a stop the connection lost is told while Claude still works, and never goes again by itself", async () => {
+  const stop = () => page.sendSure({ t: "interrupt", sessionId: A });
+  stop();
+  stop();
+  await again();
+  await snapshot({ state: live({ busy: false }) });
+  assert.equal(told(), "");
+  stop();
+  await again();
+  await snapshot();
+  assert.match(told()!, /^중지 요청이 전달되지 않았을 수 있습니다/);
+  assert.equal(sent("interrupt").length, 0);
 });
 
 test("the screen is a conversation's only while that conversation is on it", () => {

@@ -441,6 +441,7 @@ export function loggedOut(reason: string): void {
   socket = undefined;
   clearTimeout(copyTimer);
   copyTimer = undefined;
+  unheard = cutOff = [];
   copyLoggedOut();
   setState((s) => ({ me: s.me ? { ...s.me, loggedIn: false } : s.me, conn: "idle", loggedOutReason: reason, chat: emptyChat(s.route), sending: undefined }));
 }
@@ -662,6 +663,39 @@ function sendAgain(): void {
   }
 }
 
+// Answers and stops with no word yet that the broker heard them: a pong to a ping sent after them. Those a connection
+// ends with (cutOff) wait UNHEARD_KEEP_MS for the next snapshot of their session: an answer goes again when its request
+// still waits there; a stop, which could end another turn by then, is only told.
+interface Unheard {
+  msg: Extract<ClientMsg, { t: "answer" | "interrupt" }>;
+  at: number;
+  ping: number;
+}
+const UNHEARD_KEEP_MS = 60_000;
+let unheard: Unheard[] = [];
+let cutOff: Unheard[] = [];
+let pings = 0;
+let pongs = 0;
+
+const recent = (u: Unheard) => Date.now() - u.at < UNHEARD_KEEP_MS;
+
+// Sends an answer or a stop, a later answer to a request in place of an earlier one; false when it could not go.
+export function sendSure(msg: Unheard["msg"], at = Date.now()): boolean {
+  if (!send(msg)) return false;
+  const other = (u: Unheard) => msg.t !== "answer" || u.msg.t !== "answer" || u.msg.sessionId !== msg.sessionId || u.msg.requestId !== msg.requestId;
+  unheard = [...unheard.filter(other), { msg, at, ping: pings + 1 }];
+  cutOff = cutOff.filter(other);
+  checkAlive();
+  return true;
+}
+
+function sendCutOff(sessionId: string, pending: PendingRequest[], live: LiveState): void {
+  const mine = cutOff.filter((u) => u.msg.sessionId === sessionId && recent(u));
+  cutOff = cutOff.filter((u) => u.msg.sessionId !== sessionId);
+  for (const { msg, at } of mine) if (msg.t === "answer" && pending.some((p) => p.id === msg.requestId)) sendSure(msg, at);
+  if (live.busy && mine.some((u) => u.msg.t === "interrupt")) toast(t("중지 요청이 전달되지 않았을 수 있습니다. 계속 실행 중이면 다시 중지하세요"));
+}
+
 // The page asks whether its connection still carries anything as it comes to the front or sends, and every PING_MS while
 // it shows if the broker names caps (it does not count pings as activity). No word in PONG_WAIT_MS connects again, as
 // does a connection the broker has not taken in CONNECT_WAIT_MS.
@@ -692,6 +726,7 @@ function checkAlive(): void {
   const asked = (pongAsked = Date.now());
   const wait = pongWait;
   ws.send(JSON.stringify({ t: "ping" } satisfies ClientMsg));
+  pings++;
   note("ping");
   const due = (again: boolean) => {
     pongTimer = undefined;
@@ -715,6 +750,7 @@ const TOO_BIG = 1009;
 
 function dropTooBig(): void {
   const big = (msg: ClientMsg) => new Blob([JSON.stringify(msg)]).size > MAX_WS_BYTES;
+  unheard = unheard.filter((u) => !big(u.msg));
   let dropped = false;
   for (const o of state.sending ?? []) {
     if (big(sendMsg(o))) {
@@ -973,6 +1009,9 @@ export function connect(): void {
   }
   const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws?w=${WINDOW}&n=${++connections}&c=${PAGE_CAPS.join(",")}`);
   socket = ws;
+  cutOff = [...cutOff, ...unheard].filter(recent);
+  unheard = [];
+  pings = pongs = 0;
   noteSent();
   // While it tries again after a drop, the page stays offline, so what shows does not flicker with each try.
   setState({ conn: state.conn === "offline" ? "offline" : "connecting" });
@@ -1037,7 +1076,7 @@ function learnBuild(build?: string): void {
 }
 
 function idle(): boolean {
-  if (state.conn !== "ready" || state.sending?.length || state.takingBack?.length || state.starting) return false;
+  if (state.conn !== "ready" || state.sending?.length || state.takingBack?.length || state.starting || cutOff.some(recent)) return false;
   const el = document.activeElement;
   if (el instanceof HTMLElement && (el.isContentEditable || el.matches("textarea, select, input:not([type=checkbox]):not([type=radio])"))) return false;
   return !document.querySelector('[role="dialog"]') && ![...reloadHolds].some((fn) => fn());
@@ -1213,6 +1252,7 @@ function onServer(msg: ServerMsg): void {
       if (parked?.sessionId === msg.sessionId) parked = undefined;
       for (const item of [...msg.items, ...(msg.state.queued ?? [])]) bindSent(msg.sessionId, item);
       returnQueued(msg.sessionId, msg.items, msg.state);
+      sendCutOff(msg.sessionId, msg.pending, msg.state);
       wholeAsked = undefined;
       setState((s) =>
         s.chat?.sessionId !== msg.sessionId
@@ -1330,6 +1370,9 @@ function onServer(msg: ServerMsg): void {
       return;
     }
     case "pong":
+      pongs++;
+      unheard = unheard.filter((u) => u.ping > pongs);
+      if (unheard.length) checkAlive();
       return;
   }
 }
