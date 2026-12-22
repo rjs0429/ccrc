@@ -240,13 +240,16 @@ async function inWorkTree(real: string): Promise<boolean> {
   return r.code === 0 && r.out.trim() === "true";
 }
 
+// The settings that change what git grep prints, or keep it from searching untracked files.
+const GREP_CONFIG = ["core.quotePath", "grep.fullName", "grep.column", "submodule.recurse"].flatMap((k) => ["-c", `${k}=false`]);
+
 // git grep, read as it comes and stopped once it found more than a page could show or the time is up.
 function grep(real: string, q: string, deadline: number): Promise<Hits> {
   return new Promise((resolve) => {
     const hits: Raw[] = [];
     let rest = "";
     let settled = false;
-    const child = spawn("git", [...SAFE, "-c", "core.quotePath=false", "-C", real, "grep", "-n", "-I", "-i", "-F", "-z", "--untracked", "--no-color", "-e", q, "--", ".", ...gitAway(real)], {
+    const child = spawn("git", [...SAFE, ...GREP_CONFIG, "-C", real, "grep", "-n", "-I", "-i", "-F", "-z", "--untracked", "--no-color", "-e", q, "--", ".", ...gitAway(real)], {
       stdio: ["ignore", "pipe", "ignore"],
       env: gitEnv(),
     });

@@ -111,6 +111,16 @@ test("from a folder inside the repository the other files show no lines, and wit
   assert.ok(!f.has("src/new.ts"));
 });
 
+test("a changed file with empty lines shows them where git is set to print them bare", async () => {
+  const dir = repo();
+  write(`${dir}/big.txt`, "one\n\ntwo\n");
+  sh(dir, "commit", "-q", "-am", "spaced");
+  sh(dir, "config", "diff.suppressBlankEmpty", "true");
+  write(`${dir}/big.txt`, "one\n\nTWO\n");
+  const [file] = (await brokerChanges(dir, [dir])).files;
+  assert.deepEqual(file.hunks?.map((h) => h.lines), [[" one", " ", "-two", "+TWO"]]);
+});
+
 test("a branch ahead of its base shows what it committed and what is not committed yet, the latter first", async () => {
   const dir = repo();
   sh(dir, "checkout", "-q", "-b", "feature");

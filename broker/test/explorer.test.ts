@@ -352,7 +352,13 @@ test("a text search finds lines, with git grep in a work tree and by reading fil
   execFileSync("git", ["-C", repo, "init", "-q"]);
   const r = await server({ start: repo });
   const hits = (await r.search(repo, "Needle", "text")).json() as FileSearch;
-  assert.deepEqual(hits.hits, [{ path: path.join(repo, "src/x.ts"), line: 2, text: "const needle = 2;" }]);
+  const one = [{ path: path.join(repo, "src/x.ts"), line: 2, text: "const needle = 2;" }];
+  assert.deepEqual(hits.hits, one);
+  for (const key of ["submodule.recurse", "grep.fullName", "grep.column"]) {
+    execFileSync("git", ["-C", repo, "config", key, "true"]);
+    assert.deepEqual(((await r.search(path.join(repo, "src"), "Needle", "text")).json() as FileSearch).hits, one, key);
+    execFileSync("git", ["-C", repo, "config", "--unset", key]);
+  }
 });
 
 test("the places are the session's folders, the file roots, and home with what it takes", async () => {

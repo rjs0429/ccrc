@@ -26,7 +26,7 @@ const STATUSES = new Set<unknown>(["added", "modified", "removed", "renamed", "c
 // Paths go to git as they are: a name with glob characters names that file alone. A submodule counts and shows by its
 // commit alone: git run inside it would take that repository's own config. A diff never rewrites the index, which the
 // user's or Claude's own git may hold at that moment.
-export const DIFF = ["--literal-pathspecs", "-c", "diff.relative=false", "-c", "core.quotePath=false", "-c", "diff.autoRefreshIndex=false", "diff", "--no-ext-diff", "--no-textconv", "--submodule=short", "--ignore-submodules=dirty", "--no-color", "-M"];
+export const DIFF = ["--literal-pathspecs", "-c", "diff.relative=false", "-c", "core.quotePath=false", "-c", "diff.autoRefreshIndex=false", "-c", "diff.suppressBlankEmpty=false", "diff", "--no-ext-diff", "--no-textconv", "--submodule=short", "--ignore-submodules=dirty", "--no-color", "-M"];
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => v !== null && typeof v === "object" && !Array.isArray(v);
