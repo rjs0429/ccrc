@@ -43,11 +43,19 @@ export const afterKey = (m: Mod): Mod => (m === "once" ? "off" : m);
 
 const CTRL_MORE: Record<string, string> = { " ": "\x00", "?": "\x7f", "2": "\x00", "3": "\x1b", "4": "\x1c", "5": "\x1d", "6": "\x1e", "7": "\x1f", "8": "\x7f" };
 
+// The Latin letters on the keys of a two-set Korean keyboard.
+const ON_KEY: Record<string, string> = {
+  ㅂ: "q", ㅈ: "w", ㄷ: "e", ㄱ: "r", ㅅ: "t", ㅛ: "y", ㅕ: "u", ㅑ: "i", ㅐ: "o", ㅔ: "p",
+  ㅃ: "Q", ㅉ: "W", ㄸ: "E", ㄲ: "R", ㅆ: "T", ㅒ: "O", ㅖ: "P",
+  ㅁ: "a", ㄴ: "s", ㅇ: "d", ㄹ: "f", ㅎ: "g", ㅗ: "h", ㅓ: "j", ㅏ: "k", ㅣ: "l",
+  ㅋ: "z", ㅌ: "x", ㅊ: "c", ㅍ: "v", ㅠ: "b", ㅜ: "n", ㅡ: "m",
+};
+
 // Typed text with ctrl and alt held: ctrl makes its first character the control character it stands for (letters
-// and @ [ \ ] ^ _), alt puts ESC before it.
+// and @ [ \ ] ^ _), alt puts ESC before it. A Korean letter counts as the Latin one on its key.
 export function withMods(data: string, ctrl: boolean, alt: boolean): string {
-  if (!data) return data;
-  let s = data;
+  if (!data || !(ctrl || alt)) return data;
+  let s = (ON_KEY[data[0]] ?? data[0]) + data.slice(1);
   if (ctrl) {
     const code = s[0].toUpperCase().charCodeAt(0);
     const c = code >= 64 && code <= 95 ? String.fromCharCode(code - 64) : CTRL_MORE[s[0]];

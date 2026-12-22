@@ -52,6 +52,11 @@ test("ctrl and alt on the key bar: a tap holds one for the next key, two lock it
   assert.equal(withMods("?", true, false), "\x7f");
   assert.equal(withMods("_", true, false), "\x1f");
   assert.equal(withMods("한", true, false), "한", "no control character for it");
+  assert.equal(withMods("ㅊ", true, false), "\x03", "the C key of a Korean keyboard");
+  assert.equal([..."ㅂㅈㄷㄱㅅㅛㅕㅑㅐㅔㅁㄴㅇㄹㅎㅗㅓㅏㅣㅋㅌㅊㅍㅠㅜㅡ"].map((c) => withMods(c, false, true).slice(1)).join(""), "qwertyuiopasdfghjklzxcvbnm");
+  assert.equal([..."ㅃㅉㄸㄲㅆㅒㅖ"].map((c) => withMods(c, false, true).slice(1)).join(""), "QWERTOP");
+  assert.equal(withMods("ㅠㅠ", false, true), "\x1bbㅠ", "only the first character");
+  assert.deepEqual([withMods("한", false, true), withMods("ㅊ", false, false), withMods("🚀", true, true)], ["\x1b한", "ㅊ", "\x1b🚀"]);
   assert.equal(withMods("b", false, true), "\x1bb");
   assert.equal(withMods("x", true, true), "\x1b\x18");
   assert.equal(withMods("ab", true, false), "\x01b", "only the first character");
