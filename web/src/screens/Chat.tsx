@@ -599,7 +599,8 @@ export function Chat({ sessionId }: { sessionId: string }) {
     const list = listRef.current?.clientHeight ?? 0;
     const visible = keyboardUp() ? (window.visualViewport?.height ?? 0) : 0;
     const taken = !visible ? 0 : visible === was.visible ? was.taken : was.taken + was.list - list;
-    if (was.visible && !visible) raised.current = !pinned.current && !scrolling.current;
+    // A list on its way down, by the user's scroll or its own, is not one they left above the bottom.
+    if (was.visible && !visible) raised.current = !pinned.current && !glide.current && !(scrolling.current && lastTop.current > touchTop.current);
     room.current = { list, visible, taken };
     return taken;
   };
@@ -802,8 +803,8 @@ export function Chat({ sessionId }: { sessionId: string }) {
   const toBottom = (why: string) => {
     const el = listRef.current;
     if (!el) return;
-    // A snapshot that brings nothing new leaves the list where the user had it.
-    if (why !== "hold" && (why !== "snapshot" || gapBelow(el) > 0.5)) raised.current = false;
+    // A call that finds the list at its bottom already leaves it where the user had it.
+    if (why !== "hold" && gapBelow(el) > 0.5) raised.current = false;
     if (glide.current) return glideDown();
     const from = el.scrollTop;
     if (gapBelow(el) > 0.5) {
