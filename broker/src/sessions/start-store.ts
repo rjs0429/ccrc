@@ -7,6 +7,8 @@ const KEEP_SESSIONS = 200;
 const FIRST_TAIL = 64 * 1024;
 const READ_MAX = 16 * 1024 * 1024;
 const EFFORTS: EffortName[] = ["low", "medium", "high", "xhigh", "max"];
+// Permission modes, from the one that lets Claude do the least unasked.
+const STRICTEST_FIRST: unknown[] = ["plan", "dontAsk", "default", "acceptEdits", "auto", "bypassPermissions"];
 export const MODEL_NAME = /^[A-Za-z0-9][\w.:[\]\/@-]{0,99}$/;
 const SESSION_ID = /^[0-9a-f-]{36}$/;
 
@@ -102,12 +104,18 @@ export class StartStore {
     this.save();
   }
 
-  // What the session starts with now: a mode kept before a program the broker does not drive ran it in another is dropped.
-  async current(sessionId: string, transcript: string | undefined): Promise<StartSettings | undefined> {
-    const e = this.load().get(sessionId);
+  // What the session starts with now. Once a program the broker does not drive ran it in another mode than the one kept, it
+  // starts in that mode where it is stricter than settingsMode, what the user's settings start in, and in the latter
+  // otherwise; a mode the transcript does not tell counts as the one kept.
+  async current(sessionId: string, transcript: string | undefined, settingsMode: () => unknown): Promise<StartSettings | undefined> {
+    const e = this.get(sessionId) && this.load().get(sessionId);
     if (e?.start.mode && transcript) {
       const ran = await modeSince(transcript, e.at).catch(() => undefined);
-      if (ran !== undefined && ran !== e.start.mode && this.load().get(sessionId) === e) this.dropMode(sessionId);
+      if (ran !== undefined && ran !== e.start.mode && this.load().get(sessionId) === e) {
+        this.dropMode(sessionId);
+        const mode = PERMISSION_MODES.find((m) => m === (ran || e.start.mode));
+        if (mode && STRICTEST_FIRST.indexOf(mode) < STRICTEST_FIRST.indexOf(settingsMode())) this.set(sessionId, { ...this.get(sessionId), mode });
+      }
     }
     return this.get(sessionId);
   }

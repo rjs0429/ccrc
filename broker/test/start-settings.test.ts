@@ -206,18 +206,30 @@ test("a session keeps the permission mode it last ran in and what was chosen for
   }
 });
 
-test("a stopped session that a program elsewhere ran since shows and starts without the mode kept here", async (t) => {
+test("a stopped session that a program elsewhere ran since shows and starts in the mode it ran in there or the settings', whichever is stricter", async (t) => {
   const Y = "9c5d6e76-0b1c-42d3-8e4f-5a6b7c8d9e0f";
   writeTranscript(Y, "claude-test-1");
   const manager = new SessionManager(config);
   manager.windowProbe = async () => undefined;
-  t.after(() => manager.closeAll());
-  await manager.setMode(Y, "acceptEdits");
-  await manager.setEffort(Y, "low");
-  assert.deepEqual((await manager.snapshot(Y)).state.start, { mode: "acceptEdits", effort: "low" });
+  const settings = path.join(home, ".claude", "settings.json");
+  t.after(async () => {
+    fs.rmSync(settings, { force: true });
+    await manager.closeAll();
+  });
   const file = path.join(home, ".claude", "projects", projectDirName(cwd), `${Y}.jsonl`);
   const row = { sessionId: Y, cwd, type: "user", uuid: "9c5d6e76-0000-4000-8000-000000000003", parentUuid: "9c5d6e76-0000-4000-8000-000000000002" };
-  fs.appendFileSync(file, JSON.stringify({ ...row, timestamp: new Date(Date.now() + 1000).toISOString(), permissionMode: "plan", message: { role: "user", content: "from the terminal" } }) + "\n");
+  const elsewhere = async (permissionMode: string) => {
+    await sleep(5);
+    fs.appendFileSync(file, JSON.stringify({ ...row, timestamp: new Date().toISOString(), permissionMode, message: { role: "user", content: "from the terminal" } }) + "\n");
+    await sleep(5);
+  };
+  await manager.setMode(Y, "plan");
+  await manager.setEffort(Y, "low");
+  assert.deepEqual((await manager.snapshot(Y)).state.start, { mode: "plan", effort: "low" });
+  fs.writeFileSync(settings, JSON.stringify({ permissions: { defaultMode: "acceptEdits" } }));
+  await elsewhere("default");
+  assert.deepEqual((await manager.snapshot(Y)).state.start, { mode: "default", effort: "low" });
+  await elsewhere("auto");
   assert.deepEqual((await manager.snapshot(Y)).state.start, { effort: "low" });
   await manager.setEffort(Y, "high");
   assert.deepEqual(manager.startSettings(Y), { effort: "high" });

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import type { StartSettings } from "../src/protocol.ts";
 import { StartStore } from "../src/sessions/start-store.ts";
 import { tempDir } from "./helpers.ts";
 
@@ -45,32 +46,36 @@ test("Fast mode on and Thinking off are kept as start settings; their defaults a
   assert.deepEqual(store.get(B), { effort: "low" });
 });
 
-test("a kept permission mode, and Thinking with it, goes once a program elsewhere ran the session in another mode", async () => {
+test("once a program elsewhere ran the session in another mode, that mode holds where it is stricter than the settings', and neither the kept one nor Thinking does", async () => {
   const at = Date.parse("2026-12-20T03:00:00Z");
   const time = (s: number) => new Date(at + s * 1000).toISOString();
   const prompt = (s: number, permissionMode?: string) => ({ type: "user", timestamp: time(s), ...(permissionMode ? { permissionMode } : {}), message: { role: "user", content: "go on" } });
   const answer = (s: number, model = "claude-test-1") => ({ type: "assistant", timestamp: time(s), message: { role: "assistant", model, content: [{ type: "text", text: "ok" }] } });
   const long = { type: "attachment", timestamp: time(20), attachment: { type: "file", text: "x".repeat(4000) } };
   const before = [prompt(-20, "default"), answer(-10)];
-  const cases: [string, unknown[], boolean][] = [
-    ["nothing since", [], true],
-    ["a rename and an opened session, no turn", [{ type: "custom-title", customTitle: "t" }, { type: "attachment", timestamp: time(5), attachment: { type: "hook" } }, answer(6, "<synthetic>")], true],
-    ["a turn in the same mode", [prompt(5, "plan"), answer(6)], true],
-    ["a turn in another mode", [prompt(5, "acceptEdits"), answer(6)], false],
-    ["a turn in a mode the broker does not start", [prompt(5, "bypassPermissions"), answer(6)], false],
-    ["two turns, the last one in the kept mode", [prompt(5, "default"), answer(6), prompt(7, "plan"), answer(8)], true],
-    ["a turn whose mode the transcript does not tell", [prompt(5), answer(6)], false],
-    ["a subagent's rows", [{ ...prompt(5, "default"), isSidechain: true }, { ...answer(6), isSidechain: true }], true],
-    ["a long turn after the prompt", [prompt(5, "default"), ...Array.from({ length: 60 }, () => long)], false],
+  const plan: StartSettings = { mode: "plan", effort: "low", thinking: false };
+  const cases: [string, unknown[], unknown, StartSettings][] = [
+    ["nothing since", [], "auto", plan],
+    ["a rename and an opened session, no turn", [{ type: "custom-title", customTitle: "t" }, { type: "attachment", timestamp: time(5), attachment: { type: "hook" } }, answer(6, "<synthetic>")], "auto", plan],
+    ["a turn in the same mode", [prompt(5, "plan"), answer(6)], "auto", plan],
+    ["two turns, the last one in the kept mode", [prompt(5, "default"), answer(6), prompt(7, "plan"), answer(8)], "auto", plan],
+    ["a subagent's rows", [{ ...prompt(5, "default"), isSidechain: true }, { ...answer(6), isSidechain: true }], "auto", plan],
+    ["a turn in the settings' mode", [prompt(5, "default"), answer(6)], "default", { effort: "low" }],
+    ["a turn in a looser mode than the settings'", [prompt(5, "acceptEdits"), answer(6)], "default", { effort: "low" }],
+    ["a turn in a stricter mode than the settings'", [prompt(5, "default"), answer(6)], "auto", { mode: "default", effort: "low" }],
+    ["a turn in a mode the broker does not start", [prompt(5, "bypassPermissions"), answer(6)], "bypassPermissions", { effort: "low" }],
+    ["a turn while the settings cannot be read", [prompt(5, "default"), answer(6)], undefined, { effort: "low" }],
+    ["a turn whose mode the transcript does not tell", [prompt(5), answer(6)], "acceptEdits", { mode: "plan", effort: "low" }],
+    ["a long turn after the prompt", [prompt(5, "acceptEdits"), ...Array.from({ length: 60 }, () => long)], "auto", { mode: "acceptEdits", effort: "low" }],
   ];
-  for (const [name, rows, kept] of cases) {
+  for (const [name, rows, settings, start] of cases) {
     const dir = tempDir();
     const transcript = path.join(dir, `${A}.jsonl`);
     fs.writeFileSync(transcript, [...before, ...rows].map((r) => JSON.stringify(r)).join("\n") + "\n");
     const store = new StartStore(path.join(dir, "start-settings.json"), () => at);
-    store.set(A, { mode: "plan", effort: "low", thinking: false });
-    assert.deepEqual(await store.current(A, transcript), kept ? { mode: "plan", effort: "low", thinking: false } : { effort: "low" }, name);
-    assert.deepEqual(store.get(A), kept ? { mode: "plan", effort: "low", thinking: false } : { effort: "low" }, name);
+    store.set(A, plan);
+    assert.deepEqual(await store.current(A, transcript, () => settings), start, name);
+    assert.deepEqual(store.get(A), start, name);
   }
 });
 

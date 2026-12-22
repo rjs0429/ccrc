@@ -682,7 +682,7 @@ export class SessionManager extends EventEmitter {
     const context = await this.lastGauge(sessionId, cwd, () => void this.restate(sessionId).catch(() => {}));
     const file = transcriptPath(sessionId, cwd);
     const cache = file ? await lastCache(file).catch(() => undefined) : undefined;
-    const start = l ? undefined : await this.starts.current(sessionId, file);
+    const start = l ? undefined : await this.starts.current(sessionId, file, settingsMode);
     const folder = await this.resumeFolder(sessionId, cwd);
     const gone = !l && (await folderState(folder)) === "missing";
     const origin = gone ? await worktreeOrigin(sessionId, folder) : undefined;
@@ -839,7 +839,7 @@ export class SessionManager extends EventEmitter {
       await usable(cwd, origin ? "ok" : at);
       const history = await loadHistory(sessionId, cwd);
       const cli = await this.claude();
-      const start = await this.starts.current(sessionId, transcriptPath(sessionId, cwd));
+      const start = await this.starts.current(sessionId, transcriptPath(sessionId, cwd), settingsMode);
       const now = this.controlled(sessionId);
       if (now) return now;
       if (this.claiming.has(sessionId)) throw Error("session is opening in VS Code");
@@ -995,7 +995,7 @@ export class SessionManager extends EventEmitter {
     const made = worktree ? await this.forkWorktree(cwd, worktree) : undefined;
     const title = forkTitle((info ? titleOf(info) : "") || source?.title || "", req.name);
     const cli = await this.claude();
-    const start = source ? undefined : await this.starts.current(sourceId, transcriptPath(sourceId, cwd));
+    const start = source ? undefined : await this.starts.current(sourceId, transcriptPath(sourceId, cwd), settingsMode);
     const s = new BrokerSession(req.id, cwd, [], title);
     this.adopt(s);
     s.start({ fork: { from: sourceId, ...(point?.at ? { at: point.at } : {}) }, ...(worktree ? { worktree } : {}), claudePath: cli.path, env, suggestions: this.vscodeChat().promptSuggestions, ...this.forkSettings(source, start) });
@@ -1734,7 +1734,7 @@ export class SessionManager extends EventEmitter {
     if (this.temps.has(sessionId)) throw Error("a stopped temporary session changes these once it goes on");
     const info = await this.info(sessionId);
     if (!info?.cwd) throw Error("unknown session");
-    await this.starts.current(sessionId, transcriptPath(sessionId, info.cwd));
+    await this.starts.current(sessionId, transcriptPath(sessionId, info.cwd), settingsMode);
     const other = liveProcesses({ fresh: true }).find((l) => l.sessionId === sessionId);
     if (other) throw Error(`session is open in ${other.host}`);
     if (this.controlled(sessionId)) throw Error("session started meanwhile");
