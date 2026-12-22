@@ -6,6 +6,8 @@ ccrc 의 주요 변경을 여기에 적는다. 형식은 [Keep a Changelog](http
 
 ## [Unreleased]
 
+## [0.11.10] - 2026-12-23
+
 ### 추가
 
 - Claude 가 Claude Code 의 차트 도구(Easel)로 그린 차트가 대화에 그림으로 보인다. 지난 대화도 그렇다. 선, 세로 막대, 가로 막대, 비율 막대, 작은 선 차트를 라이트·다크 화면에 맞춰 그린다. 시간에 따른 차트를 누르면 그 시점의 값이 보이고, 카드를 펼치면 호출과 결과 글이 보인다. 전에는 `mcp__easel__chart` 라는 이름 아래 그 글만 보였다. 이 도구는 에이전트 활동과 내보낸 대화에서도 "차트"로 보인다. 호출과 결과로 확실히 알 수 없는 차트는 그대로 글로 보인다.
@@ -839,7 +841,8 @@ ccrc 의 주요 변경을 여기에 적는다. 형식은 [Keep a Changelog](http
 - 쉬는 브로커 세션 프로세스는 15분 뒤 닫는다. 메시지 내용 없는 감사 로그. 라이트·다크 테마.
 - `ccrc serve | passwd | status | logout` 과 `deploy/install-service.sh`.
 
-[Unreleased]: https://github.com/rjs0429/ccrc/compare/v0.11.9...HEAD
+[Unreleased]: https://github.com/rjs0429/ccrc/compare/v0.11.10...HEAD
+[0.11.10]: https://github.com/rjs0429/ccrc/compare/v0.11.9...v0.11.10
 [0.11.9]: https://github.com/rjs0429/ccrc/compare/v0.11.8...v0.11.9
 [0.11.8]: https://github.com/rjs0429/ccrc/compare/v0.11.7...v0.11.8
 [0.11.7]: https://github.com/rjs0429/ccrc/compare/v0.11.6...v0.11.7

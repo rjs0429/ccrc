@@ -8,6 +8,8 @@ your version and the new one, and the lines under "Breaking" separately.
 
 ## [Unreleased]
 
+## [0.11.10] - 2026-12-23
+
 ### Added
 
 - A chart Claude draws with Claude Code's chart tool (Easel) now shows as a picture in the conversation, past
@@ -1936,7 +1938,8 @@ The first public release: an installer, updates, and the changes needed to run o
 - Idle broker session processes close after 15 minutes; an audit log without message contents; light and dark themes.
 - `ccrc serve | passwd | status | logout` and `deploy/install-service.sh`.
 
-[Unreleased]: https://github.com/rjs0429/ccrc/compare/v0.11.9...HEAD
+[Unreleased]: https://github.com/rjs0429/ccrc/compare/v0.11.10...HEAD
+[0.11.10]: https://github.com/rjs0429/ccrc/compare/v0.11.9...v0.11.10
 [0.11.9]: https://github.com/rjs0429/ccrc/compare/v0.11.8...v0.11.9
 [0.11.8]: https://github.com/rjs0429/ccrc/compare/v0.11.7...v0.11.8
 [0.11.7]: https://github.com/rjs0429/ccrc/compare/v0.11.6...v0.11.7
