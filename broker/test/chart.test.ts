@@ -216,6 +216,44 @@ test("rows are read from records, tables and columns set apart by spaces", () =>
   }
 });
 
+const VALUES = [5, 9, 3, 12, 7, 8, 2, 11];
+const hour = (i: number) => `2026-12-01T0${i}:00`;
+const each = (of: (i: number) => string) => VALUES.map((_, i) => of(i)).join("\n");
+const EIGHT = "line chart · v · Dec 1 2026 00:00 → 07:00 · from CSV\n- v: max 12 at 03:00 · last 11 · min 2 · mean 7.1 · 8 points";
+const MISSING = "note: 1 missing sample, left blank where the gap is wide enough to see";
+
+test("rows are read from what a command prints, with other lines and tables around them", () => {
+  const list = VALUES.map((v, i) => ({ time: hour(i), v }));
+  for (const [what, data] of Object.entries({
+    "lists by column": JSON.stringify({ units: ["h", "n"], hourly: { time: list.map((r) => r.time), v: VALUES } }),
+    "JSON between lines of text": `Response:\n${JSON.stringify(list, null, 2)}\ndone`,
+    "JSON lines among a log's": `starting\n${each((i) => JSON.stringify(list[i]))}\ndone`,
+    "a table after a line of JSON": `[8]\ntime,v\n${each((i) => `${hour(i)},${VALUES[i]}`)}`,
+    "a table whose rows are numbered": `               time   v\n${each((i) => `${i}  ${hour(i)}  ${VALUES[i]}`)}`,
+    "colored text": `\x1b[1mtime,v\x1b[0m\n${each((i) => `${hour(i)},${VALUES[i]}`)}`,
+    "the first of two tables": `time,v\n${each((i) => `${hour(i)},${VALUES[i]}`)}\n\ntime,w\n${each((i) => `${hour(i)},1`)}`,
+    "a table with a line of words after it": ` time | v \n------+---\n${each((i) => ` ${hour(i)} | ${VALUES[i]}`)}\n(8 rows)\n\n time | w \n------+---\n ${hour(0)} | 5\n(1 row)`,
+    "a table with an empty first cell": `n | time | v\n${each((i) => ` | ${hour(i)} | ${VALUES[i]}`)}`,
+  }))
+    assert.deepEqual(timed({ x: "time", y: ["v"], data }, EIGHT).series[0].values, VALUES, what);
+});
+
+test("rows without a header are read by their columns' places", () => {
+  const counted = each((i) => `${String(VALUES[i]).padStart(7)} 2026-12-0${i + 1}`);
+  const text = "line chart · column 1 · Dec 1 2026 → Dec 8 · from aligned columns with no header\n- column 1: max 12 at Dec 4 · last 11 · min 2 · mean 7.1 · 8 points";
+  assert.deepEqual(timed({}, text, () => [counted]).series[0].values, VALUES);
+  const second = EIGHT.replace("· v ·", "· column 2 ·").replace("- v:", "- column 2:");
+  assert.deepEqual(timed({ x: "column 1", y: ["column 2"], data: each((i) => `${hour(i)}|${VALUES[i]}`) }, second).series[0].values, VALUES);
+  for (const other of ["a() {\n\t\n}", "loop\n;\nend", "a\n|\nb", "--- ---", "- -\nok"])
+    assert.equal(timed({}, text, () => [other, counted]).series[0].points, 8, `after ${JSON.stringify(other)}, which has no row`);
+});
+
+test("a time spent may be written in its parts", () => {
+  const data = csv("d,took", ["4m20s", "4m45s", "5m2s", "4m10s", "1h 2m"].map((v, i) => [`2026-12-0${i + 1}`, v]));
+  const text = "line chart · took · Dec 1 2026 → Dec 5 · from CSV\n- took: max 1.03h at Dec 5 · last 1.03h · min 4.17min · mean 16.06min · 5 points";
+  assert.deepEqual(timed({ x: "d", y: ["took"], data }, text).series[0].values, [260, 285, 302, 250, 3720]);
+});
+
 test("times are read as Claude Code reads them", () => {
   const read = (range: string, peak: string, ...cells: unknown[]) =>
     timed({ x: "t", y: ["n"], data: csv("t,n", cells.map((c, i) => [c, i])) }, `line chart · n · ${range} · from CSV\n- n: max 1 at ${peak} · last 1 · min 0 · mean 0.5 · 2 points`);

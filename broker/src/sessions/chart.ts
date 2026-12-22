@@ -147,7 +147,10 @@ const OWN = new Map<string, number>([
 function cell(v: unknown): Cell | undefined {
   if (typeof v === "number") return Number.isFinite(v) ? { n: v } : undefined;
   const m = /^([-+−(]?)[$€£¥]?(?=\.?\d)((?:\d{1,3}(?:,\d{3})+|\d+)?(?:\.\d+)?(?:e[-+]?\d+)?)\s?([^\d\s)]*)\)?$/i.exec(str(v).trim());
-  if (!m) return undefined;
+  if (!m) {
+    const parts = /^(?=\d)(?:(\d+)d ?)?(?:(\d+)h ?)?(?:(\d+)m ?)?(?:(\d+(?:\.\d+)?)s)?$/.exec(str(v).trim());
+    return parts ? { n: [86_400, 3600, 60, 1].reduce((sum, each, i) => sum + each * Number(parts[i + 1] ?? 0), 0), scale: 1 } : undefined;
+  }
   const n = Number(m[2].replaceAll(",", ""));
   return { n: m[1] === "" || m[1] === "+" ? n : -n, scale: /^[MGTP]$/.test(m[3]) ? COUNTS[m[3]] : OWN.get(m[3].toLowerCase()) };
 }
@@ -232,7 +235,8 @@ function at(row: Row, column: string): unknown {
 
 const named = (columns: string[], cells: unknown[]): Row => Object.fromEntries(columns.map((c, i) => [c, cells[i]]));
 
-// The lists of records in a JSON value, the outermost first; columns beside rows make one too.
+// The lists of records in a JSON value, the outermost first; columns beside rows make one too, and so do lists of one
+// length, each a column.
 function records(value: unknown): Row[][] {
   const found: Row[][] = [];
   let level = [value];
@@ -243,6 +247,10 @@ function records(value: unknown): Row[][] {
       if (!isRow(v)) continue;
       const { columns, rows } = v;
       if (Array.isArray(columns) && Array.isArray(rows)) found.push(rows.filter(Array.isArray).map((r) => named(columns.map((c) => text(isRow(c) ? c.name : c)), r)));
+      const lists = Object.entries(v).filter((e): e is [string, unknown[]] => Array.isArray(e[1]) && e[1].every((x) => x === null || typeof x !== "object"));
+      const longest = lists.reduce((most, [, list]) => Math.max(most, list.length), 0);
+      const even = lists.filter(([, list]) => list.length === longest);
+      if (even.length > 1) found.push(even[0][1].map((_, i) => Object.fromEntries(even.map(([name, list]) => [name, list[i]]))));
       inner.push(...Object.values(v));
     }
     level = inner;
@@ -272,30 +280,48 @@ function separated(table: string, by: string): string[][] {
   return lines;
 }
 
-// The rows under the first line that names every column asked for.
+// The rows under the first line that names every column asked for, up to an empty line or one of words that is no row. A
+// table without a header is asked for by its columns' places.
 function under(lines: string[][], columns: string[]): Row[] {
-  const top = lines.findIndex((cells) => columns.every((c) => cells.includes(c)));
+  const placed = columns.length > 0 && columns.every((c) => /^column \d+$/.test(c));
+  const top = placed ? lines.findIndex((cells) => cells.length > 1) : lines.findIndex((cells) => columns.every((c) => cells.includes(c)));
   if (top < 0) return [];
-  return lines
-    .slice(top + 1)
-    .filter((cells) => cells.length === lines[top].length && !cells.every((c) => /^[-+=:]*$/.test(c)))
-    .map((cells) => named(lines[top], cells));
+  const below: string[][] = [];
+  for (const cells of lines.slice(placed ? top : top + 1)) {
+    const whole = cells.join("");
+    if (cells.length > 1) below.push(cells);
+    else if (below.length && (!whole || /[\p{L}\p{N}]/u.test(whole))) break;
+  }
+  const rows = below.filter((cells) => !cells.every((c) => /^[-+=:]*$/.test(c)));
+  if (!rows.length) return [];
+  const head = placed ? rows[0].map((_, i) => `column ${i + 1}`) : lines[top];
+  // Rows may begin with a number or a name that the header has no word for.
+  const extra = !placed && rows.every((cells) => cells.length === head.length + 1) ? 1 : 0;
+  return rows.filter((cells) => cells.length === head.length + extra).map((cells) => named(head, cells.slice(extra)));
 }
 
-// The tables in a call's data, as records or a text, each way it can be split.
+// The tables in a call's data, as records or a text, each way it can be split. Other lines may stand
+// around a text's JSON, or between its lines of JSON.
 function* tables(data: unknown, columns: string[]): Generator<Row[]> {
   if (typeof data !== "string") return yield* records(data);
-  if (/^\s*[[{]/.test(data)) {
-    for (const parse of [() => JSON.parse(data), () => data.split("\n").filter((l) => l.trim()).map((l) => JSON.parse(l))]) {
+  const table = data.replaceAll("\r\n", "\n").replace(/\x1b\[[\d;]*m/g, "");
+  const from = table.search(/^[ \t]*[[{]/m);
+  if (from >= 0) {
+    const json = table.slice(from);
+    const whole = json.slice(0, Math.max(json.lastIndexOf("]"), json.lastIndexOf("}")) + 1);
+    const each = () => json.split("\n").filter((l) => /^\s*[[{]/.test(l)).map((l) => JSON.parse(l));
+    for (const parse of [() => [JSON.parse(whole)], () => ((all) => [all, ...all])(each())]) {
       try {
-        return yield* records(parse());
+        for (const value of parse()) yield* records(value);
+        break;
       } catch {}
     }
   }
-  const table = data.replaceAll("\r\n", "\n");
   const lines = table.split("\n").map((l) => l.trim());
+  // Bars stand around the cells of a table when all its lines begin with one.
+  const framed = lines.every((l) => !l.includes("|") || l.startsWith("|"));
   const ways = [
-    () => (table.includes("|") ? lines.map((l) => l.replace(/^\||\|$/g, "").split("|").map((c) => c.trim())) : []),
+    () => (table.includes("|") ? lines.map((l) => (framed ? l.replace(/^\||\|$/g, "") : l).split("|").map((c) => c.trim())) : []),
     ...[",", "\t", ";"].map((by) => () => separated(table, by)),
     () => lines.map((l) => l.split(/\s{2,}/)),
     () => lines.map((l) => l.split(/\s+/)),
