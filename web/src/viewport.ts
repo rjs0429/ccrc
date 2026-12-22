@@ -12,6 +12,9 @@ const ZOOMED_SCALE = 1.01;
 // Within this time of the page getting its focus back, iOS gives it its whole height if the keyboard went away.
 const SETTLE_MS = 500;
 
+let keyboardChangedAt = -Infinity;
+export const sinceKeyboardChange = (): number => performance.now() - keyboardChangedAt;
+
 export function trackViewport(): void {
   const vv = window.visualViewport;
   if (!vv) return;
@@ -35,7 +38,10 @@ export function trackViewport(): void {
     const key = `${height} ${top} ${keyboard} ${tiny} ${zoomed}`;
     if (key === last) return;
     last = key;
-    if (keyboard !== root.hasAttribute("data-keyboard")) note(keyboard ? "keyboard" : "keyboard-down", vv.height);
+    if (keyboard !== root.hasAttribute("data-keyboard")) {
+      keyboardChangedAt = performance.now();
+      note(keyboard ? "keyboard" : "keyboard-down", vv.height);
+    }
     root.style.setProperty("--vv-height", height);
     root.style.setProperty("--vv-top", top);
     root.toggleAttribute("data-keyboard", keyboard);

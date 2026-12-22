@@ -55,7 +55,7 @@ import { usePrefs } from "../prefs.ts";
 import { takeSent } from "../sentPreviews.ts";
 import { glideTo, glideTop, useToTop } from "../topTap.ts";
 import { note, trail } from "../trail.ts";
-import { useFits } from "../viewport.ts";
+import { sinceKeyboardChange, useFits } from "../viewport.ts";
 import { worktreeOf } from "../../../broker/src/worktree-names.ts";
 import { placeLabel, shownBranch } from "../worktree.ts";
 import { FileViewer } from "../components/viewer/lazy.ts";
@@ -108,8 +108,11 @@ const STILL_MS = 400;
 // read, within UNDO_JOIN_MS, or after a snapshot took the list to the bottom, within UNDO_SNAPSHOT_MS. A move by itself
 // back near where the list stood before such a write (UNDO_PX, or a quarter of the write) is undone once the list has
 // stood still BACK_STILL_MS, at most BACK_MAX times; the record of it waits BACK_LOOK_MS after for whether it held.
+// Within UNDO_KEYBOARD_MS of the keyboard coming up, iOS may put the list where its bottom was without the keyboard, which
+// is undone at once.
 const UNDO_JOIN_MS = 1000;
 const UNDO_SNAPSHOT_MS = 5000;
+const UNDO_KEYBOARD_MS = 1000;
 const UNDO_PX = 160;
 const BACK_STILL_MS = 200;
 const BACK_WAIT_MS = 4000;
@@ -385,6 +388,9 @@ export function Chat({ sessionId }: { sessionId: string }) {
   const reportTimer = useRef<number | undefined>(undefined);
   // The record of a move away from that place, sent once it is known whether going back held.
   const owedReport = useRef<ListMoved | null>(null);
+  // The list's height and the visible area's (0 without the keyboard) as last looked at, and what the keyboard takes of
+  // the list's.
+  const room = useRef({ list: 0, visible: 0, taken: 0 });
 
   const movedFor = (why: string) => {
     movedBy.current = { why, at: performance.now() };
@@ -582,9 +588,43 @@ export function Chat({ sessionId }: { sessionId: string }) {
     clearTimeout(reportTimer.current);
     reportTimer.current = window.setTimeout(() => sendOwed(true), BACK_LOOK_MS);
   };
+
+  // What the keyboard takes of the list's height: all that went as the visible area changed, nothing that a taller
+  // composer took.
+  const keyboardTakes = (): number => {
+    const was = room.current;
+    const list = listRef.current?.clientHeight ?? 0;
+    const visible = keyboardUp() ? (window.visualViewport?.height ?? 0) : 0;
+    const taken = !visible ? 0 : visible === was.visible ? was.taken : was.taken + was.list - list;
+    room.current = { list, visible, taken };
+    return taken;
+  };
+
+  // True when iOS, as the keyboard comes up, has put a list at its bottom where that was without the keyboard, up by what
+  // the keyboard takes of it: the bottom is the page's place from then on, and the list goes there at once. A second time
+  // is left to leftPlace.
+  const leftBottom = (): boolean => {
+    const el = listRef.current;
+    const p = place.current;
+    const at = performance.now();
+    if (!el || !pinned.current || !keyboardUp() || sinceKeyboardChange() > UNDO_KEYBOARD_MS || at - touched.current <= TOUCH_MS) return false;
+    if (turning.current || rising.current || glide.current || fingers.current || scrolling.current || reading.current) return false;
+    const taken = keyboardTakes();
+    const from = el.scrollTop;
+    const size = lastTop.current - from;
+    // A list that all shows without the keyboard stands at its top there, wherever it was read.
+    const off = lastTop.current > taken ? size - taken : Math.max(from, Math.abs(gapBelow(el) - size));
+    if (size <= NEAR_BOTTOM_PX || Math.abs(off) > PIN_PX) return false;
+    if (p?.tries && at <= p.until && Math.abs(p.from - from) <= PIN_PX) return false;
+    place.current = { top: 0, height: el.scrollHeight, view: el.clientHeight, from, size, until: at + UNDO_KEYBOARD_MS, tries: 0 };
+    watchMove();
+    goBack(true);
+    return true;
+  };
   const lookSoon = () => {
     look.current ||= requestAnimationFrame(() => {
       look.current = 0;
+      catchUp();
       watchMove();
     });
   };
@@ -1031,6 +1071,7 @@ export function Chat({ sessionId }: { sessionId: string }) {
       seenAt.current = { at: now, top: el.scrollTop };
     }
     if (Math.abs(el.scrollTop - lastTop.current) > 0.5 && !glide.current && !rising.current) stirAt.current = now;
+    if (up && leftBottom()) return;
     lastTop.current = el.scrollTop;
     if (!rising.current) {
       pinned.current = gap < PIN_PX || (pinned.current && !up);
@@ -1583,6 +1624,7 @@ export function Chat({ sessionId }: { sessionId: string }) {
   // that loaded, an item opened) is held the same way.
   useEffect(() => {
     const resized = new ResizeObserver(() => {
+      keyboardTakes();
       if (!turned()) hold();
       lookSoon();
     });
