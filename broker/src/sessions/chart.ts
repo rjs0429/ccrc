@@ -7,10 +7,12 @@ import type { ChartBar, ChartGrain, ChartInfo, ChartSeries, ChartUnit } from "..
 // Claude Code charts no result as long as this.
 export const CHART_DATA_MAX = 64 * 1024;
 
-// The chart tool writes neither more nor longer lines.
+// The chart tool writes neither more nor longer lines, marks no more times and cuts a name in no more places.
 const HEAD_MAX = 8000;
 const LINES_MAX = 60;
 const LINE_MAX = 1000;
+const MARKS_MAX = 12;
+const CUTS_MAX = 3;
 
 const TITLE_MAX = 200;
 const NOTE_MAX = 300;
@@ -85,7 +87,7 @@ function read(result: string): Told | undefined {
   for (const line of body) {
     const mark = /^mark at (.+?)(?:: (.*))?$/.exec(line);
     if (line.startsWith("note: ")) told.notes.push(line.slice(6));
-    else if (mark) told.marks.push({ at: mark[1], label: mark[2] ?? "" });
+    else if (mark && told.marks.length < MARKS_MAX) told.marks.push({ at: mark[1], label: mark[2] ?? "" });
   }
   return told;
 }
@@ -236,7 +238,7 @@ function at(row: Row, column: string): unknown {
   return column.split(".").reduce<unknown>((v, key) => (isRow(v) && Object.hasOwn(v, key) ? v[key] : undefined), row);
 }
 
-const named = (columns: string[], cells: unknown[]): Row => Object.fromEntries(columns.map((c, i) => [c, cells[i]]));
+const named = (columns: string[], cells: unknown[]): Row => Object.fromEntries(cells.slice(0, columns.length).map((c, i) => [columns[i], c]));
 
 // The lists of records in a JSON value, the outermost first; columns beside rows make one too, and so do lists of one
 // length, each a column.
@@ -249,7 +251,10 @@ function records(value: unknown): Row[][] {
       if (Array.isArray(v) && v.some(isRow)) found.push(v.filter(isRow));
       if (!isRow(v)) continue;
       const { columns, rows } = v;
-      if (Array.isArray(columns) && Array.isArray(rows)) found.push(rows.filter(Array.isArray).map((r) => named(columns.map((c) => text(isRow(c) ? c.name : c)), r)));
+      if (Array.isArray(columns) && Array.isArray(rows)) {
+        const head = columns.map((c) => text(isRow(c) ? c.name : c));
+        found.push(rows.filter(Array.isArray).map((r) => named(head, r)));
+      }
       const lists = Object.entries(v).filter((e): e is [string, unknown[]] => Array.isArray(e[1]) && e[1].every((x) => x === null || typeof x !== "object"));
       const longest = lists.reduce((most, [, list]) => Math.max(most, list.length), 0);
       const even = lists.filter(([, list]) => list.length === longest);
@@ -367,7 +372,7 @@ const seriesIn = (row: Row, y: string, ys: string[], by: string[]): string => [.
 function meant(name: string, own: string[]): string | undefined {
   if (own.includes(name)) return name;
   const [start, ...rest] = name.split("…");
-  const fits = rest.length ? own.filter((o) => o.startsWith(start) && o.endsWith(rest.at(-1)!) && rest.every((part) => o.includes(part))) : [];
+  const fits = rest.length && rest.length <= CUTS_MAX ? own.filter((o) => o.startsWith(start) && o.endsWith(rest.at(-1)!) && rest.every((part) => o.includes(part))) : [];
   return fits.length === 1 ? fits[0] : undefined;
 }
 
@@ -379,7 +384,8 @@ const COMBINE: Record<string, Combine> = {
   min: (v) => v.reduce((a, b) => Math.min(a, b), Infinity),
 };
 
-const SERIES = /^(?<name>.*): (?:max (?<max>.+?) at (?<at>.+?) · )?last (?<last>.+?)(?: · min (?<min>.+?) · mean (?<mean>.+?))?(?: · total (?<total>.+?))? · (?<points>[\d,]+) points?$/;
+// The facts after a series' name hold no dot, and none is long.
+const SERIES = /^(?<name>.*): (?:max (?<max>[^·]{1,80}?) at (?<at>[^·]{1,40}) · )?last (?<last>[^·]{1,80})(?: · min (?<min>[^·]{1,80}) · mean (?<mean>[^·]{1,80}))?(?: · total (?<total>[^·]{1,80}))? · (?<points>[\d,]+) points?$/;
 // The series or parts past the largest, drawn as one.
 const REST = /^\d+ others$/;
 
@@ -524,7 +530,7 @@ function timed(told: Told, input: Row, rows: Row[], r: Reading, clock: Clock): T
       points: points.length,
     };
   });
-  const asked = (Array.isArray(input.marks) ? input.marks.filter(isRow) : []).flatMap((m) => {
+  const asked = (Array.isArray(input.marks) ? input.marks.slice(0, MARKS_MAX).filter(isRow) : []).flatMap((m) => {
     const ms = clock(m.at);
     return ms === undefined ? [] : [{ at: ms, label: text(m.label) }];
   });

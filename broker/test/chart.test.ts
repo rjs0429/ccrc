@@ -428,6 +428,26 @@ test("a text longer than the chart tool writes is not read", () => {
   assert.equal(chartOf({}, text([bar(1)], "n".repeat(9000))), undefined);
 });
 
+test("no text or data keeps the broker long", () => {
+  const minute = (i: number) => new Date(clock("2026-12-01T00:00") + i * 60_000).toISOString().slice(0, 16);
+  const quick = (what: string, make: () => ChartInfo | undefined): ChartInfo | undefined => {
+    const from = performance.now();
+    const chart = make();
+    assert.ok(performance.now() - from < 2000, what);
+    return chart;
+  };
+  const marks = Array.from({ length: 5000 }, (_, i) => ({ at: minute(i), label: `m${i % 7}` }));
+  const data = csv("time,v", Array.from({ length: 300 }, (_, i) => [minute(i), i % 50]));
+  const text = ["line chart · v · Dec 1 2026 00:00 → 04:59 · from CSV", "- v: max 49 at 00:49 · last 49 · min 0 · mean 24.5 · 300 points", ...marks.map((m) => `mark at ${m.at.slice(11)}: ${m.label}`)].join("\n");
+  const marked = quick("marks", () => chartOf({ x: "time", y: ["v"], data, marks }, text));
+  assert.equal(marked && "series" in marked && marked.marks?.length, 12);
+  const facts = `- ${"a: max 1 at 1 · last 1 · min 1 · mean 1 · total 1 ".repeat(19)}`;
+  quick("lines", () => chartOf({ x: "time", y: ["v"] }, [text.split("\n")[0], ...Array(60).fill(facts)].join("\n"), () => Array(5).fill(data)));
+  const columns = Array.from({ length: 6000 }, (_, i) => `c${i % 1000}`);
+  quick("rows shorter than their columns", () => chartOf({ x: "time", y: ["v"], data: JSON.stringify({ columns, rows: columns.map(() => []) }) }, EIGHT));
+  quick("lists of other lengths", () => chartOf({ x: "time", y: ["v"], data: JSON.stringify({ all: columns.map(() => 1), ...Object.fromEntries(columns.map((_, i) => [`k${i}`, [1]])) }) }, EIGHT));
+});
+
 test("titles, names and remarks are cut to what a phone shows", () => {
   const long = "x".repeat(400);
   const chart = bars({ title: `${long}\nmore`, x: "k", y: ["n", "m"], data: [{ k: long, n: 1, m: 2 }] }, `bar chart · n, m · from JSON\n- ${long} n: 1\n- ${long} m: 2\nnote: ${long}`);
