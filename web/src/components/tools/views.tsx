@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import type { ToolReply } from "../../../../broker/src/protocol.ts";
 import { workflowMeta } from "../../../../broker/src/tools.ts";
 import { k, kc, t, type Placed } from "../../i18n/index.ts";
-import { shownText } from "../../unseen.ts";
+import { shownText, shownUrl } from "../../unseen.ts";
 import { Icon } from "../ui.tsx";
 import { Chip, Code, CommandSize, Field, FileCard, FileLink, Fields, Folded, PathValue, Pre, Rest, record, shownNode, str, Value, type Input } from "./parts.tsx";
 
@@ -13,10 +13,10 @@ function Mono({ children }: { children: string }) {
 function WebLink({ url }: { url: string }) {
   return /^https?:\/\//i.test(url) ? (
     <a href={url} target="_blank" rel="noreferrer noopener" className="font-mono text-[12.5px] break-all text-accent">
-      {shownText(url)}
+      {shownUrl(url)}
     </a>
   ) : (
-    <Mono>{url}</Mono>
+    <Mono>{shownUrl(url)}</Mono>
   );
 }
 

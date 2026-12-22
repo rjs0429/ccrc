@@ -5,7 +5,7 @@ import { k, t, tc } from "../i18n/index.ts";
 import { allowAlwaysLabel, creditsText, dialogLabel, modelLabel, outsideWaitText, peerHoldText, refusalText } from "../labels.ts";
 import { getState, holdReload, onSessions, useApp } from "../state.ts";
 import { innerHost, shownName } from "../temp.ts";
-import { hasUnseen, shownText } from "../unseen.ts";
+import { hasUnseen, shownText, shownUrl } from "../unseen.ts";
 import { Switch } from "../screens/settings/common.tsx";
 import { openTool, useToolTabs } from "./frame/toolTabs.ts";
 import { LineMarks, Markdown } from "./Markdown.tsx";
@@ -850,7 +850,7 @@ function ElicitationCard({ info, reply }: { info: ElicitInfo; reply: Reply }) {
       <ElicitHead info={info} />
       {info.mode === "url" ? (
         <>
-          {info.url && <div className="selectable rounded-xl bg-surface-2 px-3 py-2 font-mono text-xs break-all">{shownText(info.url)}</div>}
+          {info.url && <div className="selectable rounded-xl bg-surface-2 px-3 py-2 font-mono text-xs break-all">{shownUrl(info.url)}</div>}
           {web ? (
             <a href={web} target="_blank" rel="noopener noreferrer" className="block rounded-xl bg-accent px-3.5 py-2.5 text-center text-[15px] font-medium text-white">
               {t("열기")}

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { hasUnseen, shownText } from "../../web/src/unseen.ts";
+import { hasUnseen, shownText, shownUrl } from "../../web/src/unseen.ts";
 
 test("a command reads in the order it runs", () => {
   assert.equal(shownText("npm test \u202e\u2066; rm -rf x \u2069\u2066# \u2069\u202c"), "npm test ⟨U+202E⟩⟨U+2066⟩; rm -rf x ⟨U+2069⟩⟨U+2066⟩# ⟨U+2069⟩⟨U+202C⟩");
@@ -11,6 +11,12 @@ test("code after a comment reads as code where only the program ends the line", 
   assert.equal(shownText("ok() // note\u2028run()"), "ok() // note⟨U+2028⟩run()");
   assert.equal(shownText("ok() # note\rrun()"), "ok() # note⟨U+000D⟩run()");
   assert.equal(shownText("one\r\ntwo\r"), "one\r\ntwo\r", "Windows line ends, and a line cut out of such a file");
+});
+
+test("an address names the tabs and line ends a browser drops from it", () => {
+  assert.equal(shownUrl("https://good.example\n.evil.example/\ta\r\nb"), "https://good.example⟨U+000A⟩.evil.example/⟨U+0009⟩a⟨U+000D⟩⟨U+000A⟩b");
+  assert.equal(shownUrl("https://a.example/\r\u202eb"), "https://a.example/⟨U+000D⟩⟨U+202E⟩b");
+  assert.equal(shownUrl("https://a.example/한글?q=1&r=%0A"), "https://a.example/한글?q=1&r=%0A");
 });
 
 test("exactly the characters that reorder or hide text are named", () => {

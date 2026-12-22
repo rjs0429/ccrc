@@ -17,6 +17,9 @@ export function shownText(text: string): string {
   return text.replace(UNSEEN, (found) => [...found].map(named).join(""));
 }
 
+// An address: a browser drops the tabs and line ends in it, so they are written out too.
+export const shownUrl = (url: string): string => shownText(url).replace(/[\t\r\n]/g, named);
+
 // Whether any text in a value, its keys included, has such a character. A request nests as deep as its sender likes.
 export function hasUnseen(value: unknown): boolean {
   const left = [value];
