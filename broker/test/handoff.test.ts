@@ -381,7 +381,7 @@ test("a session VS Code ran keeps its permission mode when the broker runs its t
     await t.m.setMode(id, "acceptEdits");
     await t.m.setThinking(id, false);
     const v = await vscodeTurn(t, id, left, mode);
-    assert.equal(t.m.startSettings(id), undefined, `${name}: the phone's go once VS Code has the session`);
+    await until(() => t.m.startSettings(id) === undefined, `${name}: the phone's go once VS Code has the session`);
     for (let n = 0; n < 100 && (await t.m.snapshot(id)).state.permissionMode !== mode; n++) await later(20);
     v.leave();
     await until(() => !t.m.isControlled(id), "VS Code's session ends");
@@ -421,6 +421,23 @@ test("a permission mode chosen on the phone for a session resting in VS Code hol
   const asked = await w.wait((f) => f.t === "to_cli" && ((f.m as Msg).request as Msg | undefined)?.subtype === "set_permission_mode", "the request");
   w.send({ t: "reply", m: { type: "control_response", response: { subtype: "success", request_id: (asked.m as Msg).request_id, response: { mode: "plan" } } } });
   await set;
+  w.send({ t: "exit", code: 0, signal: null, hostLeft: false, running: false });
+  w.sock.end();
+  await until(() => !t.m.isControlled(id), "VS Code's session ends");
+  assert.deepEqual(t.m.startSettings(id), { mode: "plan" });
+});
+
+test("a permission mode VS Code changes to after one chosen on the phone holds, without a turn too", async () => {
+  const t = await setup();
+  const id = "2b3c4d5e-0000-4000-8000-000000000022";
+  transcript(id);
+  const w = await t.connect({ sessionId: id });
+  await until(() => t.m.isControlled(id), "VS Code's session is attached");
+  const set = t.m.setMode(id, "acceptEdits");
+  const asked = await w.wait((f) => f.t === "to_cli" && ((f.m as Msg).request as Msg | undefined)?.subtype === "set_permission_mode", "the request");
+  w.send({ t: "reply", m: { type: "control_response", response: { subtype: "success", request_id: (asked.m as Msg).request_id, response: { mode: "acceptEdits" } } } });
+  await set;
+  w.send({ t: "out", m: { type: "system", subtype: "status", status: null, permissionMode: "plan" } });
   w.send({ t: "exit", code: 0, signal: null, hostLeft: false, running: false });
   w.sock.end();
   await until(() => !t.m.isControlled(id), "VS Code's session ends");

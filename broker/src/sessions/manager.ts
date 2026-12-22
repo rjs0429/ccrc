@@ -295,6 +295,8 @@ export class SessionManager extends EventEmitter {
   private accountCauses?: { at: number; value: Promise<UsageCauses> };
   // What sessions start with when the broker next starts them.
   private starts = new StartStore(path.join(paths.stateDir, "start-settings.json"));
+  // The VS Code sessions a permission mode was chosen for here: the last one they are in holds, also without a turn.
+  private chosenIn = new WeakSet<SessionCore>();
   private windows = new ContextWindows(path.join(paths.stateDir, "context-windows.json"));
   private ultracodeModels = new UltracodeModels(path.join(paths.stateDir, "ultracode-models.json"));
   private archive = new ArchiveStore(path.join(paths.stateDir, "archived.json"));
@@ -1692,7 +1694,10 @@ export class SessionManager extends EventEmitter {
     if (s) {
       await s.setMode(mode);
       // Kept here too, as VS Code may close the session before a turn runs in it.
-      if (this.wrapped.get(sessionId) === s) this.starts.set(sessionId, { ...this.starts.get(sessionId), mode });
+      if (this.wrapped.get(sessionId) === s) {
+        this.starts.set(sessionId, { ...this.starts.get(sessionId), mode });
+        this.chosenIn.add(s);
+      }
       return;
     }
     if (!PERMISSION_MODES.includes(mode)) throw Error(`mode ${mode} is not available remotely`);
@@ -2164,7 +2169,7 @@ export class SessionManager extends EventEmitter {
       this.ended.set(s.id, { reason, at: Date.now(), unsent });
       this.sent.add(s.id, s.builder.items);
       this.catalog = undefined;
-      const start = this.keepStart(s, reason, ran || reason === "vscode_left");
+      const start = this.keepStart(s, reason, ran || reason === "vscode_left" || this.chosenIn.has(s));
       this.emit("event", s.id, { t: "state", sessionId: s.id, state: { ...s.state(), ...(start ? { start } : {}) } });
       void folderState(s.cwd).then(async (state) => {
         if (state === "missing") await this.restate(s.id).catch(() => {});
