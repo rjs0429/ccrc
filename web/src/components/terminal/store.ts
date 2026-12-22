@@ -340,8 +340,12 @@ export function send(data: string): boolean {
   return true;
 }
 
-export function paste(text: string): void {
-  if (send(pasteData(text, screen?.term.modes.bracketedPasteMode ?? false))) screen?.term.scrollToBottom();
+export const takesPaste = (): boolean => screen?.term.modes.bracketedPasteMode ?? false;
+
+export function paste(text: string): boolean {
+  if (!send(pasteData(text, takesPaste()))) return false;
+  screen?.term.scrollToBottom();
+  return true;
 }
 
 export const setMods = (patch: Partial<Pick<TermState, "ctrl" | "altKey">>): void => set(patch);

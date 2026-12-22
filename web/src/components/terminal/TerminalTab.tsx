@@ -16,7 +16,7 @@ import { KeyStrip, type StripKey } from "../KeyStrip.tsx";
 import { useStepUp } from "../StepUp.tsx";
 import { Button, Choice, Icon, Sheet, Spinner } from "../ui.tsx";
 import { ofSession } from "./count.ts";
-import { keyData, lineText, tapMod, withMods, type BarKey } from "./model.ts";
+import { keyData, linePaste, lineText, tapMod, withMods, type BarKey } from "./model.ts";
 import {
   FONT_MAX,
   FONT_MIN,
@@ -42,6 +42,7 @@ import {
   setOpener,
   setPrefs,
   showing,
+  takesPaste,
   termState,
   type,
   useLooksDark,
@@ -366,6 +367,20 @@ function PcTabs({ list, selected, onNew, onHistory }: { list: TermInfo[]; select
   );
 }
 
+// Puts text over what is selected in the input line, or where the cursor is, as typing does.
+function intoLine(el: HTMLInputElement, s: string, from = el.selectionStart ?? el.value.length, to = el.selectionEnd ?? el.value.length): void {
+  el.setRangeText(s, from, to, "end");
+  el.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+// Several lines go to the program together with the line's own text around them.
+function pasteIntoLine(el: HTMLInputElement, text: string): void {
+  const to = linePaste(text, takesPaste());
+  if (to === "nowhere") toast(t("여러 줄은 '직접'을 켜고 붙여넣으세요"));
+  else if (to !== "program") intoLine(el, to.line);
+  else if (paste(el.value.slice(0, el.selectionStart ?? undefined) + text + el.value.slice(el.selectionEnd ?? el.value.length))) intoLine(el, "", 0, el.value.length);
+}
+
 function InputLine({ id, inputRef }: { id: string; inputRef: RefObject<HTMLInputElement | null> }) {
   const [text, setText] = useState(() => drafts.get(id) ?? "");
   const secret = useTerm((s) => s.secret);
@@ -396,6 +411,12 @@ function InputLine({ id, inputRef }: { id: string; inputRef: RefObject<HTMLInput
         ref={inputRef}
         value={text}
         onChange={(e) => change(e.target.value)}
+        onPaste={(e) => {
+          const pasted = e.clipboardData.getData("text/plain");
+          if (!/[\r\n]/.test(pasted)) return;
+          e.preventDefault();
+          pasteIntoLine(e.currentTarget, pasted);
+        }}
         onBeforeInput={(e) => {
           const s = termState();
           if ((s.ctrl === "off" && s.altKey === "off") || !e.data || e.nativeEvent.isComposing) return;
@@ -468,13 +489,6 @@ const KEYS: { key: BarKey | "ctrl" | "alt" | "text" | "paste" | "hide"; label: s
 function KeyBar({ inputRef, direct }: { inputRef: RefObject<HTMLInputElement | null>; direct: boolean }) {
   const ctrl = useTerm((s) => s.ctrl);
   const altKey = useTerm((s) => s.altKey);
-  const intoLine = (s: string) => {
-    const el = inputRef.current;
-    if (!el) return false;
-    el.setRangeText(s, el.selectionStart ?? el.value.length, el.selectionEnd ?? el.value.length, "end");
-    el.dispatchEvent(new Event("input", { bubbles: true }));
-    return true;
-  };
   const press = async (k: (typeof KEYS)[number]) => {
     const s = termState();
     if (k.key === "ctrl") return setMods({ ctrl: tapMod(s.ctrl) });
@@ -483,18 +497,19 @@ function KeyBar({ inputRef, direct }: { inputRef: RefObject<HTMLInputElement | n
     if (k.key === "paste") {
       const text = await navigator.clipboard?.readText().catch(() => undefined);
       if (!text) return;
-      if (direct || !intoLine(text)) paste(text);
-      return;
-    }
-    if (k.key === "text") {
-      if (s.ctrl !== "off" || s.altKey !== "off" || direct || !intoLine(k.text!)) type(k.text!);
+      const line = inputRef.current;
+      if (direct || !line) paste(text);
+      else pasteIntoLine(line, text);
       return;
     }
     const el = inputRef.current;
+    if (k.key === "text") {
+      if (s.ctrl !== "off" || s.altKey !== "off" || direct || !el) type(k.text!);
+      else intoLine(el, k.text!);
+      return;
+    }
     if (k.key === "tab" && !direct && el?.value) {
-      if (!send(`${el.value}\t`)) return;
-      el.setRangeText("", 0, el.value.length, "end");
-      el.dispatchEvent(new Event("input", { bubbles: true }));
+      if (send(`${el.value}\t`)) intoLine(el, "", 0, el.value.length);
       return;
     }
     send(keyData(k.key, { ctrl: s.ctrl !== "off", alt: s.altKey !== "off", appCursor: screenTerm()?.modes.applicationCursorKeysMode }));

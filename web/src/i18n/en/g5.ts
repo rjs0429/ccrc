@@ -346,6 +346,7 @@ export const g5: Record<string, string> = {
   오른쪽: "Right",
   "키보드 내리기": "Hide keyboard",
   직접: "Direct",
+  "여러 줄은 '직접'을 켜고 붙여넣으세요": "Turn on Direct to paste several lines",
   "출력 기록 보기": "Show output history",
   "출력 기록 · {name}": "Output history · {name}",
   "마지막 출력을 복사했습니다": "Copied the last output",

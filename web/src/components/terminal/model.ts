@@ -28,6 +28,14 @@ export function pasteData(text: string, bracketed: boolean): string {
 // Text for the input line, sent as it shows: one line, tabs as spaces, no control character.
 export const lineText = (s: string): string => s.replace(/\t/g, " ").replace(/[\x00-\x1f\x7f-\x9f]/g, "");
 
+// A paste into the input line runs nothing before Enter: one line, less a break at its end, goes into the line; several
+// go to a program that takes a bracketed paste, which holds them, and nowhere when it takes none.
+export function linePaste(text: string, bracketed: boolean): { line: string } | "program" | "nowhere" {
+  const line = text.replace(/(?:\r\n|\r|\n)$/, "");
+  if (!/[\r\n]/.test(line)) return { line };
+  return bracketed ? "program" : "nowhere";
+}
+
 // The key bar's ctrl and alt: a tap holds one for the next key, a second tap locks it, a third lets it go.
 export type Mod = "off" | "once" | "lock";
 export const tapMod = (m: Mod): Mod => (m === "off" ? "once" : m === "once" ? "lock" : "off");
