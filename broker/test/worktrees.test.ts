@@ -389,6 +389,42 @@ test("a tracked file git is told to pass over counts once it holds other bytes; 
   assert.equal((await worktreeStatus(target(sha256, "wide"))).changed, 1);
 });
 
+for (const [key, value] of [["core.trustctime", "false"], ["core.checkStat", "minimal"]] as const) {
+  test(`a file edited to the same size with its time set back is work to keep where ${key} is ${value}`, async (t) => {
+    const root = repo();
+    git(root, "config", key, value);
+    const wt = worktree(root, "timed");
+    const file = path.join(wt, "a.txt");
+    const time = new Date("2026-01-02T03:04:05Z");
+    const asCommitted = async () => {
+      fs.writeFileSync(file, "a\n");
+      fs.utimesSync(file, time, time);
+      git(wt, "update-index", "--refresh");
+      // git tells when a file last changed by the second.
+      await new Promise((r) => setTimeout(r, 1100));
+    };
+    await asCommitted();
+    fs.writeFileSync(file, "b\n");
+    fs.utimesSync(file, time, time);
+    assert.equal(git(wt, "status", "--porcelain"), "", "git status passes over it");
+    assert.equal((await worktreeStatus(target(root, "timed"))).changed, 1);
+    await assert.rejects(removeWorktree(target(root, "timed"), false), /worktree has work to keep/);
+
+    // The same edit once the status was read: a git ahead of the real one makes it as the removal starts.
+    await asCommitted();
+    const bin = fs.mkdtempSync(path.join(home, "bin-"));
+    const real = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+    fs.writeFileSync(path.join(bin, "time"), "");
+    fs.utimesSync(path.join(bin, "time"), time, time);
+    fs.writeFileSync(path.join(bin, "git"), `#!/bin/sh\ncase "$*" in *"worktree remove"*) echo b > '${file}'; touch -r '${bin}/time' '${file}' ;; esac\nexec '${real}' "$@"\n`, { mode: 0o755 });
+    const PATH = process.env.PATH;
+    t.after(() => (process.env.PATH = PATH));
+    process.env.PATH = `${bin}:${PATH}`;
+    await assert.rejects(removeWorktree(target(root, "timed"), false), /contains modified or untracked files/);
+    assert.equal(fs.readFileSync(file, "utf8"), "b\n");
+  });
+}
+
 test("a file git is told to pass over is read no further than its size says, also one a link in its path takes to /proc, and one it cannot read counts", { skip: !fs.existsSync("/proc/self/status") }, async (t) => {
   const root = repo();
   fs.appendFileSync(path.join(root, ".git", "info", "exclude"), "/sub\n");

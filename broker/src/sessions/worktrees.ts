@@ -32,6 +32,9 @@ export const SAFE = [
   "protocol.allow=never",
   ...TRANSPORTS.flatMap((t) => ["-c", `protocol.${t}.allow=never`]),
 ];
+// Has git look into a file whose size and mtime are as before but whose ctime is not, whatever the repository's config
+// says; for the looks a removal rests on.
+const FULL_STAT = ["-c", "core.trustctime=true", "-c", "core.checkStat=default"];
 // The lock Claude Code puts on a worktree one of its sessions or agents works in.
 const CLAUDE_LOCK = /^claude (?:agent|session) .{1,255} \(pid (\d{1,10})(?: start (.{1,255}))?\)$/;
 
@@ -370,7 +373,7 @@ async function inspect(t: WorktreeTarget): Promise<{ st: WorktreeStatus; keep?: 
   if (exists && reg) {
     const off = await ownFilters(t.path);
     if (!off) throw Error("git config failed");
-    const r = await git(t.path, [...off, "status", "--porcelain", "-z", "--untracked-files=all", "--ignored=matching", "--ignore-submodules=dirty"], STATUS_MS);
+    const r = await git(t.path, [...off, ...FULL_STAT, "status", "--porcelain", "-z", "--untracked-files=all", "--ignored=matching", "--ignore-submodules=dirty"], STATUS_MS);
     if (r.code !== 0) throw gitError(r, "git status failed");
     const listed: string[] = [];
     const entries = r.out.split("\0");
@@ -437,7 +440,7 @@ export async function removeWorktree(t: WorktreeTarget, discard: boolean, seen?:
     if (r.code !== 0) throw gitError(r, "git worktree unlock failed");
   }
   if (st.registered) {
-    const r = await git(t.root, ["worktree", "remove", ...(st.changed ? ["--force"] : []), t.path], REMOVE_MS);
+    const r = await git(t.root, [...FULL_STAT, "worktree", "remove", ...(st.changed ? ["--force"] : []), t.path], REMOVE_MS);
     if (r.code !== 0) throw gitError(r, "git worktree remove failed");
   }
   const own = await branchExists(t.root, t.branch);
