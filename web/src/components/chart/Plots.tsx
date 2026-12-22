@@ -1,7 +1,7 @@
 import { Fragment, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import type { ChartSeries } from "../../../../broker/src/protocol.ts";
 import { t } from "../../i18n/index.ts";
-import { Key, Tip, colorOf, coveredOf, momentText, usePointed, type TipRow } from "./parts.tsx";
+import { Key, Name, Tip, colorOf, coveredOf, momentText, usePointed, type TipRow } from "./parts.tsx";
 import { nameText } from "./remarks.ts";
 import { allTimes, columnPath, extent, linePath, logAxis, plotsOf, slotsOf, timeTicks, timesOf, valueAxis, valueText, type Axis, type TimeChart } from "./scale.ts";
 
@@ -72,7 +72,7 @@ function Stat({ name, text, note }: { name: string; text: string; note?: string 
 const FIGURES = "mb-1.5 text-[12.5px]";
 
 // The figures of a plot's only series, with its name where the chart has others.
-function Figures({ chart, n, at }: { chart: TimeChart; n: number; at: number[] }) {
+function Figures({ chart, n, at, start }: { chart: TimeChart; n: number; at: number[]; start: string }) {
   const s = chart.series[n];
   const most = s.values.indexOf(extent([s.values])[1]);
   return (
@@ -80,7 +80,9 @@ function Figures({ chart, n, at }: { chart: TimeChart; n: number; at: number[] }
       {chart.series.length > 1 && (
         <span className="flex max-w-full min-w-0 items-center gap-1.5 font-medium">
           <Key color={colorOf(n, s.rest)} line={chart.form === "line"} />
-          <span className="truncate">{nameText(s.name, s.rest)}</span>
+          <span className="truncate">
+            <Name name={s.name} rest={s.rest} start={start} />
+          </span>
         </span>
       )}
       {s.points > 1 && <Stat name={t("최대")} text={s.max} note={chart.series.length > 1 ? undefined : momentText(at[most], chart)} />}
@@ -92,7 +94,7 @@ function Figures({ chart, n, at }: { chart: TimeChart; n: number; at: number[] }
   );
 }
 
-function Legend({ chart, own }: { chart: TimeChart; own: number[] }) {
+function Legend({ chart, own, start }: { chart: TimeChart; own: number[]; start: string }) {
   const series: [number, ChartSeries][] = own.map((n) => [n, chart.series[n]]);
   const totals = series.every(([, s]) => s.total);
   const figure = "text-right whitespace-nowrap tabular-nums";
@@ -104,7 +106,9 @@ function Legend({ chart, own }: { chart: TimeChart; own: number[] }) {
         <Fragment key={n}>
           <span className="flex min-w-0 items-center gap-1.5">
             <Key color={colorOf(n, s.rest)} line={chart.form === "line"} />
-            <span className="line-clamp-2 min-w-0 leading-tight">{nameText(s.name, s.rest)}</span>
+            <span className="line-clamp-2 min-w-0 leading-tight">
+              <Name name={s.name} rest={s.rest} start={start} />
+            </span>
           </span>
           <span className={figure}>{totals ? s.total : s.max}</span>
           <span className={figure}>{s.last}</span>
@@ -123,7 +127,7 @@ interface Spot {
 const spotIn = (box: HTMLElement, plot: number, i: number): Spot => ({ plot, i, top: coveredOf(box) });
 
 // Lines or columns over time, in as many plots as their sizes and units take, all over the same times.
-export function Plots({ chart }: { chart: TimeChart }) {
+export function Plots({ chart, start }: { chart: TimeChart; start: string }) {
   const box = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   useLayoutEffect(() => {
@@ -141,7 +145,7 @@ export function Plots({ chart }: { chart: TimeChart }) {
   const places = moments.map(place);
   const ticks = width ? timeTicks(chart, { left, right: width, place, measure: wordWidth }, slots?.times) : [];
   const { spot, setSpot, pointing } = usePointed<Spot>((a, b) => a.i === b.i && a.plot === b.plot);
-  const rows = spot ? readAt(chart, whole, spot.i) : [];
+  const rows = spot ? readAt(chart, whole, spot.i, start) : [];
   const keys = (plot: number) => (e: KeyboardEvent<HTMLElement>) => {
     const i = spot?.i ?? (e.key === "ArrowLeft" ? moments.length : -1);
     if (e.key === "Escape") setSpot(undefined);
@@ -157,7 +161,7 @@ export function Plots({ chart }: { chart: TimeChart }) {
         const height = TOP + p.high + (last ? TIMES : 4);
         return (
           <div key={plot}>
-            {p.own.length > 1 ? <Legend chart={chart} own={p.own} /> : <Figures chart={chart} n={p.own[0]} at={times[p.own[0]]} />}
+            {p.own.length > 1 ? <Legend chart={chart} own={p.own} start={start} /> : <Figures chart={chart} n={p.own[0]} at={times[p.own[0]]} start={start} />}
             <div
               className="relative rounded-sm select-none focus-visible:outline-2 focus-visible:outline-accent"
               style={{ height }}
@@ -197,13 +201,13 @@ function AxisText({ x, y, text, end }: { x: number; y: number; text: string; end
 }
 
 // What each series says at a moment. Where only some of a series' points are here, the closest of them stands in.
-function readAt(chart: TimeChart, { values, moments, times }: Whole, i: number): TipRow[] {
+function readAt(chart: TimeChart, { values, moments, times }: Whole, i: number, start: string): TipRow[] {
   const read = chart.series.flatMap((s, n) => {
     const near = s.points > s.values.length ? s.values[closest(times[n], moments[i])] : undefined;
     const value = values[n].get(i) ?? near;
     return value === undefined ? [] : [{ s, n, value }];
   });
-  const rows: TipRow[] = read.map(({ s, n, value }) => ({ text: valueText(value, s.unit), ...(chart.series.length > 1 ? { name: nameText(s.name, s.rest), color: colorOf(n, s.rest) } : {}) }));
+  const rows: TipRow[] = read.map(({ s, n, value }) => ({ text: valueText(value, s.unit), ...(chart.series.length > 1 ? { name: nameText(s.name, s.rest, start), color: colorOf(n, s.rest) } : {}) }));
   if (chart.peak && read.length > 1) rows.push({ text: valueText(read.reduce((sum, r) => sum + r.value, 0), chart.series[0].unit), name: t("합계") });
   return rows;
 }

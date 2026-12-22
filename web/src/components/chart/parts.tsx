@@ -2,6 +2,7 @@ import { Fragment, useEffect, useRef, useState, type CSSProperties, type MouseEv
 import { chartMoment } from "../../i18n/format.ts";
 import { t } from "../../i18n/index.ts";
 import { shownText } from "../../unseen.ts";
+import { nameText } from "./remarks.ts";
 import type { TimeChart } from "./scale.ts";
 
 const COLORS = 8;
@@ -12,6 +13,17 @@ export const colorOf = (n: number, rest?: boolean): string => (rest || n >= COLO
 // The colour of a series beside its name: a stroke for a line, a dot for what is filled.
 export function Key({ color, line }: { color: string; line?: boolean }) {
   return <span className={`shrink-0 rounded-full ${line ? "h-[3px] w-3" : "size-2.5"}`} style={{ background: color }} aria-hidden />;
+}
+
+// A name as it is drawn, without the start of all in its chart; read out, it is whole.
+export function Name({ name, rest, start }: { name: string; rest?: boolean; start: string }) {
+  if (rest || !start) return nameText(name, rest);
+  return (
+    <>
+      <span aria-hidden>{nameText(name, rest, start)}</span>
+      <span className="sr-only">{nameText(name)}</span>
+    </>
+  );
 }
 
 export const momentText = (at: number, { from, to, grain }: TimeChart): string => chartMoment(at, from, to, grain);

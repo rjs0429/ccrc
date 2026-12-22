@@ -1,8 +1,29 @@
 import { t } from "../../i18n/index.ts";
 import { shownText } from "../../unseen.ts";
 
-// The name of a series or part; Claude Code calls what it draws as one "3 others".
-export const nameText = (name: string, rest?: boolean): string => (rest ? t("기타 {n}개", { n: parseInt(name) }) : shownText(name));
+// The name of a series or part, less a start it has; Claude Code calls what it draws as one "3 others".
+export const nameText = (name: string, rest?: boolean, start = ""): string =>
+  rest ? t("기타 {n}개", { n: parseInt(name) }) : `${start && "…"}${shownText(name.slice(start.length))}`;
+
+const WIDE = /[\p{Script=Hangul}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Extended_Pictographic}]/u;
+// How many letters of a name show wherever it is drawn, and how early names have to differ to be told apart.
+const FITS = 24;
+const NEAR = 12;
+// Where a name may be cut: after a part of a path or a sentence, else after a part of a word.
+const EDGES = [/[/\\\s.:]/, /[^\p{L}\p{N}]/u];
+
+// The start that all names share, where they are too long to show whole and differ late. A letter of each is left at least.
+export function sharedStart(names: string[]): string {
+  if (new Set(names).size < 2) return "";
+  const letters = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+  const all = names.map((name) => Array.from(letters.segment(name), (s) => s.segment));
+  if (all.every((name) => name.reduce((n, c) => n + (WIDE.test(c) ? 1.5 : 1), 0) <= FITS)) return "";
+  const least = Math.min(...all.map((name) => name.length)) - 1;
+  const shared = all[0].slice(0, Math.max(0, all[0].findIndex((c, i) => i >= least || all.some((name) => name[i] !== c))));
+  if (shared.length < NEAR) return "";
+  const cut = EDGES.map((edge) => shared.findLastIndex((c) => edge.test(c)) + 1).find((n) => n && shared.length - n < NEAR);
+  return shared.slice(0, cut).join("");
+}
 
 const N = String.raw`([\d,]+)`;
 const REMARKS: [RegExp, (m: string[]) => string][] = [

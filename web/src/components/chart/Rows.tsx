@@ -2,8 +2,7 @@ import { Fragment } from "react";
 import type { ChartBar } from "../../../../broker/src/protocol.ts";
 import { t } from "../../i18n/index.ts";
 import { shownText } from "../../unseen.ts";
-import { Key, Tip, colorOf, momentText, useFold, usePointed } from "./parts.tsx";
-import { nameText } from "./remarks.ts";
+import { Key, Name, Tip, colorOf, momentText, useFold, usePointed } from "./parts.tsx";
 import { extent, linePath, sparkAxis, timesOf, valueText, type BarChart, type TimeChart } from "./scale.ts";
 
 const LABEL = "line-clamp-2 min-w-0 text-[13px] leading-tight";
@@ -26,7 +25,7 @@ export function groupEnds(bars: ChartBar[]): number[] | undefined {
 }
 
 // Bars from one zero line, those below zero to its left.
-export function Bars({ chart }: { chart: BarChart }) {
+export function Bars({ chart, start, legend }: { chart: BarChart; start: string; legend: string }) {
   const { bars, names = [], total } = chart;
   const ends = groupEnds(bars);
   const { shown, more } = useFold(bars.length, ends);
@@ -40,7 +39,9 @@ export function Bars({ chart }: { chart: BarChart }) {
           {names.map((name, n) => (
             <span key={n} className="flex max-w-full min-w-0 items-center gap-1.5">
               <Key color={colorOf(n)} />
-              <span className="truncate">{shownText(name)}</span>
+              <span className="truncate">
+                <Name name={name} start={legend} />
+              </span>
             </span>
           ))}
         </div>
@@ -53,7 +54,7 @@ export function Bars({ chart }: { chart: BarChart }) {
             <Fragment key={i}>
               {starts && (
                 <span className={`${LABEL} ${apart}`} style={ends && { gridRow: `span ${ends.find((end) => end > i)! - i}` }}>
-                  {shownText(ends ? b.group! : b.label)}
+                  <Name name={ends ? b.group! : b.label} start={start} />
                 </span>
               )}
               <span className={apart} aria-hidden>
@@ -87,7 +88,7 @@ export function Bars({ chart }: { chart: BarChart }) {
   );
 }
 
-export function Share({ chart }: { chart: BarChart }) {
+export function Share({ chart, start }: { chart: BarChart; start: string }) {
   return (
     <div>
       <div className="flex h-3 gap-0.5 overflow-hidden rounded-full" aria-hidden>
@@ -97,7 +98,9 @@ export function Share({ chart }: { chart: BarChart }) {
         {chart.bars.map((b, n) => (
           <Fragment key={n}>
             <Key color={colorOf(n, b.rest)} />
-            <span className={LABEL}>{nameText(b.label, b.rest)}</span>
+            <span className={LABEL}>
+              <Name name={b.label} rest={b.rest} start={start} />
+            </span>
             <span className={VALUE}>{b.text}</span>
             <span className={PERCENT}>{b.percent}</span>
           </Fragment>
@@ -118,7 +121,7 @@ interface Spot {
 }
 
 // A small line for each series, all on one scale and over the same times.
-export function Sparks({ chart }: { chart: TimeChart }) {
+export function Sparks({ chart, start }: { chart: TimeChart; start: string }) {
   const times = timesOf(chart);
   const { shown, more } = useFold(chart.series.length);
   const { spot, pointing } = usePointed<Spot>((a, b) => a.row === b.row && a.i === b.i);
@@ -147,7 +150,9 @@ export function Sparks({ chart }: { chart: TimeChart }) {
           const here = spot?.row === row ? spot : undefined;
           return (
             <Fragment key={row}>
-              <span className={LABEL}>{shownText(s.name)}</span>
+              <span className={LABEL}>
+                <Name name={s.name} start={start} />
+              </span>
               <span className="relative block" style={{ height: SPARK.high }} {...pointing((e) => nearest(row, e.clientX, e.currentTarget))} data-chart-spark={row}>
                 <svg viewBox={`0 0 100 ${SPARK.high}`} preserveAspectRatio="none" className="absolute inset-0 size-full overflow-visible" aria-hidden>
                   <line x1={0} x2={100} y1={base} y2={base} stroke="var(--line)" vectorEffect="non-scaling-stroke" />

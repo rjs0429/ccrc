@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ChartSeries, ChartUnit } from "../src/protocol.ts";
-import { nameText, remarkText } from "../../web/src/components/chart/remarks.ts";
+import { nameText, remarkText, sharedStart } from "../../web/src/components/chart/remarks.ts";
 import { columnPath, linePath, logAxis, plotsOf, slotsOf, sparkAxis, timeTicks, timesOf, valueAxis, valueText, type TimeChart } from "../../web/src/components/chart/scale.ts";
 import { chartMoment, chartSpan, chartTime } from "../../web/src/i18n/format.ts";
 import { setLang } from "../../web/src/i18n/index.ts";
@@ -186,4 +186,27 @@ test("Claude Code's remarks are said in the app's language, and others as they a
     for (const [note, , en] of said) assert.equal(remarkText(note), en);
     assert.equal(nameText("3 others", true), "3 others");
   });
+});
+
+test("names too long to show leave out the start all of them share", () => {
+  const path = "packages/mobile/web/src/components/";
+  const cut = (names: string[]) => names.map((name) => name.slice(sharedStart(names).length));
+  assert.equal(sharedStart([`${path}Chat.tsx`, `${path}Composer.tsx`]), path);
+  assert.deepEqual(cut(["GET /api/v2/teams/{team}/members", "GET /api/v2/teams/{team}/projects"]), ["members", "projects"]);
+  assert.deepEqual(cut(["GET /api/v2/teams/{team}/logs", "GET /api/v2/teams/{team}/logs?page=2"]), ["logs", "logs?page=2"], "one the start of the other");
+  assert.deepEqual(cut(["checkout-service-production-eu-1", "checkout-service-production-us-1"]), ["eu-1", "us-1"], "a part of a word, where no other cut is near");
+  assert.deepEqual(cut([`${"가나다라".repeat(5)}마`, `${"가나다라".repeat(5)}바`]), ["마", "바"], "anywhere, in a name with no parts");
+  assert.deepEqual(cut(["서울특별시 강남구 역삼동 첫째 지점", "서울특별시 강남구 역삼동 둘째 지점"]), ["첫째 지점", "둘째 지점"], "wide letters are fewer to a line");
+  assert.deepEqual(cut([`${"a".repeat(24)}👩‍💻`, `${"a".repeat(24)}👩‍🔬`]), ["👩‍💻", "👩‍🔬"], "no letter is cut in two");
+  for (const names of [
+    ["response time web-1", "response time web-2"],
+    [`${path}Chat.tsx`],
+    [`${path}Chat.tsx`, `${path}Chat.tsx`],
+    [`${path}Chat.tsx`, `${path}Items.tsx`, "README.md"],
+    ["src/a/very/long/way/down/to/one.ts", "src/b/very/long/way/down/to/one.ts"],
+    ["", path],
+    [],
+  ])
+    assert.equal(sharedStart(names), "", JSON.stringify(names));
+  assert.deepEqual([nameText(`${path}Chat.tsx`, undefined, path), nameText("3 others", true, path)], ["…Chat.tsx", "기타 3개"]);
 });
