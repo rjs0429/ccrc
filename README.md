@@ -260,8 +260,8 @@ A chart Claude draws with Claude Code's own chart tool (Easel) shows as a pictur
 colours: lines, columns, bars, the parts of a whole or small lines. A tap on a chart over time tells its values at that
 time, and the card opens to the call and its result. Claude Code gives its picture only to its own screens, so ccrc
 draws the chart again from the call and the result, and a chart over time only when the two agree; one whose data it
-cannot read (a Prometheus or Grafana answer, for example) shows as text. A chart drawn from a result before the
-conversation was compacted shows as its text once the conversation is opened again.
+cannot read (a Prometheus or Grafana answer, for example) shows as text. So does a chart over time drawn from a result
+before the conversation was compacted, once the conversation is opened again.
 
 A conversation's files button (the folder in its header) opens its files tab: the session's folders, the folders
 `fileRoots` adds and, on a device that may open a terminal now, the home folder (see "Files" in
