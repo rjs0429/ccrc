@@ -854,6 +854,50 @@ test("a file a subagent sends shows as an item of its own under the Agent call, 
   assert.equal(b.items.length, 3, "a call of an unknown subagent is not shown");
 });
 
+const called = (id: string, name: string, input: unknown): RawMessage => ({ type: "assistant", uuid: `u-${id}`, message: { content: [{ type: "tool_use", id, name, input }] } });
+const answered = (id: string, content: string, more = {}): RawMessage => ({ type: "user", uuid: `r-${id}`, message: { content: [{ type: "tool_result", tool_use_id: id, content, ...more }] } });
+const CHART = "mcp__easel__chart";
+
+test("a chart's call has what it drew once its result tells it; a running or refused one has its title", () => {
+  const b = new ItemBuilder(cwd);
+  b.add(called("c1", CHART, { title: "Files by folder", x: "k", y: ["n"], data: [{ k: "src", n: 5 }] }));
+  assert.deepEqual([toolItem(b, "c1").summary, toolItem(b, "c1").chart], ["Files by folder", undefined]);
+  assert.deepEqual(toolItem(b, "c1").input, { title: "Files by folder", x: "k", y: ["n"], data: '[{"k":"src","n":5}]' }, "its rows as text");
+  const text = 'bar chart "Files by folder" · n · from JSON\n- src: 5';
+  b.add(answered("c1", text));
+  const { chart } = toolItem(b, "c1");
+  assert.deepEqual(chart && "bars" in chart && chart.bars, [{ label: "src", text: "5", value: 5 }]);
+  assert.equal(toolItem(b, "c1").result?.text, text);
+  b.add(called("c2", CHART, { title: "Change", form: "columns" }));
+  b.add(answered("c2", "Not drawn. CSV: a value is below zero", { is_error: true }));
+  assert.equal(toolItem(b, "c2").chart, undefined);
+  b.add(called("b1", "Bash", { command: "cat chart.txt" }));
+  b.add(answered("b1", text));
+  assert.equal(toolItem(b, "b1").chart, undefined, "another tool's text");
+});
+
+test("a chart that names no data is drawn from the results before it, also from one its item cuts short", () => {
+  const b = new ItemBuilder(cwd);
+  const rows = Array.from({ length: 600 }, (_, i) => `2026-12-22T${String(Math.floor(i / 60)).padStart(2, "0")}:${String(i % 60).padStart(2, "0")},${i % 50}`);
+  b.add(called("b1", "Bash", { command: "cat load.csv" }));
+  b.add(answered("b1", `t,load\n${rows.join("\n")}`));
+  assert.equal(toolItem(b, "b1").result?.truncated, true);
+  b.add(called("b2", "Bash", { command: "date" }));
+  b.add(answered("b2", "Tue Dec 22"));
+  const text = "line chart · load · Dec 22 2026 00:00 → 09:59 · from CSV\n- load: max 49 at 00:49 · last 49 · min 0 · mean 24.5 · 600 points";
+  for (const [id, data] of [["c1", undefined], ["c2", "b1"]] as const) {
+    b.add(called(id, CHART, { x: "t", y: ["load"], ...(data ? { data } : {}) }));
+    b.add(answered(id, text));
+    const { chart } = toolItem(b, id);
+    assert.equal(chart && "series" in chart && chart.series[0].points, 600, id);
+  }
+  b.add(answered("c1", text));
+  assert.ok(toolItem(b, "c1").chart, "kept when its result comes again");
+  b.add(called("c3", CHART, { x: "t", y: ["load"], data: "b2" }));
+  b.add(answered("c3", text));
+  assert.equal(toolItem(b, "c3").chart, undefined, "not from another result than the one it names");
+});
+
 test("a turn a scheduled task or a /loop started is a line under its command's id, with its prompt once Claude Code tells it", () => {
   const b = new ItemBuilder(cwd);
   const lifecycle = (id: string, state: string, source?: string) => ({ type: "command_lifecycle", command_uuid: id, state, ...(source ? { wakeup_source: source } : {}) });

@@ -1,6 +1,7 @@
 import type { DisplayItem, Hunk, NoteCode, NoticeInfo, SubagentActivity, ToolImage, ToolResult, UserAttachment } from "../protocol.ts";
-import { workflowMeta } from "../tools.ts";
+import { CHART_TOOL, workflowMeta } from "../tools.ts";
 import { attachmentsOf, toolImageBlocks, toolImages } from "./attachments.ts";
+import { CHART_DATA_MAX, chartOf } from "./chart.ts";
 import { classify, uncheckedActions } from "./outcome.ts";
 import { PLAN_LIMIT, approvedPlan, toolReply } from "./replies.ts";
 import { contextDetail, usageReport } from "./reports.ts";
@@ -25,6 +26,8 @@ const NOTICE_TEXT_LIMIT = 4000;
 const NOTICE_DETAIL_LIMIT = 1000;
 const MODEL_LIMIT = 100;
 const SENDER_LIMIT = 60;
+// The latest results a chart that names no data may be drawn from.
+const CHART_SOURCES = 5;
 const LEVELS = new Set<unknown>(["notice", "suggestion", "warning"]);
 const ENDED = new Map<string, NonNullable<SubagentActivity["ended"]>["status"]>([
   ["completed", "completed"],
@@ -155,9 +158,10 @@ export function requestInput(input: Record<string, unknown>): { input: Record<st
   return { input: shown(input, 0) as Record<string, unknown>, cut };
 }
 
-// A plan is shown whole, so it gets more room than other input strings.
+// A plan is shown whole, so it gets more room than other input strings; a chart's rows are cut short as text.
 function toolInput(name: string, input: unknown): unknown {
   const i = record(input);
+  if (name === CHART_TOOL && Array.isArray(i?.data)) return clipInput({ ...i, data: JSON.stringify(i.data) });
   if (name !== "ExitPlanMode" || typeof i?.plan !== "string") return clipInput(input);
   return { ...(clipInput(i) as Record<string, unknown>), plan: clipped(i.plan, PLAN_LIMIT) };
 }
@@ -202,6 +206,8 @@ export function summarizeTool(name: string, input: unknown, cwd: string): string
       return Array.isArray(i.files) ? firstLine(i.files.filter((f) => typeof f === "string").map((f) => f.split("/").pop()).join(", ")) : "";
     case "PushNotification":
       return firstLine(s("message"));
+    case CHART_TOOL:
+      return firstLine(s("title"));
     case "AskUserQuestion": {
       const q = Array.isArray(i.questions) ? (i.questions[0] as { question?: unknown } | undefined)?.question : undefined;
       return typeof q === "string" ? firstLine(q) : "";
@@ -501,6 +507,9 @@ export class ItemBuilder {
   private pos = new Map<string, number>();
   // Tool calls made inside subagents, by id, mapped to the top-level call whose item shows them.
   private subCalls = new Map<string, string>();
+  // The whole input of the charts still without a result, and the latest results their items show cut short.
+  private charts = new Map<string, unknown>();
+  private longResults = new Map<string, string>();
   private cwd: string;
   private noteCount = 0;
   private facts?: ModelFacts;
@@ -703,6 +712,7 @@ export class ItemBuilder {
         const input = toolInput(name, b.input);
         const plan = record(prev?.input)?.plan;
         const kept = typeof plan === "string" && typeof record(input)?.plan !== "string" ? { ...record(input), plan } : input;
+        if (name === CHART_TOOL && !prev?.result) this.charts.set(toolId, b.input);
         out.push(this.put({ ...prev, kind: "tool", id: toolId, ts, name, summary: summarizeTool(name, b.input, this.cwd), input: kept }));
       }
     });
@@ -724,7 +734,11 @@ export class ItemBuilder {
     const reply = toolReply(prev.name, prev.input, full, result.isError, output);
     const ids = transcriptIds(prev.name, output, full);
     const known = { ...prev, result, ...(reply ? { reply } : {}), ...(ids ? { sub: { ...(prev.sub ?? { tools: 0, recent: [] }), ...ids } } : {}) };
+    const asked = this.charts.get(id) ?? prev.input;
+    this.charts.delete(id);
     if (result.isError) return this.put(known);
+    if (result.truncated && full.length < CHART_DATA_MAX) this.keepLong(id, full);
+    const chart = prev.name === CHART_TOOL ? chartOf(asked, full, (call) => this.wholeResults(call)) : undefined;
     // A plan's call may come without the plan, which Claude Code then gives only in its permission request and result.
     const plan = prev.name === "ExitPlanMode" && typeof record(prev.input)?.plan !== "string" ? approvedPlan(full, output) : undefined;
     const sub = counted(known.sub, record(output)?.totalToolUseCount);
@@ -737,7 +751,27 @@ export class ItemBuilder {
       ...(sub ? { sub } : {}),
       ...(sent ? { sent } : {}),
       ...(cut ? { sentCut: cut } : {}),
+      ...(chart ? { chart } : {}),
     });
+  }
+
+  private keepLong(id: string, text: string): void {
+    this.longResults.delete(id);
+    this.longResults.set(id, text);
+    for (const old of [...this.longResults.keys()].slice(0, -CHART_SOURCES)) this.longResults.delete(old);
+  }
+
+  // The whole result of the call, or the latest ones, as far as they are still here.
+  private wholeResults(call?: string): string[] {
+    const found: string[] = [];
+    for (let i = call === undefined ? this.items.length - 1 : (this.pos.get(call) ?? -1); i >= 0 && found.length < CHART_SOURCES; i--) {
+      const item = this.items[i];
+      const result = item.kind === "tool" && item.name !== CHART_TOOL && !item.result?.isError ? item.result : undefined;
+      const text = result?.truncated ? this.longResults.get(item.id) : result?.text;
+      if (text) found.push(text);
+      if (call !== undefined) break;
+    }
+    return found;
   }
 
   // Folds a subagent's messages into the call that started it: how many tools it used, the last few,

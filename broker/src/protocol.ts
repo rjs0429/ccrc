@@ -157,6 +157,67 @@ export interface SentRef {
   agent?: string;
 }
 
+// What the numbers of a chart are in: seconds, bytes, a percentage, money or a plain number. sign: the currency mark
+// before an amount of money, or what a plain number counts, after it.
+export interface ChartUnit {
+  kind: "seconds" | "bytes" | "percent" | "money" | "number";
+  sign?: string;
+}
+
+// A bar of a chart, or a part of a whole. text and percent are as the result writes them, value in the chart's unit.
+// group and series: the halves of a label that names both, the second as an index into the chart's names.
+export interface ChartBar {
+  label: string;
+  text: string;
+  value: number;
+  percent?: string;
+  group?: string;
+  series?: number;
+  // The smallest parts, drawn as one.
+  rest?: boolean;
+}
+
+// A series of a chart over time. max, last, min, mean and total are as the result writes them.
+export interface ChartSeries {
+  name: string;
+  unit: ChartUnit;
+  max: string;
+  last: string;
+  min: string;
+  mean: string;
+  total?: string;
+  // The smallest series, drawn as one.
+  rest?: boolean;
+  // When each value was, left out where the series before has the same times.
+  at?: number[];
+  values: number[];
+  // The values with samples missing before them.
+  breaks?: number[];
+  // How many points it has: more than values holds when those are only the largest and smallest of each stretch.
+  points: number;
+}
+
+// The last unit a chart's times are told to.
+export type ChartGrain = "year" | "month" | "day" | "minute" | "second";
+
+// A chart drawn with Claude Code's chart tool. measure: the names of its value columns; notes: Claude Code's remarks, in
+// English; peak: the largest total of columns that stack. Times are in ms, what the clock of the chart's zone shows as if
+// it were UTC.
+export type ChartInfo = { title?: string; measure?: string; notes?: string[] } & (
+  | { form: "bars" | "share"; unit: ChartUnit; names?: string[]; bars: ChartBar[]; total?: string }
+  | {
+      form: "line" | "columns" | "sparks";
+      from: number;
+      to: number;
+      grain: ChartGrain;
+      zone?: string;
+      log?: boolean;
+      peak?: string;
+      series: ChartSeries[];
+      marks?: { at: number; label: string }[];
+    }
+);
+
 // A notice Claude Code showed in the conversation. fallback: a model's safeguards flagged a message and another model
 // answered, from then on in the session, or only in a subagent or side question (local); refusal: they stopped the
 // response and no other model answered; line: any other line, at its level. text: Claude Code's words, in English;
@@ -200,6 +261,8 @@ export type DisplayItem =
       sent?: SentFile[];
       sentCut?: number;
       by?: string;
+      // Claude Code's chart tool: what it drew, when that can be told from its result.
+      chart?: ChartInfo;
     }
   // "unsent": a message sent from here that Claude Code never took in; its text, and how many files it carried.
   | { kind: "note"; id: string; ts?: string; code: NoteCode; text?: string; attachments?: number }

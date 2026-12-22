@@ -41,6 +41,8 @@ test("the copy keeps what was said and leaves out tool input and output, diffs, 
     result: { text: "failed", isError: true, truncated: false },
   };
   assert.deepEqual(keptItem(edit), { kind: "tool", id: "e", name: "Edit", summary: "a.ts", input: null, result: { text: "", isError: true, truncated: false }, file: "/home/user/app/a.ts" });
+  const chart: DisplayItem = { kind: "tool", id: "g", name: "mcp__easel__chart", summary: "Spend", input: { data: "k,n\na,5" }, chart: { form: "bars", unit: { kind: "number" }, bars: [{ label: "a", text: "5", value: 5 }] } };
+  assert.deepEqual(keptItem(chart), { kind: "tool", id: "g", name: "mcp__easel__chart", summary: "Spend", input: null });
   for (const name of ["AskUserQuestion", "ExitPlanMode", "SendUserFile"]) {
     const said: DisplayItem = { kind: "tool", id: name, name, summary: "", input: { plan: "계획" }, reply: { kind: "approved" } };
     assert.deepEqual(keptItem(said), { kind: "tool", id: name, name, summary: "", input: { plan: "계획" }, reply: { kind: "approved" } }, name);

@@ -4,6 +4,9 @@ export function mcpName(name: string): { server: string; tool: string } | undefi
   return m ? { server: m[1], tool: m[2] } : undefined;
 }
 
+// Claude Code's own chart tool.
+export const CHART_TOOL = "mcp__easel__chart";
+
 // A string member (name, description) of the meta literal a Workflow script starts with.
 export function workflowMeta(script: string, key: string): string {
   const meta = /export\s+const\s+meta\s*=\s*\{/.exec(script);
