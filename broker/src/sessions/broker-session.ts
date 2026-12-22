@@ -233,12 +233,13 @@ export class BrokerSession extends SessionCore {
   }
 
   // What it goes on with once it has ended: the permission mode it last ran in, unless that is the one Claude Code started
-  // it in unasked, with Effort, Ultracode and Thinking off as chosen here. Model and Fast mode only when no turn used them.
+  // it in unasked, with Effort, Thinking off and an Ultracode that was on as chosen here. All it was to start with when no
+  // turn ran.
   goesOnWith(): StartSettings {
-    const { model, fast, ...kept } = this.chosen;
+    const { model, fast, ultracode, ...kept } = this.chosen;
     const unused = this.firstMode === undefined;
     const mode = this.chosen.mode || (!unused && this.permissionMode !== this.firstMode) ? this.permissionMode : undefined;
-    return startSettingsOf({ ...kept, ...(unused ? { model, fast } : {}), mode }) ?? {};
+    return startSettingsOf({ ...kept, ...(unused ? { model, fast, ultracode } : { ultracode: ultracode && this.ultracode !== false }), mode }) ?? {};
   }
 
   start(opts: StartOptions): void {

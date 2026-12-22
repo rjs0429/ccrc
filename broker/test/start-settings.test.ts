@@ -183,6 +183,7 @@ test("a session keeps the permission mode it last ran in and what was chosen for
     ["a mode the broker does not start in", { mode: "plan" }, (s) => report(s, "bypassPermissions"), "idle", undefined],
     ["the same, chosen first here", {}, async (s) => (await s.setMode("plan"), await sleep(200), report(s, "dontAsk")), "idle", undefined],
     ["Effort, Ultracode and Thinking, not the model or Fast mode", { model: "sonnet", effort: "high", ultracode: true, fast: true, thinking: false }, undefined, "idle", { effort: "high", ultracode: true, thinking: false }],
+    ["an Ultracode the model does not offer", { model: "claude-no-ultracode-1", effort: "low", ultracode: true }, async (s) => { for (let i = 0; i < 250 && s.ultracodeAvailable !== false; i++) await sleep(20); }, "idle", { effort: "low" }],
     ["the same changed since", { effort: "high", ultracode: true, thinking: false }, async (s) => (await s.setEffort("low"), await s.setUltracode(false), await s.setThinking(true), await s.setFast(true)), "idle", { effort: "low" }],
     ["a crash in the middle of a turn", { mode: "acceptEdits" }, (s) => s.send("CRASH"), "crashed", { mode: "acceptEdits" }],
   ];
