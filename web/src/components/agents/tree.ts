@@ -119,7 +119,7 @@ function clean<T extends object>(o: T): T {
 // which also counts the calls of subagents it started.
 function activityOf(recent: SubagentActivity["recent"] | undefined, task: TaskInfo): string | undefined {
   const last = recent?.at(-1);
-  return task.activity ?? (last ? `${toolLabel(last.name)} ${last.summary}`.trim() : undefined);
+  return (task.activity && toolLabel(task.activity)) ?? (last ? `${toolLabel(last.name)} ${last.summary}`.trim() : undefined);
 }
 
 // The map of a session's agents, from the broker's task list, the conversation and the open requests.

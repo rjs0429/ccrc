@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { mock, test } from "node:test";
 import type { DisplayItem, PendingRequest, TaskInfo } from "../src/protocol.ts";
+import { CHART_TOOL } from "../src/tools.ts";
 import { ItemBuilder } from "../src/sessions/items.ts";
 import { TaskBook } from "../src/sessions/tasks.ts";
 import { agentMap, elapsed, findNode } from "../../web/src/components/agents/tree.ts";
@@ -211,3 +212,9 @@ test("a subagent on the map names its transcript: a listed one by its task, a pa
   );
 });
 
+
+test("an agent drawing a chart shows the tool as the conversation does", () => {
+  const drawing = (activity: string): TaskInfo => ({ id: "t1", type: "local_agent", description: "Draw", status: "running", activity });
+  const shown = (activity: string) => agentMap({ tasks: [drawing(activity)], items: [], pending: [], busy: true }).tree[0].activity;
+  assert.deepEqual([shown(CHART_TOOL), shown("Reading a file")], ["차트", "Reading a file"]);
+});

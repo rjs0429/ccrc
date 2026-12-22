@@ -106,7 +106,7 @@ function WorkflowAgentRow({ a, onRead }: { a: WorkflowAgent; onRead: (r: Transcr
     <>
       <Mark status={agentMark(a)} small />
       <span className="min-w-0 flex-1 truncate">{a.label}</span>
-      <span className="shrink-0 text-xs text-muted">{[a.tokens ? tokens(a.tokens) : "", a.state === "failed" ? t("오류") : a.activity].filter(Boolean).join(" · ")}</span>
+      <span className="shrink-0 text-xs text-muted">{[a.tokens ? tokens(a.tokens) : "", a.state === "failed" ? t("오류") : a.activity && toolLabel(a.activity)].filter(Boolean).join(" · ")}</span>
     </>
   );
   if (!a.id) {
@@ -359,7 +359,7 @@ function WorkflowAgents({ p, ended, onRead }: { p: WorkflowInfo; ended?: boolean
                   ended && p.phases.length > 1 && a.phase !== undefined ? p.phases[a.phase] : "",
                   a.tokens ? t("{n} 토큰", { n: tokens(a.tokens) }) : "",
                   a.tools ? t("도구 {n}회", { n: a.tools }) : "",
-                  a.activity,
+                  a.activity && toolLabel(a.activity),
                 ]
                   .filter(Boolean)
                   .join(" · ")}
@@ -525,7 +525,7 @@ function TaskDetail({
       <div className="mt-1 text-xs text-muted">{[t(STATUS_LABEL[TASK_STATUS[task.status]]), taskKindLabel(task.kind ?? task.type)].filter(Boolean).join(" · ")}</div>
       {parent && <div className="mt-2 text-sm text-muted">{t("실행한 곳: {parent}", { parent })}</div>}
       <div className="mt-1 text-sm tabular-nums">{t("경과 {time}", { time: timeOf(task, running, clock) })}</div>
-      {running && task.activity && <Field label={t("현재 작업")}>{task.activity}</Field>}
+      {running && task.activity && <Field label={t("현재 작업")}>{toolLabel(task.activity)}</Field>}
       {(task.error || (task.status !== "completed" && task.summary)) && <div className="mt-3 text-sm text-danger">{task.error ?? task.summary}</div>}
       {SHELL_KINDS.has(task.kind ?? "") && (canRead || task.background === false) && (
         <ShellOutput key={task.id} sessionId={sessionId} task={task} onAgent={task.parentId ? () => onRead({ agentId: task.parentId, title: parent || t("서브에이전트") }) : undefined} />
