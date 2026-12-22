@@ -198,3 +198,15 @@ test("ccrc migrate brings an old config to this format once", () => {
   assert.match(newer.stderr, /newer than this ccrc knows.*ccrc update.*ccrc rollback/s);
   assert.equal(execFileSync("cat", [path.join(home, "config", "config.json")], { encoding: "utf8" }), JSON.stringify({ schemaVersion: 99 }));
 });
+
+// npm install leaves the field out of a file it writes anew.
+test("package-lock.json marks Claude Code for musl as such, and the one for glibc not, which any Linux may take", () => {
+  const { packages } = JSON.parse(fs.readFileSync(path.join(REPO, "package-lock.json"), "utf8")) as { packages: Record<string, { libc?: string[] }> };
+  const linux = Object.entries(packages).flatMap(([name, entry]) => (name.includes("/claude-agent-sdk-linux-") ? [[name.split("-linux-")[1], entry.libc]] : []));
+  assert.deepEqual(linux, [
+    ["arm64", undefined],
+    ["arm64-musl", ["musl"]],
+    ["x64", undefined],
+    ["x64-musl", ["musl"]],
+  ]);
+});
