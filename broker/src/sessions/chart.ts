@@ -352,8 +352,11 @@ function readings(rows: Row[], input: Row, ys: string[], timed: boolean): Readin
 
 const nameIn = (row: Row, column: string): string => text(at(row, column)) || `no ${column}`;
 
-// What tells a row's value in the column y from the others at the same x.
-const seriesIn = (row: Row, y: string, r: Reading): string => [...r.by.map((b) => nameIn(row, b)), ...(r.ys.length > 1 || !r.by.length ? [y] : [])].join(" ");
+// A column with one value for all the rows tells none of them apart.
+const telling = (rows: Row[], by: string[]): string[] => by.filter((b) => new Set(rows.map((row) => nameIn(row, b))).size > 1);
+
+// What tells a row's value in the column y from the others at the same x, by the columns that do.
+const seriesIn = (row: Row, y: string, ys: string[], by: string[]): string => [...by.map((b) => nameIn(row, b)), ...(ys.length > 1 || !by.length ? [y] : [])].join(" ");
 
 // The one of own that a name in the result stands for: it cuts a long name in the middle, and after its first line.
 function meant(name: string, own: string[]): string | undefined {
@@ -456,6 +459,10 @@ function timed(told: Told, input: Row, rows: Row[], r: Reading, clock: Clock): T
     return figures.every((f) => f !== undefined) ? unitOf(figures) : undefined;
   });
   if (!units.every((u) => u !== undefined)) return undefined;
+  const by = telling(rows, r.by);
+  // The name of a lone series ends with the values of the columns that tell nothing apart.
+  const ending = !by.length && r.ys.length === 1 ? r.by : [];
+  const naming = (row: Row, y: string): string => [seriesIn(row, y, r.ys, by), ...ending.map((b) => nameIn(row, b))].join(" ");
   const cells = new Map<string, Map<number, Cell[]>>();
   const add = (name: string, ms: number, list: Cell[]) => {
     const own = cells.get(name) ?? new Map<number, Cell[]>();
@@ -466,7 +473,7 @@ function timed(told: Told, input: Row, rows: Row[], r: Reading, clock: Clock): T
     if (ms === undefined) continue;
     for (const y of r.ys) {
       const c = cell(at(row, y));
-      add(seriesIn(row, y, r), ms, c ? [c] : []);
+      add(naming(row, y), ms, c ? [c] : []);
     }
   }
   // A series without a value is not drawn, and its times are not the chart's.
@@ -562,7 +569,8 @@ function halves(labels: string[], input: Row, ys: string[], sources: unknown[]):
   for (const data of sources) {
     for (const rows of tables(data, [...strings(input.x), ...ys, ...by])) {
       for (const r of readings(rows, input, ys, false)) {
-        const pairs = rows.flatMap((row) => ys.map((y): [string, string] => [nameIn(row, r.x), seriesIn(row, y, r)]));
+        const apart = telling(rows, r.by);
+        const pairs = rows.flatMap((row) => ys.map((y): [string, string] => [nameIn(row, r.x), seriesIn(row, y, ys, apart)]));
         const found = new Map(pairs.map((p) => [p.join(" "), p]));
         const own = [...found.keys()];
         const of = labels.flatMap((l): [string, [string, string]][] => {

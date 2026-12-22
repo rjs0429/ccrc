@@ -257,6 +257,21 @@ test("rows are read from records, tables and columns set apart by spaces", () =>
   }
 });
 
+test("a column that tells no series apart is not what names them", () => {
+  const data = csv("time,region,host,v,w", VALUES.flatMap((v, i) => [[hour(i), "eu", "a", v, 40 + v], [hour(i), "eu", "b", v + 1, 41 + v]]));
+  const names = (input: object, rows: string, ...lines: string[]) =>
+    timed({ x: "time", ...input, data: rows }, ["line chart · v · Dec 1 2026 00:00 → 07:00 · from CSV", ...lines].join("\n")).series.map((s) => [s.name, s.values[0]]);
+  const one = data.replace(/^.*,b,.*\n?/gm, "").trim();
+  const v = "max 12 at 03:00 · last 11 · min 2 · mean 7.1 · 8 points";
+  const w = "max 52 at 03:00 · last 51 · min 42 · mean 47.1 · 8 points";
+  assert.deepEqual(names({ y: ["v"], by: ["host"] }, one, `- v a: ${v}`), [["v a", 5]], "a lone value column, then the value");
+  assert.deepEqual(names({ y: ["v", "w"], by: ["host"] }, one, `- v: ${v}`, `- w: ${w}`), [["v", 5], ["w", 45]], "the value columns");
+  assert.deepEqual(names({ y: ["v"], by: ["region", "host"] }, data, "- b: max 13 at 03:00 · last 12 · min 3 · mean 8.1 · 8 points", `- a: ${v}`), [["b", 6], ["a", 5]], "the other columns");
+  const input = { x: "k", y: ["n"], by: ["year", "team"], data: csv("k,year,team,n", [["east", 2026, "p", 3], ["east", 2026, "q", 4], ["west", 2026, "p", 1]]) };
+  const grouped = bars(input, "bar chart · n 2026 · from CSV\n- east p: 3\n- east q: 4\n- west p: 1");
+  assert.deepEqual([grouped.names, grouped.bars.map((b) => b.group)], [["p", "q"], ["east", "east", "west"]], "nor its bars");
+});
+
 test("rows are read from what a command prints, with other lines and tables around them", () => {
   const list = VALUES.map((v, i) => ({ time: hour(i), v }));
   for (const [what, data] of Object.entries({
