@@ -237,6 +237,13 @@ test("columns a call leaves out are the ones whose reading agrees", () => {
   assert.equal(chart.series[1].at, undefined, "the times of the series before");
 });
 
+test("a call that names x and y may leave out what splits them", () => {
+  const data = csv("time,k,v", VALUES.flatMap((v, i) => [[hour(i), "a", v], [hour(i), "b", v + 1]]));
+  const text = EIGHT.replace("- v: ", "- b: max 13 at 03:00 · last 12 · min 3 · mean 8.1 · 8 points\n- a: ");
+  assert.deepEqual(timed({ x: "time", y: ["v"], data }, text).series.map((s) => [s.name, s.values[0]]), [["b", 6], ["a", 5]]);
+  assert.equal(chartOf({ x: "time", y: ["v"], combine: "sum", data }, text), undefined, "not rows it combines");
+});
+
 test("rows are read from records, tables and columns set apart by spaces", () => {
   const text = "line chart · n · Dec 1 2026 → Dec 3 · from it\n- n: max 135 at Dec 2 · last 98 · min 98 · mean 118 · 3 points";
   const rows = [["2026-12-01", 120], ["2026-12-02", 135], ["2026-12-03", 98]] as const;

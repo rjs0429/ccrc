@@ -343,9 +343,10 @@ interface Reading {
 function readings(rows: Row[], input: Row, ys: string[], timed: boolean): Reading[] {
   const by = strings(input.by);
   const x = str(input.x);
-  if (x && strings(input.y).length) return [{ x, ys, by }];
+  const given = x && strings(input.y).length ? [{ x, ys, by }] : [];
+  if (given.length && (!timed || by.length || str(input.combine))) return given;
   const open = Object.keys(rows[0]).filter((c) => c !== x && !ys.includes(c) && !by.includes(c));
-  if (open.length > OPEN_COLUMNS) return [];
+  if (open.length > OPEN_COLUMNS) return given;
   const xs = x ? [x] : open.filter((c) => !timed || rows.some((r) => time(at(r, c))));
   return xs.flatMap((c) => [[], ...open.filter((o) => o !== c).map((o) => [o])].map((more) => ({ x: c, ys, by: [...by, ...more] })));
 }
