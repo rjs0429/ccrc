@@ -947,6 +947,7 @@ export abstract class SessionCore extends EventEmitter {
       // A command left running, as a development server, may never end.
       const background = this.tasks.values().some((t) => t.status === "running" && t.background !== false && (t.kind === "local_agent" || t.kind === "local_workflow"));
       this.emit("turn_end", this.turnEnd({ ...classify(m, this.facts), ...(background ? { background } : {}) }, typeof m.duration_ms === "number" ? Date.now() - m.duration_ms : undefined, queued));
+      this.facts = {};
     }
     this.noteCalls(m);
     const facts = m.type === "assistant" || m.type === "system" ? JSON.stringify(this.modelFacts()) : undefined;

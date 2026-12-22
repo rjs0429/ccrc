@@ -26,8 +26,10 @@ export interface TurnEnd {
   resetsAt?: number;
 }
 
-// What a turn reported before its result; cleared when the next turn starts.
+// What a turn reported before its result; cleared with the result and when the next turn starts.
 export interface TurnFacts {
+  // A command such as /code-review ran in an agent of its own, whose messages are the turn's.
+  forked?: boolean;
   rateLimited?: boolean;
   resetsAt?: number;
   apiError?: string;
@@ -62,7 +64,8 @@ export function uncheckedActions(m: Obj): boolean {
 }
 
 export function noteFact(f: TurnFacts, m: Obj): void {
-  if (m.parent_tool_use_id) return;
+  if (typeof m.parent_tool_use_id === "string" && m.parent_tool_use_id.startsWith("forked-command-")) f.forked = true;
+  else if (m.parent_tool_use_id) return;
   if (m.type === "rate_limit_event") {
     const info = isObj(m.rate_limit_info) ? m.rate_limit_info : {};
     if (info.status !== "rejected") return;
@@ -79,7 +82,7 @@ export function noteFact(f: TurnFacts, m: Obj): void {
 // The first rule that holds decides. A CLI that reports no terminal_reason is read as stopped by the user when its
 // error_during_execution result followed the interrupt note.
 export function classify(m: Obj, f: TurnFacts): Pick<TurnEnd, "outcome" | "reason" | "status" | "resetsAt"> {
-  if (typeof m.local_command === "string") return { outcome: "local" };
+  if (typeof m.local_command === "string" && !f.forked) return { outcome: "local" };
   const terminal = m.terminal_reason;
   if (typeof terminal === "string" ? STOPPED.has(terminal) : m.subtype === "error_during_execution" && f.interruptNote) return { outcome: "interrupted" };
   if (m.is_error !== true) return { outcome: "done" };

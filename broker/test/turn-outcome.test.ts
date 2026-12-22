@@ -106,6 +106,23 @@ test("local commands, a turn sent to the background and ends that are not errors
   assert.deepEqual(classify({ type: "result", subtype: "success", is_error: false }, {}), { outcome: "done" }, "an older CLI without a reason");
 });
 
+test("a command that ran in an agent of its own ends as any turn does, though its result names it", () => {
+  const forked = "forked-command-code-review";
+  const lines = (more: Msg[] = [], result: Msg = {}): Msg[] => [
+    { type: "system", subtype: "init", model: "claude-haiku-5-5" },
+    { type: "user", parent_tool_use_id: forked, message: { role: "user", content: [{ type: "text", text: "Review the diff" }] } },
+    ...more,
+    { type: "assistant", parent_tool_use_id: null, local_command_source: "<local-command-stdout>No bugs.</local-command-stdout>", message: { content: [{ type: "text", text: "No bugs." }] } },
+    { type: "result", subtype: "success", is_error: false, local_command: "code_review", num_turns: 0, duration_ms: 4773, result: "No bugs.", ...result },
+  ];
+  assert.deepEqual(outcomeOf(lines()), { outcome: "done" });
+  const limited = { type: "assistant", parent_tool_use_id: forked, error: "rate_limit", message: { model: "<synthetic>", content: [{ type: "text", text: "You've hit your limit" }] } };
+  assert.deepEqual(outcomeOf(lines([limited], { is_error: true })), { outcome: "limit" });
+  assert.deepEqual(outcomeOf(lines([], { is_error: true, api_error_status: 529 })), { outcome: "error", reason: "api", status: 529 });
+  const agent = { type: "assistant", parent_tool_use_id: "toolu_01", error: "rate_limit", message: { content: [] } };
+  assert.deepEqual(outcomeOf([agent, { type: "result", subtype: "success", is_error: false, local_command: "compact" }]), { outcome: "local" }, "another agent's messages");
+});
+
 test("without a terminal reason, error_during_execution is a stop only after the interrupt note", () => {
   const old = { type: "result", subtype: "error_during_execution", is_error: true };
   const noted: TurnFacts = {};

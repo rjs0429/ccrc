@@ -230,6 +230,18 @@ test("Claude Code ending on its own during a turn is a crash, told as the turn's
   assert.equal(s.closedReason, "released");
 });
 
+test("a local command after one that ran in an agent of its own ends as a local command", () => {
+  const s = new BrokerSession(SID, "/tmp/project");
+  const ends: TurnEnd[] = [];
+  s.on("turn_end", (e: TurnEnd) => ends.push(e));
+  const on = (m: object) => (s as unknown as { onMessage(m: object): void }).onMessage(m);
+  on({ type: "system", subtype: "init", session_id: SID });
+  on({ type: "assistant", parent_tool_use_id: "forked-command-code-review", message: { content: [{ type: "text", text: "No bugs." }] } });
+  on({ type: "result", subtype: "success", is_error: false, local_command: "code_review" });
+  on({ type: "result", subtype: "success", is_error: false, local_command: "rename" });
+  assert.deepEqual(ends.map((e) => e.outcome), ["done", "local"]);
+});
+
 test("a turn's end tells of agents and workflows it left running in the background, not of commands", () => {
   const s = new BrokerSession(SID, "/tmp/project");
   const ends: TurnEnd[] = [];
