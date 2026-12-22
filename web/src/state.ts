@@ -679,12 +679,14 @@ let pongs = 0;
 
 const recent = (u: Unheard) => Date.now() - u.at < UNHEARD_KEEP_MS;
 
-// Sends an answer or a stop, a later answer to a request in place of an earlier one; false when it could not go.
+// Sends an answer or a stop; false when it could not go. Either way an earlier answer to the same request does not go
+// again, nor, after a stop, any earlier answer of its session.
 export function sendSure(msg: Unheard["msg"], at = Date.now()): boolean {
-  if (!send(msg)) return false;
-  const other = (u: Unheard) => msg.t !== "answer" || u.msg.t !== "answer" || u.msg.sessionId !== msg.sessionId || u.msg.requestId !== msg.requestId;
-  unheard = [...unheard.filter(other), { msg, at, ping: pings + 1 }];
+  const other = (u: Unheard) => u.msg.t !== "answer" || u.msg.sessionId !== msg.sessionId || (msg.t === "answer" && u.msg.requestId !== msg.requestId);
+  unheard = unheard.filter(other);
   cutOff = cutOff.filter(other);
+  if (!send(msg)) return false;
+  unheard.push({ msg, at, ping: pings + 1 });
   checkAlive();
   return true;
 }

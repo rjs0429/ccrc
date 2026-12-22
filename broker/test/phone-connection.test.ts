@@ -171,6 +171,40 @@ test("an answer the connection lost goes again to its own request while it waits
   assert.equal(told(), "");
 });
 
+test("an answer that finds no connection takes back the earlier one to its request", async () => {
+  allow("r1");
+  allow("r2");
+  await drop();
+  assert.equal(allow("r1", "deny"), false);
+  mock.timers.tick(1000);
+  assert.equal(allow("r2", "deny"), false);
+  await drop();
+  mock.timers.tick(2000);
+  await ready();
+  await snapshot({ pending: [asks("r1"), asks("r2")] });
+  assert.equal(sent("answer").length, 0);
+});
+
+test("a stop takes back the answers of its session the broker may not have heard, with a connection or without", async () => {
+  const stop = (sessionId = A) => page.sendSure({ t: "interrupt", sessionId });
+  allow("r1");
+  stop(B);
+  await again();
+  await snapshot({ pending: [asks("r1")] });
+  assert.equal(sent("answer").length, 1, "a stop in another session");
+  stop();
+  await again();
+  await snapshot({ pending: [asks("r1")] });
+  assert.equal(sent("answer").length, 0);
+  allow("r1");
+  await drop();
+  assert.equal(stop(), false);
+  mock.timers.tick(1000);
+  await ready();
+  await snapshot({ pending: [asks("r1")] });
+  assert.equal(sent("answer").length, 0);
+});
+
 test("a pong to an earlier ping does not count as the broker hearing an answer", async () => {
   page.reconnect();
   allow("r1");
