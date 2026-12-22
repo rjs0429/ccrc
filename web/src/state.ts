@@ -21,6 +21,7 @@ import type { TermOverview } from "../../broker/src/term/protocol.ts";
 import { api, ApiError, onPasskeyDue, type Me, type Options } from "./api.ts";
 import { num } from "./i18n/format.ts";
 import { t } from "./i18n/index.ts";
+import { errorText } from "./labels.ts";
 import { isIos, lastTap, recentRequest, syncAttention, syncPushLang } from "./push.ts";
 import { joined, placed, streamed, streamText, trimmed, type Streamed } from "./chatItems.ts";
 import { listen, nav, onNavNote, parseRoute, type NavNote, type Route, type SettingsPage, type SettingsPart } from "./nav.ts";
@@ -354,7 +355,7 @@ function handleApiError(e: unknown): void {
     return;
   }
   if (!(e instanceof ApiError) && state.conn !== "ready") return;
-  toast(e instanceof Error ? e.message : String(e));
+  toast(errorText(e instanceof Error ? e.message : String(e)));
 }
 
 // The broker may be off as the page opens. After ME_SLOW_MS the page shows the phone's copy, and the answer takes over

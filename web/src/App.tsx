@@ -172,7 +172,7 @@ function Screens() {
     if (offline) {
       return (
         <>
-          {route.name === "chat" ? <OfflineChat key={route.sessionId} sessionId={route.sessionId} /> : <OfflineHome reason={offline} />}
+          {route.name === "chat" && offline !== "denied" ? <OfflineChat key={route.sessionId} sessionId={route.sessionId} /> : <OfflineHome reason={offline} />}
           <Toast />
         </>
       );
