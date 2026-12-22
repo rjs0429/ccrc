@@ -63,6 +63,19 @@ export function saveDraft(scope: string | undefined, text: string): void {
   } catch {}
 }
 
+const joined = (had: string, text: string): string => (had && !/\s$/.test(had) ? `${had}\n${text}` : had + text);
+
+// The composer on screen for each scope that has one.
+const onScreen = new Map<string, (text: string, replace: boolean) => void>();
+
+// Puts a text after what the composer of a scope holds, or in its place: the one on screen shows it, and with none its
+// draft waits with it.
+export function giveText(scope: string, text: string, replace = false): void {
+  const put = onScreen.get(scope);
+  if (put) put(text, replace);
+  else saveDraft(scope, replace ? text : joined(loadDraft(scope), text));
+}
+
 // What a composer holds once the broker took the message it sent: anything typed after it.
 const unsent = (draft: string, sent: string): string =>
   draft.trim() === sent ? "" : draft.trimStart().startsWith(sent) ? draft.trimStart().slice(sent.length).trimStart() : draft;
@@ -490,7 +503,7 @@ export function Composer({
 
   useEffect(() => setActive(0), [mention?.query, command, rows.length]);
 
-  const edit = (next: string, at: number) => {
+  const edit = (next: string | ((was: string) => string), at: number) => {
     setText(next);
     setCaret(at);
     setDismissed(false);
@@ -498,11 +511,26 @@ export function Composer({
     ref.current?.focus();
   };
 
+  const put = (given: string, replace: boolean) => {
+    const next = (was: string) => (replace ? given : joined(was, given));
+    saveDraft(scope, next(loadDraft(scope)));
+    edit(next, next(text).length);
+  };
+  const putNow = useRef(put);
+  putNow.current = put;
+  useLayoutEffect(() => {
+    if (!scope) return;
+    const give = (given: string, replace: boolean) => putNow.current(given, replace);
+    onScreen.set(scope, give);
+    return () => {
+      if (onScreen.get(scope) === give) onScreen.delete(scope);
+    };
+  }, [scope]);
+
   useEffect(() => {
     if (!insert || insert.at <= appliedInsert) return;
     appliedInsert = insert.at;
-    const next = insert.replace ? insert.text : text && !/\s$/.test(text) ? `${text}\n${insert.text}` : text + insert.text;
-    edit(next, next.length);
+    put(insert.text, Boolean(insert.replace));
   }, [insert]);
 
   // A sheet opened from the list takes the screen, so the keyboard goes down with the text.

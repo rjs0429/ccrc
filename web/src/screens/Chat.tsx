@@ -4,7 +4,7 @@ import { commandName, dialogResult, isDialogCommand, parseCommand } from "../../
 import type { DisplayItem, ModelOption, QueuedMessage } from "../../../broker/src/protocol.ts";
 import { DateLine, ItemView, QueuedItem, StreamPreview, shownItems } from "../components/Items.tsx";
 import { lang, t, tc } from "../i18n/index.ts";
-import { Composer } from "../components/Composer.tsx";
+import { Composer, giveText } from "../components/Composer.tsx";
 import { reattach } from "../components/composer/attachments.ts";
 import { afterKeyboard } from "../components/composer/picker.ts";
 import { commandSheet } from "../components/commandSheets.ts";
@@ -1295,7 +1295,7 @@ export function Chat({ sessionId }: { sessionId: string }) {
     setTaking(q.id);
     call(sessionId, "unqueue", { messageId: q.id })
       .then(() => {
-        if (q.text) composerInsert(q.text);
+        if (q.text) giveText(sessionId, q.text);
         const lost = reattach(sessionId, q.attachments ?? [], takeSent(q.id));
         if (lost) toast(t("첨부 {n}개는 다시 선택하세요", { n: lost }));
       })
@@ -1308,7 +1308,7 @@ export function Chat({ sessionId }: { sessionId: string }) {
       onReturned((id, queued) => {
         if (id !== sessionId) return;
         const text = queued.map((q) => q.text).filter(Boolean).join("\n\n");
-        if (text) composerInsert(text);
+        if (text) giveText(sessionId, text);
         const lost = queued.reduce((n, q) => n + reattach(sessionId, q.attachments ?? [], takeSent(q.id)), 0);
         toast(lost ? t("Claude Code가 받지 못한 메시지를 입력창에 다시 추가했습니다. 첨부 {n}개는 다시 선택하세요", { n: lost }) : t("Claude Code가 받지 못한 메시지를 입력창에 다시 추가했습니다"));
       }),
@@ -1331,7 +1331,7 @@ export function Chat({ sessionId }: { sessionId: string }) {
       },
       (e: Error) => {
         setPeerSent((list) => list.filter((q) => q.id !== id));
-        composerInsert(text);
+        giveText(sessionId, text);
         toast(errorText(e.message));
         if (e.message === "session is not open elsewhere") send({ t: "view", sessionId });
       },

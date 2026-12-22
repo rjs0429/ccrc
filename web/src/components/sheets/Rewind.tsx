@@ -4,9 +4,9 @@ import { dateTime } from "../../i18n/format.ts";
 import { k, t } from "../../i18n/index.ts";
 import { clock, errorText, hostLabel, shortPath } from "../../labels.ts";
 import { nav } from "../../nav.ts";
-import { call, composerInsert, toast, useApp } from "../../state.ts";
+import { call, toast, useApp } from "../../state.ts";
 import { openNewSession } from "../../screens/NewSession.tsx";
-import { loadDraft, saveDraft } from "../Composer.tsx";
+import { giveText, loadDraft, saveDraft } from "../Composer.tsx";
 import { NEW_SESSION_SCOPE, reattachMessage, useAttachments } from "../composer/attachments.ts";
 import { actionable, excerpt, filesBack, filesDone, filesError, lastSeen, reattachNote, type UserMessage } from "../messageActions.ts";
 import { Button, Sheet, Skeleton, SkeletonLine, SkeletonText } from "../ui.tsx";
@@ -174,7 +174,7 @@ export function RewindSheet({ sessionId, initial, onClose }: SheetProps & { init
     onClose();
     let said: string;
     if (r.mode === "in_place") {
-      if (r.prefill) composerInsert(r.prefill, true);
+      if (r.prefill) giveText(sessionId, r.prefill, true);
       said = filesFailed ? t("대화는 되돌렸지만 파일은 되돌리지 못했습니다: {error}", { error: filesFailed }) : `${t("되돌렸습니다")}${r.files?.canRewind ? filesDone(r.files, files.length) : ""}`;
     } else {
       if (r.mode === "draft") openNewSession(r.cwd, r.prefill, startOf(st));
