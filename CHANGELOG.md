@@ -16,6 +16,85 @@ your version and the new one, and the lines under "Breaking" separately.
   the name `mcp__easel__chart`. The tool is now called Chart, in the agents' activity and exported conversations too. A
   chart that cannot be told for certain from the call and its result still shows as text.
 
+### Changed
+
+- A session the phone or VS Code ran now goes on in the permission mode it last ran in, however it ended and whether
+  that mode is stricter or looser than the default in the settings, and with the Effort, Ultracode and Thinking off
+  chosen on the phone. That holds for three days, and never for `bypassPermissions`. The chips of a stopped session show
+  what it will start with. Before, one closed as idle, by a broker restart or by a crash, or left by VS Code in the
+  middle of a turn, started again in the default mode, so a session in Plan could begin to edit files. The sessions the
+  phone runs while you update to this version still do so once.
+- A turn that ends while its subagents or a workflow still run is told as "Replied · still working in the background"
+  instead of "Finished".
+
+### Fixed
+
+- Jobs Claude had scheduled in a session (CronCreate, or `/loop`'s ScheduleWakeup) did not run once it was closed as
+  idle. Its process now stays while a job waits, those a resumed session takes up again included, and `ccrc update`
+  counts it as at work.
+- The end of background work sent from the phone was not told when it took more than two hours, nor was the end of
+  `/code-review` and other commands that run in an agent of their own, which did not leave the session unread either.
+- With several messages Claude Code did not receive, sending one of them again took the others out of the conversation.
+- Text that came back late, from a message taken back with "Don't send" or from a rewind, went into the message box of
+  whichever conversation was open by then, and a rewind replaced what was written there. It now goes to its own
+  conversation.
+- A queued message taken back was lost when the connection dropped before the answer. The phone now asks again once it
+  is connected.
+- An approval, a refusal or an answer tapped on a connection that had already died was lost without a word. It is now
+  sent again if the phone is back within a minute and the request still waits. A stop is not sent again; the phone says
+  that it may not have gone through.
+- Marking a conversation as unread, forking it or rewinding it could close or replace another screen opened before the
+  answer came. That screen now stays, and a notice opens the new session.
+- Forking at a conversation's first message, or rewinding to it, threw away what was being written on the new-session
+  screen. The text now stays below that message, and the attachments stay too.
+- Turning the phone sideways while reading near the end of a conversation jumped to the bottom.
+- A conversation compacted before was opened and exported without a word about its earlier part. It now starts with
+  "Conversation compacted", and an exported file says that the conversation before that is not in it.
+- On a question that takes one answer, an option picked first and an answer typed after it were sent joined. The one
+  touched last now counts, and a second tap on an option clears it.
+- What was typed or picked on a question, a refusal, a plan comment or an MCP form was lost on a look at another
+  conversation, or when the app reloaded itself for a new version. It now stays, and the app waits with the reload.
+- The question card did not show the previews of its options, nor that several may be chosen.
+- With a folder chosen, the chips above the session list counted the sessions of every folder.
+- "Mark all as read" left temporary sessions unread, and was missing when only they were unread.
+- Several lines pasted into the terminal's input line ran together into one, which could be another command. They now go
+  to the shell as one paste and wait there for Enter. A program that takes no such paste gets nothing, and a notice says
+  to turn on Direct.
+- A terminal shown again could have its cursor in the wrong place and its mouse mode and scroll region lost, so that a
+  tap in htop changed a process's priority. A shell started again after a full-screen program could stay on that
+  program's screen. This and the next fix work from the next start of the terminal host. It ends a minute after the
+  terminal list is empty; an ended terminal stays in the list for an hour unless you close it.
+- A terminal ended as idle right after the machine woke from a sleep longer than `terminalIdleHours`. Time asleep no
+  longer counts.
+- A tap on a file path in the terminal could open the file tapped before it on the same row, and a path broken over two
+  rows opened nothing or a file that does not exist.
+- With a Korean keyboard up, ctrl and alt on the terminal's key bar did nothing to the letters. They now take the
+  letter's key: ctrl and ㅊ send Ctrl+C.
+- "Copy last output" could copy only the part on the screen and say that it had copied the output. It now says which,
+  and leaves out the rest of a long command line.
+- The changes sheet showed nothing but a rebase under way after a rebase whose last commit was skipped
+  (`git rebase --skip`).
+- Searching file contents and showing changes came out empty or altered where git's config sets `submodule.recurse`,
+  `grep.fullName`, `grep.column` or `diff.suppressBlankEmpty`.
+- `@` did not find files whose Korean or accented names are stored decomposed, as those from a Mac are.
+- After `ccrc config set port` the phone's address still led to the old port, and `ccrc setup` advised another HTTPS
+  port, which changes that address. The command now says what a new port needs (a restart, then
+  `ccrc setup --only serve`), and setup names the command that frees the address.
+- The daily look for a new version did not count the time the machine sleeps, so a laptop used a few hours a day could
+  hear of a release days late.
+- An install or update also downloaded the Claude Code for musl systems, about 0.4 GB that glibc systems do not use.
+
+### Security
+
+- The request card of a Bash command did not show that it runs in the background, its time limit, or an input this
+  version does not know. It now does.
+- A line break or a tab inside an address on a request card looked like a space, while the address that opens leaves it
+  out: `https://good.example` and `.evil.example` on the next line are one host. The card now writes such characters
+  out.
+- `ccrc passkey reset` and `ccrc passkey remove` ended as if the remote login were over when the login file was damaged,
+  and so did they and `ccrc logout` when it was missing while the broker ran, though a phone could still be logged in.
+  They now say so, name `ccrc passwd`, and exit with 1.
+
 ## [0.11.9] - 2026-12-22
 
 ### Changed
