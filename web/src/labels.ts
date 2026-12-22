@@ -363,6 +363,8 @@ const ERRORS: [RegExp, string | ((m: RegExpMatchArray) => string)][] = [
   [/^no answer$/, k("응답이 없습니다")],
   [/^nothing to export$/, k("내보낼 대화가 아직 없습니다")],
   [/^not connected$/, k("연결되어 있지 않습니다")],
+  [/^unknown_host$/, k("노트북이 아직 이 주소를 확인하지 못했습니다")],
+  [/^not_allowed$/, k("이 기기는 노트북에 접속할 수 없습니다")],
   [/^unsupported_push_service$/, k("이 브라우저의 푸시 서비스로는 알림을 보낼 수 없습니다")],
   [/^invalid_subscription$/, k("알림 구독 정보가 올바르지 않습니다")],
   [/^not_subscribed$/, k("이 기기는 알림이 꺼져 있습니다")],

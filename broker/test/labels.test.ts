@@ -112,6 +112,11 @@ test("a login ended because its device may no longer come in says so; a reason t
   assert.equal(loggedOutText("some_later_reason"), undefined);
 });
 
+test("a request refused for the page's address or its device reads in Korean", () => {
+  assert.equal(errorText("unknown_host"), "노트북이 아직 이 주소를 확인하지 못했습니다");
+  assert.equal(errorText("not_allowed"), "이 기기는 노트북에 접속할 수 없습니다");
+});
+
 test("a rename refused by the broker, Claude Code or an old wrapper reads in Korean", () => {
   assert.equal(errorText("title must be non-empty"), "이름을 입력하세요");
   assert.equal(errorText("cannot rename while open in Terminal"), "터미널에서 열려 있어 여기서는 이름을 변경할 수 없습니다. 그곳에서 변경하거나 닫은 후 다시 시도하세요");
