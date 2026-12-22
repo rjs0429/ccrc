@@ -210,6 +210,31 @@ test("a session keeps the permission mode it last ran in and what was chosen for
   }
 });
 
+test("a permission mode a session changed to in the middle of a turn holds when the broker is killed after that turn", async (t) => {
+  const manager = new SessionManager(config);
+  const killed = new SessionManager(config);
+  for (const m of [manager, killed]) m.windowProbe = async () => undefined;
+  t.after(async () => {
+    await manager.closeAll();
+    await killed.closeAll();
+  });
+  const s = await manager.create(cwd, { mode: "plan" });
+  await s.started(5000);
+  await manager.send(s.id, "HOLD");
+  for (let i = 0; i < 250 && !s.busy; i++) await sleep(20);
+  await manager.setMode(s.id, "acceptEdits");
+  await sleep(5);
+  writeTranscript(s.id, "claude-test-1");
+  const file = path.join(home, ".claude", "projects", projectDirName(cwd), `${s.id}.jsonl`);
+  const [prompt, answer] = fs.readFileSync(file, "utf8").trim().split("\n").map((l) => JSON.parse(l) as Record<string, unknown>);
+  fs.writeFileSync(file, [{ ...prompt, permissionMode: "plan" }, { ...answer, timestamp: new Date().toISOString() }].map((r) => JSON.stringify(r)).join("\n") + "\n");
+  await sleep(5);
+  await manager.interrupt(s.id);
+  for (let i = 0; i < 250 && s.busy; i++) await sleep(20);
+  assert.equal(s.busy, false);
+  assert.deepEqual((await killed.snapshot(s.id)).state.start, { mode: "acceptEdits" });
+});
+
 test("a stopped session that a program elsewhere ran since shows and starts in the mode it ran in there or the settings', whichever is stricter", async (t) => {
   const Y = "9c5d6e76-0b1c-42d3-8e4f-5a6b7c8d9e0f";
   writeTranscript(Y, "claude-test-1");

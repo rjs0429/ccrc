@@ -1772,10 +1772,12 @@ export class SessionManager extends EventEmitter {
     return reason === "handed_off" ? undefined : this.starts.get(s.id);
   }
 
-  // A broker that is killed closes no session, so what a running one goes on with is kept as it changes.
-  private keepRunning(s: BrokerSession): void {
+  // A broker that is killed closes no session, so what a running one goes on with is kept as it changes, and anew as a turn
+  // has `ended`: one that ran after it was kept counts as another program's.
+  private keepRunning(s: BrokerSession, ended = false): void {
     const start = s.goesOnWith();
-    if (!s.tempMark && !s.closed && JSON.stringify(start) !== JSON.stringify(this.starts.get(s.id) ?? {})) this.starts.set(s.id, start);
+    const kept = this.starts.get(s.id);
+    if (!s.tempMark && !s.closed && ((ended && kept) || JSON.stringify(start) !== JSON.stringify(kept ?? {}))) this.starts.set(s.id, start);
   }
 
   async release(sessionId: string): Promise<void> {
@@ -2141,6 +2143,7 @@ export class SessionManager extends EventEmitter {
     s.on("applied", (model: string, ultracode: boolean) => this.ultracodeModels.learn(model, ultracode));
     s.on("turn_end", (end: TurnEnd) => {
       if (s instanceof BrokerSession && !s.closed) {
+        this.keepRunning(s, true);
         try {
           this.turns.completed(s.id);
         } catch {}
