@@ -90,6 +90,7 @@ export const g4: Record<string, string> = {
   반복: "Recurring",
   "재시작 후에도 유지": "Survives restarts",
   "제한 {time}": "Timeout {time}",
+  "백그라운드에서 실행": "Runs in the background",
   "계속 감시": "Keeps watching",
   "인자 없음": "No arguments",
   "승인됨 · 수정한 계획": "Approved · with the edited plan",

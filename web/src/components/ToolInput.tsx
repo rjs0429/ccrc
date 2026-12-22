@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import type { ToolReply } from "../../../broker/src/protocol.ts";
 import { mcpName } from "../../../broker/src/tools.ts";
 import { t } from "../i18n/index.ts";
+import { duration } from "../labels.ts";
 import { shownText } from "../unseen.ts";
 import { DiffView } from "./diff/DiffView.tsx";
 import { snippetHunk } from "./diff/hunks.ts";
@@ -14,7 +15,28 @@ function EditDiff({ before, after }: { before: string; after: string }) {
   return <DiffView hunks={hunks} numbers={false} />;
 }
 
-const TODO_MARK: Record<string, string> = { completed: "✓", in_progress: "▸", pending: "○" };
+// How a command runs, and any input this version does not know. The request card itself says that a command runs outside
+// the sandbox.
+function BashOptions({ i }: { i: Input }) {
+  const background = i.run_in_background === true || i.run_in_background === "true";
+  const limit = typeof i.timeout === "number" && i.timeout > 0 ? i.timeout : undefined;
+  const shown = ["command", "description", "dangerouslyDisableSandbox"];
+  if (background || i.run_in_background === false) shown.push("run_in_background");
+  if (limit !== undefined) shown.push("timeout");
+  return (
+    <>
+      {(background || limit !== undefined) && (
+        <div className="flex flex-wrap gap-1.5" data-bash-options>
+          {background && <Chip>{t("백그라운드에서 실행")}</Chip>}
+          {limit !== undefined && <Chip>{t("제한 {time}", { time: duration(limit) })}</Chip>}
+        </div>
+      )}
+      <Rest input={i} skip={shown} />
+    </>
+  );
+}
+
+const TODO_MARK:Record<string, string> = { completed: "✓", in_progress: "▸", pending: "○" };
 
 // Tools whose own view says all their input does, without a 원문 toggle.
 function BasicView({ name, i }: { name: string; i: Input }) {
@@ -25,6 +47,7 @@ function BasicView({ name, i }: { name: string; i: Input }) {
           {str(i.description) && <div className="text-sm text-muted">{shownText(str(i.description))}</div>}
           <Pre>{`$ ${str(i.command)}`}</Pre>
           <CommandSize text={str(i.command)} />
+          <BashOptions i={i} />
         </div>
       );
     case "Edit":
